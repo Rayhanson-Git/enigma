@@ -193,3 +193,23 @@ Loading:
 | Protocol versions | MUST accept `2024-11-05`; MAY accept newer ones |
 | Capabilities | tools only |
 | Instructions | the text of 02 §2 |
+
+## 10. Staged builds
+
+A build that is still being tested must not be able to reach a live install. The rule lives in the binary, so
+forgetting an environment variable cannot switch it off.
+
+- At start-up the binary takes the resolved path of its own executable and looks for a file named
+  `.enigma-staged` in each parent folder, nearest first. No such file: the binary is not staged and this
+  section does not apply.
+- The file lists **refused paths**, one absolute path per line. Blank lines and lines starting with `#` are
+  skipped. The file is read once per process. A file that exists but cannot be read as UTF-8 text refuses
+  every path.
+- A staged binary refuses a path when the path, resolved the way a vault root is (§3), equals a refused path
+  or lies below one. The comparison is by whole path components.
+- Refusal is the error `VaultError: staged build refuses live path: {path}`. It is raised before anything is
+  created or written, by: opening a vault root (§3), resolving the state directory (§4, both the explicit and
+  the derived one), and the commands that write agent settings: `mcp-sync` (its config file), `skill-sync`
+  (its destination), `hook-sync` (the settings file) and `schedule install` (the `Library/LaunchAgents` folder under the home folder).
+- Installing a build is done by moving the binary out of the folder tree that holds `.enigma-staged`; the
+  same bytes then run unstaged. `.enigma-staged` names private paths and is never committed.

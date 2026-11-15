@@ -3,7 +3,7 @@ use crate::error::{Error, Result};
 use crate::text::strip;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 /// An ENIGMA_* variable; empty counts as unset.
 pub fn var(name: &str) -> Option<String> {
@@ -19,9 +19,39 @@ pub fn truthy(name: &str) -> bool {
     var(name).is_some_and(|v| matches!(strip(&v).to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
 }
 
+/// Path comparison form for the staged rule: case is folded where the file system ignores it.
+fn fold(p: &Path) -> PathBuf {
+    if cfg!(any(windows, target_os = "macos")) { PathBuf::from(p.to_string_lossy().to_lowercase()) } else { p.to_path_buf() }
+}
+
+/// The refused paths of a staged build (01 §10): None when not staged, Err when the marker cannot be read.
+fn refused_paths() -> &'static Option<std::result::Result<Vec<PathBuf>, ()>> {
+    static REFUSED: OnceLock<Option<std::result::Result<Vec<PathBuf>, ()>>> = OnceLock::new();
+    REFUSED.get_or_init(|| {
+        let exe = std::env::current_exe().and_then(|p| p.canonicalize()).ok()?;
+        let marker = exe.ancestors().skip(1).map(|d| d.join(".enigma-staged")).find(|m| m.exists())?;
+        Some(std::fs::read_to_string(&marker).map_err(|_| ()).map(|text| {
+            let lines = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'));
+            lines.map(|l| fold(&crate::vault::resolve_path(Path::new(l)))).collect()
+        }))
+    })
+}
+
+/// Errors when a staged build is asked to touch a live path (01 §10); a no-op for an installed binary.
+pub fn refuse_live(p: &Path) -> Result<()> {
+    let Some(list) = refused_paths() else { return Ok(()) };
+    let shown = crate::vault::resolve_path(&std::path::absolute(p).map_err(|e| Error::io(&e, p))?);
+    let folded = fold(&shown);
+    match list {
+        Ok(l) if !l.iter().any(|r| folded.starts_with(r)) => Ok(()),
+        _ => Err(Error::vault(format!("staged build refuses live path: {}", plain(shown).display()))),
+    }
+}
+
 /// Resolves a vault folder (01 §3, 03 §1).
 pub fn open_root(p: &Path) -> Result<PathBuf> {
     let abs = std::path::absolute(p).map_err(|e| Error::io(&e, p))?;
+    refuse_live(&abs)?;
     match std::fs::canonicalize(&abs) {
         Ok(c) if c.is_dir() => Ok(plain(c)),
         Ok(c) => Err(Error::vault(format!("Vault root does not exist: {}", plain(c).display()))),
@@ -85,6 +115,7 @@ pub fn state_dir(vault_root: Option<&Path>) -> Result<PathBuf> {
             derived_state_dir(&root)?
         }
     };
+    refuse_live(&dir)?;
     let fresh = !dir.exists();
     std::fs::create_dir_all(&dir).map_err(|e| Error::io(&e, &dir))?;
     if fresh {

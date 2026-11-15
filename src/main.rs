@@ -421,7 +421,7 @@ fn main() -> ExitCode {
         Some(Cmd::McpSync { check, vault, manifest, config }) => mcp_sync(check, vault, manifest, config),
         Some(Cmd::SkillSync { check, force, dest }) => {
             let dest = dest.unwrap_or_else(|| config::home().join(".claude/skills"));
-            match conventions::skill_sync(&dest, check, force) {
+            match config::refuse_live(&dest).and_then(|()| conventions::skill_sync(&dest, check, force)) {
                 Ok(r) => {
                     println!("{}", json::indented(&r));
                     let pending = ["installed", "drift"].iter().any(|k| r[k].as_array().is_some_and(|a| !a.is_empty()));
@@ -434,7 +434,8 @@ fn main() -> ExitCode {
             if !check && !install {
                 return usage_fail("hook-sync", "specify --check or --install");
             }
-            match hooks::hook_sync(&hooks::settings_path(), &hooks::exe(), install && !check) {
+            let settings = hooks::settings_path();
+            match config::refuse_live(&settings).and_then(|()| hooks::hook_sync(&settings, &hooks::exe(), install && !check)) {
                 Ok(r) => {
                     println!("{}", json::indented(&r));
                     let pending = ["missing", "drift"].iter().any(|k| r[k].as_array().is_some_and(|a| !a.is_empty()));
@@ -461,6 +462,7 @@ fn main() -> ExitCode {
             let exe = hooks::exe();
             let j = schedule::Job { name: &job, force, dry_run: dry_run || action == "print", exe: &exe };
             match (action.as_str(), vault) {
+                _ if let Err(e) = config::refuse_live(&config::home().join("Library/LaunchAgents")) => fail(e, 1),
                 ("uninstall", _) => ExitCode::from(schedule::uninstall(&j)),
                 (_, Some(vault)) => ExitCode::from(schedule::install(&j, &vault)),
                 (_, None) => usage_fail("schedule", "the following required arguments were not provided: <VAULT>"),
@@ -530,5 +532,8 @@ fn mcp_sync(check: bool, vault: Option<PathBuf>, manifest: Option<PathBuf>, conf
         config: config.unwrap_or_else(|| config::home().join(".claude.json")),
         exe: hooks::exe(),
     };
+    if let Err(e) = config::refuse_live(&o.config) {
+        return fail(e, 1);
+    }
     ExitCode::from(mcp_sync::run(&o, &mut std::io::stdout()) as u8)
 }
