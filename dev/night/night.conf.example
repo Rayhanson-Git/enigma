@@ -1,0 +1,12 @@
+# Settings for the night scripts (spec/17-footing.md §3). Copy to night.conf beside the scripts, or name the
+# copy in ENIGMA_NIGHT_CONF. This is a bash file; the real one names private paths and is never committed.
+ENIGMA_BIN="$HOME/tools/enigma-mcp/bin/enigma-mcp"
+ENIGMA_VAULT_PATH="$HOME/path/to/vault"
+ENIGMA_STATE_DIR="$HOME/.enigma-mcp/state"
+NIGHT_HOME="$HOME/.enigma-mcp"
+SNAPSHOT_ROOT="$HOME/.enigma-snapshots"   # hidden, owner-only, outside the vault and any synced folder
+SNAPSHOT_KEEP=14
+# Agent setting files worth restoring. Login and credential files are refused even if listed here.
+SNAPSHOT_FILES=(.claude/settings.json .claude/CLAUDE.md .codex/AGENTS.md .codex/hooks.json .codex/config.toml)
+# ALERT_CMD="/path/to/notify"             # optional; the scheduler normally delivers the alert
+# export ENIGMA_AGENT_NAME=night PATH="/opt/homebrew/bin:$PATH"

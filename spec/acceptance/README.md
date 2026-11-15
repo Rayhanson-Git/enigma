@@ -41,3 +41,5 @@ The fake embedder used in caretaker tests maps a text to [len(text), 0.0] (deter
 | server.yaml | 02-tools, 01-config |
 | sync.yaml (mcp-sync, skill-sync, hook-sync, hooks, provision, conventions, nightly, platform) | 15-sync-and-provision, 14-cli |
 | sanity.yaml (binary, CLI surface, server start) | 14-cli, 00-overview, 02-tools |
+| staged.yaml | 01-config §10 |
+| footing.yaml (commit guard, snapshot, night wrapper, morning check) | 17-footing |

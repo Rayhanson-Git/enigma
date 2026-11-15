@@ -1,0 +1,292 @@
+#!/bin/bash
+# The cases of spec/acceptance/footing.yaml. Everything runs in one temporary folder that is removed at the end;
+# the "binary" is a stub script. Prints one line per check and exits 1 when any failed.
+set -u
+unset ENIGMA_VAULT_PATH ENIGMA_STATE_DIR ENIGMA_NIGHT_CONF GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
+root="$(cd "$(dirname "$0")/.." && pwd)"
+night="$root/dev/night"
+T="$(cd "$(mktemp -d)" && pwd -P)"
+trap 'rm -rf "$T"' EXIT
+fails=0 seq=0 out="" rc=0
+
+# t CASE DESCRIPTION CONDITION: CONDITION is shell text, true when the case holds
+t() {
+  if eval "$3" >/dev/null 2>&1; then echo "ok   $1 $2"; else
+    echo "FAIL $1 $2"
+    fails=$((fails + 1))
+  fi
+}
+mode() { stat -f %Lp "$1" 2>/dev/null || stat -c %a "$1"; }
+json() { python3 -I -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))'"$2"', sort_keys=True))' "$1"; }
+
+# ---------- commit guard (CG) ----------
+repo="$T/repo" guard="$T/guard" vault="$T/vault"
+LONG="This is a private sentence from a vault note that is clearly longer than sixty bytes."
+SHORT="short private line"
+PUBLIC="This sentence is published in the repository and also sits in the vault, sixty plus."
+mkdir -p "$repo" "$vault/Notes" "$guard"
+printf '# Note\n\n%s\n%s\n%s\n' "$LONG" "$SHORT" "$PUBLIC" >"$vault/Notes/Note.md"
+printf 'binary\0attachment' >"$vault/Notes/pic.bin"
+printf '%s\n' "$PUBLIC" >"$vault/pub.txt"
+git init -q "$repo"
+cd "$repo" || exit 1
+git config user.name tester
+git config user.email tester@example.invalid
+git config commit.gpgsign false
+git config core.hooksPath "$root/dev/hooks"
+commit() {
+  out="$(git commit -q -m "$1" 2>&1)"
+  rc=$?
+}
+stage() {
+  mkdir -p "$(dirname "$1")"
+  printf '%s\n' "$2" >"$1"
+  git add "$1"
+}
+unstage() { git reset -q --hard; }
+
+stage pub.txt "$PUBLIC"
+commit one
+t CG-01 "no guard folder configured: refused" '[ $rc -ne 0 ] && grep -q "commit refused: commit guard data is missing (git config enigma.guardDir)" <<<"$out"'
+git config enigma.guardDir "$guard"
+commit one
+t CG-01 "guard files missing: refused" '[ $rc -ne 0 ] && grep -q "commit guard data is missing" <<<"$out"'
+
+echo SecretVault >"$guard/deny.txt"
+"$root/dev/hooks/build-guard.sh" "$vault" "$guard" >/dev/null
+t CG-07 "deny.txt is left as written" '[ "$(cat "$guard/deny.txt")" = SecretVault ]'
+t CG-07 "a line the repository already tracks is not vault material" '! grep -qxF "$PUBLIC" "$guard/vault-lines.txt" && grep -qxF "$LONG" "$guard/vault-lines.txt"'
+t CG-07 "a tracked file is not vault material" '! grep -qx "$(shasum -a 256 <pub.txt | cut -d" " -f1)" "$guard/vault-hashes.txt"'
+commit one
+t CG-02 "a clean commit succeeds without hook output" '[ $rc -eq 0 ] && [ -z "$out" ]'
+
+stage Secrets/SecretVault/a.txt x
+commit two
+t CG-03 "private path refused" '[ $rc -ne 0 ] && grep -q "Secrets/SecretVault/a.txt: path names private material" <<<"$out"'
+unstage
+stage b.txt "this has SecretVault inside"
+commit two
+t CG-04 "private string refused, not echoed" '[ $rc -ne 0 ] && grep -q "b.txt: contains a private string" <<<"$out" && ! grep -q SecretVault <<<"$out"'
+unstage
+cp "$vault/Notes/pic.bin" c.bin
+git add c.bin
+commit two
+t CG-05 "a vault file refused" '[ $rc -ne 0 ] && grep -q "c.bin: is a file from the vault" <<<"$out"'
+unstage
+stage d.txt "$(printf 'own words\n\t   %s  \nmore own words' "$LONG")"
+commit two
+t CG-06 "a copied long line refused" '[ $rc -ne 0 ] && grep -q "d.txt: a line is copied from the vault" <<<"$out" && ! grep -q "private sentence" <<<"$out"'
+unstage
+stage e.txt "$SHORT"
+commit two
+t CG-06 "a copied short line allowed" '[ $rc -eq 0 ]'
+cd "$T" || exit 1
+
+# ---------- night sandbox ----------
+fresh() {
+  seq=$((seq + 1))
+  N="$T/n$seq"
+  mkdir -p "$N/vault/Folder" "$N/state/caretaker.lock" "$N/home/.claude" "$N/home/.codex" "$N/home/tokens" "$N/home/dir"
+  echo "note one" >"$N/vault/Note.md"
+  echo "inner" >"$N/vault/Folder/In.md"
+  echo '{"hashes": {"Note.md": "h1"}, "failures": {}}' >"$N/state/manifest.json"
+  for f in .claude/settings.json .codex/config.toml .codex/auth.json .claude/.credentials.json tokens/x.json; do echo "$f" >"$N/home/$f"; done
+  result 5 0 '{}'
+  echo 0 >"$N/stub.rc"
+  cat >"$N/stub" <<EOF
+#!/bin/bash
+echo called >>"$N/stub.calls"
+[ ! -x "$N/stub.hook" ] || "$N/stub.hook"
+cat "$N/stub.out"
+exit "\$(cat "$N/stub.rc")"
+EOF
+  cat >"$N/bump" <<EOF
+#!/bin/bash
+python3 -I - "$N/state/manifest.json" "\$@" <<'PY'
+import json, sys
+path = sys.argv[1]
+manifest = json.load(open(path))
+for key in sys.argv[2:]:
+    record = manifest["failures"].setdefault(key, {"error": "boom", "attempts": 0})
+    record["attempts"] += 1
+json.dump(manifest, open(path, "w"))
+PY
+EOF
+  printf '#!/bin/bash\necho "$1" >>"%s/alerts"\n' "$N" >"$N/alert"
+  chmod +x "$N/stub" "$N/bump" "$N/alert"
+  cat >"$N/night.conf" <<EOF
+ENIGMA_BIN="$N/stub"
+ENIGMA_VAULT_PATH="$N/vault"
+ENIGMA_STATE_DIR="$N/state"
+NIGHT_HOME="$N/night"
+SNAPSHOT_ROOT="$N/snaps"
+SNAPSHOT_HOME="$N/home"
+SNAPSHOT_FILES=(.claude/settings.json .codex/config.toml .codex/auth.json .claude/.credentials.json tokens/x.json dir missing.json)
+ALERT_CMD="$N/alert"
+NIGHT_LOCK="$N/lock"
+indexer_running() { false; }
+EOF
+  export ENIGMA_NIGHT_CONF="$N/night.conf"
+}
+# result PROCESSED FAILED ERRORS: what the stub prints, shaped like the real sweep output (noise, then indented JSON)
+result() { printf 'Loading model\n{\n  "steps": {\n    "index": {\n      "processed": %s,\n      "failed": %s,\n      "remaining": 0\n    }\n  },\n  "errors": %s,\n  "applied": true\n}\n' "$1" "$2" "$3" >"$N/stub.out"; }
+hook() { printf '#!/bin/bash\n"%s/bump" %s\n' "$N" "$*" >"$N/stub.hook" && chmod +x "$N/stub.hook"; }
+run_night() {
+  out="$("$night/librarian-nightly.sh" 2>&1)"
+  rc=$?
+}
+run_morning() {
+  out="$("$night/morning-check.sh" 2>&1)"
+  rc=$?
+}
+snap() {
+  out="$("$night/snapshot.sh" "$@" 2>"$N/err")"
+  rc=$?
+}
+stamp() { json "$N/night/night-finished.stamp" "[\"$1\"]"; }
+count() { if [ -e "$1" ]; then wc -l <"$1" | tr -d ' '; else echo 0; fi; }
+
+# ---------- snapshot (SN) ----------
+fresh
+snap take
+S="$out"
+t SN-01 "take prints the new dated folder" '[ $rc -eq 0 ] && [ -d "$S" ] && grep -qE "^$N/snaps/[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}\$" <<<"$S"'
+t SN-01 "vault and state are byte-identical, lock left out" 'diff -r "$N/vault" "$S/vault" && diff -r -x caretaker.lock "$N/state" "$S/state" && [ ! -e "$S/state/caretaker.lock" ]'
+t SN-01 "harness files copied, folder is owner-only, nothing partial" 'cmp "$N/home/.claude/settings.json" "$S/harness/.claude/settings.json" && cmp "$N/home/.codex/config.toml" "$S/harness/.codex/config.toml" && [ "$(mode "$N/snaps")" = 700 ] && ! ls "$N/snaps" | grep -q partial'
+t SN-02 "credential files and folders are never copied" '[ -z "$(find "$S/harness" \( -name auth.json -o -name .credentials.json -o -name x.json -o -name dir \))" ] && [ "$(grep -c "(credential file or folder)" "$N/err")" = 4 ]'
+
+echo "note changed" >"$N/vault/Note.md"
+snap restore latest vault Note.md
+t SN-05 "restore without --apply shows the difference only" '[ $rc -eq 0 ] && grep -q "^+note one" <<<"$out" && [ "$(cat "$N/vault/Note.md")" = "note changed" ]'
+snap restore latest vault Folder
+t SN-05 "an unchanged folder is reported as same" '[ "$out" = same ]'
+rm "$N/vault/Folder/In.md"
+echo extra >"$N/vault/Folder/Extra.md"
+snap restore latest vault Note.md --apply
+snap restore latest vault Folder --apply
+t SN-06 "one file and one folder restored byte for byte" 'cmp "$N/vault/Note.md" "$S/vault/Note.md" && diff -r "$N/vault/Folder" "$S/vault/Folder"'
+t SN-06 "the replaced versions are kept, not deleted" '[ -n "$(find "$N/snaps/replaced" -name Note.md)" ] && [ -n "$(find "$N/snaps/replaced" -name Extra.md)" ]'
+before="$(find "$N/home" "$N/vault" -type f | sort | xargs shasum)"
+snap restore latest harness .codex/auth.json --apply
+t SN-07 "a credential file is refused" '[ $rc -eq 2 ] && grep -q "restore: refusing credential file .codex/auth.json" "$N/err"'
+for bad in ../x /etc/x '' a/../b; do
+  snap restore latest vault "$bad" --apply
+  t SN-07 "bad path '$bad' refused" '[ $rc -eq 2 ] && grep -q "restore: bad path" "$N/err"'
+done
+snap restore 2000-01-01_000000 vault Note.md --apply
+t SN-07 "unknown snapshot refused" '[ $rc -eq 2 ]'
+snap restore latest vault Nope.md --apply
+t SN-07 "a path that is not in the snapshot refused, nothing changed" '[ $rc -eq 2 ] && [ "$before" = "$(find "$N/home" "$N/vault" -type f | sort | xargs shasum)" ]'
+
+fresh
+for day in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16; do mkdir -p "$N/snaps/2026-01-${day}_000000"; done
+mkdir -p "$N/snaps/replaced/keep" "$N/snaps/other" "$N/snaps/2026-01-16_000001.partial"
+snap take
+t SN-03 "the newest 14 dates are kept, other folders untouched" '[ ! -e "$N/snaps/2026-01-03_000000" ] && [ -e "$N/snaps/2026-01-04_000000" ] && [ -d "$N/snaps/replaced/keep" ] && [ -d "$N/snaps/other" ] && [ "$("$night/snapshot.sh" list | wc -l | tr -d " ")" = 14 ] && ! ls "$N/snaps" | grep -q partial'
+
+fresh
+mv "$N/vault" "$N/vault.gone"
+snap take
+t SN-04 "a failed copy leaves no snapshot behind" '[ $rc -eq 1 ] && [ -z "$(ls "$N/snaps")" ]'
+
+fresh
+mkdir -p "$N/snaps/2026-02-02_000000" "$N/snaps/2026-02-01_000000" "$N/snaps/2026-02-03_000000.partial"
+snap list
+t SN-08 "list prints whole snapshots, oldest first" '[ "$out" = "$(printf "2026-02-01_000000\n2026-02-02_000000")" ]'
+
+# ---------- night run (NW) and morning check (MC) ----------
+fresh
+run_night
+t NW-01 "a clean night exits 0 with a snapshot and a stamp" '[ $rc -eq 0 ] && [ "$("$night/snapshot.sh" list | wc -l | tr -d " ")" = 1 ] && [ "$(stamp exit)" = 0 ] && [ "$(stamp processed)" = 5 ] && [ "$(stamp failed)" = 0 ] && [ "$(stamp benched)" = 0 ] && [ "$(stamp outage)" = false ]'
+t NW-01 "history has one line and no alert was sent" '[ "$(count "$N/night/night-history.jsonl")" = 1 ] && [ ! -e "$N/alerts" ]'
+run_morning
+t MC-01 "morning after a clean night: exit 0, silent" '[ $rc -eq 0 ] && [ -z "$out" ]'
+echo $(($(date +%s) + 100)) >"$N/night/night-started.stamp"
+run_morning
+t MC-03 "a night that started but did not finish alerts" '[ $rc -eq 1 ] && grep -q "night did not finish" <<<"$out"'
+echo 0 >"$N/night/night-started.stamp"
+printf '{"finished": %s, "exit": 0, "processed": 0, "failed": 0, "benched": 0, "outage": false}\n' $(($(date +%s) - 21 * 3600)) >"$N/night/night-finished.stamp"
+run_morning
+t MC-03 "a finished stamp older than 20 hours alerts" '[ $rc -eq 1 ] && grep -q "night did not finish" <<<"$out"'
+
+fresh
+mv "$N/vault" "$N/vault.gone"
+run_night
+t NW-02 "unreadable vault: exit 2, no sweep, one alert" '[ $rc -eq 2 ] && [ ! -e "$N/night/night-finished.stamp" ] && [ ! -e "$N/stub.calls" ] && [ "$(count "$N/alerts")" = 1 ]'
+
+fresh
+mkdir "$N/lock"
+echo $$ >"$N/lock/pid"
+run_night
+t NW-03 "a skipped night exits 3 but still backs up" '[ $rc -eq 3 ] && [ "$("$night/snapshot.sh" list | wc -l | tr -d " ")" = 1 ] && [ ! -e "$N/stub.calls" ] && [ "$(cat "$N/lock/pid")" = $$ ] && [ "$(count "$N/alerts")" = 1 ]'
+
+fresh
+echo '{"hashes": {"Note.md": "h1"}, "failures": {"a": {"error": "x", "attempts": 2}}}' >"$N/state/manifest.json"
+hook a b c
+result 0 3 '{}'
+run_night
+t NW-04 "an outage exits 4 and uses up no try" '[ $rc -eq 4 ] && [ "$(json "$N/state/manifest.json" "[\"failures\"]")" = "{\"a\": {\"attempts\": 2, \"error\": \"x\"}}" ] && [ "$(json "$N/state/manifest.json" "[\"hashes\"]")" = "{\"Note.md\": \"h1\"}" ]'
+t NW-04 "the stamp says outage, nothing benched, one alert" '[ "$(stamp outage)" = true ] && [ "$(stamp benched)" = 0 ] && [ "$(count "$N/alerts")" = 1 ]'
+
+fresh
+hook planted
+result 2 1 '{}'
+codes="" mornings=""
+for _ in 1 2 3; do
+  run_night
+  codes="$codes$rc"
+  run_morning
+  mornings="$mornings$rc"
+  third="$out"
+  sleep 1 # snapshot names have one-second resolution
+done
+t NW-05 "one always-failing note never fails the night" '[ "$codes" = 000 ] && [ "$(stamp benched)" = 1 ] && [ "$(json "$N/state/manifest.json" "[\"failures\"][\"planted\"][\"attempts\"]")" = 3 ]'
+rm "$N/stub.hook"
+result 0 0 '{}'
+run_night
+codes="$codes$rc"
+run_morning
+mornings="$mornings$rc"
+t MC-04 "the benched note alerts exactly once" '[ "$codes" = 0000 ] && [ "$mornings" = 0010 ] && grep -q "1 note(s) set aside after three failed tries" <<<"$third" && grep -q -- "--retry-failures" <<<"$third" && [ "$(count "$N/alerts")" = 1 ]'
+
+fresh
+result 1 0 '{"index": "boom"}'
+run_night
+t NW-06 "sweep errors exit 1" '[ $rc -eq 1 ] && [ "$(stamp exit)" = 1 ]'
+fresh
+echo 1 >"$N/stub.rc"
+run_night
+t NW-06 "a failing binary exits 1" '[ $rc -eq 1 ] && [ "$(stamp exit)" = 1 ]'
+fresh
+echo "no json here" >"$N/stub.out"
+run_night
+t NW-06 "unreadable output exits 1" '[ $rc -eq 1 ] && [ "$(stamp exit)" = 1 ]'
+
+fresh
+echo x >"$N/snaps"
+run_night
+t NW-07 "a failed snapshot stops the night: exit 5, no sweep" '[ $rc -eq 5 ] && [ ! -e "$N/stub.calls" ] && [ ! -e "$N/night/night-finished.stamp" ]'
+
+fresh
+hook a
+result 0 1 '{}'
+run_night
+t NW-08 "one failing note is not an outage" '[ $rc -eq 0 ] && [ "$(json "$N/state/manifest.json" "[\"failures\"][\"a\"][\"attempts\"]")" = 1 ]'
+
+fresh
+mkdir -p "$N/night"
+run_morning
+t MC-02 "no finished stamp: exit 1 with the retry command and one alert" '[ $rc -eq 1 ] && grep -q "night did not finish" <<<"$out" && grep -q -- "index .* --retry-failures" <<<"$out" && [ "$(count "$N/alerts")" = 1 ]'
+
+fresh
+run_night
+failing='{"finished": 1, "exit": 0, "processed": 1, "failed": 1, "benched": 0, "outage": false}'
+printf '%s\n%s\n' "$failing" "$failing" >>"$N/night/night-history.jsonl"
+run_morning
+t MC-05 "two failing nights do not alert" '[ $rc -eq 0 ]'
+printf '%s\n' "$failing" >>"$N/night/night-history.jsonl"
+run_morning
+t MC-05 "three failing nights alert" '[ $rc -eq 1 ] && grep -q "notes failed three nights running" <<<"$out"'
+
+echo "$fails check(s) failed"
+[ "$fails" -eq 0 ]

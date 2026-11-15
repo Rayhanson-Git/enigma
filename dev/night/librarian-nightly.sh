@@ -1,0 +1,62 @@
+#!/bin/bash
+# Night run (spec/17-footing.md §3.2): snapshot, then the Librarian sweep. It exits non-zero only for a
+# run-level failure, so a scheduler that disables a failing job can never be tripped by one bad note.
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+export ENIGMA_EXTRACTOR="${ENIGMA_EXTRACTOR:-claude}" ENIGMA_EXTRACTOR_NO_TOOLS="${ENIGMA_EXTRACTOR_NO_TOOLS:-1}"
+night() { python3 -I "$here/night.py" "$@"; }
+MANIFEST="$ENIGMA_STATE_DIR/manifest.json"
+PRE="$NIGHT_HOME/failures.pre-run.json"
+
+date +%s >"$NIGHT_HOME/night-started.stamp"
+say "librarian-nightly start"
+if ! ls "$ENIGMA_VAULT_PATH" >/dev/null 2>&1; then
+  say "cannot read vault"
+  finish 2 "Enigma night: cannot read the vault"
+fi
+# before the lock and skip checks, so a skipped night still backs up
+if ! snap="$("$here/snapshot.sh" take 2>>"$LOG")"; then
+  say "snapshot failed; no sweep"
+  finish 5 "Enigma night: the snapshot failed, so the sweep did not run"
+fi
+say "snapshot $snap"
+if ! mkdir "$NIGHT_LOCK" 2>/dev/null; then
+  pid="$(cat "$NIGHT_LOCK/pid" 2>/dev/null || true)"
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    say "another sweep (pid $pid) is running; skipped"
+    finish 3 "Enigma night: skipped, another sweep is running"
+  fi
+  rm -rf "$NIGHT_LOCK"
+  if ! mkdir "$NIGHT_LOCK" 2>/dev/null; then
+    say "lock race; skipped"
+    finish 3 "Enigma night: skipped, lost the lock"
+  fi
+fi
+echo $$ >"$NIGHT_LOCK/pid"
+trap 'rm -rf "$NIGHT_LOCK"' EXIT
+if indexer_running; then
+  say "indexer running; skipped"
+  finish 3 "Enigma night: skipped, an index run is in progress"
+fi
+
+night save-failures "$MANIFEST" "$PRE"
+OUT="$("$ENIGMA_BIN" librarian "$ENIGMA_VAULT_PATH" ${LIBRARIAN_ARGS[@]+"${LIBRARIAN_ARGS[@]}"} 2>&1)"
+RC=$?
+printf '%s\n' "$OUT" | grep -v -E 'HTTP|Batches|Loading|Redirects|offline' >>"$LOG"
+read -r processed failed errors <<<"$(printf '%s' "$OUT" | night outcome)"
+code=0 outage=false text=""
+if [ "$processed" = unparsed ]; then
+  processed=0 failed=0 errors=1
+fi
+if [ "$processed" -eq 0 ] && [ "$failed" -ge 2 ]; then
+  # every note tried failed: an outage, not bad notes. Put the tries back so no note is set aside for it.
+  outage=true code=4
+  night restore-failures "$MANIFEST" "$PRE"
+  text="Enigma night: all $failed notes failed (outage?). No note lost a try."
+fi
+if [ "$RC" -ne 0 ] || [ "$errors" -ne 0 ]; then
+  code=1
+  text="Enigma night: the sweep reported an error (see nightly.log)"
+fi
+night stamp "$NIGHT_HOME" "$MANIFEST" "$code" "$processed" "$failed" "$outage"
+say "librarian-nightly done rc=$code processed=$processed failed=$failed outage=$outage"
+finish "$code" "$text"
