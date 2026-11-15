@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased (2.0 beta)
+
+- **An extractor outage no longer uses up a note's attempts.** When two or more notes are tried and every one
+  fails on the extractor (a dead login, no network, a missing CLI), `index` now fails with
+  `index outage: …` (exit 1) and takes back the attempt it counted. Before, one bad night could set notes aside
+  for good. The Librarian stops draining at once and reports it as the index step's error.
+- **Staged builds.** A binary that has a `.enigma-staged` file in a parent folder refuses every path listed in
+  it: vault, state folder and agent settings. A build under test cannot reach a live install.
+- **`dev/` scripts** (not part of the binary): a sandboxed test runner, a commit guard that keeps vault
+  material out of history, a nightly snapshot with restore, a night wrapper that exits non-zero only for
+  run-level failures, and a morning check for unfinished nights and set-aside notes.
+
 ## 1.3.1
 
 - `related_notes` and `context_bundle` stop as soon as there is nothing left to follow, so a very large `hops`
