@@ -11,3 +11,6 @@ cases:
   - {id: SG-07, given: "marker lists temp/li", then: "temp/live is not refused: only whole path components match"}
   - {id: SG-08, given: "marker holds bytes that are not UTF-8", then: "every vault is refused"}
   - {id: SG-09, given: "marker with a blank line, a '# comment' line and temp/live", then: "temp/live is refused and temp/test is not"}
+  - {id: SG-10, given: "marker lists temp/live", then: "install-conventions temp/live, provision temp/live (with and without --check) and evals --init-live with ENIGMA_VAULT_PATH = temp/live each exit non-zero with the refusal; temp/live still holds only Note.md"}
+  - {id: SG-11, given: "marker lists temp/live/inner", then: "opening temp/live as a vault is refused (a refused path lies below it); temp/test is not"}
+  - {id: SG-12, given: "marker holds the relative line 'live'", then: "every vault is refused"}

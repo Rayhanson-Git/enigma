@@ -203,13 +203,17 @@ forgetting an environment variable cannot switch it off.
   `.enigma-staged` in each parent folder, nearest first. No such file: the binary is not staged and this
   section does not apply.
 - The file lists **refused paths**, one absolute path per line. Blank lines and lines starting with `#` are
-  skipped. The file is read once per process. A file that exists but cannot be read as UTF-8 text refuses
-  every path.
+  skipped. The file is read once per process. A file that exists but cannot be read as UTF-8 text, or that
+  holds a line that is not an absolute path, refuses every path; so does a `.enigma-staged` whose presence
+  cannot be checked.
 - A staged binary refuses a path when the path, resolved the way a vault root is (§3), equals a refused path
-  or lies below one. The comparison is by whole path components.
+  or lies below one. The comparison is by whole path components. A folder that is opened as a whole tree (a
+  vault root, the state directory) is also refused when a refused path lies below it: a parent folder of a
+  live vault is not a way in.
 - Refusal is the error `VaultError: staged build refuses live path: {path}`. It is raised before anything is
   created or written, by: opening a vault root (§3), resolving the state directory (§4, both the explicit and
-  the derived one), and the commands that write agent settings: `mcp-sync` (its config file), `skill-sync`
-  (its destination), `hook-sync` (the settings file) and `schedule install` (the `Library/LaunchAgents` folder under the home folder).
+  the derived one), the commands that take a vault without opening it that way (`install-conventions`,
+  `provision`, `evals --init-live`), and the commands that write agent settings: `mcp-sync` (its config file), `skill-sync`
+  (its destination), `hook-sync` (the settings file) and `schedule` (the `Library/LaunchAgents` and `.enigma-mcp` folders under the home folder).
 - Installing a build is done by moving the binary out of the folder tree that holds `.enigma-staged`; the
   same bytes then run unstaged. `.enigma-staged` names private paths and is never committed.

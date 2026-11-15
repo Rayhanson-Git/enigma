@@ -97,12 +97,17 @@ restore() {
   src="$SNAPSHOT_ROOT/$name/$kind/$rel"
   dst="$base/$rel"
   [ -e "$src" ] || { echo "restore: $rel is not in $name/$kind" >&2; return 2; }
+  # a snapshot holds only the listed files; putting a folder back would swap a whole settings folder for those few
+  if [ "$kind" = harness ] && [ -d "$src" ]; then
+    echo "restore: harness files are restored one at a time" >&2
+    return 2
+  fi
   if [ "$apply" != --apply ]; then
     if [ -d "$src" ]; then diff -rq "$src" "$dst" && echo same; else diff -u "$dst" "$src" && echo same; fi
     return 0
   fi
   if [ -e "$dst" ]; then
-    kept="$SNAPSHOT_ROOT/replaced/$(date '+%F_%H%M%S')/$kind/$rel"
+    kept="$SNAPSHOT_ROOT/replaced/$(date '+%F_%H%M%S')-$$/$kind/$rel"
     mkdir -p "$(dirname "$kept")" && mv "$dst" "$kept" || return 1
   fi
   mkdir -p "$(dirname "$dst")" && clone "$src" "$dst" && echo "restored $dst"

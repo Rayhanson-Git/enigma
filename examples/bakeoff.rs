@@ -79,7 +79,7 @@ fn cached(db: &Connection, key: &str) -> Res<Option<Vec<f32>>> {
     let mut rows = q.query([key])?;
     let Some(row) = rows.next()? else { return Ok(None) };
     let blob: Vec<u8> = row.get(0)?;
-    Ok(Some(blob.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()))
+    Ok(Some(blob.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect()))
 }
 
 /// Stores a vector as unit-length f32, so a dot product is the cosine.

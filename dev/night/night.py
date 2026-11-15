@@ -22,18 +22,41 @@ def failures(manifest):
 
 
 def save_failures(manifest, pre):
+    records = failures(manifest)  # read first: an unreadable manifest must leave no pre-run file behind
     with open(pre, "w", encoding="utf-8") as f:
-        json.dump(failures(manifest), f)
+        json.dump(records, f)
 
 
-def restore_failures(manifest, pre):
-    """Puts the pre-run failure records back; hashes are re-read so nothing else is undone."""
-    current = load(manifest, {})
-    restored = {**current, "failures": load(pre, {})}
+# An error text that starts with one of these and a colon is a fault in the note itself (06 §4), not an outage.
+NOTE_FAULT = re.compile(r"^(VaultError|NoteExists|LockBusy|ProtectedLink|SheetError|InvalidArgument|DecodeError|InvalidData|IoError|NotFound|Internal): ")
+
+
+def attempts(record):
+    if record is None:
+        return 0
+    return record.get("attempts", 1) if isinstance(record, dict) else 1
+
+
+def take_back(manifest, pre):
+    """Prints 'outage' and puts back the tries of the notes that failed in this run, or prints 'none' (17 §3.2).
+
+    Only this run's notes are touched and the manifest is re-read first, so nothing another writer recorded is undone.
+    """
+    if not os.path.exists(pre):
+        return "none"
+    before, current = load(pre, {}), load(manifest, {})
+    now = current.get("failures") or {}
+    tried = [path for path, record in now.items() if attempts(record) > attempts(before.get(path))]
+    faults = [path for path in tried if NOTE_FAULT.match(str((now[path] or {}).get("error", "")) if isinstance(now[path], dict) else str(now[path]))]
+    if len(tried) < 2 or faults:
+        return "none"
+    kept = {path: record for path, record in now.items() if path not in tried}
+    put_back = {path: before[path] for path in tried if path in before}
     tmp = manifest + ".night-tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(restored, f, indent=2, ensure_ascii=False)
+        json.dump({**current, "failures": {**kept, **put_back}}, f, indent=2, ensure_ascii=False)
     os.replace(tmp, manifest)
+    return "outage"
 
 
 def outcome(text):
@@ -99,5 +122,7 @@ if __name__ == "__main__":
         print(outcome(sys.stdin.read()))
     elif command == "morning":
         sys.exit(morning(*args))
+    elif command == "take-back":
+        print(take_back(*args))
     else:
-        {"save-failures": save_failures, "restore-failures": restore_failures, "stamp": stamp}[command](*args)
+        {"save-failures": save_failures, "stamp": stamp}[command](*args)

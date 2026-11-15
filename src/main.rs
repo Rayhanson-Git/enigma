@@ -246,7 +246,7 @@ fn evals(vault: Option<PathBuf>, golden: Option<PathBuf>, live: bool, as_json: b
         (vault.unwrap_or_else(evals::fixture_vault), golden.unwrap_or_else(evals::fixture_golden))
     };
     if init_live {
-        return match evals::init_live(&vault) {
+        return match config::refuse_live_tree(&vault).and_then(|()| evals::init_live(&vault)) {
             Ok(created) => {
                 println!("{}: {}", if created { "created" } else { "already exists" }, golden.display());
                 ExitCode::SUCCESS
@@ -462,7 +462,7 @@ fn main() -> ExitCode {
             let exe = hooks::exe();
             let j = schedule::Job { name: &job, force, dry_run: dry_run || action == "print", exe: &exe };
             match (action.as_str(), vault) {
-                _ if let Err(e) = config::refuse_live(&config::home().join("Library/LaunchAgents")) => fail(e, 1),
+                _ if let Err(e) = ["Library/LaunchAgents", ".enigma-mcp"].iter().try_for_each(|d| config::refuse_live(&config::home().join(d))) => fail(e, 1),
                 ("uninstall", _) => ExitCode::from(schedule::uninstall(&j)),
                 (_, Some(vault)) => ExitCode::from(schedule::install(&j, &vault)),
                 (_, None) => usage_fail("schedule", "the following required arguments were not provided: <VAULT>"),
@@ -470,7 +470,8 @@ fn main() -> ExitCode {
         }
         Some(Cmd::Provision { vault, check }) => {
             let lock = provision::bundled_lock();
-            let r = if check { provision::check(&vault, &lock) } else { provision::provision(&vault, &lock, &provision::Http) };
+            let run = |()| if check { provision::check(&vault, &lock) } else { provision::provision(&vault, &lock, &provision::Http) };
+            let r = config::refuse_live_tree(&vault).and_then(run);
             match r {
                 Ok(report) => {
                     println!("{}", json::indented(&report));
@@ -506,7 +507,7 @@ fn install_conventions(vault: &Path) -> ExitCode {
         eprintln!("Vault not found: {}", vault.display());
         return ExitCode::from(1);
     }
-    match conventions::install(vault, None) {
+    match config::refuse_live_tree(vault).and_then(|()| conventions::install(vault, None)) {
         Ok(c) if c.is_empty() => {
             println!("Created: nothing (already installed)");
             ExitCode::SUCCESS

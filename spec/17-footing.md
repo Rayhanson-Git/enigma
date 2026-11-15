@@ -43,7 +43,7 @@ constitution).
 The hook looks at what is staged (added, copied, modified, renamed) and refuses the commit, exit 1, printing one
 line per finding to stderr as `commit refused: {path}: {reason}`, when:
 
-1. `enigma.guardDir` is unset or one of the three files is missing → one line
+1. `enigma.guardDir` is unset, one of the three files is missing, or `vault-hashes.txt` is empty → one line
    `commit refused: commit guard data is missing (git config enigma.guardDir)`. The guard fails closed.
 2. a staged path contains a `deny.txt` string → reason `path names private material`;
 3. a staged file's content contains a `deny.txt` string → reason `contains a private string`;
@@ -52,6 +52,9 @@ line per finding to stderr as `commit refused: {path}: {reason}`, when:
    reason `a line is copied from the vault`.
 
 Blank `deny.txt` lines are ignored. Findings never print the matched private text. No finding → exit 0, no output.
+Staged content is always read as text, without diff drivers or text conversion, so a file git would call binary
+is still searched. `build-guard.sh` writes each file under a temporary name and renames it when complete; a
+failed build leaves the previous data in place.
 
 ## 3. Night wrapper
 
@@ -63,7 +66,7 @@ Configuration is a shell file named by `ENIGMA_NIGHT_CONF` (default: `night.conf
 | `ENIGMA_VAULT_PATH`, `ENIGMA_STATE_DIR` | as 01 |
 | `NIGHT_HOME` | folder for `nightly.log` and the stamps below |
 | `SNAPSHOT_ROOT` | snapshot folder: outside the vault and outside any synced folder |
-| `SNAPSHOT_KEEP` | how many dated days of snapshots to keep (default 14) |
+| `SNAPSHOT_KEEP` | how many dated days of snapshots to keep (default 14); anything but a whole number above 0 → exit 2 |
 | `SNAPSHOT_HOME` | folder the harness files are relative to (default `$HOME`) |
 | `SNAPSHOT_FILES` | bash array of harness files to copy, relative to `SNAPSHOT_HOME` |
 | `ALERT_CMD` | optional command; run with the alert text as its one argument whenever a script exits non-zero |
@@ -99,12 +102,14 @@ exit and the text on stdout are the alert. `ALERT_CMD` is an extra for setups wi
 SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that part.
 
 1. REL empty, absolute, or containing a `..` component → `restore: bad path`, exit 2. KIND `harness` and REL
-   naming a credential file → `restore: refusing credential file {REL}`, exit 2. Unknown snapshot or REL not in
-   it → exit 2.
+   naming a credential file → `restore: refusing credential file {REL}`, exit 2. KIND `harness` and REL a
+   folder → `restore: harness files are restored one at a time`, exit 2: a snapshot holds only the listed
+   files, so putting a folder back would replace an agent's whole settings folder with those few. Unknown
+   snapshot or REL not in it → exit 2.
 2. Target = REL under the vault, the state folder or `SNAPSHOT_HOME`. Without `--apply` it prints the difference
    between the snapshot copy and the target (`diff -rq` for a folder, `diff -u` for a file; `same` when none)
    and changes nothing; exit 0.
-3. With `--apply`: an existing target is first moved to `SNAPSHOT_ROOT/replaced/{stamp}/{KIND}/{REL}` (nothing
+3. With `--apply`: an existing target is first moved to `SNAPSHOT_ROOT/replaced/{stamp}-{pid}/{KIND}/{REL}` (nothing
    is deleted), then the snapshot copy is copied to the target. Prints `restored {target}`.
 
 ### 3.2 Night run
@@ -120,7 +125,8 @@ SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that 
    A process whose command line contains `enigma-mcp index ` is running → skipped, exit 3. A skip is a failure because a
    night without a sweep must be noticed.
 5. The pre-run failure records (`failures` of `manifest.json`, 06 §2) are saved to
-   `NIGHT_HOME/failures.pre-run.json`.
+   `NIGHT_HOME/failures.pre-run.json`, replacing any older copy. When they cannot be saved, no attempt is ever
+   put back in step 7.
 6. `ENIGMA_BIN librarian VAULT LIBRARIAN_ARGS…` runs with `ENIGMA_EXTRACTOR` defaulting to `claude` and
    `ENIGMA_EXTRACTOR_NO_TOOLS` to `1`. Its output goes to the log; its last JSON object is the result.
 7. Outcome, from the result's `steps.index` counts and `errors`:
@@ -128,12 +134,15 @@ SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that 
 | Case | Exit | Meaning |
 |---|---|---|
 | the binary exits non-zero, prints no result, or `errors` is not empty | 1 | sweep error |
-| otherwise, `processed` = 0 and `failed` ≥ 2 | 4 | **outage**: every note tried failed |
+| otherwise, an **outage** (below) | 4 | every note tried failed for a reason outside the notes |
 | anything else, including some notes failing | 0 | a failing note is reported by the morning check, not by this exit code |
 
-   Whenever the result shows `processed` = 0 and `failed` ≥ 2 (exit 4, or exit 1 with those counts) the saved
-   pre-run `failures` are put back into `manifest.json`, so an outage uses up no attempt of any note (06 §4:
-   three attempts set a note aside for good).
+   **Outage**, the same rule as 06 §4 step 10, read from the manifest so it also works with a binary that has
+   no such rule: `processed` = 0, two or more notes have more attempts than in the pre-run records, and none
+   of their error texts starts with an error kind and a colon (`IoError: …`, `DecodeError: …`: the mark of a
+   fault in the note itself). For exactly those notes the pre-run record is put back (a note that had none
+   loses its record), so an outage uses up no attempt; every other record is left as it is. A result that
+   cannot be read at all (a missing interpreter included) is a sweep error, exit 1.
 8. `night-finished.stamp` is written as one JSON object: `{"finished": epoch seconds, "exit": n, "processed": n,
    "failed": n, "benched": n, "outage": bool}` where `benched` counts `failures` entries with 3 or more
    attempts after step 7. The same line is appended to `NIGHT_HOME/night-history.jsonl`. It is written for
@@ -164,7 +173,7 @@ No reason → exit 0, no output. `ALERT_CMD` runs as in §3.2.
 
 | Cases | Section |
 |---|---|
-| CG-01…CG-07 | §2 |
-| SN-01…SN-08 | §3.1 |
-| NW-01…NW-08 | §3.2 |
+| CG-01…CG-08 | §2 |
+| SN-01…SN-10 | §3.1 |
+| NW-01…NW-10 | §3.2 |
 | MC-01…MC-05 | §3.3 |

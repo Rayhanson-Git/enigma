@@ -52,6 +52,9 @@ git config enigma.guardDir "$guard"
 commit one
 t CG-01 "guard files missing: refused" '[ $rc -ne 0 ] && grep -q "commit guard data is missing" <<<"$out"'
 
+touch "$guard/deny.txt" "$guard/vault-hashes.txt" "$guard/vault-lines.txt"
+commit one
+t CG-08 "guard data never built (empty hash list): refused" '[ $rc -ne 0 ] && grep -q "commit guard data is missing" <<<"$out"'
 echo SecretVault >"$guard/deny.txt"
 "$root/dev/hooks/build-guard.sh" "$vault" "$guard" >/dev/null
 t CG-07 "deny.txt is left as written" '[ "$(cat "$guard/deny.txt")" = SecretVault ]'
@@ -103,12 +106,13 @@ EOF
   cat >"$N/bump" <<EOF
 #!/bin/bash
 python3 -I - "$N/state/manifest.json" "\$@" <<'PY'
-import json, sys
+import json, os, sys
 path = sys.argv[1]
 manifest = json.load(open(path))
 for key in sys.argv[2:]:
-    record = manifest["failures"].setdefault(key, {"error": "boom", "attempts": 0})
+    record = manifest["failures"].setdefault(key, {"error": "", "attempts": 0})
     record["attempts"] += 1
+    record["error"] = os.environ.get("BUMP_ERROR", "boom")
 json.dump(manifest, open(path, "w"))
 PY
 EOF
@@ -131,6 +135,8 @@ EOF
 # result PROCESSED FAILED ERRORS: what the stub prints, shaped like the real sweep output (noise, then indented JSON)
 result() { printf 'Loading model\n{\n  "steps": {\n    "index": {\n      "processed": %s,\n      "failed": %s,\n      "remaining": 0\n    }\n  },\n  "errors": %s,\n  "applied": true\n}\n' "$1" "$2" "$3" >"$N/stub.out"; }
 hook() { printf '#!/bin/bash\n"%s/bump" %s\n' "$N" "$*" >"$N/stub.hook" && chmod +x "$N/stub.hook"; }
+# the same, failing the notes for a reason of their own
+hook_fault() { printf '#!/bin/bash\nBUMP_ERROR="IoError: disk hiccup" "%s/bump" %s\n' "$N" "$*" >"$N/stub.hook" && chmod +x "$N/stub.hook"; }
 run_night() {
   out="$("$night/librarian-nightly.sh" 2>&1)"
   rc=$?
@@ -177,6 +183,12 @@ snap restore 2000-01-01_000000 vault Note.md --apply
 t SN-07 "unknown snapshot refused" '[ $rc -eq 2 ]'
 snap restore latest vault Nope.md --apply
 t SN-07 "a path that is not in the snapshot refused, nothing changed" '[ $rc -eq 2 ] && [ "$before" = "$(find "$N/home" "$N/vault" -type f | sort | xargs shasum)" ]'
+
+snap restore latest harness .claude --apply
+t SN-09 "a harness folder is never restored whole" '[ $rc -eq 2 ] && grep -q "restore: harness files are restored one at a time" "$N/err" && [ -f "$N/home/.claude/.credentials.json" ] && [ -f "$N/home/.claude/settings.json" ]'
+echo "SNAPSHOT_KEEP=0" >>"$N/night.conf"
+snap take
+t SN-10 "SNAPSHOT_KEEP 0 is refused before anything runs" '[ $rc -eq 2 ] && grep -q "SNAPSHOT_KEEP must be a whole number above 0" "$N/err"'
 
 fresh
 for day in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16; do mkdir -p "$N/snaps/2026-01-${day}_000000"; done
@@ -276,6 +288,22 @@ hook a
 result 0 1 '{}'
 run_night
 t NW-08 "one failing note is not an outage" '[ $rc -eq 0 ] && [ "$(json "$N/state/manifest.json" "[\"failures\"][\"a\"][\"attempts\"]")" = 1 ]'
+
+fresh
+hook_fault a b
+result 0 2 '{}'
+run_night
+t NW-09 "two notes failing for their own reasons are not an outage" '[ $rc -eq 0 ] && [ "$(stamp outage)" = false ] && [ "$(json "$N/state/manifest.json" "[\"failures\"][\"a\"][\"attempts\"]")" = 1 ] && [ "$(json "$N/state/manifest.json" "[\"failures\"][\"b\"][\"attempts\"]")" = 1 ]'
+
+fresh
+mkdir -p "$N/night"
+echo '{"z": {"error": "old", "attempts": 2}}' >"$N/night/failures.pre-run.json"
+echo '{broken' >"$N/state/manifest.json"
+printf '#!/bin/bash\necho %s >"%s/state/manifest.json"\n"%s/bump" a b\n' "'{\"hashes\": {}, \"failures\": {}}'" "$N" "$N" >"$N/stub.hook"
+chmod +x "$N/stub.hook"
+result 0 2 '{}'
+run_night
+t NW-10 "stale pre-run records are never put back" '[ "$(json "$N/state/manifest.json" "[\"failures\"]")" = "{\"a\": {\"attempts\": 1, \"error\": \"boom\"}, \"b\": {\"attempts\": 1, \"error\": \"boom\"}}" ] && [ ! -e "$N/night/failures.pre-run.json" ]'
 
 fresh
 mkdir -p "$N/night"

@@ -114,13 +114,19 @@ fn sections(body: &str) -> Vec<String> {
 /// Sections packed in order into units of at most `max` characters (18 §4 step 2).
 fn section_units(body: &str, max: usize) -> Vec<Unit> {
     let mut units: Vec<Unit> = vec![];
+    let mut open = 0; // characters in the last unit, kept so a long note is not recounted for every section
     for (i, section) in sections(body).into_iter().enumerate() {
+        let size = chars(&section);
         match units.last_mut() {
-            Some((_, _, text)) if chars(text) + 2 + chars(&section) <= max => {
+            Some((_, _, text)) if open + 2 + size <= max => {
                 text.push_str("\n\n");
                 text.push_str(&section);
+                open += 2 + size;
             }
-            _ => units.push((format!("s{}", i + 1), None, section)),
+            _ => {
+                units.push((format!("s{}", i + 1), None, section));
+                open = size;
+            }
         }
     }
     units

@@ -34,6 +34,10 @@ impl Stage {
     }
 
     fn run(&self, args: &[&str], state: Option<&Path>) -> Output {
+        self.run_env(args, state, &[])
+    }
+
+    fn run_env(&self, args: &[&str], state: Option<&Path>, env: &[(&str, &Path)]) -> Output {
         let mut cmd = Command::new(self.p("stage/bin/enigma-mcp"));
         for (k, _) in std::env::vars() {
             if k.starts_with("ENIGMA_") || k == "CLAUDE_SETTINGS_PATH" {
@@ -43,7 +47,7 @@ impl Stage {
         if let Some(s) = state {
             cmd.env("ENIGMA_STATE_DIR", s);
         }
-        cmd.env("HOME", self.p("home")).args(args).output().unwrap()
+        cmd.envs(env.iter().copied()).env("HOME", self.p("home")).args(args).output().unwrap()
     }
 
     fn rebuild(&self, vault: &str, state: Option<&Path>) -> Output {
@@ -142,4 +146,41 @@ fn staged_sg_09() {
     fs::write(s.p("stage/.enigma-staged"), format!("\n# comment\n{}\n", s.p("live").display())).unwrap();
     assert_eq!(s.rebuild("live", Some(&s.p("state"))).status.code(), Some(1));
     assert_eq!(s.rebuild("test", Some(&s.p("state"))).status.code(), Some(0));
+}
+
+#[test]
+fn staged_sg_10() {
+    let s = stage_refusing(&["live"]);
+    let live = s.p("live");
+    let l = live.to_str().unwrap();
+    let state = s.p("state");
+    let runs = [
+        s.run(&["install-conventions", l], Some(&state)),
+        s.run(&["provision", l], Some(&state)),
+        s.run(&["provision", l, "--check"], Some(&state)),
+        s.run_env(&["evals", "--init-live"], Some(&state), &[("ENIGMA_VAULT_PATH", &live)]),
+    ];
+    for o in &runs {
+        assert_ne!(o.status.code(), Some(0));
+        assert!(err(o).contains("staged build refuses live path: "), "{}", err(o));
+    }
+    let left: Vec<_> = fs::read_dir(&live).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(left, ["Note.md"]);
+}
+
+#[test]
+fn staged_sg_11() {
+    let s = stage_refusing(&["live/inner"]);
+    let o = s.rebuild("live", Some(&s.p("state")));
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(err(&o), format!("{REFUSAL}{}\n", s.p("live").display()));
+    assert_eq!(s.rebuild("test", Some(&s.p("state"))).status.code(), Some(0));
+}
+
+#[test]
+fn staged_sg_12() {
+    let s = Stage::new(Some(b"live\n"));
+    for vault in ["live", "test"] {
+        assert_eq!(s.rebuild(vault, Some(&s.p("state"))).status.code(), Some(1), "{vault}");
+    }
 }

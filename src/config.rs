@@ -29,29 +29,41 @@ fn refused_paths() -> &'static Option<std::result::Result<Vec<PathBuf>, ()>> {
     static REFUSED: OnceLock<Option<std::result::Result<Vec<PathBuf>, ()>>> = OnceLock::new();
     REFUSED.get_or_init(|| {
         let exe = std::env::current_exe().and_then(|p| p.canonicalize()).ok()?;
-        let marker = exe.ancestors().skip(1).map(|d| d.join(".enigma-staged")).find(|m| m.exists())?;
-        Some(std::fs::read_to_string(&marker).map_err(|_| ()).map(|text| {
+        // a marker whose presence cannot be checked counts as present; reading it then fails and refuses everything
+        let marker = exe.ancestors().skip(1).map(|d| d.join(".enigma-staged")).find(|m| m.try_exists().unwrap_or(true))?;
+        Some(std::fs::read_to_string(&marker).map_err(|_| ()).and_then(|text| {
             let lines = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'));
-            lines.map(|l| fold(&crate::vault::resolve_path(Path::new(l)))).collect()
+            // a relative line would match nothing, which is a guard that looks on and is off
+            lines.map(|l| Path::new(l).is_absolute().then(|| fold(&crate::vault::resolve_path(Path::new(l)))).ok_or(())).collect()
         }))
     })
 }
 
-/// Errors when a staged build is asked to touch a live path (01 §10); a no-op for an installed binary.
-pub fn refuse_live(p: &Path) -> Result<()> {
+fn refusal(p: &Path, tree: bool) -> Result<()> {
     let Some(list) = refused_paths() else { return Ok(()) };
     let shown = crate::vault::resolve_path(&std::path::absolute(p).map_err(|e| Error::io(&e, p))?);
     let folded = fold(&shown);
+    let hit = |r: &PathBuf| folded.starts_with(r) || (tree && r.starts_with(&folded));
     match list {
-        Ok(l) if !l.iter().any(|r| folded.starts_with(r)) => Ok(()),
+        Ok(l) if !l.iter().any(hit) => Ok(()),
         _ => Err(Error::vault(format!("staged build refuses live path: {}", plain(shown).display()))),
     }
+}
+
+/// Errors when a staged build is asked to touch a live path (01 §10); a no-op for an installed binary.
+pub fn refuse_live(p: &Path) -> Result<()> {
+    refusal(p, false)
+}
+
+/// The same for a folder that is used as a whole tree (a vault root, the state dir): a refused path below it counts too.
+pub fn refuse_live_tree(p: &Path) -> Result<()> {
+    refusal(p, true)
 }
 
 /// Resolves a vault folder (01 §3, 03 §1).
 pub fn open_root(p: &Path) -> Result<PathBuf> {
     let abs = std::path::absolute(p).map_err(|e| Error::io(&e, p))?;
-    refuse_live(&abs)?;
+    refuse_live_tree(&abs)?;
     match std::fs::canonicalize(&abs) {
         Ok(c) if c.is_dir() => Ok(plain(c)),
         Ok(c) => Err(Error::vault(format!("Vault root does not exist: {}", plain(c).display()))),
@@ -115,7 +127,7 @@ pub fn state_dir(vault_root: Option<&Path>) -> Result<PathBuf> {
             derived_state_dir(&root)?
         }
     };
-    refuse_live(&dir)?;
+    refuse_live_tree(&dir)?;
     let fresh = !dir.exists();
     std::fs::create_dir_all(&dir).map_err(|e| Error::io(&e, &dir))?;
     if fresh {

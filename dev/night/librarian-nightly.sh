@@ -38,19 +38,21 @@ if indexer_running; then
   finish 3 "Enigma night: skipped, an index run is in progress"
 fi
 
-night save-failures "$MANIFEST" "$PRE"
+# a copy left by an earlier night must never be put back, so it goes before the new one is written
+rm -f "$PRE"
+night save-failures "$MANIFEST" "$PRE" || say "could not save the pre-run failure records"
 OUT="$("$ENIGMA_BIN" librarian "$ENIGMA_VAULT_PATH" ${LIBRARIAN_ARGS[@]+"${LIBRARIAN_ARGS[@]}"} 2>&1)"
 RC=$?
 printf '%s\n' "$OUT" | grep -v -E 'HTTP|Batches|Loading|Redirects|offline' >>"$LOG"
 read -r processed failed errors <<<"$(printf '%s' "$OUT" | night outcome)"
 code=0 outage=false text=""
-if [ "$processed" = unparsed ]; then
+# no numbers at all means the reader itself failed (no interpreter): that is not a clean night
+if [ "$processed" = unparsed ] || [ -z "${errors:-}" ]; then
   processed=0 failed=0 errors=1
 fi
-if [ "$processed" -eq 0 ] && [ "$failed" -ge 2 ]; then
-  # every note tried failed: an outage, not bad notes. Put the tries back so no note is set aside for it.
+# every note tried failed for a reason outside the notes: put the tries back so no note is set aside for it
+if [ "$processed" -eq 0 ] && [ "$(night take-back "$MANIFEST" "$PRE")" = outage ]; then
   outage=true code=4
-  night restore-failures "$MANIFEST" "$PRE"
   text="Enigma night: all $failed notes failed (outage?). No note lost a try."
 fi
 if [ "$RC" -ne 0 ] || [ "$errors" -ne 0 ]; then

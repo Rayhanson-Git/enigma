@@ -14,7 +14,10 @@ hashes() { xargs -0 shasum -a 256 | cut -d' ' -f1 | LC_ALL=C sort -u; }
 # what the repository already publishes is not vault material
 git ls-files -z | hashes >"$tmp/repo-hashes"
 git ls-files -z | xargs -0 cat | trim_long >"$tmp/repo-lines"
-find "$vault" -type f -print0 | hashes | LC_ALL=C comm -23 - "$tmp/repo-hashes" >"$guard/vault-hashes.txt"
+# built under a temporary name: a failed build leaves the previous data, never an empty list that passes everything
+find "$vault" -type f -print0 | hashes | LC_ALL=C comm -23 - "$tmp/repo-hashes" >"$tmp/vault-hashes"
 find "$vault" -type f \( -name '*.md' -o -name '*.txt' -o -name '*.json' -o -name '*.yaml' -o -name '*.yml' -o -name '*.csv' -o -name '*.canvas' -o -name '*.html' \) -print0 |
-  xargs -0 cat | trim_long | LC_ALL=C comm -23 - "$tmp/repo-lines" >"$guard/vault-lines.txt"
+  xargs -0 cat | trim_long | LC_ALL=C comm -23 - "$tmp/repo-lines" >"$tmp/vault-lines"
+mv "$tmp/vault-hashes" "$guard/vault-hashes.txt"
+mv "$tmp/vault-lines" "$guard/vault-lines.txt"
 echo "guard data: $(wc -l <"$guard/vault-hashes.txt" | tr -d ' ') file hashes, $(wc -l <"$guard/vault-lines.txt" | tr -d ' ') lines"
