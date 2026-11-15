@@ -22,7 +22,7 @@ cases:
   - {id: NW-03, given: "NIGHT_LOCK held by a live process", then: "exit 3 (a forced skip is a failure); a snapshot was still taken; the stub is never run; the lock is untouched"}
   - {id: NW-04, given: "manifest failures {a: 2 attempts}; the stub raises a, b and c by one attempt each and reports processed 0, failed 3", then: "exit 4; manifest.json failures equal the pre-run records (a: 2, no b, no c) and its hashes are untouched; the stamp has outage true and benched 0; ALERT_CMD is run once"}
   - {id: NW-05, given: "the stub fails one planted note (raising its attempts) and reports processed 2, failed 1", then: "exit 0 on each of three nights; after the third the stamp's benched is 1; the attempts are not put back"}
-  - {id: NW-06, then: "exit 1 when the stub reports errors {index: boom}, when it exits 1, and when it prints no JSON; each writes a finished stamp with exit 1"}
+  - {id: NW-06, then: "exit 1 when the stub reports errors {index: boom}, when steps.index is null with an error (a binary that reports an outage itself, 06 §4), when it exits 1, and when it prints no JSON; each writes a finished stamp with exit 1"}
   - {id: NW-07, given: "SNAPSHOT_ROOT is a file", then: "exit 5; the stub is never run; no finished stamp"}
   - {id: NW-08, given: "stub reports processed 0, failed 1", then: "exit 0 and the attempts are not put back: one failing note is not an outage"}
   - {id: MC-01, given: "a finished stamp newer than the started stamp, benched 0", then: "exit 0, no output"}

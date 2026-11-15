@@ -254,6 +254,10 @@ result 1 0 '{"index": "boom"}'
 run_night
 t NW-06 "sweep errors exit 1" '[ $rc -eq 1 ] && [ "$(stamp exit)" = 1 ]'
 fresh
+printf '{\n  "steps": {\n    "index": null\n  },\n  "errors": {\n    "index": "ExtractorError: index outage"\n  }\n}\n' >"$N/stub.out"
+run_night
+t NW-06 "a failed index step exits 1" '[ $rc -eq 1 ] && [ "$(stamp exit)" = 1 ] && [ "$(stamp failed)" = 0 ]'
+fresh
 echo 1 >"$N/stub.rc"
 run_night
 t NW-06 "a failing binary exits 1" '[ $rc -eq 1 ] && [ "$(stamp exit)" = 1 ]'

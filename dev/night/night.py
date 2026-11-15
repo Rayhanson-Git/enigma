@@ -42,7 +42,7 @@ def outcome(text):
     start = max(text.rfind("\n{\n") + 1, 0) if not text.startswith("{") else 0
     try:
         result, _ = json.JSONDecoder().raw_decode(text[start:])
-        index = result["steps"]["index"]
+        index = result["steps"].get("index") or {}  # null when the index step itself failed (08 §3)
         return f"{int(index.get('processed', 0))} {int(index.get('failed', 0))} {1 if result.get('errors') else 0}"
     except (ValueError, KeyError, TypeError, AttributeError):
         return "unparsed"
