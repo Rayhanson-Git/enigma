@@ -95,3 +95,6 @@ cases:
   - id: LB-40 a stale user note still warns
     given: "an applying sweep over MV, then Daily.md edited"
     then: "a dry-run sweep reports health.stale_embeddings 1"
+  - id: LB-41 an outage ends the drain and uses up no attempt
+    given: "30 notes; the extractor fails every note with ExtractorError 'login expired'"
+    then: "one applying sweep: steps.index is null; errors.index is 'ExtractorError: index outage: all 25 notes tried failed (login expired); no attempt was counted'; the extractor was called exactly 25 times (one round, not 40); every failure record has attempts 0; the cleanup step still ran"

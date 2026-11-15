@@ -85,14 +85,23 @@ from `hashes` (or is absent there) or it has any failure record.
      missing entity note is ignored. Then `apply(path, extraction)` (05 §2.9)
      and add its four counts. Record hashes[path] = the scanned hash, remove
      any failure record, processed += 1.
-7. Save the manifest (always).
+7. Save the manifest (always), after the outage rule of step 10 has been applied to it.
 8. If processed > 0 or graph.db does not exist → rebuild the cache.
 9. If `precompute_embeddings` → compute note vectors with persistence
    (04-search `get_note_vectors`), using the process's embedder, for every
    walked note whose text can be read (04 §5 lenient read); notes that cannot
    be read are left out, not an error (their failure is in the manifest when
    they were in this batch, and later runs reach them).
-10. Return the counts.
+10. **Outage.** When two or more notes were tried, none was processed and every failure of step 6 was an
+    ExtractorError, the cause is the extractor (a dead login, no network, a missing CLI), not the notes. The
+    run then takes back the attempt it counted for each of those notes (attempts = the value before the run;
+    0 for a note that had no record, which keeps its error text and stays pending) before the manifest is
+    saved, carries out steps 8 and 9, and fails with ExtractorError
+    `index outage: all {n} notes tried failed ({error of the first}); no attempt was counted`.
+    An outage therefore never moves a note towards `MAX_ATTEMPTS`, however many runs or rounds it lasts.
+    One failing note, or a failure of another kind in the batch, is not an
+    outage: those are per-note failures and count as before.
+11. Return the counts.
 
 **Run errors.** Only these stop a run, because continuing could lose or
 corrupt data; each propagates to the caller (CLI exit 1, MCP tool error,
@@ -107,6 +116,7 @@ Librarian step error):
 | graph.db cannot be loaded and rebuilding it fails (step 5), or the rebuild of step 8 fails | the cache that keeps mentions consistent is unusable |
 | saving the manifest fails (step 7) | progress cannot be recorded |
 | the embedding model fails while embedding (step 9) | a model fault, not a note fault |
+| an outage (step 10) | retrying note after note would only burn their attempts; the caller must hear that nothing was indexed |
 
 When a run error happens after step 6 began, the manifest is saved first
 (when possible), so the work of earlier notes in the batch is kept.

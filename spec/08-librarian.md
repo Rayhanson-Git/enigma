@@ -72,6 +72,8 @@ Each step runs isolated: if it fails with any error, `steps[name]` = null and
   `skipped`, which take the latest round's values. Stop after a round with
   remaining 0. If remaining is still > 0 after 40 rounds → Internal
   `index did not drain after 40 rounds; {remaining} notes still pending`.
+  An outage (06 §4 step 10) ends the drain at once as this step's error; no attempt of any note is used up
+  and the sweep's other steps still run.
 - Dry run: `{"pending": n}` where n = number of pending notes per 06 §3
   (benched notes are not counted). Nothing is extracted or written.
 

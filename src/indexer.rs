@@ -181,6 +181,8 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
             }
         },
     };
+    // the first extractor fault, and whether any note failed for a reason of its own (06 §4 step 10)
+    let (mut extractor_fault, mut note_fault) = (None, false);
     for path in pending.iter().take(o.batch) {
         match index_note(v, path, ex, cache.as_ref(), now) {
             Ok((a, retracted)) => {
@@ -195,10 +197,25 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
             }
             // errors never stop the run: record them and retry on later runs (06 §4)
             Err(e) => {
-                let msg = if e.kind == Kind::ExtractorError { e.msg } else { e.to_string() };
+                let from_extractor = e.kind == Kind::ExtractorError;
+                let msg: String = if from_extractor { e.msg } else { e.to_string() }.chars().take(300).collect();
+                if from_extractor {
+                    extractor_fault.get_or_insert_with(|| msg.clone());
+                } else {
+                    note_fault = true;
+                }
                 let attempts = m.failures.get(path).map_or(0, |f| f.attempts) + 1;
-                m.failures.insert(path.clone(), Failure { error: msg.chars().take(300).collect(), attempts });
+                m.failures.insert(path.clone(), Failure { error: msg, attempts });
                 c.failed += 1;
+            }
+        }
+    }
+    // every note tried failed on the extractor: a dead login or network, not bad notes, so no attempt is used up
+    let outage = extractor_fault.filter(|_| c.processed == 0 && c.failed >= 2 && !note_fault);
+    if outage.is_some() {
+        for path in pending.iter().take(o.batch) {
+            if let Some(f) = m.failures.get_mut(path) {
+                f.attempts -= 1;
             }
         }
     }
@@ -211,6 +228,10 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
         let texts: Vec<(String, String)> =
             crate::search::walk(v, None)?.into_iter().filter_map(|(abs, rel)| crate::vault::read_lenient(&abs).ok().map(|t| (rel, t))).collect();
         crate::search::note_vectors(v, state_dir, emb, Some(&texts), true)?;
+    }
+    if let Some(first) = outage {
+        let msg = format!("index outage: all {} notes tried failed ({first}); no attempt was counted", c.failed);
+        return Err(Error::new(Kind::ExtractorError, msg));
     }
     Ok(c)
 }
