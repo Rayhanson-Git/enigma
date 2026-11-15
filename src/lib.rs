@@ -19,6 +19,7 @@ pub mod mover;
 pub mod nightly;
 pub mod notes;
 pub mod organizer;
+pub mod passages;
 pub mod provision;
 pub mod recall;
 pub mod schedule;

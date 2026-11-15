@@ -1,0 +1,179 @@
+//! File kinds and passages (18): pure functions of a path and a text.
+use crate::text::strip;
+use regex::Regex;
+use std::sync::LazyLock;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Chat,
+    Entity,
+    Session,
+    Instruction,
+    Derived,
+    Media,
+    Note,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Passage {
+    pub anchor: String,
+    pub date: Option<String>,
+    pub text: String,
+}
+
+// shortcut: the derived rules are built in, move them to a per-vault setting when a second vault needs others
+const DERIVED_NOTES: [&str; 3] = [crate::evals::LIVE_NOTE, crate::indexer::CARETAKER_NOTES[0], crate::indexer::CARETAKER_NOTES[1]];
+const DERIVED_FOLDERS: [&str; 3] = ["dreaming", "skills", "snapshots"];
+const INSTRUCTION_NAMES: [&str; 3] = ["CLAUDE.md", "AGENTS.md", "SOUL.md"];
+
+/// `### {n}. {role} - {YYYY-MM-DD HH:MM:SS}` (18 §2).
+static TURN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^### (\d+)\. (.+?) - (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) *\r?$").expect("valid pattern"));
+
+/// kind(path, text) (18 §1).
+pub fn kind(path: &str, text: Option<&str>) -> Kind {
+    if !crate::vault::is_md(path) {
+        return Kind::Media;
+    }
+    let parts: Vec<&str> = path.split('/').collect();
+    let (name, folders) = parts.split_last().map_or(("", &[][..]), |(n, f)| (*n, f));
+    let generated = name == "DREAMS.md" || name.starts_with("Attachment Inventory");
+    if DERIVED_NOTES.contains(&path) || folders.iter().any(|f| DERIVED_FOLDERS.contains(f)) || generated {
+        return Kind::Derived;
+    }
+    if path.starts_with("Claude/Graph/") {
+        return Kind::Entity;
+    }
+    if INSTRUCTION_NAMES.contains(&name) || path == "Claude/README.md" {
+        return Kind::Instruction;
+    }
+    if text.is_some_and(|t| TURN.find_iter(t).nth(1).is_some()) {
+        return Kind::Chat;
+    }
+    if path.starts_with("Claude/Sessions/") || folders.contains(&"daily") {
+        return Kind::Session;
+    }
+    Kind::Note
+}
+
+/// embedded(kind) (18 §1).
+pub fn embedded(kind: Kind) -> bool {
+    kind != Kind::Derived
+}
+
+/// A passage before it is cut into windows.
+type Unit = (String, Option<String>, String);
+
+fn chars(s: &str) -> usize {
+    s.chars().count()
+}
+
+/// The head and the exchanges of a chat (18 §2, §4 step 2).
+fn chat_units(text: &str) -> Vec<Unit> {
+    let turns: Vec<regex::Captures> = TURN.captures_iter(text).collect();
+    let first = turns.first().and_then(|c| c.get(0)).map_or(text.len(), |m| m.start());
+    let mut units: Vec<Unit> = vec![("head".into(), None, strip(crate::vault::body(&text[..first])).to_string())];
+    let mut open: Option<(String, String, Vec<String>)> = None;
+    let close = |open: Option<(String, String, Vec<String>)>| open.map(|(anchor, date, said)| (anchor, Some(date), said.join("\n\n")));
+    for (i, turn) in turns.iter().enumerate() {
+        let whole = turn.get(0).expect("group 0 always matches");
+        let end = turns.get(i + 1).and_then(|next| next.get(0)).map_or(text.len(), |m| m.start());
+        let role = turn[2].split(" (").next().unwrap_or_default();
+        if role == "User" || open.is_none() {
+            units.extend(close(open.take()));
+            open = Some((format!("t{}", &turn[1]), turn[3].to_string(), vec![]));
+        }
+        let body = strip(&text[whole.end()..end]);
+        if (role == "User" || role == "Assistant") && !body.is_empty() {
+            open.as_mut().expect("opened above").2.push(format!("{role}: {body}"));
+        }
+    }
+    units.extend(close(open));
+    units
+}
+
+/// The sections of a note body (18 §3), stripped, empty ones dropped.
+fn sections(body: &str) -> Vec<String> {
+    let mut out = vec![String::new()];
+    let mut fence: Option<&str> = None;
+    for line in body.split_inclusive('\n') {
+        match fence {
+            Some(mark) if line.starts_with(mark) => fence = None,
+            Some(_) => {}
+            None => fence = ["```", "~~~"].into_iter().find(|mark| line.starts_with(mark)),
+        }
+        let hashes = line.bytes().take_while(|b| *b == b'#').count();
+        if fence.is_none() && (1..=6).contains(&hashes) && line[hashes..].starts_with(' ') {
+            out.push(String::new());
+        }
+        out.last_mut().expect("starts with one section").push_str(line);
+    }
+    out.iter().map(|s| strip(s).to_string()).filter(|s| !s.is_empty()).collect()
+}
+
+/// Sections packed in order into units of at most `max` characters (18 §4 step 2).
+fn section_units(body: &str, max: usize) -> Vec<Unit> {
+    let mut units: Vec<Unit> = vec![];
+    for (i, section) in sections(body).into_iter().enumerate() {
+        match units.last_mut() {
+            Some((_, _, text)) if chars(text) + 2 + chars(&section) <= max => {
+                text.push_str("\n\n");
+                text.push_str(&section);
+            }
+            _ => units.push((format!("s{}", i + 1), None, section)),
+        }
+    }
+    units
+}
+
+/// Cuts a text into pieces of at most `max` characters at the first separator that works, else anywhere (18 §4 step 4).
+fn cut(text: &str, max: usize, separators: &[&str]) -> Vec<String> {
+    if chars(text) <= max {
+        return vec![text.to_string()];
+    }
+    let Some((sep, finer)) = separators.split_first() else {
+        let all: Vec<char> = text.chars().collect();
+        return all.chunks(max).map(|c| c.iter().collect()).collect();
+    };
+    let mut out = vec![];
+    let mut cur = String::new();
+    for part in text.split(sep) {
+        if !cur.is_empty() && chars(&cur) + chars(sep) + chars(part) <= max {
+            cur.push_str(sep);
+            cur.push_str(part);
+            continue;
+        }
+        if !cur.is_empty() {
+            out.push(std::mem::take(&mut cur));
+        }
+        if chars(part) <= max {
+            cur = part.to_string();
+        } else {
+            out.extend(cut(part, max, finer));
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+/// split(path, text, max_chars) (18 §4).
+pub fn split(path: &str, text: &str, max_chars: usize) -> Vec<Passage> {
+    let k = kind(path, Some(text));
+    if !embedded(k) || k == Kind::Media {
+        return vec![];
+    }
+    let max = max_chars.max(1);
+    let units = if k == Kind::Chat { chat_units(text) } else { section_units(crate::vault::body(text), max) };
+    let mut out = vec![];
+    for (anchor, date, text) in units {
+        let pieces = cut(strip(&text), max, &["\n\n", "\n"]);
+        let windows = pieces.iter().map(|p| strip(p)).filter(|p| !p.is_empty());
+        for (k, window) in windows.enumerate() {
+            let anchor = if k == 0 { anchor.clone() } else { format!("{anchor}.{}", k + 1) };
+            out.push(Passage { anchor, date: date.clone(), text: window.to_string() });
+        }
+    }
+    out
+}

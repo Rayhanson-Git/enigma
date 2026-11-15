@@ -31,6 +31,7 @@ purpose. "See 00 §X" in another file means a section of this file.
 | 15-sync-and-provision.md | mcp-sync, skill-sync, hook-sync, hooks, provisioning |
 | 16-file-formats.md | On-disk formats and the exact YAML / JSON emission rules |
 | 17-footing.md | Build guards, nightly snapshot, night exit rules, morning check (shell under `dev/`) |
+| 18-passages.md | File kinds and the passages meaning search works on |
 | acceptance/*.yaml | Normative behavioural cases |
 
 Normative words: MUST, MUST NOT, SHOULD, MAY. Acceptance cases are normative

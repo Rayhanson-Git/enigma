@@ -8,6 +8,9 @@
   for good. The Librarian stops draining at once and reports it as the index step's error.
 - **Staged builds.** A binary that has a `.enigma-staged` file in a parent folder refuses every path listed in
   it: vault, state folder and agent settings. A build under test cannot reach a live install.
+- **Kinds and passages** (spec 18): every file gets a kind, and notes are cut into passages (one per chat
+  exchange, sections packed for other notes, long ones windowed). Pure functions; nothing in the server uses
+  them yet. `examples/bakeoff.rs` measures passage search with EmbeddingGemma 2 against today's search.
 - **`dev/` scripts** (not part of the binary): a sandboxed test runner, a commit guard that keeps vault
   material out of history, a nightly snapshot with restore, a night wrapper that exits non-zero only for
   run-level failures, and a morning check for unfinished nights and set-aside notes.
