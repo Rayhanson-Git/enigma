@@ -279,14 +279,18 @@ fn score(a: &Args) -> Res<()> {
     };
     // today's search and the keyword lane on its own
     let mut keyword: Vec<Vec<String>> = vec![];
+    let mut today_secs = 0.0;
     for q in &questions {
         let (query, set, path) = (field(q, "query"), field(q, "set"), field(q, "path"));
+        let clock = Instant::now();
         let today: Vec<String> = hybrid(&v, state, &bge, &query, None, None, DEPTH as i64)?.iter().map(|h| field(h, "path")).collect();
+        today_secs += clock.elapsed().as_secs_f64();
         bump("today (keyword + small model on whole notes)", &set, "note", position(&today, &path));
         let lane: Vec<String> = rank(&corpus, &query, 50).into_iter().map(|(p, _)| p).collect();
         bump("keyword only", &set, "note", position(&lane, &path));
         keyword.push(lane);
     }
+    println!("today's search: {:.0} ms a query over {} queries", today_secs * 1000.0 / questions.len().max(1) as f64, questions.len());
     let sizes: Vec<usize> = a.get("sizes")?.split(',').filter_map(|s| s.parse().ok()).collect();
     for (model, size) in sizes.iter().map(|s| ("eg2", *s)).chain([("bge", 1800)]) {
         let rows = passages(&corpus, size);
