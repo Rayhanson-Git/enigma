@@ -72,23 +72,90 @@ note), `s{n}` (a section), each optionally followed by `.{k}` for the k-th windo
 
 ## 3. Embedding helper
 
-The model runs in `llama-server` as its own process; Enigma talks to it over loopback HTTP
-(`POST /v1/embeddings`). Enigma never links the model.
+**Normative.** Acceptance: `acceptance/helper.yaml` (EH cases). Code: `src/helper.rs`.
 
-- **One instance.** A lock file in the state folder holds the helper's pid and port. A second start attaches to
-  the first. The helper listens on 127.0.0.1 only.
-- **Two loads.** Queries need the text file only; the night loads the media file too. Both use the same text
-  weights, so a query vector and a night vector are comparable.
-- **Idle.** The helper is started with an idle timeout and unloads the model by itself; the next request
-  reloads it.
-- **Text shape.** Documents are sent as `title: {note name} | text: {passage}`, queries as
-  `task: search result | query: {text}`; media is sent without a prefix.
-- **Deadline.** The night script hands down one absolute deadline for the whole night. The helper's client
-  checks it before every batch, stops cleanly when it has passed, and the next run resumes from the store.
-- **Absent or slow.** When the helper cannot be started or does not answer within the query budget, search
-  answers the way it does today and says that meaning search was not used. A helper crash can never take the
-  MCP server down.
-- **Pins.** The server binary and the model files are pinned by version and SHA-256; the helper runs offline.
+The model runs in `llama-server` (llama.cpp) as its own process; Enigma talks to it over loopback HTTP
+(`POST /v1/embeddings`). Enigma never links the model, so a model crash cannot take an Enigma process down.
+Starting and stopping the server is POSIX-only; on other systems `start` fails with a `start` fault.
+
+A failure is a **fault** with a message: `pin`, `start`, `server` or `deadline`. A **deadline** is an absolute
+wall-clock time, handed down by whoever started the work (the night script, 20 §4).
+
+### 3.1 Settings
+
+| Variable | Meaning |
+|---|---|
+| `ENIGMA_EG2_SERVER` | the `llama-server` binary. Default: `llama-server`, found on `PATH`. |
+| `ENIGMA_EG2_MODEL` | the text model file. Required. |
+| `ENIGMA_EG2_MODEL_SHA256` | its pin: the SHA-256 the file must have. Required. |
+| `ENIGMA_EG2_MMPROJ` | the media file (vision and audio parts). Needed for a full load. |
+| `ENIGMA_EG2_MMPROJ_SHA256` | its pin. |
+| `ENIGMA_EG2_IDLE_SECONDS` | seconds of idleness after which the server unloads the model. Default 30. |
+
+A required variable that is unset is a `pin` fault naming it. The **model id** is
+`{file name of the text model without its extension}:{first 16 hex digits of its pin, lowercase}`.
+
+### 3.2 start(state, settings, load, deadline)
+
+`load` is `text` (queries) or `full` (the night: text, images, audio, video). Both use the same text weights,
+so a query vector and a night vector are comparable.
+
+1. **Pins.** The SHA-256 of every file to be loaded is computed and compared with its pin (hex, case ignored).
+   A missing file, a missing pin or a mismatch is a `pin` fault. Nothing is started.
+2. **One instance.** `helper.lock` in the state folder is JSON: `{pid, port, load, model, server}`. When it
+   names a live process whose command line contains `server`, whose model id is the one asked for, whose load
+   covers the one asked for (`full` covers `text`) and which answers `GET /health` with 200 within 2 seconds,
+   `start` **attaches** to it and starts nothing. Otherwise the leftover is stopped (§3.4) and the lock removed.
+   A lock whose pid is dead, or is some other program, is only removed: a process that is not the recorded
+   server is never signalled.
+3. **Start.** A free loopback port is taken. The server is started in its own process group with exactly
+   `-m {model} [--mmproj {media file}] --embedding -c 8192 -b 8192 -ub 8192 -np 1 --video-fps 1 --host 127.0.0.1
+   --port {port} --sleep-idle-seconds {idle} --offline --no-webui` (`--mmproj` for a full load only). Its output
+   goes to `helper.log` in the state folder, replaced at each start. The lock is written. The server is ready
+   when `GET /health` answers 200. If it exits first, or is not ready by the deadline or within 120 seconds,
+   whichever is sooner, it is stopped, the lock is removed and the result is a `start` fault.
+
+The batch flags are measured, not taste: video fails at the server's default batch of 512. `--sleep-idle-seconds`
+makes a server that lost its owner unload the model by itself.
+
+### 3.3 embed(inputs, deadline) → vectors, prompt tokens
+
+One `POST /v1/embeddings` with `{"input": [...], "encoding_format": "float"}`. An input is a string, or
+`{"content": [part]}` for media. The call is refused with a `deadline` fault, without a request, when the
+deadline has passed; the request's timeout is the time left (at most 600 seconds). A reply that is not 200,
+cannot be read, or holds another number of vectors than inputs is a `server` fault carrying the server's
+message cut to 200 characters; a request cut off by the deadline is a `deadline` fault.
+
+| Input | Shape |
+|---|---|
+| document | the string `title: {note name} | text: {passage}` |
+| query | the string `task: search result | query: {text}` |
+| image | part `{"type": "image_url", "image_url": {"url": "data:{mime};base64,{bytes}"}}` |
+| audio | part `{"type": "input_audio", "input_audio": {"data": "{base64}", "format": "wav"}}`; mono, 16 kHz |
+| video | part `{"type": "input_video", "input_video": {"data": "{base64}"}}` |
+
+Media takes no prefix.
+
+### 3.4 stop, stop_leftover(state)
+
+The server's process group gets SIGTERM; if the server is still alive after 5 seconds, SIGKILL. The lock is
+removed. `stop_leftover` does the same from the lock file alone and reports whether there was one. In this
+release the night is the only owner, so stopping an attached helper stops the server too.
+
+### 3.5 guard(state, deadline)
+
+A background check, once a second, for a process that must not outlive its night: when the deadline is 15
+seconds past, or the process that started this one is gone (the night script was killed), it stops the
+server (§3.4) and ends the process with exit code 75. Together with the idle unload this is what leaves no
+loaded server behind, whichever of the script, the helper's owner or the server is killed.
+
+### 3.6 Queries: absent or slow
+
+`query_vector(state, text, budget)` gives the query's vector or nothing. It reads the lock and makes one
+request; it never starts a server, never fails and never takes longer than the budget. No lock, a dead pid, a
+refused connection, a slow or bad reply: nothing. The caller then answers the way it does today and says that
+meaning search was not used. Nothing in the server calls it yet (that is the next release), so search answers
+exactly as before whether or not a helper exists.
 
 ## 4. Hook output budget
 

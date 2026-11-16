@@ -1,0 +1,165 @@
+//! acceptance/helper.yaml
+#![cfg(unix)]
+mod common;
+use common::fake_server::{Rig, alive};
+use enigma_mcp::helper::{self, Fault, Load, Settings};
+use serde_json::{Value, json};
+use std::time::{Duration, Instant, SystemTime};
+
+fn soon(secs: u64) -> SystemTime {
+    SystemTime::now() + Duration::from_secs(secs)
+}
+
+fn lock(rig: &Rig) -> Value {
+    serde_json::from_slice(&std::fs::read(rig.state.join("helper.lock")).unwrap()).unwrap()
+}
+
+#[test]
+fn helper_eh_01() {
+    let rig = Rig::new();
+    let wrong = Settings { model_sha256: "0".repeat(64), ..rig.settings.clone() };
+    let e = helper::start(&rig.state, &wrong, Load::Text, soon(30)).err().expect("pin must fail");
+    assert_eq!(e.fault, Fault::Pin);
+    assert!(e.msg.contains("model.gguf"), "{}", e.msg);
+    let gone = Settings { model: rig.dir.path().join("absent.gguf"), ..rig.settings.clone() };
+    assert_eq!(helper::start(&rig.state, &gone, Load::Text, soon(30)).err().unwrap().fault, Fault::Pin);
+    let no_media = Settings { mmproj: None, mmproj_sha256: None, ..rig.settings.clone() };
+    assert_eq!(helper::start(&rig.state, &no_media, Load::Full, soon(30)).err().unwrap().fault, Fault::Pin);
+    assert!(!rig.state.join("helper.lock").exists());
+    assert!(rig.starts().is_empty(), "the server must not be started");
+}
+
+#[test]
+fn helper_eh_02() {
+    let rig = Rig::new();
+    let h = helper::start(&rig.state, &rig.settings, Load::Full, soon(30)).unwrap();
+    let port = h.port.to_string();
+    let (model, media) = (rig.settings.model.to_string_lossy().into_owned(), rig.settings.mmproj.clone().unwrap().to_string_lossy().into_owned());
+    let want: Vec<&str> = vec![
+        "-m", &model, "--mmproj", &media, "--embedding", "-c", "8192", "-b", "8192", "-ub", "8192", "-np", "1", "--video-fps", "1", "--host",
+        "127.0.0.1", "--port", &port, "--sleep-idle-seconds", "30", "--offline", "--no-webui",
+    ];
+    assert_eq!(rig.starts(), [want]);
+    let l = lock(&rig);
+    assert_eq!((l["pid"].as_u64(), l["port"].as_u64(), l["load"].as_str()), (Some(u64::from(h.pid)), Some(u64::from(h.port)), Some("full")));
+    assert_eq!(l["model"], json!(helper::model_id(&rig.settings)));
+    assert_eq!(l["server"], json!(rig.settings.server.to_string_lossy()));
+    let (vectors, tokens) = h.embed(&[json!(helper::document("Note", "one")), json!(helper::document("Note", "two"))], soon(30)).unwrap();
+    assert_eq!((vectors.len(), vectors[0].len(), tokens), (2, 4, 14));
+    assert_ne!(vectors[0], vectors[1]);
+    h.stop();
+}
+
+#[test]
+fn helper_eh_03() {
+    let rig = Rig::new();
+    let h = helper::start(&rig.state, &rig.settings, Load::Text, soon(30)).unwrap();
+    let pid = h.pid;
+    assert!(alive(pid));
+    h.stop();
+    assert!(!alive(pid));
+    assert!(!rig.state.join("helper.lock").exists());
+}
+
+#[test]
+fn helper_eh_04() {
+    let rig = Rig::new();
+    let first = helper::start(&rig.state, &rig.settings, Load::Text, soon(30)).unwrap();
+    let again = helper::start(&rig.state, &rig.settings, Load::Text, soon(30)).unwrap();
+    assert_eq!((again.pid, again.port), (first.pid, first.port));
+    assert_eq!(rig.starts().len(), 1);
+    let full = helper::start(&rig.state, &rig.settings, Load::Full, soon(30)).unwrap();
+    assert_ne!(full.pid, first.pid);
+    assert!(!alive(first.pid));
+    let starts = rig.starts();
+    assert_eq!(starts.len(), 2);
+    assert!(starts[1].contains(&"--mmproj".to_string()) && !starts[0].contains(&"--mmproj".to_string()));
+    full.stop();
+}
+
+#[test]
+fn helper_eh_05() {
+    let rig = Rig::new();
+    std::fs::create_dir_all(&rig.state).unwrap();
+    let model = helper::model_id(&rig.settings);
+    let dead = json!({"pid": 2_000_000_000u32, "port": 9, "load": "text", "model": model, "server": rig.settings.server.to_string_lossy()});
+    std::fs::write(rig.state.join("helper.lock"), dead.to_string()).unwrap();
+    let h = helper::start(&rig.state, &rig.settings, Load::Text, soon(30)).unwrap();
+    assert_eq!(lock(&rig)["pid"].as_u64(), Some(u64::from(h.pid)));
+    h.stop();
+    let other = json!({"pid": std::process::id(), "port": 9, "load": "text", "model": model, "server": "/no/such/llama-server"});
+    std::fs::write(rig.state.join("helper.lock"), other.to_string()).unwrap();
+    let h = helper::start(&rig.state, &rig.settings, Load::Text, soon(30)).unwrap();
+    assert_ne!(h.pid, std::process::id());
+    h.stop();
+}
+
+#[test]
+fn helper_eh_06() {
+    let rig = Rig::new();
+    rig.behave(json!({"ready": false}));
+    let clock = Instant::now();
+    let e = helper::start(&rig.state, &rig.settings, Load::Text, soon(2)).err().expect("must not become ready");
+    assert_eq!(e.fault, Fault::Start);
+    assert!(clock.elapsed() < Duration::from_secs(9), "{:?}", clock.elapsed());
+    assert!(!alive(rig.server_pid()));
+    assert!(!rig.state.join("helper.lock").exists());
+}
+
+#[test]
+fn helper_eh_07() {
+    let rig = Rig::new();
+    let h = helper::start(&rig.state, &rig.settings, Load::Text, soon(30)).unwrap();
+    let past = SystemTime::now() - Duration::from_secs(1);
+    assert_eq!(h.embed(&[json!("x")], past).err().unwrap().fault, Fault::Deadline);
+    assert_eq!(rig.requests(), 0);
+    rig.behave(json!({"fail": true}));
+    let e = h.embed(&[json!("x")], soon(30)).err().unwrap();
+    assert_eq!(e.fault, Fault::Server);
+    assert!(e.msg.contains("fake failure"), "{}", e.msg);
+    h.stop();
+}
+
+#[test]
+fn helper_eh_08() {
+    assert_eq!(helper::document("Note", "x"), "title: Note | text: x");
+    assert_eq!(helper::query("q"), "task: search result | query: q");
+    assert_eq!(helper::image(b"abc", "a.PNG"), json!({"content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,YWJj"}}]}));
+    assert_eq!(helper::image(b"abc", "b.jpg")["content"][0]["image_url"]["url"], json!("data:image/jpeg;base64,YWJj"));
+    assert_eq!(helper::audio(b"abc"), json!({"content": [{"type": "input_audio", "input_audio": {"data": "YWJj", "format": "wav"}}]}));
+    assert_eq!(helper::video(b"ab"), json!({"content": [{"type": "input_video", "input_video": {"data": "YWI="}}]}));
+}
+
+#[test]
+fn helper_eh_09() {
+    let rig = Rig::new();
+    let budget = Duration::from_millis(300);
+    assert_eq!(helper::query_vector(&rig.state, "q", budget), None);
+    std::fs::create_dir_all(&rig.state).unwrap();
+    let closed = json!({"pid": std::process::id(), "port": 1, "load": "text", "model": "m", "server": "/no/such/llama-server"});
+    std::fs::write(rig.state.join("helper.lock"), closed.to_string()).unwrap();
+    assert_eq!(helper::query_vector(&rig.state, "q", budget), None);
+    let h = helper::start(&rig.state, &rig.settings, Load::Text, soon(30)).unwrap();
+    assert_eq!(helper::query_vector(&rig.state, "q", Duration::from_secs(5)).map(|v| v.len()), Some(4));
+    rig.behave(json!({"delay": 3}));
+    let clock = Instant::now();
+    assert_eq!(helper::query_vector(&rig.state, "q", budget), None);
+    assert!(clock.elapsed() < Duration::from_millis(1500), "{:?}", clock.elapsed());
+    h.stop();
+}
+
+#[test]
+fn helper_eh_10() {
+    let rig = Rig::new();
+    let s = Settings { model: "dir/embeddinggemma-2-BF16.gguf".into(), model_sha256: format!("ABCDEF0123456789{}", "A".repeat(48)), ..rig.settings.clone() };
+    assert_eq!(helper::model_id(&s), "embeddinggemma-2-BF16:abcdef0123456789");
+    let vars = |name: &str| match name {
+        "ENIGMA_EG2_MODEL" => Some("/m/model.gguf".to_string()),
+        "ENIGMA_EG2_MODEL_SHA256" => Some("ab".repeat(32)),
+        _ => None,
+    };
+    let s = Settings::from(vars).unwrap();
+    assert_eq!((s.server.to_string_lossy().as_ref(), s.idle_seconds, s.mmproj.is_none()), ("llama-server", 30, true));
+    let e = Settings::from(|name: &str| (name == "ENIGMA_EG2_MODEL").then(|| "/m/model.gguf".to_string())).err().unwrap();
+    assert!(e.fault == Fault::Pin && e.msg.contains("ENIGMA_EG2_MODEL_SHA256"), "{}", e.msg);
+}

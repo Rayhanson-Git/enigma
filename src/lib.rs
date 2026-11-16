@@ -9,6 +9,7 @@ pub mod evals;
 pub mod extractor;
 pub mod faults;
 pub mod graph;
+pub mod helper;
 pub mod hooks;
 pub mod indexer;
 pub mod json;

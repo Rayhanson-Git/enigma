@@ -12,6 +12,9 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tempfile::TempDir;
 
+#[cfg(unix)]
+pub mod fake_server;
+
 pub const LIGHTHOUSE: &str = "---\ntags: [project, grid]\n---\n\n# Lighthouse Grid\n\nGrid outage ingestion pipeline with a queue-free architecture.\n";
 
 pub fn write_file(root: &Path, rel: &str, text: &str) {

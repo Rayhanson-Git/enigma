@@ -45,3 +45,4 @@ The fake embedder used in caretaker tests maps a text to [len(text), 0.0] (deter
 | footing.yaml (commit guard, snapshot, night wrapper, morning check) | 17-footing |
 | passages.yaml (kinds, exchanges, sections, windows) | 18-passages |
 | store.yaml | 19-passage-store-contract §1 |
+| helper.yaml | 19-passage-store-contract §3 |

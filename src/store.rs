@@ -25,6 +25,18 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// SHA-256 of a file read in pieces: model files and media are too large to hold whole.
+pub fn file_sha256(path: &Path) -> std::io::Result<String> {
+    use std::io::Read;
+    let (mut file, mut hash, mut buf) = (std::fs::File::open(path)?, Sha256::new(), vec![0u8; 1 << 20]);
+    loop {
+        match file.read(&mut buf)? {
+            0 => return Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect()),
+            n => hash.update(&buf[..n]),
+        }
+    }
+}
+
 /// window_hash(model, text) (19 §1).
 pub fn window_hash(model: &str, text: &str) -> String {
     sha256_hex(format!("{model}\n{text}").as_bytes())

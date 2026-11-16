@@ -1,0 +1,134 @@
+//! A stand-in for `llama-server` (acceptance/helper.yaml, FAKE): takes the real flags, answers on loopback.
+use enigma_mcp::helper::Settings;
+use enigma_mcp::store::sha256_hex;
+use serde_json::Value;
+use std::path::PathBuf;
+use tempfile::TempDir;
+
+const SCRIPT: &str = r#"#!/usr/bin/env python3
+import hashlib, json, os, sys, time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+here = os.path.dirname(os.path.abspath(__file__))
+args = sys.argv[1:]
+
+
+def behave():
+    try:
+        with open(os.path.join(here, "behave.json")) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
+log = os.path.join(here, "argv.json")
+runs = json.load(open(log)) if os.path.exists(log) else []
+json.dump(runs + [args], open(log, "w"))
+open(os.path.join(here, "pid"), "w").write(str(os.getpid()))
+if behave().get("ready") is False:
+    time.sleep(600)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def reply(self, code, obj):
+        body = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self.reply(200, {"status": "ok"})
+
+    def do_POST(self):
+        inputs = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["input"]
+        with open(os.path.join(here, "requests.log"), "a") as f:
+            for item in inputs:
+                f.write(json.dumps(item)[:300] + "\n")
+        b = behave()
+        time.sleep(b.get("delay", 0))
+        if b.get("fail") or any(b.get("fail_on") and b["fail_on"] in json.dumps(i) for i in inputs):
+            return self.reply(500, {"error": {"message": "fake failure"}})
+        data = []
+        for item in inputs:
+            digest = hashlib.sha256(json.dumps(item, sort_keys=True).encode()).digest()
+            data.append({"embedding": [(x + 1) / 256 for x in digest[:4]]})
+        self.reply(200, {"data": data, "usage": {"prompt_tokens": 7 * len(inputs)}})
+
+
+HTTPServer(("127.0.0.1", int(args[args.index("--port") + 1])), Handler).serve_forever()
+"#;
+
+pub struct Rig {
+    pub dir: TempDir,
+    pub state: PathBuf,
+    pub settings: Settings,
+}
+
+impl Rig {
+    pub fn new() -> Rig {
+        let dir = tempfile::tempdir().unwrap();
+        // the real path: the helper finds its server again by the path in the process list
+        let root = dir.path().canonicalize().unwrap();
+        let server = root.join("fake-llama-server");
+        std::fs::write(&server, SCRIPT).unwrap();
+        super::make_executable(&server);
+        let file = |name: &str, body: &str| {
+            std::fs::write(root.join(name), body).unwrap();
+            (root.join(name), sha256_hex(body.as_bytes()))
+        };
+        let (model, model_sha256) = file("model.gguf", "text weights");
+        let (mmproj, mmproj_sha256) = file("mmproj.gguf", "media weights");
+        let settings = Settings { server, model, model_sha256, mmproj: Some(mmproj), mmproj_sha256: Some(mmproj_sha256), idle_seconds: 30 };
+        Rig { state: root.join("state"), dir, settings }
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.settings.server.with_file_name(name)
+    }
+
+    /// The argument list of every start so far.
+    pub fn starts(&self) -> Vec<Vec<String>> {
+        std::fs::read(self.file("argv.json")).map(|b| serde_json::from_slice(&b).unwrap()).unwrap_or_default()
+    }
+
+    pub fn behave(&self, how: Value) {
+        std::fs::write(self.file("behave.json"), how.to_string()).unwrap();
+    }
+
+    /// The inputs the server was asked to embed so far, one JSON text each (cut at 300 characters).
+    pub fn inputs(&self) -> Vec<String> {
+        std::fs::read_to_string(self.file("requests.log")).map(|t| t.lines().map(String::from).collect()).unwrap_or_default()
+    }
+
+    pub fn requests(&self) -> usize {
+        self.inputs().len()
+    }
+
+    pub fn server_pid(&self) -> u32 {
+        std::fs::read_to_string(self.file("pid")).unwrap().trim().parse().unwrap()
+    }
+
+    /// The variables that make a child process use this rig (19 §3.1).
+    pub fn env(&self) -> Vec<(&'static str, String)> {
+        let s = &self.settings;
+        vec![
+            ("ENIGMA_EG2_SERVER", s.server.to_string_lossy().into_owned()),
+            ("ENIGMA_EG2_MODEL", s.model.to_string_lossy().into_owned()),
+            ("ENIGMA_EG2_MODEL_SHA256", s.model_sha256.clone()),
+            ("ENIGMA_EG2_MMPROJ", s.mmproj.clone().unwrap().to_string_lossy().into_owned()),
+            ("ENIGMA_EG2_MMPROJ_SHA256", s.mmproj_sha256.clone().unwrap()),
+        ]
+    }
+}
+
+pub fn alive(pid: u32) -> bool {
+    // a child that has exited but was not collected still answers signal 0, so ask for its state
+    let out = std::process::Command::new("/bin/ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
+    let stat = String::from_utf8_lossy(&out.stdout);
+    !stat.trim().is_empty() && !stat.trim_start().starts_with('Z')
+}

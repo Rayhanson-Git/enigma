@@ -1,0 +1,17 @@
+# Acceptance: the embedding helper (spec/19-passage-store-contract.md §3). POSIX only.
+# FAKE = a stand-in server written by the test: it takes the real flags, records them in `argv.json` beside itself,
+# listens on --port, answers GET /health with 200 and POST /v1/embeddings with one 4-value vector per input
+# (derived from the input) and "usage": {"prompt_tokens": 7 per input}. A file `behave.json` beside it can make it
+# never become ready ("ready": false), answer 500 ("fail": true) or wait ("delay": seconds) before answering.
+# MODEL, MMPROJ = small files; their pins are their real SHA-256 unless a case says otherwise.
+cases:
+  - {id: EH-01, given: "the pin of MODEL is 64 zeros", when: "start(text)", then: "pin fault naming the file; no helper.lock; FAKE was never started (no argv.json). The same for a missing MODEL file, and for start(full) without a media file setting"}
+  - {id: EH-02, when: "start(full)", then: "argv is exactly [-m MODEL --mmproj MMPROJ --embedding -c 8192 -b 8192 -ub 8192 -np 1 --video-fps 1 --host 127.0.0.1 --port P --sleep-idle-seconds 30 --offline --no-webui]; helper.lock holds the server's pid, P, load full, the model id and the server path; embed of two inputs gives two vectors and 14 prompt tokens"}
+  - {id: EH-03, given: "a started helper", when: "stop", then: "the server process is gone and helper.lock is removed"}
+  - {id: EH-04, given: "a helper started with load text", when: "start(text) again", then: "attached: same pid and port, FAKE started once. start(full) then stops that server and starts a new one whose argv has --mmproj"}
+  - {id: EH-05, given: "helper.lock naming a dead pid; and, separately, naming the test's own pid with the server path of something else", when: "start(text)", then: "a new server starts and the lock names it; the test process was not signalled"}
+  - {id: EH-06, given: "FAKE never becomes ready", when: "start(text) with a deadline 2 seconds away", then: "start fault within about 3 seconds; the FAKE process is gone; no helper.lock"}
+  - {id: EH-07, given: "a started helper", then: "embed with a deadline in the past is a deadline fault and FAKE saw no request; with FAKE answering 500 it is a server fault whose message holds FAKE's error text"}
+  - {id: EH-08, then: "document('Note', 'x') is 'title: Note | text: x'; query('q') is 'task: search result | query: q'; image(bytes, 'a.PNG') has url 'data:image/png;base64,…', 'b.jpg' gives image/jpeg; audio(wav) and video(bytes) have the shapes of §3.3"}
+  - {id: EH-09, then: "query_vector with no lock is nothing; with a lock naming a closed port it is nothing; with a running helper it is a 4-value vector; with FAKE waiting 3 seconds and a budget of 300 ms it is nothing after less than 1.5 seconds"}
+  - {id: EH-10, then: "the model id of 'dir/embeddinggemma-2-BF16.gguf' with pin 'ABCDEF0123456789AA…' is 'embeddinggemma-2-BF16:abcdef0123456789'; settings read from variables use the defaults of §3.1 and name the unset required variable in a pin fault"}
