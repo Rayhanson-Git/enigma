@@ -141,3 +141,62 @@ fn passages_ps_09() {
     let joined: String = ps.iter().map(|p| p.text.replace(char::is_whitespace, "")).collect();
     assert_eq!(joined, format!("User:{}Assistant:ok", "word".repeat(1000)), "nothing lost or repeated");
 }
+
+/// A chat of `(n, role, body)` turns, one second apart.
+fn chat(turns: &[(u32, &str, &str)]) -> String {
+    turns.iter().map(|(n, role, body)| format!("### {n}. {role} - 2026-01-02 10:00:{n:02}\n\n{body}\n\n")).collect()
+}
+
+fn exchange_texts(turns: &[(u32, &str, &str)]) -> Vec<(String, String)> {
+    split("c.md", &chat(turns), 4000).into_iter().map(|p| (p.anchor, p.text)).collect()
+}
+
+#[test]
+fn passages_ps_10() {
+    let got = exchange_texts(&[
+        (1, "User", "_Content type: user_editable_context_\n\n{\n  \"content_type\": \"user_editable_context\",\n  \"user_profile\": \"long stored text\"\n}"),
+        (2, "User", "What is a heap?"),
+        (3, "Assistant", "_Content type: thoughts_\n\n{\n  \"content_type\": \"thoughts\",\n  \"thoughts\": []\n}"),
+        (4, "Assistant", "_Content type: code_\n\n{\"queries\":[\"heap data structure\"]}"),
+        (5, "Assistant", "_Content type: reasoning_recap_\n\n{\n  \"content\": \"Thought for 5s\",\n  \"content_type\": \"reasoning_recap\"\n}"),
+        (6, "Assistant", "A heap is a tree."),
+    ]);
+    assert_eq!(got, [("t2".to_string(), "User: What is a heap?\n\nAssistant: A heap is a tree.".to_string())]);
+}
+
+#[test]
+fn passages_ps_11() {
+    let pointer = r#"{"audio_asset_pointer": {"asset_pointer": "sediment://file_0001", "format": "wav"}, "content_type": "real_time_user_audio_video_asset_pointer", "frames_asset_pointers": []}"#;
+    let got = exchange_texts(&[
+        (1, "User", &format!("Spoken words here.\n\n{pointer}")),
+        (2, "Assistant", "The reply.\n\n[asset: sediment://file_0001]"),
+    ]);
+    assert_eq!(got, [("t1".to_string(), "User: Spoken words here.\n\nAssistant: The reply.".to_string())]);
+}
+
+#[test]
+fn passages_ps_12() {
+    let got = exchange_texts(&[
+        (1, "User", "{\n  \"content_type\": \"text\"\n}\n\nAttachments referenced in message:\n - Final.md | text/markdown"),
+        (2, "Assistant", "ok"),
+    ]);
+    assert_eq!(got[0].1, "User: Attachments referenced in message:\n - Final.md | text/markdown\n\nAssistant: ok");
+}
+
+#[test]
+fn passages_ps_13() {
+    let kept = [
+        r#"{"prompt": "a cat", "size": "1024x1024"}"#,
+        "{\n  not json at all\n}",
+        "```json\n{\"content_type\": \"image/png\"}\n```",
+        "```\n{\n  \"content_type\": \"text\"\n}\n```",
+        "See [asset: file://x] above.",
+    ];
+    for body in kept {
+        let got = exchange_texts(&[(1, "User", "Q"), (2, "Assistant", body)]);
+        assert_eq!(got[0].1, format!("User: Q\n\nAssistant: {body}"), "{body}");
+    }
+    let pointer = r#"{"content_type": "real_time_user_audio_video_asset_pointer", "audio_asset_pointer": {}}"#;
+    let got = exchange_texts(&[(1, "User", "First."), (2, "Assistant", "One."), (3, "User", pointer), (4, "Assistant", "Two.")]);
+    assert_eq!(got, [("t1".to_string(), "User: First.\n\nAssistant: One.".to_string()), ("t3".to_string(), "Assistant: Two.".to_string())]);
+}

@@ -4,7 +4,7 @@ use regex::Regex;
 use std::sync::LazyLock;
 
 /// Version of the passage rules; a change makes the night re-split every note (20 §2).
-pub const RULES: &str = "1";
+pub const RULES: &str = "2";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -32,6 +32,49 @@ const INSTRUCTION_NAMES: [&str; 3] = ["CLAUDE.md", "AGENTS.md", "SOUL.md"];
 /// `### {n}. {role} - {YYYY-MM-DD HH:MM:SS}` (18 §2).
 static TURN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^### (\d+)\. (.+?) - (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) *\r?$").expect("valid pattern"));
+
+/// A line that is an export's pointer to a stored file and nothing else (18 §2.1).
+static ASSET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\[asset: [a-z][a-z0-9+.-]*://[^\]]*\]$").expect("valid pattern"));
+const FENCES: [&str; 2] = ["```", "~~~"];
+
+/// A JSON object the export wrote into a turn: it names its own content type.
+fn export_record(text: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(text).is_ok_and(|v| v.as_object().is_some_and(|o| o.contains_key("content_type")))
+}
+
+/// What was said in a User or Assistant turn (18 §2.1): the body without the records an export wrote into it.
+fn said(body: &str) -> String {
+    let lines: Vec<&str> = body.lines().collect();
+    if lines.first().is_some_and(|first| first.starts_with("_Content type: ")) {
+        return String::new();
+    }
+    let (mut kept, mut fence, mut i): (Vec<&str>, Option<&str>, usize) = (vec![], None, 0);
+    while i < lines.len() {
+        let line = strip(lines[i]);
+        match fence {
+            Some(mark) if lines[i].starts_with(mark) => fence = None,
+            Some(_) => {}
+            None => fence = FENCES.into_iter().find(|mark| lines[i].starts_with(mark)),
+        }
+        // the last line of a JSON object that starts here: this line, or the next line that is exactly "}"
+        let end = match line {
+            _ if fence.is_some() => None,
+            "{" => lines[i..].iter().position(|l| l.trim_end() == "}").map(|n| i + n),
+            _ if line.starts_with('{') && line.ends_with('}') => Some(i),
+            _ => None,
+        };
+        match end.filter(|end| export_record(&lines[i..=*end].join("\n"))) {
+            Some(end) => i = end + 1,
+            None => {
+                if fence.is_some() || !ASSET.is_match(line) {
+                    kept.push(lines[i]);
+                }
+                i += 1;
+            }
+        }
+    }
+    strip(&kept.join("\n")).to_string()
+}
 
 /// kind(path, text) (18 §1).
 pub fn kind(path: &str, text: Option<&str>) -> Kind {
@@ -100,9 +143,11 @@ fn chat_units(text: &str) -> Vec<Unit> {
             units.extend(close(open.take()));
             open = Some((format!("t{}", &turn[1]), turn[3].to_string(), vec![]));
         }
-        let body = strip(&text[whole.end()..end]);
-        if (role == "User" || role == "Assistant") && !body.is_empty() {
-            open.as_mut().expect("opened above").2.push(format!("{role}: {body}"));
+        if role == "User" || role == "Assistant" {
+            let body = said(strip(&text[whole.end()..end]));
+            if !body.is_empty() {
+                open.as_mut().expect("opened above").2.push(format!("{role}: {body}"));
+            }
         }
     }
     units.extend(close(open));
@@ -117,7 +162,7 @@ fn sections(body: &str) -> Vec<String> {
         match fence {
             Some(mark) if line.starts_with(mark) => fence = None,
             Some(_) => {}
-            None => fence = ["```", "~~~"].into_iter().find(|mark| line.starts_with(mark)),
+            None => fence = FENCES.into_iter().find(|mark| line.starts_with(mark)),
         }
         let hashes = line.bytes().take_while(|b| *b == b'#').count();
         if fence.is_none() && (1..=6).contains(&hashes) && line[hashes..].starts_with(' ') {

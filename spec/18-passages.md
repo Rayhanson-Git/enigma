@@ -41,10 +41,31 @@ the first `User` turn form a leading exchange. An exchange's:
 
 - **anchor** is `t{n}`, n taken from its first turn's heading as written;
 - **date** is the timestamp of its first turn's heading;
-- **text** is, for each of its turns whose base role is `User` or `Assistant` and whose body is not empty, in
-  order: `{base role}: {body}`, joined by one blank line. Turns of any other base role (`Tool`, `System`, …)
+- **text** is, for each of its turns whose base role is `User` or `Assistant` and whose cleaned body (§2.1) is
+  not empty, in order: `{base role}: {cleaned body}`, joined by one blank line. Turns of any other base role (`Tool`, `System`, …)
   belong to the exchange but add nothing to its text: tool output is bulky, repeats itself and is not what
   was said.
+
+### 2.1 What was said
+
+An export writes records into `User` and `Assistant` turns that nobody said: stored profile instructions, the
+model's thoughts, tool calls written as code, pointers to voice recordings. They made up most of the text of
+some chats and none of it is something a person would search for. Before a `User` or `Assistant` turn's body is
+used for an exchange's text it is **cleaned**:
+
+1. A body whose first line starts with `_Content type: ` (the export's mark for a message that is not plain
+   text: `user_editable_context`, `thoughts`, `code`, `reasoning_recap`, …) adds nothing.
+2. Otherwise, outside fenced code blocks (§3), these are removed:
+   - a line that is an asset pointer and nothing else: `[asset: {scheme}://{anything}]`;
+   - a JSON object that has a top-level `content_type` key, written on one line, or as a block from a line
+     that is exactly `{` to the next line that is exactly `}` (a voice pointer, an audio transcription
+     record, a `{"content_type": "text"}` stub).
+   A line or block that only looks like it stays: text that is not valid JSON, JSON without that key, an asset
+   pointer inside a sentence.
+3. The result is stripped. Nothing left → the turn adds nothing.
+
+The turn still belongs to its exchange, and a `User` turn still starts one: only the text changes. An exchange
+whose text is empty is dropped as before (§4 step 3).
 
 ## 3. Sections
 
@@ -79,3 +100,4 @@ Anchors are unique within a note and stable while the text above them keeps its 
 |---|---|
 | KD-01…KD-04 | §1 |
 | PS-01…PS-09 | §2–§4 |
+| PS-10…PS-13 | §2.1 |
