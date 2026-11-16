@@ -102,8 +102,25 @@ fn helper_eh_06() {
     let e = helper::start(&rig.state, &rig.settings, Load::Text, soon(2)).err().expect("must not become ready");
     assert_eq!(e.fault, Fault::Start);
     assert!(clock.elapsed() < Duration::from_secs(9), "{:?}", clock.elapsed());
-    assert!(!alive(rig.server_pid()));
+    assert!(!rig.server_running());
     assert!(!rig.state.join("helper.lock").exists());
+}
+
+#[test]
+fn helper_eh_11() {
+    let rig = Rig::new();
+    rig.behave(json!({"crash": "once"}));
+    let h = helper::start(&rig.state, &rig.settings, Load::Text, soon(30)).unwrap();
+    let starts = rig.starts();
+    let port = |args: &Vec<String>| args[args.iter().position(|a| a == "--port").unwrap() + 1].clone();
+    assert_eq!(starts.len(), 2);
+    assert_ne!(port(&starts[0]), port(&starts[1]));
+    h.stop();
+    let always = Rig::new();
+    always.behave(json!({"crash": "always"}));
+    let e = helper::start(&always.state, &always.settings, Load::Text, soon(30)).err().expect("must not start");
+    assert_eq!((e.fault, always.starts().len()), (Fault::Start, 2));
+    assert!(!always.state.join("helper.lock").exists());
 }
 
 #[test]

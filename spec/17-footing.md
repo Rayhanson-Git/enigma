@@ -72,6 +72,9 @@ Configuration is a shell file named by `ENIGMA_NIGHT_CONF` (default: `night.conf
 | `ALERT_CMD` | optional command; run with the alert text as its one argument whenever a script exits non-zero |
 | `NIGHT_LOCK` | the night run's lock folder (default `/tmp/enigma-librarian.lock`) |
 | `LIBRARIAN_ARGS` | bash array of extra arguments for `enigma-mcp librarian` (default `--max-moves 0`) |
+| `EMBED_NIGHT` | `on` runs the embedding step (20 §5) at the end of the night run; default `off` |
+| `ENIGMA_NIGHT_BIN` | the `enigma-night` program. `EMBED_NIGHT=on` without an executable here → every night script exits 2 before doing anything |
+| `EMBED_DEADLINE_MINUTES` | the step's deadline, minutes after the night run's start (default 55) |
 
 Delivery of an alert belongs to whatever schedules the scripts (an agent harness, cron, launchd): a non-zero
 exit and the text on stdout are the alert. `ALERT_CMD` is an extra for setups without such a scheduler.
@@ -136,6 +139,7 @@ SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that 
 | the binary exits non-zero, prints no result, or `errors` is not empty | 1 | sweep error |
 | otherwise, an **outage** (below) | 4 | every note tried failed for a reason outside the notes |
 | anything else, including some notes failing | 0 | a failing note is reported by the morning check, not by this exit code |
+| exit 0 so far, and the embedding step (step 9) reports a health failure | 6 | the embedding step needs attention; it reports each cause once (20 §4) |
 
    **Outage**, the same rule as 06 §4 step 10, read from the manifest so it also works with a binary that has
    no such rule: `processed` = 0, two or more notes have more attempts than in the pre-run records, and none
@@ -147,7 +151,12 @@ SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that 
    "failed": n, "benched": n, "outage": bool}` where `benched` counts `failures` entries with 3 or more
    attempts after step 7. The same line is appended to `NIGHT_HOME/night-history.jsonl`. It is written for
    every exit of steps 6–7, and not for exits 2, 3 and 5.
-9. `ALERT_CMD`, when set, runs with one line of text for every non-zero exit of this script.
+9. With `EMBED_NIGHT=on`: the embedding step (20 §5) runs now, after the stamp, the history line and the
+   sweep's result line are written, as `ENIGMA_NIGHT_BIN embed VAULT --state-dir STATE --deadline D` where D
+   is the start time of step 1 plus `EMBED_DEADLINE_MINUTES`. Its output goes to `nightly.log`, followed by
+   a line `embedding step rc={n}`. When steps 6–7 gave exit 0 and the step exits 10 to 14, this script exits 6;
+   no other exit of the step changes this script's exit code.
+10. `ALERT_CMD`, when set, runs with one line of text for every non-zero exit of this script.
 
 A scheduler that switches a job off after repeated failures is therefore only ever fed run-level failures; one
 bad note can never switch the night off.

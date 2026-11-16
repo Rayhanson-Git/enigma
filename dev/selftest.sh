@@ -305,6 +305,49 @@ result 0 2 '{}'
 run_night
 t NW-10 "stale pre-run records are never put back" '[ "$(json "$N/state/manifest.json" "[\"failures\"]")" = "{\"a\": {\"attempts\": 1, \"error\": \"boom\"}, \"b\": {\"attempts\": 1, \"error\": \"boom\"}}" ] && [ ! -e "$N/night/failures.pre-run.json" ]'
 
+# the embedding step: a stub program that logs its arguments and whether the sweep's stamp was already written
+embed_stub() {
+  cat >"$N/embed" <<STUB
+#!/bin/bash
+echo "\$*" >>"$N/embed.calls"
+[ -e "$N/night/night-finished.stamp" ] && echo stamped >>"$N/embed.calls"
+echo "embed: stub output"
+exit $1
+STUB
+  chmod +x "$N/embed"
+  printf 'EMBED_NIGHT=on\nENIGMA_NIGHT_BIN="%s/embed"\n' "$N" >>"$N/night.conf"
+}
+fresh
+run_night
+t NW-11 "switched off by default: the embedding program is never run" '[ $rc -eq 0 ] && ! grep -q "embedding step" "$N/night/nightly.log"'
+fresh
+printf 'EMBED_NIGHT=on\nENIGMA_NIGHT_BIN="%s/absent"\n' "$N" >>"$N/night.conf"
+run_night
+t NW-11 "switched on without a program: exit 2 before anything runs" '[ $rc -eq 2 ] && [ ! -e "$N/stub.calls" ] && [ -z "$(ls "$N/snaps" 2>/dev/null)" ]'
+
+fresh
+embed_stub 0
+run_night
+want="embed $N/vault --state-dir $N/state --deadline $(($(cat "$N/night/night-started.stamp") + 3300))"
+t NW-12 "the step runs once, after the sweep's stamp, with the absolute deadline" '[ $rc -eq 0 ] && [ "$(cat "$N/embed.calls")" = "$(printf "%s\nstamped" "$want")" ]'
+t NW-12 "its output and exit code are in the night log" 'grep -q "^embed: stub output" "$N/night/nightly.log" && grep -q "embedding step rc=0" "$N/night/nightly.log"'
+
+fresh
+embed_stub 12
+run_night
+t NW-13 "a health failure of the step exits 6 with one alert; the sweep's stamp is unchanged" '[ $rc -eq 6 ] && [ "$(count "$N/alerts")" = 1 ] && [ "$(stamp exit)" = 0 ] && [ "$(stamp processed)" = 5 ]'
+for other in 75 3 137; do
+  fresh
+  embed_stub "$other"
+  run_night
+  t NW-13 "the step exiting $other leaves the night at exit 0, no alert" '[ $rc -eq 0 ] && [ ! -e "$N/alerts" ] && grep -q "embedding step rc=$other" "$N/night/nightly.log"'
+done
+fresh
+embed_stub 12
+result 5 0 '{"index": "boom"}'
+run_night
+t NW-13 "a sweep error keeps its own exit code" '[ $rc -eq 1 ] && [ "$(stamp exit)" = 1 ]'
+
 fresh
 mkdir -p "$N/night"
 run_morning

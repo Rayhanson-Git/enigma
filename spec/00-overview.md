@@ -33,6 +33,7 @@ purpose. "See 00 §X" in another file means a section of this file.
 | 17-footing.md | Build guards, nightly snapshot, night exit rules, morning check (shell under `dev/`) |
 | 18-passages.md | File kinds and the passages meaning search works on |
 | 19-passage-store-contract.md | Passage store and embedding helper (normative); anchors, hook budget and cutover rules (draft) |
+| 20-night-embedding.md | The night step that embeds notes and media into the passage store |
 | acceptance/*.yaml | Normative behavioural cases |
 
 Normative words: MUST, MUST NOT, SHOULD, MAY. Acceptance cases are normative

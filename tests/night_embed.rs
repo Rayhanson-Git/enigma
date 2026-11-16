@@ -1,0 +1,455 @@
+//! acceptance/night_embed.yaml
+#![cfg(unix)]
+mod common;
+use common::fake_server::{Rig, alive};
+use common::{stub_program, write_file};
+use enigma_mcp::helper::Settings;
+use enigma_mcp::media::{self, Tools, Type, audio_windows, media_type, plain_wav, wav};
+use enigma_mcp::night_embed::{self, Health, Options, Report, conclude};
+use enigma_mcp::store::Store;
+use enigma_mcp::vault::Vault;
+use serde_json::json;
+use std::cell::Cell;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant, SystemTime};
+use tempfile::TempDir;
+
+const CHAT: &str = "---\ncreated: 2026-01-02\n---\n# Title\n\nExport line.\n\n### 1. System - 2026-01-02 10:00:00\n\nsys\n\n### 2. User - 2026-01-02 10:00:05\n\nWhat is a heap?\n\n### 3. Tool (web.run) - 2026-01-02 10:00:06\n\nTOOL OUTPUT\n\n### 4. Assistant - 2026-01-02 10:00:09\n\nA heap is a tree.\n\n### 12. User - 2026-01-03 08:00:00 \n\nAnd a stack?\n\n### 13. Assistant (final) - 2026-01-03 08:00:04\n\nLast in, first out.\n";
+const PLAN: &str = "Notes/2026-03-04 Plan.md";
+
+/// NV of the acceptance file.
+fn night_vault() -> TempDir {
+    let d = tempfile::tempdir().unwrap();
+    write_file(d.path(), "Chats/c.md", CHAT);
+    write_file(d.path(), PLAN, "# Plan\n\nShip it.\n");
+    write_file(d.path(), "Claude/Evals.md", "# Evals\n\nGenerated.\n");
+    write_file(d.path(), "Media/pic.png", "png bytes");
+    std::fs::write(d.path().join("Media/clip.wav"), wav(&[7i16; 16_000])).unwrap();
+    write_file(d.path(), "Media/data.zip", "zip bytes");
+    d
+}
+
+fn tools(rig: &Rig) -> Tools {
+    Tools { ffmpeg: "/no/such/ffmpeg".into(), ffprobe: "/no/such/ffprobe".into(), scratch: rig.state.clone() }
+}
+
+fn run_with(rig: &Rig, vault: &TempDir, settings: &Settings, text_only: bool, critical: &dyn Fn() -> bool, deadline: SystemTime) -> Report {
+    std::fs::create_dir_all(&rig.state).unwrap();
+    let o = Options { deadline, text_only, critical, tools: tools(rig) };
+    night_embed::run(&Vault::open(vault.path()).unwrap(), &rig.state, settings, &o).unwrap()
+}
+
+fn any_run(rig: &Rig, vault: &TempDir) -> Report {
+    run_with(rig, vault, &rig.settings, false, &|| false, SystemTime::now() + Duration::from_secs(60))
+}
+
+/// A run that must not end in a health failure.
+fn run(rig: &Rig, vault: &TempDir) -> Report {
+    let rep = any_run(rig, vault);
+    assert!(rep.health.is_none(), "{:?}; server log: {}", rep.health, std::fs::read_to_string(rig.state.join("helper.log")).unwrap_or_default());
+    rep
+}
+
+fn anchors(rig: &Rig, path: &str) -> Vec<String> {
+    Store::open(&rig.state).unwrap().rows(path).unwrap().into_iter().map(|r| r.anchor).collect()
+}
+
+fn line(rep: &Report, start: &str) -> String {
+    rep.lines().into_iter().find(|l| l.starts_with(start)).unwrap_or_default()
+}
+
+#[test]
+fn night_embed_me_01() {
+    for (kind, names) in [
+        (Type::Image, &["a.png", "b.JPG", "c.jpeg", "d.gif", "x/e.webp"][..]),
+        (Type::Audio, &["a.wav", "b.MP3", "c.m4a", "d.ogg", "e.oga", "f.opus", "g.flac", "h.aac"]),
+        (Type::Video, &["a.mp4", "b.MOV", "c.m4v", "d.webm", "e.mkv"]),
+    ] {
+        for name in names {
+            assert_eq!(media_type(name), Some(kind), "{name}");
+        }
+    }
+    for name in ["x.zip", "x.pdf", "x.md", "noext", ".hidden", "dir.png/noext"] {
+        assert_eq!(media_type(name), None, "{name}");
+    }
+}
+
+#[test]
+fn night_embed_me_02() {
+    let samples: Vec<i16> = (0..40_000).map(|i| (i % 2000) as i16 - 1000).collect();
+    assert_eq!(plain_wav(&wav(&samples)), Some(samples.clone()));
+    let windows = audio_windows(&samples, 1);
+    let lens: Vec<usize> = windows.iter().map(|w| plain_wav(w).unwrap().len()).collect();
+    assert_eq!(lens, [16_000, 16_000, 8_000]);
+    let joined: Vec<i16> = windows.iter().flat_map(|w| plain_wav(w).unwrap()).collect();
+    assert_eq!(joined, samples);
+    let mut other_rate = wav(&samples);
+    other_rate[24..28].copy_from_slice(&24_000u32.to_le_bytes());
+    let mut stereo = wav(&samples);
+    stereo[22..24].copy_from_slice(&2u16.to_le_bytes());
+    for not_plain in [other_rate, stereo, b"not a wav file at all".to_vec(), vec![]] {
+        assert_eq!(plain_wav(&not_plain), None);
+    }
+}
+
+/// FFMPEG and FFPROBE of the acceptance file; `sound` and `probe` are what the stubs do for the sound track and the length.
+fn stubs(dir: &Path, sound: &str, probe: &str) -> Tools {
+    let ffmpeg = format!(
+        "#!/bin/sh\necho \"$*\" >> \"{log}\"\nfor last; do :; done\ncase \" $* \" in *' -f s16le '*) {sound} ;; *) printf VIDEO > \"$last\" ;; esac\n",
+        log = dir.join("ffmpeg.log").display()
+    );
+    let ffprobe = format!("#!/bin/sh\necho \"$*\" >> \"{}\"\n{probe}\n", dir.join("ffprobe.log").display());
+    Tools { ffmpeg: stub_program(dir, "ffmpeg", &ffmpeg, ""), ffprobe: stub_program(dir, "ffprobe", &ffprobe, ""), scratch: dir.to_path_buf() }
+}
+
+const TWO_SECONDS: &str = "head -c 64000 /dev/zero";
+
+fn log(dir: &Path, name: &str) -> Vec<String> {
+    std::fs::read_to_string(dir.join(name)).map(|t| t.lines().map(String::from).collect()).unwrap_or_default()
+}
+
+#[test]
+fn night_embed_me_03() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().canonicalize().unwrap();
+    let file = dir.join("voice.wav");
+    let mut bytes = wav(&[1i16; 100]);
+    bytes[24..28].copy_from_slice(&24_000u32.to_le_bytes());
+    std::fs::write(&file, bytes).unwrap();
+    let t = stubs(&dir, TWO_SECONDS, "echo 0");
+    let windows = media::windows(&file, Type::Audio, &t).unwrap();
+    assert_eq!(windows.iter().map(|w| w.kind).collect::<Vec<_>>(), [Type::Audio]);
+    assert_eq!(log(&dir, "ffmpeg.log"), [format!("-v error -nostdin -i {} -vn -ac 1 -ar 16000 -f s16le -", file.display())]);
+    let none = Tools { ffmpeg: "/no/such/ffmpeg".into(), ..t };
+    assert!(media::windows(&file, Type::Audio, &none).is_err());
+}
+
+#[test]
+fn night_embed_me_04() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("pic.png");
+    std::fs::write(&file, b"abc").unwrap();
+    let t = Tools { ffmpeg: "/no/such/ffmpeg".into(), ffprobe: "/no/such/ffprobe".into(), scratch: d.path().to_path_buf() };
+    let windows = media::windows(&file, Type::Image, &t).unwrap();
+    assert_eq!(windows.len(), 1);
+    assert_eq!(windows[0].input, json!({"content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,YWJj"}}]}));
+}
+
+#[test]
+fn night_embed_me_05() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().canonicalize().unwrap();
+    let file = dir.join("v.mp4");
+    std::fs::write(&file, b"video").unwrap();
+    let windows = media::windows(&file, Type::Video, &stubs(&dir, TWO_SECONDS, "echo 120.5")).unwrap();
+    assert_eq!(windows.iter().map(|w| w.kind).collect::<Vec<_>>(), [Type::Video, Type::Video, Type::Video, Type::Audio]);
+    assert_eq!(windows[0].input, json!({"content": [{"type": "input_video", "input_video": {"data": "VklERU8="}}]}));
+    let calls = log(&dir, "ffmpeg.log");
+    let scratch = dir.join(format!("embed-window-{}.mp4", std::process::id()));
+    for (k, call) in calls.iter().take(3).enumerate() {
+        let want = format!(
+            "-v error -nostdin -y -ss {} -t 50 -i {} -an -vf fps=1 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -f mp4 {}",
+            k * 50,
+            file.display(),
+            scratch.display()
+        );
+        assert_eq!(call, &want);
+    }
+    assert_eq!(calls.len(), 4);
+    assert_eq!(log(&dir, "ffprobe.log"), [format!("-v error -show_entries format=duration -of default=nw=1:nk=1 {}", file.display())]);
+    assert!(!scratch.exists());
+}
+
+#[test]
+fn night_embed_me_06() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().canonicalize().unwrap();
+    let file = dir.join("v.mp4");
+    std::fs::write(&file, b"video").unwrap();
+    let silent = media::windows(&file, Type::Video, &stubs(&dir, "exit 1", "echo 20")).unwrap();
+    assert_eq!(silent.iter().map(|w| w.kind).collect::<Vec<_>>(), [Type::Video]);
+    assert!(media::windows(&file, Type::Video, &stubs(&dir, TWO_SECONDS, "exit 1")).is_err());
+}
+
+#[test]
+fn night_embed_ne_01() {
+    let (rig, vault) = (Rig::new(), night_vault());
+    let rep = run(&rig, &vault);
+    let store = Store::open(&rig.state).unwrap();
+    let chat = store.rows("Chats/c.md").unwrap();
+    assert_eq!(chat.iter().map(|r| r.anchor.as_str()).collect::<Vec<_>>(), ["head", "t2", "t12"]);
+    assert!(chat.iter().all(|r| r.kind == "chat"));
+    let dates: Vec<Option<&str>> = chat.iter().map(|r| r.date.as_deref()).collect();
+    assert_eq!(dates, [Some("2026-01-02"), Some("2026-01-02 10:00:05"), Some("2026-01-03 08:00:00")]);
+    let plan = store.rows(PLAN).unwrap();
+    assert_eq!((plan.len(), plan[0].anchor.as_str(), plan[0].kind.as_str(), plan[0].date.as_deref()), (1, "s1", "note", Some("2026-03-04")));
+    for (path, kind) in [("Media/pic.png", "image"), ("Media/clip.wav", "audio")] {
+        let rows = store.rows(path).unwrap();
+        assert_eq!((rows.len(), rows[0].anchor.as_str(), rows[0].kind.as_str(), rows[0].date.as_deref()), (1, "m1", kind, None), "{path}");
+    }
+    assert!(store.rows("Claude/Evals.md").unwrap().is_empty() && store.rows("Media/data.zip").unwrap().is_empty());
+    assert_eq!((rep.text_done, rep.text_total, rep.notes), (4, 4, 2));
+    assert_eq!(rep.media.map(|c| (c.done, c.total, c.windows)), [(1, 1, 1), (1, 1, 1), (0, 0, 0)]);
+    assert_eq!((rep.other, rep.unreadable, rep.failed, rep.embedded, rep.tokens, rep.left), (1, 0, 0, 6, 42, 0));
+    assert!(rep.health.is_none() && rep.stopped.is_none());
+    assert_eq!(line(&rep, "embed: coverage text"), "embed: coverage text 4 of 4 windows (100.0%) in 2 notes");
+    assert_eq!(line(&rep, "embed: coverage audio"), "embed: coverage audio 1 of 1 files (100.0%), 1 windows");
+    assert_eq!(line(&rep, "embed: not embedded"), "embed: not embedded: 1 other files, 0 unreadable, 0 failed");
+    let inputs = rig.inputs();
+    assert_eq!(inputs.len(), 10);
+    assert!(inputs[..2].iter().all(|i| i.starts_with("\"title: self-check | text: ")), "{:?}", &inputs[..2]);
+    assert!(inputs[4..7].iter().all(|i| i.starts_with("\"title: c | text: ")), "{:?}", &inputs[4..7]);
+    assert!(inputs[7].starts_with("\"title: 2026-03-04 Plan | text: # Plan"), "{}", inputs[7]);
+    assert!(inputs[8].contains("input_audio") && inputs[9].contains("image_url") && !inputs[9].contains("title:"));
+    assert!(!rig.state.join("helper.lock").exists());
+    assert!(!alive(rig.server_pid()));
+}
+
+#[test]
+fn night_embed_ne_02() {
+    let (rig, vault) = (Rig::new(), night_vault());
+    run(&rig, &vault);
+    let rep = run(&rig, &vault);
+    assert_eq!((rep.embedded, rep.left, rig.requests()), (0, 0, 14));
+}
+
+#[test]
+fn night_embed_ne_03() {
+    let (rig, vault) = (Rig::new(), night_vault());
+    run(&rig, &vault);
+    let before = Store::open(&rig.state).unwrap().rows("Chats/c.md").unwrap();
+    write_file(vault.path(), "Chats/c.md", &CHAT.replace("Last in, first out.", "A stack is last in, first out."));
+    let rep = run(&rig, &vault);
+    assert_eq!((rep.embedded, rep.left), (1, 0));
+    let after = Store::open(&rig.state).unwrap().rows("Chats/c.md").unwrap();
+    assert_eq!((&after[0], &after[1]), (&before[0], &before[1]));
+    assert_ne!(after[2].hash, before[2].hash);
+    assert!(rig.inputs().last().unwrap().contains("A stack is last in"));
+}
+
+#[test]
+fn night_embed_ne_04() {
+    let (rig, vault) = (Rig::new(), night_vault());
+    run(&rig, &vault);
+    std::fs::create_dir_all(vault.path().join("Media/sorted")).unwrap();
+    std::fs::rename(vault.path().join("Media/pic.png"), vault.path().join("Media/sorted/pic.png")).unwrap();
+    let rep = run(&rig, &vault);
+    assert_eq!((rep.embedded, rep.media[0].done, rep.media[0].total), (0, 1, 1));
+    assert_eq!(anchors(&rig, "Media/sorted/pic.png"), ["m1"]);
+    assert!(anchors(&rig, "Media/pic.png").is_empty());
+}
+
+#[test]
+fn night_embed_ne_05() {
+    use std::os::unix::fs::PermissionsExt;
+    let (rig, vault) = (Rig::new(), night_vault());
+    run(&rig, &vault);
+    std::fs::remove_file(vault.path().join(PLAN)).unwrap();
+    let chat = vault.path().join("Chats/c.md");
+    std::fs::set_permissions(&chat, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let readable_anyway = std::fs::read(&chat).is_ok(); // a privileged user reads it all the same
+    let rep = run(&rig, &vault);
+    std::fs::set_permissions(&chat, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(anchors(&rig, PLAN).is_empty());
+    assert_eq!(anchors(&rig, "Chats/c.md").len(), 3);
+    assert_eq!(rep.unreadable, usize::from(!readable_anyway));
+}
+
+#[test]
+fn night_embed_ne_06() {
+    let (rig, vault) = (Rig::new(), night_vault());
+    rig.behave(json!({"fail_on": "Ship it"}));
+    let rep = run(&rig, &vault);
+    assert_eq!((rep.embedded, rep.left, rep.health.as_ref()), (5, 1, None));
+    rig.behave(json!({}));
+    let rep = run(&rig, &vault);
+    assert_eq!((rep.embedded, rep.left), (1, 0));
+}
+
+#[test]
+fn night_embed_ne_07() {
+    let (rig, vault) = (Rig::new(), night_vault());
+    let soon = SystemTime::now() + Duration::from_secs(60);
+    let late = run_with(&rig, &vault, &rig.settings, false, &|| false, SystemTime::now() - Duration::from_secs(1));
+    assert_eq!(late.stopped.as_deref(), Some("the deadline has passed"));
+    let tight = run_with(&rig, &vault, &rig.settings, false, &|| true, soon);
+    assert_eq!(tight.stopped.as_deref(), Some("memory pressure is critical"));
+    assert!(line(&tight, "embed: run").ends_with("; stopped: memory pressure is critical"));
+    assert!(rig.starts().is_empty(), "no server may be started");
+
+    let many = tempfile::tempdir().unwrap();
+    for i in 0..30 {
+        write_file(many.path(), &format!("N{i:02}.md"), &format!("# Note {i}\n\nBody {i}.\n"));
+    }
+    let asked = Cell::new(0);
+    let later = || {
+        asked.set(asked.get() + 1);
+        asked.get() > 1
+    };
+    let first = run_with(&rig, &many, &rig.settings, true, &later, soon);
+    assert_eq!((first.embedded, first.left, first.stopped.as_deref()), (25, 5, Some("memory pressure is critical")));
+    let second = run_with(&rig, &many, &rig.settings, true, &|| false, soon);
+    assert_eq!((second.embedded, second.left, second.stopped), (5, 0, None));
+}
+
+#[test]
+fn night_embed_ne_08() {
+    let (rig, vault) = (Rig::new(), night_vault());
+    let soon = SystemTime::now() + Duration::from_secs(60);
+    let wrong = Settings { model_sha256: "0".repeat(64), ..rig.settings.clone() };
+    let rep = run_with(&rig, &vault, &wrong, false, &|| false, soon);
+    assert_eq!(rep.health.as_ref().map(|(h, _)| *h), Some(Health::Pin));
+    assert!(line(&rep, "embed: health").starts_with("embed: health pin: "));
+    let absent = Settings { server: "/no/such/llama-server".into(), ..rig.settings.clone() };
+    let rep = run_with(&rig, &vault, &absent, false, &|| false, soon);
+    assert_eq!(rep.health.as_ref().map(|(h, _)| *h), Some(Health::Start));
+    assert!(Store::open(&rig.state).unwrap().files().unwrap().is_empty());
+}
+
+#[test]
+fn night_embed_ne_09() {
+    let (rig, vault) = (Rig::new(), night_vault());
+    run(&rig, &vault);
+    rig.behave(json!({"salt": "another model"}));
+    write_file(vault.path(), "New.md", "# New\n\nFresh text.\n");
+    let rep = any_run(&rig, &vault);
+    assert_eq!(rep.health.as_ref().map(|(h, _)| *h), Some(Health::SelfCheck));
+    assert_eq!(rep.embedded, 0);
+    assert!(anchors(&rig, "New.md").is_empty());
+    assert!(!rig.state.join("helper.lock").exists());
+}
+
+#[test]
+fn night_embed_ne_10() {
+    let rig = Rig::new();
+    let vault = tempfile::tempdir().unwrap();
+    for i in 0..5 {
+        write_file(vault.path(), &format!("Z{i}.md"), &format!("# Zoo {i}\n\nA zebra, number {i}.\n"));
+    }
+    rig.behave(json!({"fail_on": "zebra"}));
+    let rep = run_with(&rig, &vault, &rig.settings, true, &|| false, SystemTime::now() + Duration::from_secs(60));
+    assert_eq!(rep.health.as_ref().map(|(h, _)| *h), Some(Health::Server));
+    assert_eq!(rig.requests(), 2 + 3);
+    assert!(!rig.state.join("helper.lock").exists());
+}
+
+#[test]
+fn night_embed_ne_11() {
+    let d = tempfile::tempdir().unwrap();
+    let clean = Report::default();
+    let pin = Report { health: Some((Health::Pin, "x".into())), ..Default::default() };
+    let stuck = Report { stopped: Some("memory pressure is critical".into()), left: 9, ..Default::default() };
+    let moved = Report { embedded: 1, left: 8, stopped: Some("the deadline has passed".into()), ..Default::default() };
+    assert_eq!(conclude(d.path(), &clean), (0, None));
+    assert_eq!(conclude(d.path(), &pin), (10, None));
+    assert_eq!(conclude(d.path(), &pin), (0, Some("embed: health pin again (already reported)".into())));
+    assert_eq!(conclude(d.path(), &clean), (0, None));
+    assert_eq!(conclude(d.path(), &pin).0, 10);
+    assert_eq!(conclude(d.path(), &clean).0, 0);
+    assert_eq!((conclude(d.path(), &stuck).0, conclude(d.path(), &stuck).0), (0, 0));
+    let (code, said) = conclude(d.path(), &stuck);
+    assert_eq!(code, 14);
+    assert!(said.unwrap().starts_with("embed: health stalled: 3 runs in a row"));
+    assert_eq!(conclude(d.path(), &stuck), (0, Some("embed: health stalled again (already reported)".into())));
+    assert_eq!(conclude(d.path(), &moved).0, 0);
+    assert_eq!((conclude(d.path(), &stuck).0, conclude(d.path(), &stuck).0), (0, 0));
+    for (health, code) in [(Health::Start, 11), (Health::SelfCheck, 12), (Health::Server, 13)] {
+        assert_eq!(conclude(d.path(), &Report { health: Some((health, "x".into())), ..Default::default() }).0, code);
+    }
+}
+
+#[test]
+fn night_embed_ne_12() {
+    let (rig, vault) = (Rig::new(), night_vault());
+    let rep = run_with(&rig, &vault, &rig.settings, true, &|| false, SystemTime::now() + Duration::from_secs(60));
+    assert!(!rig.starts()[0].contains(&"--mmproj".to_string()));
+    assert_eq!((rig.requests(), rep.embedded, rep.left), (6, 4, 0));
+    assert!(anchors(&rig, "Media/pic.png").is_empty());
+    assert_eq!(line(&rep, "embed: coverage image"), "embed: coverage image 0 of 1 files (0.0%) (media switched off)");
+}
+
+#[test]
+fn night_embed_ne_13() {
+    let (rig, vault) = (Rig::new(), night_vault());
+    run(&rig, &vault);
+    let stamp = Store::open(&rig.state).unwrap().meta("stamp").unwrap().unwrap();
+    Store::open(&rig.state).unwrap().set_meta("stamp", "an older rule set").unwrap();
+    let rep = run(&rig, &vault);
+    assert_eq!((rep.embedded, rep.left), (0, 0));
+    assert_eq!(Store::open(&rig.state).unwrap().meta("stamp").unwrap(), Some(stamp));
+}
+
+fn night_bin(rig: &Rig, args: &[&str]) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_enigma-night"));
+    for (k, _) in std::env::vars() {
+        if k.starts_with("ENIGMA_") {
+            cmd.env_remove(k);
+        }
+    }
+    cmd.envs(rig.env()).args(args).arg("--state-dir").arg(&rig.state).stdin(Stdio::null());
+    cmd
+}
+
+fn output(cmd: &mut Command) -> (i32, String) {
+    let out = cmd.output().unwrap();
+    (out.status.code().unwrap_or(-1), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+}
+
+#[test]
+fn night_embed_ne_14() {
+    let (rig, vault) = (Rig::new(), night_vault());
+    let nv = vault.path().to_str().unwrap();
+    let (code, said) = output(&mut night_bin(&rig, &["embed", nv]));
+    assert_eq!(code, 2, "{said}");
+    assert!(said.contains("--attended") && rig.starts().is_empty());
+    let (code, said) = output(&mut night_bin(&rig, &["embed", nv, "--deadline", "1"]));
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("stopped: the deadline has passed"), "{said}");
+    let (code, said) = output(&mut night_bin(&rig, &["embed", nv, "--attended"]));
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("embed: coverage text 4 of 4 windows (100.0%) in 2 notes"), "{said}");
+    let held = std::fs::OpenOptions::new().append(true).open(rig.state.join("embed.lock")).unwrap();
+    held.lock().unwrap();
+    assert_eq!(output(&mut night_bin(&rig, &["embed", nv, "--attended"])).0, 3);
+    drop(held);
+    let wrong = |rig: &Rig| output(night_bin(rig, &["embed", nv, "--attended"]).env("ENIGMA_EG2_MODEL_SHA256", "0".repeat(64)));
+    assert_eq!(wrong(&rig).0, 10);
+    let (code, said) = wrong(&rig);
+    assert_eq!(code, 0);
+    assert!(said.contains("embed: health pin again (already reported)"), "{said}");
+    let (code, said) = output(&mut night_bin(&rig, &["stop", nv]));
+    assert_eq!((code, said.trim()), (0, "no model server was left"));
+}
+
+fn wait_for(what: impl Fn() -> bool, within: Duration) -> bool {
+    let until = Instant::now() + within;
+    while Instant::now() < until {
+        if what() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    what()
+}
+
+#[test]
+fn night_embed_ne_15() {
+    let (rig, vault) = (Rig::new(), night_vault());
+    rig.behave(json!({"delay": 30}));
+    let pid_file: PathBuf = rig.dir.path().join("night.pid");
+    // the shell stands in for the night script: it starts the step and waits for it
+    let script = format!("\"$@\" & echo $! > '{}'; wait", pid_file.display());
+    let mut shell = Command::new("sh");
+    shell.args(["-c", &script, "sh", env!("CARGO_BIN_EXE_enigma-night"), "embed", vault.path().to_str().unwrap(), "--attended", "--state-dir"]);
+    shell.arg(&rig.state).envs(rig.env()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let mut shell = shell.spawn().unwrap();
+    assert!(wait_for(|| rig.requests() > 0, Duration::from_secs(20)), "the step never reached the server");
+    let night: u32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+    let server = rig.server_pid();
+    assert!(alive(night) && alive(server));
+    shell.kill().unwrap();
+    shell.wait().unwrap();
+    assert!(wait_for(|| !alive(night) && !alive(server), Duration::from_secs(10)), "night {} server {}", alive(night), alive(server));
+    assert!(!rig.state.join("helper.lock").exists());
+}

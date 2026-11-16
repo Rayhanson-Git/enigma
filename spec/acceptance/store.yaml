@@ -8,7 +8,7 @@ cases:
   - {id: ST-05, given: "a vector stored for hash X under a/pic.png", when: "replace('b/pic.png', …) writes a row with hash X", then: "nothing is missing for b/pic.png: a moved file keeps its vector"}
   - {id: ST-06, when: "put_vector(h, 'm', [3.0, 4.0])", then: "vector(h) is [0.6, 0.8]; put_vector with [], with [0.0, 0.0] and with [NaN, 1.0] is InvalidData and stores nothing"}
   - {id: ST-07, given: "rows for A.md and B.md, vectors for both", when: "remove_missing({A.md})", then: "1 path removed; B.md has no rows; B's vector is still stored"}
-  - {id: ST-08, given: "two chat rows (one with a vector), one image row with a vector", then: "coverage() is [(chat, 2, 1), (image, 1, 1)], ordered by kind"}
-  - {id: ST-09, given: "a store to which a later build added a column to passages and to vectors", then: "open, replace, put_vector and coverage still work"}
+  - {id: ST-08, given: "C.md with two rows (one with a vector), p.png with one row that has a vector", then: "files() is [(C.md, 2, 1), (p.png, 1, 0)]: path, rows, rows without a vector, ordered by path"}
+  - {id: ST-09, given: "a store to which a later build added a column to passages and to vectors", then: "open, replace, put_vector and files still work"}
   - {id: ST-10, given: "state/passages.db holding the text 'not a database'", then: "open is InvalidData naming the file; the file is unchanged"}
   - {id: ST-11, then: "meta('k') is null before set_meta('k', 'v') and 'v' after; setting it again replaces the value"}

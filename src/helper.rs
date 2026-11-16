@@ -18,6 +18,7 @@ const REQUEST_CAP: Duration = Duration::from_secs(600);
 const TERM_GRACE: Duration = Duration::from_secs(5);
 const GUARD_GRACE: Duration = Duration::from_secs(15);
 const DEFAULT_IDLE_SECONDS: u64 = 30;
+const START_TRIES: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fault {
@@ -243,7 +244,20 @@ pub fn start(state: &Path, s: &Settings, load: Load, deadline: SystemTime) -> Re
         }
     }
     stop_leftover(state);
-    let start_fault = |what: String| Failure { fault: Fault::Start, msg: what };
+    let limit = deadline.min(SystemTime::now() + READY_WITHIN);
+    for attempt in 1.. {
+        match launch(state, s, media, load, &model, limit) {
+            // another program can take the free port before the server binds it: once more, on another port
+            Err((true, failure)) if attempt < START_TRIES => eprintln!("embedding helper: {}; starting it once more", failure.msg),
+            done => return done.map_err(|(_, failure)| failure),
+        }
+    }
+    unreachable!("the loop returns")
+}
+
+/// One start of the server (19 §3.2 step 3). The flag of an error says the server exited by itself.
+fn launch(state: &Path, s: &Settings, media: Option<&PathBuf>, load: Load, model: &str, limit: SystemTime) -> std::result::Result<Helper, (bool, Failure)> {
+    let start_fault = |what: String| (false, Failure { fault: Fault::Start, msg: what });
     let port = std::net::TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| start_fault(format!("no loopback port: {e}")))?.port();
     let log = std::fs::File::create(state.join(LOG)).map_err(|e| start_fault(format!("{e}: {}", state.join(LOG).display())))?;
     let errors = log.try_clone().map_err(|e| start_fault(e.to_string()))?;
@@ -256,13 +270,12 @@ pub fn start(state: &Path, s: &Settings, load: Load, deadline: SystemTime) -> Re
     cmd.args(["--sleep-idle-seconds", &s.idle_seconds.to_string(), "--offline", "--no-webui"]);
     cmd.stdin(Stdio::null()).stdout(log).stderr(errors);
     let pid = os::spawn(&mut cmd).map_err(|e| start_fault(format!("cannot start {}: {e}", s.server.display())))?;
-    let lock = Lock { pid, port, load: load.name().into(), model: model.clone(), server: s.server.to_string_lossy().into_owned() };
-    let helper = Helper { pid, port, model, state: state.to_path_buf() };
+    let lock = Lock { pid, port, load: load.name().into(), model: model.to_string(), server: s.server.to_string_lossy().into_owned() };
+    let helper = Helper { pid, port, model: model.to_string(), state: state.to_path_buf() };
     if let Err(e) = std::fs::write(state.join(LOCK), serde_json::to_vec(&lock).unwrap_or_default()) {
         helper.stop();
         return Err(start_fault(format!("{e}: {}", state.join(LOCK).display())));
     }
-    let limit = deadline.min(SystemTime::now() + READY_WITHIN);
     loop {
         if healthy(port, HEALTH_WITHIN) {
             return Ok(helper);
@@ -271,7 +284,7 @@ pub fn start(state: &Path, s: &Settings, load: Load, deadline: SystemTime) -> Re
         if exited || SystemTime::now() >= limit {
             helper.stop();
             let why = if exited { "the model server exited while starting" } else { "the model server was not ready in time" };
-            return Err(start_fault(format!("{why}: {}", log_tail(state))));
+            return Err((exited, Failure { fault: Fault::Start, msg: format!("{why}: {}", log_tail(state)) }));
         }
         std::thread::sleep(Duration::from_millis(100));
     }

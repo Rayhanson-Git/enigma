@@ -34,11 +34,11 @@ is created owner-only (mode 600); it holds vectors of private notes. It has thre
 | `dim` | number of values in the vector |
 | `vector` | unit-length 32-bit floats, little endian |
 
-**`meta`**: `key`, `value` text pairs (the scan stamp of 20 §2 and the self-check vectors' names).
+**`meta`**: `key`, `value` text pairs (the scan stamp of 20 §2).
 
 - **window_hash(model, text)** = SHA-256, lowercase hex, of `{model id}` + LF + the exact text given to the
   model. A media window's "text" is `media` LF `{image|audio|video}` LF `{SHA-256 of the file's bytes}` LF
-  `{window number}` LF `{window length in seconds, 0 for an image}`, so a media row is keyed by content and
+  `{window number}` LF `{window size in seconds (20 §1), 0 for an image}`, so a media row is keyed by content and
   never by path.
 - **Rows are reused by `hash`.** A vector belongs to a window hash, not to a row. A window whose text did not
   change keeps its vector, whatever happened to the rest of the note; an edit to one exchange of a long chat
@@ -52,7 +52,7 @@ is created owner-only (mode 600); it holds vectors of private notes. It has thre
   after a complete walk of the vault (the same condition under which 12 reports a note as deleted), never
   after a failed or partial read. Vectors are not removed: a vector without a row costs disk space only and is
   reused when its window comes back (an undo, a restored note).
-- **coverage()** gives, per `kind`, the number of rows and the number of rows whose hash has a vector.
+- **files()** gives, per path, the number of rows and the number of rows whose hash has no vector yet.
 - **Columns are only ever added.** Every statement names its columns, so a store written by a newer build,
   with columns this build does not know, opens and works.
 - A `passages.db` that is not a database is an error naming the file (`InvalidData`); it is never replaced
@@ -112,8 +112,10 @@ so a query vector and a night vector are comparable.
    `-m {model} [--mmproj {media file}] --embedding -c 8192 -b 8192 -ub 8192 -np 1 --video-fps 1 --host 127.0.0.1
    --port {port} --sleep-idle-seconds {idle} --offline --no-webui` (`--mmproj` for a full load only). Its output
    goes to `helper.log` in the state folder, replaced at each start. The lock is written. The server is ready
-   when `GET /health` answers 200. If it exits first, or is not ready by the deadline or within 120 seconds,
-   whichever is sooner, it is stopped, the lock is removed and the result is a `start` fault.
+   when `GET /health` answers 200. If it is not ready by the deadline or within 120 seconds, whichever is
+   sooner, it is stopped, the lock is removed and the result is a `start` fault. A server that exits before
+   it is ready is started once more on another port (another program can take the free port before the server
+   binds it); a second exit is a `start` fault.
 
 The batch flags are measured, not taste: video fails at the server's default batch of 512. `--sleep-idle-seconds`
 makes a server that lost its owner unload the model by itself.

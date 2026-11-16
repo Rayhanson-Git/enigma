@@ -21,11 +21,21 @@ def behave():
         return {}
 
 
-log = os.path.join(here, "argv.json")
-runs = json.load(open(log)) if os.path.exists(log) else []
-json.dump(runs + [args], open(log, "w"))
-open(os.path.join(here, "pid"), "w").write(str(os.getpid()))
+def started():
+    """Records this start. A start that loses its port to another program is not recorded: the helper repeats it."""
+    log = os.path.join(here, "argv.json")
+    runs = json.load(open(log)) if os.path.exists(log) else []
+    json.dump(runs + [args], open(log, "w"))
+    open(os.path.join(here, "pid"), "w").write(str(os.getpid()))
+
+
+crash, crashed = behave().get("crash"), os.path.join(here, "crashed")
+if crash == "always" or (crash == "once" and not os.path.exists(crashed)):
+    started()
+    open(crashed, "w").close()
+    sys.exit("fake crash at start")
 if behave().get("ready") is False:
+    started()
     time.sleep(600)
 
 
@@ -55,12 +65,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(500, {"error": {"message": "fake failure"}})
         data = []
         for item in inputs:
-            digest = hashlib.sha256(json.dumps(item, sort_keys=True).encode()).digest()
+            digest = hashlib.sha256((b.get("salt", "") + json.dumps(item, sort_keys=True)).encode()).digest()
             data.append({"embedding": [(x + 1) / 256 for x in digest[:4]]})
         self.reply(200, {"data": data, "usage": {"prompt_tokens": 7 * len(inputs)}})
 
 
-HTTPServer(("127.0.0.1", int(args[args.index("--port") + 1])), Handler).serve_forever()
+server = HTTPServer(("127.0.0.1", int(args[args.index("--port") + 1])), Handler)
+started()
+server.serve_forever()
 "#;
 
 pub struct Rig {
@@ -107,6 +119,12 @@ impl Rig {
 
     pub fn requests(&self) -> usize {
         self.inputs().len()
+    }
+
+    /// Is any process running this rig's server right now?
+    pub fn server_running(&self) -> bool {
+        let out = std::process::Command::new("/bin/ps").args(["-Ao", "command="]).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).contains(self.settings.server.to_string_lossy().as_ref())
     }
 
     pub fn server_pid(&self) -> u32 {

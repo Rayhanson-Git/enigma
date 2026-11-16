@@ -7,6 +7,7 @@ authors = ["Harvey Rayhanson (Rayhanson-Git)"]
 license = "MIT"
 description = "Enigma MCP: memory server for an Obsidian vault"
 repository = "https://github.com/Rayhanson-Git/enigma"
+default-run = "enigma-mcp"
 
 [dependencies]
 candle-core = "0.11.1"

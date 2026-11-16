@@ -29,6 +29,9 @@ cases:
   - {id: NW-07, given: "SNAPSHOT_ROOT is a file", then: "exit 5; the stub is never run; no finished stamp"}
   - {id: NW-08, given: "stub reports processed 0, failed 1", then: "exit 0 and the attempts are not put back: one failing note is not an outage"}
   - {id: NW-09, given: "the stub raises two notes by one attempt each with error 'IoError: disk hiccup' and reports processed 0, failed 2", then: "exit 0, not an outage: both keep their attempt, because the fault is in the notes"}
+  - {id: NW-11, given: "EMBED_NIGHT is not set", then: "the embedding program is never run. With EMBED_NIGHT=on and ENIGMA_NIGHT_BIN naming no program, the night script exits 2 before the snapshot and the sweep"}
+  - {id: NW-12, given: "EMBED_NIGHT=on, a stub embedding program that exits 0", then: "exit 0; the stub was run once, after the finished stamp existed, with 'embed VAULT --state-dir STATE --deadline D' where D is the started stamp plus 55 minutes; nightly.log holds its output and 'embedding step rc=0'"}
+  - {id: NW-13, given: "EMBED_NIGHT=on", then: "the stub exiting 12 makes the night exit 6 with one alert, while the finished stamp still says exit 0 and processed 5; the stub exiting 75, 3 or 137 leaves exit 0 and sends no alert; with a sweep error (exit 1) the stub exiting 12 leaves exit 1"}
   - {id: NW-10, given: "an older failures.pre-run.json naming note z; manifest.json is not valid JSON at the start of the night; the stub writes a valid manifest with a and b failing and reports processed 0, failed 2", then: "no attempt is put back and note z is not written into the manifest: stale pre-run records are never used"}
   - {id: MC-01, given: "a finished stamp newer than the started stamp, benched 0", then: "exit 0, no output"}
   - {id: MC-02, given: "no finished stamp", then: "exit 1; prints 'night did not finish' and the retry command with --retry-failures; ALERT_CMD is run once"}

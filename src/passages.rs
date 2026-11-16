@@ -3,6 +3,9 @@ use crate::text::strip;
 use regex::Regex;
 use std::sync::LazyLock;
 
+/// Version of the passage rules; a change makes the night re-split every note (20 §2).
+pub const RULES: &str = "1";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Chat,
@@ -57,6 +60,20 @@ pub fn kind(path: &str, text: Option<&str>) -> Kind {
 }
 
 /// embedded(kind) (18 §1).
+impl Kind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Chat => "chat",
+            Kind::Entity => "entity",
+            Kind::Session => "session",
+            Kind::Instruction => "instruction",
+            Kind::Derived => "derived",
+            Kind::Media => "media",
+            Kind::Note => "note",
+        }
+    }
+}
+
 pub fn embedded(kind: Kind) -> bool {
     kind != Kind::Derived
 }

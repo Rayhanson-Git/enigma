@@ -9,6 +9,9 @@ SNAPSHOT_FILES=()
 ALERT_CMD=""
 LIBRARIAN_ARGS=(--max-moves 0)
 NIGHT_LOCK=/tmp/enigma-librarian.lock
+EMBED_NIGHT=off
+ENIGMA_NIGHT_BIN=""
+EMBED_DEADLINE_MINUTES=55
 indexer_running() { pgrep -f "enigma-mcp index " >/dev/null; }
 # shellcheck source=/dev/null
 . "$conf"
@@ -21,6 +24,11 @@ case "$SNAPSHOT_KEEP" in '' | *[!0-9]* | 0)
   exit 2
   ;;
 esac
+if [ "$EMBED_NIGHT" = on ] && [ ! -x "$ENIGMA_NIGHT_BIN" ]; then
+  # a step that is switched on but cannot run would be skipped every night without anyone noticing
+  echo "night: EMBED_NIGHT is on but ENIGMA_NIGHT_BIN is not a program" >&2
+  exit 2
+fi
 export ENIGMA_VAULT_PATH ENIGMA_STATE_DIR
 mkdir -p "$NIGHT_HOME"
 LOG="$NIGHT_HOME/nightly.log"

@@ -118,7 +118,7 @@ fn store_st_08() {
     s.put_vector(&window_hash("m", "head"), "m", &[1.0]).unwrap();
     s.replace("p.png", "h", &[row("m1", "image", "x")]).unwrap();
     s.put_vector("x", "m", &[1.0]).unwrap();
-    assert_eq!(s.coverage().unwrap(), [("chat".to_string(), 2, 1), ("image".to_string(), 1, 1)]);
+    assert_eq!(s.files().unwrap(), [("C.md".to_string(), 2, 1), ("p.png".to_string(), 1, 0)]);
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn store_st_09() {
     let mut s = Store::open(d.path()).unwrap();
     s.replace("C.md", "h", &rows(&["head"])).unwrap();
     s.put_vector(&window_hash("m", "head"), "m", &[1.0]).unwrap();
-    assert_eq!(s.coverage().unwrap(), [("chat".to_string(), 1, 1)]);
+    assert_eq!(s.files().unwrap(), [("C.md".to_string(), 1, 0)]);
 }
 
 #[test]

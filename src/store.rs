@@ -159,24 +159,13 @@ impl Store {
         Ok(gone.len())
     }
 
-    /// coverage() (19 §1): (kind, rows, rows with a vector), ordered by kind.
-    pub fn coverage(&self) -> Result<Vec<(String, usize, usize)>> {
+    /// files() (19 §1): (path, rows, rows without a vector), ordered by path.
+    pub fn files(&self) -> Result<Vec<(String, usize, usize)>> {
         self.run(|db| {
             let mut q = db.prepare(
-                "SELECT kind, COUNT(*), COALESCE(SUM(hash IN (SELECT hash FROM vectors)), 0) FROM passages GROUP BY kind ORDER BY kind",
+                "SELECT path, COUNT(*), COALESCE(SUM(hash NOT IN (SELECT hash FROM vectors)), 0) FROM passages GROUP BY path ORDER BY path",
             )?;
             q.query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as usize, r.get::<_, i64>(2)? as usize)))?.collect()
-        })
-    }
-
-    /// (files, files with every window embedded) for one kind.
-    pub fn files(&self, kind: &str) -> Result<(usize, usize)> {
-        self.run(|db| {
-            db.query_row(
-                "SELECT COUNT(*), COALESCE(SUM(open = 0), 0) FROM (SELECT SUM(hash NOT IN (SELECT hash FROM vectors)) AS open FROM passages WHERE kind = ?1 GROUP BY path)",
-                [kind],
-                |r| Ok((r.get::<_, i64>(0)? as usize, r.get::<_, i64>(1)? as usize)),
-            )
         })
     }
 

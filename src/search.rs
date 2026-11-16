@@ -23,6 +23,11 @@ const MODEL_KEY: &str = "TaylorAI/bge-micro-v2";
 
 /// walk(folder) (04 §2): (absolute, rel) pairs in path order.
 pub fn walk(v: &Vault, folder: Option<&str>) -> Result<Vec<(PathBuf, String)>> {
+    walk_files(v, folder, true)
+}
+
+/// The same walk over the notes only, or over every file that is not a note (20 §2).
+pub fn walk_files(v: &Vault, folder: Option<&str>, notes: bool) -> Result<Vec<(PathBuf, String)>> {
     let base = match folder {
         Some(f) if !f.is_empty() => v.resolve(f)?,
         _ => v.root.clone(),
@@ -40,7 +45,7 @@ pub fn walk(v: &Vault, folder: Option<&str>) -> Result<Vec<(PathBuf, String)>> {
         .into_iter()
         .filter_entry(|e| !(e.file_type().is_dir() && e.file_name().to_str().is_some_and(|n| SKIPPED.contains(&n))));
     for e in entries.flatten() {
-        if !crate::vault::is_md(&e.file_name().to_string_lossy()) {
+        if crate::vault::is_md(&e.file_name().to_string_lossy()) != notes || (!notes && e.file_type().is_dir()) {
             continue;
         }
         let rel = v.rel_of(e.path());

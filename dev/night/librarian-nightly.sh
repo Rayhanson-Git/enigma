@@ -61,4 +61,15 @@ if [ "$RC" -ne 0 ] || [ "$errors" -ne 0 ]; then
 fi
 night stamp "$NIGHT_HOME" "$MANIFEST" "$code" "$processed" "$failed" "$outage"
 say "librarian-nightly done rc=$code processed=$processed failed=$failed outage=$outage"
+# The embedding step (spec/20-night-embedding.md §5) runs last: the sweep's result is already written, so the
+# step can never change it. Its deadline is absolute, counted from this script's start.
+if [ "$EMBED_NIGHT" = on ]; then
+  deadline=$(($(cat "$NIGHT_HOME/night-started.stamp") + EMBED_DEADLINE_MINUTES * 60))
+  "$ENIGMA_NIGHT_BIN" embed "$ENIGMA_VAULT_PATH" --state-dir "$ENIGMA_STATE_DIR" --deadline "$deadline" >>"$LOG" 2>&1
+  erc=$?
+  say "embedding step rc=$erc"
+  if [ "$code" -eq 0 ] && [ "$erc" -ge 10 ] && [ "$erc" -le 14 ]; then
+    code=6 text="Enigma night: the embedding step needs attention (see nightly.log)"
+  fi
+fi
 finish "$code" "$text"
