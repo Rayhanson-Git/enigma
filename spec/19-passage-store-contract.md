@@ -1,33 +1,63 @@
 # 19 — Passage store, anchors and the embedding helper (contract)
 
-Author: Harvey Rayhanson (Rayhanson-Git). **Draft contract. Nothing here is built.** It fixes the shapes the next
-two releases build against, so they can be built separately and still fit. It becomes normative, section by
-section, when that section's acceptance file is added together with its code. Kinds and passages are 18.
+Author: Harvey Rayhanson (Rayhanson-Git). A contract that fixes the shapes two releases build against, so they can be built separately and still fit. A
+section is normative once it says so and names its acceptance file; the others are still draft. Kinds and passages are 18.
 
 ---
 
 ## 1. Passage store
 
+**Normative.** Acceptance: `acceptance/store.yaml` (ST cases). Code: `src/store.rs`.
+
 One SQLite file, `passages.db`, in the state folder (16 §1), never inside the vault or a synced folder. It is
-derived data: deleting it loses nothing, and it is rebuilt from the notes.
+derived data: deleting it loses nothing, and it is rebuilt from the notes with no cloud call. On POSIX the file
+is created owner-only (mode 600); it holds vectors of private notes. It has three tables.
+
+**`passages`**: one row per passage of a note or per window of a media file. Key: (`path`, `anchor`).
 
 | Column | Meaning |
 |---|---|
-| `path` | vault-relative note path |
-| `anchor` | 18 §4 |
-| `kind` | 18 §1 |
-| `date` | the passage's own date (a chat exchange), else the note's |
-| `hash` | SHA-256 of `{model id}` + LF + the exact text given to the model |
-| `model` | model id, including file precision and window size |
+| `path` | vault-relative path of the note or media file |
+| `anchor` | 18 §4 for a note; `m{n}` (n from 1) for the n-th window of a media file |
+| `seq` | position of the row within its file, from 0 |
+| `kind` | 18 §1 for a note; `image`, `audio` or `video` for a media window |
+| `date` | the passage's own date (a chat exchange), else the note's date (20 §2), else null. Never a file time. |
+| `note_hash` | SHA-256 (lowercase hex) of the file's raw bytes when the rows were written |
+| `hash` | the window hash: what was given to the model (below) |
+
+**`vectors`**: one row per window hash. Key: `hash`.
+
+| Column | Meaning |
+|---|---|
+| `hash` | the window hash |
+| `model` | model id (§3): the model file's name and the first 16 hex digits of its SHA-256 |
+| `dim` | number of values in the vector |
 | `vector` | unit-length 32-bit floats, little endian |
 
-- **Rows are reused by `hash`.** A window whose text did not change keeps its vector, whatever happened to the
-  rest of the note; an edit to one exchange of a long chat embeds one window.
-- A note's rows are replaced as a set when its passages change; rows of notes that no longer exist are removed
-  by the same pass that would report them as deleted (12), never by a failed or partial read.
-- Media files get one row per window (an image; a 1 frame per second video window; a 16 kHz mono audio window)
-  with `anchor` `m{n}`. Text passages and media share the one vector space.
-- The store is filled by a resumable pass: each run embeds what is missing and stops at its deadline (§3).
+**`meta`**: `key`, `value` text pairs (the scan stamp of 20 §2 and the self-check vectors' names).
+
+- **window_hash(model, text)** = SHA-256, lowercase hex, of `{model id}` + LF + the exact text given to the
+  model. A media window's "text" is `media` LF `{image|audio|video}` LF `{SHA-256 of the file's bytes}` LF
+  `{window number}` LF `{window length in seconds, 0 for an image}`, so a media row is keyed by content and
+  never by path.
+- **Rows are reused by `hash`.** A vector belongs to a window hash, not to a row. A window whose text did not
+  change keeps its vector, whatever happened to the rest of the note; an edit to one exchange of a long chat
+  embeds one window; a media file that moves keeps its vectors.
+- **replace(path, note_hash, rows)** replaces a file's rows as a set, in one transaction: afterwards the file
+  has exactly the given rows, in the given order. A failure leaves the old rows.
+- **put_vector(hash, model, vector)** scales the vector to unit length and stores it. An empty vector, a
+  vector holding a value that is not finite, and a vector of length zero are refused (`InvalidData`); nothing
+  is written. Storing a hash again replaces its vector.
+- **remove_missing(present)** removes the rows of every path that is not in `present`. It is called only
+  after a complete walk of the vault (the same condition under which 12 reports a note as deleted), never
+  after a failed or partial read. Vectors are not removed: a vector without a row costs disk space only and is
+  reused when its window comes back (an undo, a restored note).
+- **coverage()** gives, per `kind`, the number of rows and the number of rows whose hash has a vector.
+- **Columns are only ever added.** Every statement names its columns, so a store written by a newer build,
+  with columns this build does not know, opens and works.
+- A `passages.db` that is not a database is an error naming the file (`InvalidData`); it is never replaced
+  silently.
+- The store is filled by a resumable pass (20): each run embeds what is missing and stops at its deadline.
 
 ## 2. Anchors
 

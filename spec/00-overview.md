@@ -32,7 +32,7 @@ purpose. "See 00 §X" in another file means a section of this file.
 | 16-file-formats.md | On-disk formats and the exact YAML / JSON emission rules |
 | 17-footing.md | Build guards, nightly snapshot, night exit rules, morning check (shell under `dev/`) |
 | 18-passages.md | File kinds and the passages meaning search works on |
-| 19-passage-store-contract.md | Draft contract: passage store, anchors, embedding helper, hook budget, cutover rules |
+| 19-passage-store-contract.md | Passage store and embedding helper (normative); anchors, hook budget and cutover rules (draft) |
 | acceptance/*.yaml | Normative behavioural cases |
 
 Normative words: MUST, MUST NOT, SHOULD, MAY. Acceptance cases are normative

@@ -1,0 +1,14 @@
+# Acceptance: the passage store (spec/19-passage-store-contract.md §1). A temporary state folder; no vault, no model.
+# ROWS(anchors…) = rows of kind chat, date null, hash = window_hash("m", anchor) unless a case says otherwise.
+cases:
+  - {id: ST-01, when: "open(state)", then: "state/passages.db exists (mode 600 on POSIX); a row and a vector written before the store is dropped are there after opening again"}
+  - {id: ST-02, then: "window_hash('m', 'abc') is the SHA-256 of the bytes 'm\\nabc' in lowercase hex (a25b…: the test computes it), and differs from window_hash('m2', 'abc')"}
+  - {id: ST-03, given: "replace('C.md', 'h1', ROWS(head, t2, t12))", when: "replace('C.md', 'h2', ROWS(head, t12))", then: "rows('C.md') is [head, t12] in that order with seq 0 and 1; note_hash('C.md') is 'h2'; a path never written has no rows and no note hash"}
+  - {id: ST-04, given: "C.md with ROWS(head, t2, t12), a vector stored for each of the three hashes", when: "C.md is replaced by rows whose t2 hash changed", then: "missing('C.md') is [t2] only; head and t12 kept their vectors although every row was rewritten"}
+  - {id: ST-05, given: "a vector stored for hash X under a/pic.png", when: "replace('b/pic.png', …) writes a row with hash X", then: "nothing is missing for b/pic.png: a moved file keeps its vector"}
+  - {id: ST-06, when: "put_vector(h, 'm', [3.0, 4.0])", then: "vector(h) is [0.6, 0.8]; put_vector with [], with [0.0, 0.0] and with [NaN, 1.0] is InvalidData and stores nothing"}
+  - {id: ST-07, given: "rows for A.md and B.md, vectors for both", when: "remove_missing({A.md})", then: "1 path removed; B.md has no rows; B's vector is still stored"}
+  - {id: ST-08, given: "two chat rows (one with a vector), one image row with a vector", then: "coverage() is [(chat, 2, 1), (image, 1, 1)], ordered by kind"}
+  - {id: ST-09, given: "a store to which a later build added a column to passages and to vectors", then: "open, replace, put_vector and coverage still work"}
+  - {id: ST-10, given: "state/passages.db holding the text 'not a database'", then: "open is InvalidData naming the file; the file is unchanged"}
+  - {id: ST-11, then: "meta('k') is null before set_meta('k', 'v') and 'v' after; setting it again replaces the value"}

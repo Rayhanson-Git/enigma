@@ -26,6 +26,7 @@ pub mod schedule;
 pub mod search;
 pub mod server;
 pub mod sheets;
+pub mod store;
 pub mod text;
 pub mod vault;
 pub mod yaml;

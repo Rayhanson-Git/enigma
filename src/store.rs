@@ -1,0 +1,178 @@
+//! The passage store (19 §1): which windows a file has, and one vector per window hash. Derived data.
+use crate::error::{Error, Kind, Result};
+use rusqlite::{Connection, OptionalExtension, params};
+use sha2::{Digest, Sha256};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+pub const FILE: &str = "passages.db";
+
+/// One passage of a note or one window of a media file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub anchor: String,
+    pub kind: String,
+    pub date: Option<String>,
+    pub hash: String,
+}
+
+pub struct Store {
+    db: Connection,
+    file: PathBuf,
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// window_hash(model, text) (19 §1).
+pub fn window_hash(model: &str, text: &str) -> String {
+    sha256_hex(format!("{model}\n{text}").as_bytes())
+}
+
+// every statement names its columns: a newer build may have added some (19 §1)
+const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS passages (path TEXT NOT NULL, anchor TEXT NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL,
+  date TEXT, note_hash TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (path, anchor));
+CREATE INDEX IF NOT EXISTS passages_hash ON passages (hash);
+CREATE TABLE IF NOT EXISTS vectors (hash TEXT PRIMARY KEY, model TEXT NOT NULL, dim INTEGER NOT NULL, vector BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);";
+
+impl Store {
+    pub fn open(state_dir: &Path) -> Result<Store> {
+        let file = state_dir.join(FILE);
+        crate::config::refuse_live(&file)?;
+        let fresh = !file.exists();
+        let store = Store { db: Connection::open(&file).map_err(|e| Error::new(Kind::IoError, format!("{e}: {}", file.display())))?, file };
+        // WAL: a day server may read while the night writes
+        store.run(|db| db.execute_batch(&format!("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; {SCHEMA}")))?;
+        if fresh {
+            crate::config::owner_only(&store.file, 0o600).map_err(|e| Error::io(&e, &store.file))?;
+        }
+        Ok(store)
+    }
+
+    fn run<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T> {
+        f(&self.db).map_err(|e| self.fault(&e))
+    }
+
+    fn fault(&self, e: &rusqlite::Error) -> Error {
+        Error::new(Kind::InvalidData, format!("passage store {}: {e} (it is derived data: delete the file to rebuild it)", self.file.display()))
+    }
+
+    /// The file's rows in order.
+    pub fn rows(&self, path: &str) -> Result<Vec<Row>> {
+        self.select("SELECT anchor, kind, date, hash FROM passages WHERE path = ?1 ORDER BY seq", path)
+    }
+
+    /// The file's rows whose window has no vector yet, in order.
+    pub fn missing(&self, path: &str) -> Result<Vec<Row>> {
+        self.select(
+            "SELECT anchor, kind, date, hash FROM passages WHERE path = ?1 AND hash NOT IN (SELECT hash FROM vectors) ORDER BY seq",
+            path,
+        )
+    }
+
+    fn select(&self, sql: &str, path: &str) -> Result<Vec<Row>> {
+        self.run(|db| {
+            let mut q = db.prepare_cached(sql)?;
+            q.query_map([path], |r| Ok(Row { anchor: r.get(0)?, kind: r.get(1)?, date: r.get(2)?, hash: r.get(3)? }))?.collect()
+        })
+    }
+
+    pub fn note_hash(&self, path: &str) -> Result<Option<String>> {
+        self.run(|db| db.query_row("SELECT note_hash FROM passages WHERE path = ?1 LIMIT 1", [path], |r| r.get(0)).optional())
+    }
+
+    /// The path of some other file whose rows were written from the same bytes (a moved media file).
+    pub fn twin(&self, path: &str, note_hash: &str) -> Result<Option<String>> {
+        self.run(|db| {
+            db.query_row("SELECT path FROM passages WHERE note_hash = ?1 AND path <> ?2 LIMIT 1", [note_hash, path], |r| r.get(0)).optional()
+        })
+    }
+
+    /// replace(path, note_hash, rows) (19 §1): the file's rows as a set, in one transaction.
+    pub fn replace(&mut self, path: &str, note_hash: &str, rows: &[Row]) -> Result<()> {
+        let done = (|| {
+            let tx = self.db.transaction()?;
+            tx.execute("DELETE FROM passages WHERE path = ?1", [path])?;
+            for (seq, r) in rows.iter().enumerate() {
+                tx.execute(
+                    "INSERT INTO passages (path, anchor, seq, kind, date, note_hash, hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![path, r.anchor, seq as i64, r.kind, r.date, note_hash, r.hash],
+                )?;
+            }
+            tx.commit()
+        })();
+        done.map_err(|e| self.fault(&e))
+    }
+
+    pub fn has_vector(&self, hash: &str) -> Result<bool> {
+        self.run(|db| db.query_row("SELECT 1 FROM vectors WHERE hash = ?1", [hash], |_| Ok(())).optional()).map(|found| found.is_some())
+    }
+
+    pub fn vector(&self, hash: &str) -> Result<Option<Vec<f32>>> {
+        let blob: Option<Vec<u8>> = self.run(|db| db.query_row("SELECT vector FROM vectors WHERE hash = ?1", [hash], |r| r.get(0)).optional())?;
+        Ok(blob.map(|b| b.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect()))
+    }
+
+    /// put_vector(hash, model, vector) (19 §1): stored at unit length, so a dot product is the cosine.
+    pub fn put_vector(&self, hash: &str, model: &str, vector: &[f32]) -> Result<()> {
+        let norm = vector.iter().map(|x| f64::from(*x).powi(2)).sum::<f64>().sqrt();
+        if vector.is_empty() || !norm.is_finite() || norm == 0.0 {
+            return Err(Error::new(Kind::InvalidData, format!("refusing an unusable vector for window {hash} (empty, zero or not finite)")));
+        }
+        let blob: Vec<u8> = vector.iter().flat_map(|x| ((f64::from(*x) / norm) as f32).to_le_bytes()).collect();
+        self.run(|db| {
+            db.execute(
+                "INSERT OR REPLACE INTO vectors (hash, model, dim, vector) VALUES (?1, ?2, ?3, ?4)",
+                params![hash, model, vector.len() as i64, blob],
+            )
+        })?;
+        Ok(())
+    }
+
+    /// remove_missing(present) (19 §1) → the number of paths removed. Call only after a complete walk.
+    pub fn remove_missing(&mut self, present: &HashSet<String>) -> Result<usize> {
+        let known: Vec<String> = self.run(|db| db.prepare("SELECT DISTINCT path FROM passages")?.query_map([], |r| r.get(0))?.collect())?;
+        let gone: Vec<&String> = known.iter().filter(|p| !present.contains(*p)).collect();
+        let done = (|| {
+            let tx = self.db.transaction()?;
+            for p in &gone {
+                tx.execute("DELETE FROM passages WHERE path = ?1", [p])?;
+            }
+            tx.commit()
+        })();
+        done.map_err(|e| self.fault(&e))?;
+        Ok(gone.len())
+    }
+
+    /// coverage() (19 §1): (kind, rows, rows with a vector), ordered by kind.
+    pub fn coverage(&self) -> Result<Vec<(String, usize, usize)>> {
+        self.run(|db| {
+            let mut q = db.prepare(
+                "SELECT kind, COUNT(*), COALESCE(SUM(hash IN (SELECT hash FROM vectors)), 0) FROM passages GROUP BY kind ORDER BY kind",
+            )?;
+            q.query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as usize, r.get::<_, i64>(2)? as usize)))?.collect()
+        })
+    }
+
+    /// (files, files with every window embedded) for one kind.
+    pub fn files(&self, kind: &str) -> Result<(usize, usize)> {
+        self.run(|db| {
+            db.query_row(
+                "SELECT COUNT(*), COALESCE(SUM(open = 0), 0) FROM (SELECT SUM(hash NOT IN (SELECT hash FROM vectors)) AS open FROM passages WHERE kind = ?1 GROUP BY path)",
+                [kind],
+                |r| Ok((r.get::<_, i64>(0)? as usize, r.get::<_, i64>(1)? as usize)),
+            )
+        })
+    }
+
+    pub fn meta(&self, key: &str) -> Result<Option<String>> {
+        self.run(|db| db.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0)).optional())
+    }
+
+    pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
+        self.run(|db| db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", [key, value])).map(drop)
+    }
+}
