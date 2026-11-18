@@ -406,8 +406,8 @@ fn catalog_rewrite(bytes: &[u8], map: &HashMap<String, String>, name: &str) -> R
         let value: Value = serde_json::from_str(text).map_err(|e| bad(e.to_string()))?;
         let mut all = vec![];
         strings(&value, &mut all);
-        // a whole string, or one item of a comma-separated list such as a plugin's exclusions
-        Ok(all.into_iter().flat_map(|s| s.split(',')).filter(|item| map.contains_key(*item)).count())
+        // a whole string, or one item of a comma-separated list such as a plugin's exclusions; a name may hold commas
+        Ok(all.iter().map(|s| map.keys().map(|path| as_item(s, path)).sum::<usize>()).sum())
     };
     let expected = count(&text)?;
     if expected == 0 {
@@ -425,6 +425,13 @@ fn catalog_rewrite(bytes: &[u8], map: &HashMap<String, String>, name: &str) -> R
         0 => Ok((text.into_bytes(), expected)),
         left => refuse(format!("catalog {name}: {left} of {expected} paths are written in a form this sort cannot rewrite")),
     }
+}
+
+/// How often `path` is the whole of `s` or one item of it as a comma-separated list.
+fn as_item(s: &str, path: &str) -> usize {
+    let bytes = s.as_bytes();
+    let edge = |i: Option<usize>| i.is_none_or(|i| bytes.get(i).is_none_or(|b| *b == b','));
+    s.match_indices(path).filter(|(at, _)| edge(at.checked_sub(1)) && edge(Some(at + path.len()))).count()
 }
 
 /// `old` replaced by `new` wherever it stands between quotes or commas in raw JSON text.

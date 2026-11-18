@@ -424,13 +424,18 @@ fn attachments_as_13() {
 fn attachments_as_14() {
     let ex = ex();
     let settings = "Settings/plugin.json";
-    let body = format!("{{\"x\": {{\"file_exclusions\": \"Untitled,{S}/file_x1-dead.png,Other.md\"}}}}");
+    let body = format!("{{\"x\": {{\"file_exclusions\": \"Untitled,{S}/file_x1-dead.png,Other.md,{S}/file_c1-one, two.png\"}}}}");
     write_file(&ex.vault, settings, &body);
+    write_file(&ex.vault, &format!("{S}/file_c1-one, two.png"), "C1");
+    let plan = attachments::plan(&ex.v(), "Exp", &[CATALOG.to_string(), settings.to_string()]).unwrap();
+    let counted = plan.rewrites.iter().find(|r| r.path == settings).map(|r| r.count);
+    assert_eq!(counted, Some(2), "a name with commas in a comma list is still one path");
     let e = attachments::plan(&ex.v(), "Exp", &[CATALOG.to_string()]).err().expect("an old place left in a settings file must refuse the plan");
     assert!(e.msg.contains(settings), "{e}");
     let before = tree(&ex.vault);
     attachments::sort(&ex.v(), "Exp", &[CATALOG.to_string(), settings.to_string()], &ex.states(), &now()).unwrap();
-    assert_eq!(ex.read(settings), format!("{{\"x\": {{\"file_exclusions\": \"Untitled,{S}/_no-live-conversation/file_x1-dead.png,Other.md\"}}}}"));
+    let moved = format!("{S}/_no-live-conversation");
+    assert_eq!(ex.read(settings), format!("{{\"x\": {{\"file_exclusions\": \"Untitled,{moved}/file_x1-dead.png,Other.md,{moved}/file_c1-one, two.png\"}}}}"));
     ex.undo(true);
     assert_eq!(tree(&ex.vault), before);
 }
