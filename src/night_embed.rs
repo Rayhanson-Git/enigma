@@ -112,6 +112,9 @@ impl Report {
             self.left,
             self.peak_kb / 1024
         ));
+        if self.left > 0 && self.embedded > 0 {
+            out.push(format!("embed: about {} more runs like this one to finish", self.left.div_ceil(self.embedded)));
+        }
         if let Some((health, msg)) = &self.health {
             out.push(format!("embed: health {}: {msg}", health.name()));
         }

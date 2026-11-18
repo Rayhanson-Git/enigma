@@ -108,8 +108,9 @@ embed: run: {n} windows embedded in {s} s ({t} tokens, {r} a second), {n} left; 
 
 A media file is done when it has rows and every one has a vector; its windows are its rows. `{p}` has one
 decimal and is rounded down, so `100.0` means all. With media switched off the three media lines end in
-` (media switched off)`. A run that stopped early adds `; stopped: {reason}` to the run line. A health failure
-adds a line `embed: health {name}: {message}`.
+` (media switched off)`. A run that stopped early adds `; stopped: {reason}` to the run line. A run that
+embedded something and left something adds `embed: about {n} more runs like this one to finish` (what is left
+divided by what this run embedded, rounded up). A health failure adds a line `embed: health {name}: {message}`.
 
 ## 4. `enigma-night embed`
 

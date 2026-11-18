@@ -291,6 +291,7 @@ fn night_embed_ne_07() {
     };
     let first = run_with(&rig, &many, &rig.settings, true, &later, soon);
     assert_eq!((first.embedded, first.left, first.stopped.as_deref()), (25, 5, Some("memory pressure is critical")));
+    assert_eq!(line(&first, "embed: about"), "embed: about 1 more runs like this one to finish");
     let second = run_with(&rig, &many, &rig.settings, true, &|| false, soon);
     assert_eq!((second.embedded, second.left, second.stopped), (5, 0, None));
 }
