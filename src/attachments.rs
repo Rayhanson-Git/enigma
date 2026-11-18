@@ -1,0 +1,709 @@
+//! Attachment inventory and sort (21): every export file gets its conversation, loose ones move, links follow.
+use crate::error::{Error, Kind, Result};
+use crate::indexer::Manifest;
+use crate::store::{file_sha256, sha256_hex};
+use crate::vault::Vault;
+use chrono::NaiveDateTime;
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+use std::time::{Duration, SystemTime};
+
+const SOURCE: &str = "_source-export";
+pub const SHARED: &str = "_shared";
+pub const ORPHANS: &str = "_no-live-conversation";
+const FILES: &str = "files";
+const JOURNALS: &str = "attachment-sort";
+
+static SCHEME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z][A-Za-z0-9+.-]*:").expect("valid pattern"));
+static FILE_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"file[-_][A-Za-z0-9]+").expect("valid pattern"));
+static WIKILINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[\[([^\]|#\n]+)").expect("valid pattern"));
+
+fn refuse<T>(msg: impl Into<String>) -> Result<T> {
+    Err(Error::vault(msg))
+}
+
+fn io(path: &Path) -> impl Fn(std::io::Error) -> Error + '_ {
+    move |e| Error::io(&e, path)
+}
+
+// ------------------------------------------------------------------ links (21 §2)
+
+/// The byte spans of the link targets in a note: the text between `](` and its matching `)`.
+fn target_spans(text: &str) -> Vec<(usize, usize)> {
+    let (bytes, mut out, mut at) = (text.as_bytes(), vec![], 0);
+    while let Some(found) = text[at..].find("](") {
+        let start = at + found + 2;
+        let (mut depth, mut end) = (0usize, None);
+        for (i, b) in bytes[start..].iter().enumerate() {
+            match b {
+                b'\n' => break,
+                b'(' => depth += 1,
+                b')' if depth == 0 => {
+                    end = Some(start + i);
+                    break;
+                }
+                b')' => depth -= 1,
+                _ => {}
+            }
+        }
+        at = end.map_or(start, |e| e + 1);
+        out.extend(end.map(|e| (start, e)));
+    }
+    out
+}
+
+fn percent_decode(s: &str) -> Option<String> {
+    let (bytes, mut out, mut i) = (s.as_bytes(), Vec::with_capacity(s.len()), 0);
+    while i < bytes.len() {
+        let digits = s.get(i + 1..i + 3).filter(|h| bytes[i] == b'%' && h.bytes().all(|b| b.is_ascii_hexdigit()));
+        let hex = digits.and_then(|h| u8::from_str_radix(h, 16).ok());
+        out.push(hex.unwrap_or(bytes[i]));
+        i += if hex.is_some() { 3 } else { 1 };
+    }
+    String::from_utf8(out).ok()
+}
+
+fn percent_encode(s: &str) -> String {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b"-._~/".contains(&b);
+    s.bytes().map(|b| if plain(b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+fn dir_of(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(dir, _)| dir)
+}
+
+/// A target as a vault-relative path: relative to the note's folder, or to the root when it starts with `/`.
+fn vault_path(note: &str, target: &str) -> Option<String> {
+    let mut parts: Vec<&str> = if target.starts_with('/') { vec![] } else { dir_of(note).split('/').filter(|p| !p.is_empty()).collect() };
+    for part in target.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            name => parts.push(name),
+        }
+    }
+    Some(parts.join("/"))
+}
+
+/// A target without the `<` `>` it may be wrapped in.
+fn unwrapped(target: &str) -> &str {
+    let inner = target.trim();
+    inner.strip_prefix('<').and_then(|t| t.strip_suffix('>')).unwrap_or(inner)
+}
+
+/// A target that names nothing in the vault: a heading of the same note, or anything with a scheme.
+fn external(target: &str) -> bool {
+    let inner = unwrapped(target);
+    inner.starts_with('#') || SCHEME.is_match(inner)
+}
+
+/// The files a target may name, best reading first: as written, percent-decoded, then without a title or a fragment.
+/// The flag says the reading is the whole target (the first two). Empty for an external target and for one that
+/// leaves the vault.
+fn readings(note: &str, target: &str) -> Vec<(String, bool)> {
+    let inner = unwrapped(target);
+    if external(target) {
+        return vec![];
+    }
+    let untitled = inner.rfind(" \"").filter(|_| inner.ends_with('"')).map_or(inner, |i| &inner[..i]);
+    let bare = untitled.rfind('#').map_or(untitled, |i| &untitled[..i]);
+    let forms = [(Some(inner.to_string()), true), (percent_decode(inner), true), (percent_decode(untitled), false), (percent_decode(bare), false)];
+    forms.into_iter().filter_map(|(form, whole)| Some((vault_path(note, &form?)?, whole))).collect()
+}
+
+/// The path from a note's folder to a file, both vault-relative.
+fn relative(note: &str, to: &str) -> String {
+    let from: Vec<&str> = dir_of(note).split('/').filter(|p| !p.is_empty()).collect();
+    let dest: Vec<&str> = to.split('/').collect();
+    let shared = from.iter().zip(&dest).take_while(|(a, b)| a == b).count();
+    let up = std::iter::repeat_n("..", from.len() - shared);
+    up.chain(dest[shared..].iter().copied()).collect::<Vec<_>>().join("/")
+}
+
+/// (target span, file, read as written or decoded) of the links that resolve.
+type Found = Vec<((usize, usize), String, bool)>;
+/// (note, file or target) pairs.
+pub type Pairs = Vec<(String, String)>;
+
+/// The links of a note that resolve to a file of the vault, and the targets that do not.
+fn resolved_links(note: &str, text: &str, files: &HashSet<String>) -> (Found, Vec<String>) {
+    let (mut found, mut broken) = (vec![], vec![]);
+    for (start, end) in target_spans(text) {
+        let target = &text[start..end];
+        match readings(note, target).into_iter().find(|(path, _)| files.contains(path)) {
+            Some((path, whole)) => found.push(((start, end), path, whole)),
+            None if !external(target) => broken.push(target.to_string()),
+            None => {}
+        }
+    }
+    (found, broken)
+}
+
+/// The note with every link to a key of `map` pointed at the value instead (21 §4) → (new text, links changed).
+fn repoint(note: &str, text: &str, map: &HashMap<String, String>) -> (String, usize) {
+    let (mut out, mut last, mut count) = (String::with_capacity(text.len()), 0, 0);
+    for (start, end) in target_spans(text) {
+        let old = &text[start..end];
+        // only a reading of the whole target: one with a title or a fragment is not rewritten (the plan refuses it)
+        let Some(to) = readings(note, old).iter().find_map(|(path, whole)| map.get(path).filter(|_| *whole)) else { continue };
+        let inner = old.trim();
+        let wrapped = inner.starts_with('<') && inner.ends_with('>');
+        let inner = if wrapped { &inner[1..inner.len() - 1] } else { inner };
+        let path = if inner.starts_with('/') { format!("/{to}") } else { relative(note, to) };
+        let path = if percent_decode(inner).is_some_and(|d| d != inner) { percent_encode(&path) } else { path };
+        out.push_str(&text[last..start]);
+        out.push_str(&if wrapped { format!("<{path}>") } else { path });
+        last = end;
+        count += 1;
+    }
+    out.push_str(&text[last..]);
+    (out, count)
+}
+
+fn all_files(v: &Vault) -> Result<Vec<(PathBuf, String)>> {
+    let mut all = crate::search::walk(v, None)?;
+    all.extend(crate::search::walk_files(v, None, false)?);
+    Ok(all)
+}
+
+/// The link table (21 §2): every (note, resolved file) pair, sorted, and the links that do not resolve.
+pub fn link_table(v: &Vault) -> Result<(Pairs, Pairs)> {
+    let files: HashSet<String> = all_files(v)?.into_iter().map(|(_, rel)| rel).collect();
+    let (mut table, mut broken) = (vec![], vec![]);
+    for (abs, rel) in crate::search::walk(v, None)? {
+        let text = String::from_utf8_lossy(&std::fs::read(&abs).map_err(io(&abs))?).into_owned();
+        let (found, bad) = resolved_links(&rel, &text, &files);
+        table.extend(found.into_iter().map(|(_, file, _)| (rel.clone(), file)));
+        broken.extend(bad.into_iter().map(|target| (rel.clone(), target)));
+    }
+    table.sort();
+    Ok((table, broken))
+}
+
+// ------------------------------------------------------------------ inventory and plan (21 §3, §4)
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Class {
+    Data,
+    Voice,
+    Sorted,
+    Loose,
+}
+
+/// Where a file's parents are known from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum By {
+    Link,
+    Folder,
+    Data,
+    Nothing,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    pub path: String,
+    pub class: Class,
+    pub parents: Vec<String>,
+    pub by: By,
+    pub to: Option<String>,
+}
+
+pub struct Rewrite {
+    pub path: String,
+    /// SHA-256 of the file the new bytes were made from
+    pub before: String,
+    pub bytes: Vec<u8>,
+    pub count: usize,
+}
+
+pub struct Plan {
+    pub items: Vec<Item>,
+    /// (from, to), vault-relative, in path order
+    pub moves: Vec<(String, String)>,
+    pub rewrites: Vec<Rewrite>,
+    pub resolved: usize,
+    pub unresolved: usize,
+}
+
+fn conversation_id(text: &str) -> Option<String> {
+    let meta = crate::vault::parse(text).ok()?;
+    let id = crate::text::display(crate::vault::get(&meta, "conversation_id")?);
+    // the id becomes a folder name
+    let safe = |id: &String| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    Some(crate::text::strip(&id).to_string()).filter(safe)
+}
+
+/// The conversations of the export data that mention each wanted file id (21 §3 step 3).
+fn data_parents(v: &Vault, source: &str, wanted: &HashSet<String>) -> Result<HashMap<String, BTreeSet<String>>> {
+    let mut out: HashMap<String, BTreeSet<String>> = HashMap::new();
+    for (abs, rel) in crate::search::walk_files(v, Some(source), false)? {
+        let name = rel.rsplit('/').next().unwrap_or_default();
+        if dir_of(&rel) != source || !name.starts_with("conversations") || !name.ends_with(".json") {
+            continue;
+        }
+        let data: Value = serde_json::from_slice(&std::fs::read(&abs).map_err(io(&abs))?)
+            .map_err(|e| Error::new(Kind::InvalidData, format!("unreadable export data {rel}: {e}")))?;
+        for conversation in data.as_array().into_iter().flatten() {
+            let Some(id) = conversation["conversation_id"].as_str().or_else(|| conversation["id"].as_str()) else { continue };
+            let text = conversation.to_string();
+            for found in FILE_ID.find_iter(&text).filter(|m| wanted.contains(m.as_str())) {
+                out.entry(found.as_str().to_string()).or_default().insert(id.to_string());
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// A free destination: ` (2)`, ` (3)` … before the extension while the name is taken.
+fn free(folder: &str, name: &str, taken: &mut HashSet<String>) -> String {
+    let (stem, ext) = name.rfind('.').filter(|i| *i > 0).map_or((name, ""), |i| name.split_at(i));
+    let mut n = 1;
+    loop {
+        let candidate = if n == 1 { format!("{folder}/{name}") } else { format!("{folder}/{stem} ({n}){ext}") };
+        // compared without case: most disks here would call Photo.PNG and photo.png one file
+        if taken.insert(candidate.to_lowercase()) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
+/// The plan (21 §4). Reads only.
+pub fn plan(v: &Vault, export: &str, catalogs: &[String]) -> Result<Plan> {
+    let export = export.trim_matches('/');
+    let source = format!("{export}/{SOURCE}");
+    if !v.resolve(&source)?.is_dir() {
+        return refuse(format!("no export here: {source} is not a folder"));
+    }
+    let files = all_files(v)?;
+    let mut taken: HashSet<String> = files.iter().map(|(_, rel)| rel.to_lowercase()).collect();
+    let known: HashSet<String> = files.iter().map(|(_, rel)| rel.clone()).collect();
+    // notes: their text, their links, and which of them are conversation notes
+    let mut notes: Vec<(PathBuf, String, Vec<u8>)> = vec![];
+    let (mut ids, mut linked_by): (HashMap<String, String>, HashMap<String, BTreeSet<String>>) = Default::default();
+    let mut id_of: HashMap<String, String> = HashMap::new(); // two notes may claim one conversation
+    let (mut resolved, mut unresolved) = (0, 0);
+    for (abs, rel) in files.iter().filter(|(_, rel)| crate::vault::is_md(rel)) {
+        let bytes = std::fs::read(abs).map_err(io(abs))?;
+        let text = String::from_utf8_lossy(&bytes);
+        let (found, broken) = resolved_links(rel, &text, &known);
+        resolved += found.len();
+        unresolved += broken.len();
+        if rel.starts_with(&format!("{export}/"))
+            && let Some(id) = conversation_id(&text)
+        {
+            for (_, file, _) in &found {
+                linked_by.entry(file.clone()).or_default().insert(rel.clone());
+            }
+            id_of.insert(rel.clone(), id.clone());
+            ids.entry(id).or_insert_with(|| rel.clone());
+        }
+        notes.push((abs.clone(), rel.clone(), bytes));
+    }
+    // classes, and the parents a link or a folder gives
+    let mut items: Vec<Item> = vec![];
+    for (_, rel) in files.iter().filter(|(_, rel)| rel.starts_with(&format!("{source}/"))) {
+        let inside = &rel[source.len() + 1..];
+        let first = inside.split('/').next().unwrap_or_default();
+        let folder_note = ids.get(first).filter(|_| inside.contains('/'));
+        let class = if !inside.contains('/') && inside.ends_with(".json") {
+            Class::Data
+        } else if folder_note.is_some() && inside.split('/').nth(1) == Some("audio") {
+            Class::Voice
+        } else if folder_note.is_some() || first == SHARED || first == ORPHANS {
+            Class::Sorted
+        } else {
+            Class::Loose
+        };
+        let (parents, by) = match (linked_by.get(rel), folder_note) {
+            (Some(notes), _) => (notes.iter().cloned().collect(), By::Link),
+            (None, Some(note)) => (vec![note.clone()], By::Folder),
+            (None, None) => (vec![], By::Nothing),
+        };
+        items.push(Item { path: rel.clone(), class, parents, by, to: None });
+    }
+    // the export data, for loose files nothing else placed
+    let file_id = |path: &str| FILE_ID.find(path.rsplit('/').next().unwrap_or_default()).filter(|m| m.start() == 0).map(|m| m.as_str().to_string());
+    let wanted: HashSet<String> = items.iter().filter(|i| i.class == Class::Loose && i.by == By::Nothing).filter_map(|i| file_id(&i.path)).collect();
+    let from_data = if wanted.is_empty() { HashMap::new() } else { data_parents(v, &source, &wanted)? };
+    let mut moves = vec![];
+    for item in items.iter_mut().filter(|i| i.class == Class::Loose) {
+        if item.by == By::Nothing
+            && let Some(conversations) = file_id(&item.path).and_then(|id| from_data.get(&id))
+        {
+            item.parents = conversations.iter().filter_map(|id| ids.get(id).cloned()).collect();
+            item.parents.sort();
+            item.by = if item.parents.is_empty() { By::Nothing } else { By::Data };
+        }
+        let folder = match item.parents.as_slice() {
+            [] => format!("{source}/{ORPHANS}"),
+            [one] => format!("{source}/{}/{FILES}", id_of[one]),
+            _ => format!("{source}/{SHARED}"),
+        };
+        let to = free(&folder, item.path.rsplit('/').next().unwrap_or_default(), &mut taken);
+        moves.push((item.path.clone(), to.clone()));
+        item.to = Some(to);
+    }
+    // rewrites
+    let map: HashMap<String, String> = moves.iter().cloned().collect();
+    let mut rewrites = vec![];
+    for (_, rel, bytes) in &notes {
+        let lossy = String::from_utf8_lossy(bytes);
+        let (found, _) = resolved_links(rel, &lossy, &known);
+        let touching: Vec<_> = found.iter().filter(|(_, file, _)| map.contains_key(file)).collect();
+        let by_path = WIKILINK.captures_iter(&lossy).filter(|c| [c[1].to_string(), vault_path(rel, &c[1]).unwrap_or_default()].iter().any(|p| map.contains_key(p))).count();
+        if by_path > 0 {
+            return refuse(format!("{rel}: {by_path} wikilinks name a file that would move by its path; this sort rewrites Markdown links only"));
+        }
+        if touching.is_empty() {
+            continue;
+        }
+        let Ok(text) = std::str::from_utf8(bytes) else { return refuse(format!("{rel} links files that would move but is not valid UTF-8")) };
+        if touching.iter().any(|(_, _, plain)| !plain) {
+            return refuse(format!("{rel}: a link with a title or a fragment names a file that would move; this sort does not rewrite those"));
+        }
+        let (new, count) = repoint(rel, text, &map);
+        if count != touching.len() {
+            return refuse(format!("{rel}: {} links name files that would move but {count} could be rewritten", touching.len()));
+        }
+        rewrites.push(Rewrite { path: rel.clone(), before: sha256_hex(bytes), bytes: new.into_bytes(), count });
+    }
+    for catalog in catalogs {
+        if Path::new(catalog).is_absolute() {
+            return refuse(format!("a catalog is named by its path inside the vault, not {catalog}"));
+        }
+        let abs = v.resolve(catalog)?;
+        let old = std::fs::read(&abs).map_err(io(&abs))?;
+        let (bytes, count) = catalog_rewrite(&old, &map, catalog)?;
+        if count > 0 {
+            rewrites.push(Rewrite { path: catalog.clone(), before: sha256_hex(&old), bytes, count });
+        }
+    }
+    Ok(Plan { items, moves, rewrites, resolved, unresolved })
+}
+
+fn strings<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
+    match value {
+        Value::String(s) => out.push(s),
+        Value::Array(items) => items.iter().for_each(|item| strings(item, out)),
+        Value::Object(fields) => fields.values().for_each(|field| strings(field, out)),
+        _ => {}
+    }
+}
+
+/// A catalog with every JSON string that is a key of `map` replaced by its value → (new bytes, strings replaced).
+fn catalog_rewrite(bytes: &[u8], map: &HashMap<String, String>, name: &str) -> Result<(Vec<u8>, usize)> {
+    let bad = |e: String| Error::new(Kind::InvalidData, format!("catalog {name}: {e}"));
+    let mut text = String::from_utf8(bytes.to_vec()).map_err(|e| bad(e.to_string()))?;
+    let count = |text: &str| -> Result<usize> {
+        let value: Value = serde_json::from_str(text).map_err(|e| bad(e.to_string()))?;
+        let mut all = vec![];
+        strings(&value, &mut all);
+        Ok(all.into_iter().filter(|s| map.contains_key(*s)).count())
+    };
+    let expected = count(&text)?;
+    if expected == 0 {
+        return Ok((bytes.to_vec(), 0));
+    }
+    let quoted = |s: &str| serde_json::to_string(s).unwrap_or_default();
+    for (old, new) in map {
+        text = text.replace(&quoted(old), &quoted(new));
+    }
+    // shortcut: paths are matched as plain UTF-8 JSON strings, add the \u-escaped form when an export has such names
+    match count(&text)? {
+        0 => Ok((text.into_bytes(), expected)),
+        left => refuse(format!("catalog {name}: {left} of {expected} paths are written in a form this sort cannot rewrite")),
+    }
+}
+
+/// The lines of a plan (21 §4).
+pub fn describe(plan: &Plan) -> Vec<String> {
+    let class = |c: Class| plan.items.iter().filter(|i| i.class == c).count();
+    let by = |b: By| plan.items.iter().filter(|i| i.class == Class::Loose && i.by == b).count();
+    let dest = |n: fn(usize) -> bool| plan.items.iter().filter(|i| i.class == Class::Loose && n(i.parents.len())).count();
+    let folders: HashSet<&str> = plan.moves.iter().filter(|(_, to)| to.contains(&format!("/{FILES}/"))).map(|(_, to)| dir_of(to)).collect();
+    let mut out = vec![
+        format!("attachments: {} files in the export", plan.items.len()),
+        format!("  stay: {} export data files, {} voice clips, {} already in a conversation's folder", class(Class::Data), class(Class::Voice), class(Class::Sorted)),
+        format!("  move: {} loose files", class(Class::Loose)),
+        format!("    {} into their conversation's folder ({} folders)", dest(|n| n == 1), folders.len()),
+        format!("    {} shared by several conversations, into {SHARED}", dest(|n| n > 1)),
+        format!("    {} with no live conversation, into {ORPHANS}", dest(|n| n == 0)),
+        format!("  conversation known from: links {}, export data {}, nothing {}", by(By::Link), by(By::Data), by(By::Nothing)),
+        format!("  rewrite: {} links and catalog paths in {} files", plan.rewrites.iter().map(|r| r.count).sum::<usize>(), plan.rewrites.len()),
+        format!("  links today: {} resolve, {} do not", plan.resolved, plan.unresolved),
+    ];
+    let orphans: Vec<&Item> = plan.items.iter().filter(|i| i.class == Class::Loose && i.parents.is_empty()).collect();
+    if !orphans.is_empty() {
+        out.push("files with no live conversation:".into());
+        out.extend(orphans.iter().map(|i| format!("  {}", i.path.rsplit('/').next().unwrap_or_default())));
+    }
+    out
+}
+
+// ------------------------------------------------------------------ sort and undo (21 §5, §6)
+
+#[derive(Serialize, Deserialize)]
+struct Written {
+    path: String,
+    before: String,
+    after: String,
+    /// modification time before the sort: seconds and nanoseconds since the epoch
+    mtime: (u64, u32),
+}
+
+#[derive(Serialize, Deserialize)]
+struct Journal {
+    status: String,
+    moves: Vec<(String, String)>,
+    /// SHA-256 of each moved file, in the order of `moves`
+    hashes: Vec<String>,
+    rewrites: Vec<Written>,
+    /// folders the sort creates, shallowest first
+    created: Vec<String>,
+}
+
+fn save(journal: &Journal, run: &Path) -> Result<()> {
+    let file = run.join("journal.json");
+    crate::vault::replace_file(&file, &serde_json::to_vec_pretty(journal).unwrap_or_default()).map_err(io(&file))
+}
+
+/// A move that never lands on a file: a rename would replace it without a word.
+fn rename(from: &Path, to: &Path) -> Result<()> {
+    if to.symlink_metadata().is_ok() {
+        return refuse(format!("will not move onto an existing file: {}", to.display()));
+    }
+    if let Some(dir) = to.parent() {
+        std::fs::create_dir_all(dir).map_err(io(dir))?;
+    }
+    std::fs::rename(from, to).map_err(io(to))
+}
+
+/// Replaces a file's bytes and gives it the given modification time; its permissions stay.
+fn write_keeping_time(path: &Path, bytes: &[u8], mtime: (u64, u32)) -> Result<()> {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = path.with_file_name(format!(".{name}.enigma-sort"));
+    let written = (|| {
+        use std::io::Write;
+        // create_new: a file of that name is somebody's, and is not touched
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        file.write_all(bytes)?;
+        file.set_permissions(std::fs::metadata(path)?.permissions())?;
+        file.set_modified(SystemTime::UNIX_EPOCH + Duration::new(mtime.0, mtime.1))?;
+        std::fs::rename(&tmp, path)
+    })();
+    written.map_err(|e| {
+        if e.kind() != std::io::ErrorKind::AlreadyExists {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        Error::io(&e, path)
+    })
+}
+
+fn patch_manifests(states: &[PathBuf], rewrites: &[Written], back: bool) -> Result<()> {
+    for state in states {
+        let mut manifest = Manifest::load(state)?;
+        let mut changed = false;
+        for w in rewrites {
+            let (from, to) = if back { (&w.after, &w.before) } else { (&w.before, &w.after) };
+            if manifest.hashes.get(&w.path) == Some(from) {
+                manifest.hashes.insert(w.path.clone(), to.clone());
+                changed = true;
+            }
+        }
+        if changed {
+            manifest.save(state)?;
+        }
+    }
+    Ok(())
+}
+
+fn runs(state: &Path) -> Vec<PathBuf> {
+    let mut all: Vec<PathBuf> = std::fs::read_dir(state.join(JOURNALS)).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    all.sort();
+    all
+}
+
+/// The newest run that is not undone, with its journal.
+fn open_run(state: &Path) -> Result<Option<(PathBuf, Journal)>> {
+    for run in runs(state).into_iter().rev() {
+        let file = run.join("journal.json");
+        if !file.exists() {
+            continue; // the sort stopped before it wrote its journal: nothing had moved
+        }
+        let journal: Journal = serde_json::from_slice(&std::fs::read(&file).map_err(io(&file))?)
+            .map_err(|e| Error::new(Kind::InvalidData, format!("unreadable journal {}: {e}", file.display())))?;
+        if journal.status != "undone" {
+            return Ok(Some((run, journal)));
+        }
+    }
+    Ok(None)
+}
+
+fn locks(states: &[PathBuf]) -> Result<Vec<crate::lock::CaretakerLock>> {
+    states.iter().map(|state| crate::lock::acquire(state)).collect()
+}
+
+/// The sort (21 §5) → the lines of its summary.
+pub fn sort(v: &Vault, export: &str, catalogs: &[String], states: &[PathBuf], now: &NaiveDateTime) -> Result<Vec<String>> {
+    let Some(first) = states.first() else { return refuse("no state folder") };
+    let _held = locks(states)?;
+    if let Some((run, journal)) = open_run(first)?
+        && journal.status == "applying"
+    {
+        return refuse(format!("an earlier sort stopped half way ({}); undo it first", run.display()));
+    }
+    let plan = plan(v, export, catalogs)?;
+    let mut lines = describe(&plan);
+    if plan.moves.is_empty() {
+        lines.push("nothing to sort".into());
+        return Ok(lines);
+    }
+    let (table, broken) = link_table(v)?;
+    let source = format!("{}/{SOURCE}", export.trim_matches('/'));
+    let abs = |rel: &str| v.resolve(rel);
+    // the journal and the copies exist before anything moves
+    let run = first.join(JOURNALS).join(now.format("%Y%m%d-%H%M%S").to_string());
+    if run.join("journal.json").exists() {
+        return refuse(format!("a sort already ran this second ({}); try again", run.display()));
+    }
+    std::fs::create_dir_all(run.join("before")).map_err(io(&run))?;
+    let mut created = BTreeSet::new();
+    for (_, to) in &plan.moves {
+        let mut dir = dir_of(to);
+        while !dir.is_empty() && !abs(dir)?.exists() {
+            created.insert(dir.to_string());
+            dir = dir_of(dir);
+        }
+    }
+    let mut journal = Journal { status: "applying".into(), moves: plan.moves.clone(), hashes: vec![], rewrites: vec![], created: created.into_iter().collect() };
+    for (from, _) in &plan.moves {
+        let file = abs(from)?;
+        journal.hashes.push(file_sha256(&file).map_err(io(&file))?);
+    }
+    for rewrite in &plan.rewrites {
+        let file = abs(&rewrite.path)?;
+        let old = std::fs::read(&file).map_err(io(&file))?;
+        if sha256_hex(&old) != rewrite.before {
+            return refuse(format!("{} changed while the sort was being planned; nothing was moved, run it again", rewrite.path));
+        }
+        let since = std::fs::metadata(&file).and_then(|m| m.modified()).map_err(io(&file))?.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+        let copy = run.join("before").join(&rewrite.path);
+        std::fs::create_dir_all(copy.parent().unwrap_or(&run)).map_err(io(&copy))?;
+        std::fs::write(&copy, &old).map_err(io(&copy))?;
+        journal.rewrites.push(Written { path: rewrite.path.clone(), before: sha256_hex(&old), after: sha256_hex(&rewrite.bytes), mtime: (since.as_secs(), since.subsec_nanos()) });
+    }
+    save(&journal, &run)?;
+    let done = (|| {
+        for (from, to) in &plan.moves {
+            rename(&abs(from)?, &abs(to)?)?;
+        }
+        for (rewrite, written) in plan.rewrites.iter().zip(&journal.rewrites) {
+            write_keeping_time(&abs(&rewrite.path)?, &rewrite.bytes, written.mtime)?;
+        }
+        // folders the moves left empty; anything still in one keeps it
+        for (from, _) in &plan.moves {
+            let mut dir = dir_of(from);
+            while dir.len() > source.len() && std::fs::remove_dir(abs(dir)?).is_ok() {
+                dir = dir_of(dir);
+            }
+        }
+        patch_manifests(states, &journal.rewrites, false)?;
+        // the check: the same links, each moved file where the plan put it and still the same bytes
+        let map: HashMap<&String, &String> = plan.moves.iter().map(|(from, to)| (from, to)).collect();
+        let mut expected: Vec<(String, String)> = table.iter().map(|(note, file)| (note.clone(), map.get(file).map_or(file, |to| *to).clone())).collect();
+        expected.sort();
+        let (after, broken_after) = link_table(v)?;
+        if after != expected || broken_after.len() != broken.len() {
+            return refuse(format!("the links after the sort are not the links before it ({} resolved before, {} after; {} broken before, {} after)", table.len(), after.len(), broken.len(), broken_after.len()));
+        }
+        for ((_, to), hash) in plan.moves.iter().zip(&journal.hashes) {
+            let file = abs(to)?;
+            if &file_sha256(&file).map_err(io(&file))? != hash {
+                return refuse(format!("{to} changed while it was moved"));
+            }
+        }
+        Ok(())
+    })();
+    if let Err(e) = done {
+        let undone = undo_run(v, states, &run, &mut journal);
+        return refuse(format!("the sort failed and was put back ({}): {e}", if undone.is_ok() { "undo complete" } else { "UNDO INCOMPLETE, run --undo --apply" }));
+    }
+    journal.status = "applied".into();
+    save(&journal, &run)?;
+    lines.push(format!("sorted: {} files moved, {} files rewritten, {} links checked; undo with --undo --apply", plan.moves.len(), plan.rewrites.len(), table.len()));
+    Ok(lines)
+}
+
+fn undo_run(v: &Vault, states: &[PathBuf], run: &Path, journal: &mut Journal) -> Result<Vec<String>> {
+    let back: HashMap<String, String> = journal.moves.iter().map(|(from, to)| (to.clone(), from.clone())).collect();
+    let (mut restored, mut kept, mut moved) = (0, vec![], 0);
+    for w in &journal.rewrites {
+        let file = v.resolve(&w.path)?;
+        let Ok(now) = std::fs::read(&file) else { continue };
+        let hash = sha256_hex(&now);
+        if hash == w.before {
+            continue;
+        }
+        if hash == w.after {
+            let copy = run.join("before").join(&w.path);
+            write_keeping_time(&file, &std::fs::read(&copy).map_err(io(&copy))?, w.mtime)?;
+            restored += 1;
+            continue;
+        }
+        // changed since the sort: the change stays, only the links go back
+        let new = if crate::vault::is_md(&w.path) {
+            repoint(&w.path, &String::from_utf8_lossy(&now), &back).0.into_bytes()
+        } else {
+            catalog_rewrite(&now, &back, &w.path)?.0
+        };
+        crate::vault::replace_file(&file, &new).map_err(io(&file))?;
+        kept.push(w.path.clone());
+    }
+    for (from, to) in &journal.moves {
+        let (old, new) = (v.resolve(from)?, v.resolve(to)?);
+        match (old.exists(), new.exists()) {
+            (false, true) => {
+                rename(&new, &old)?;
+                moved += 1;
+            }
+            (true, true) => return refuse(format!("cannot undo: both {from} and {to} exist")),
+            _ => {}
+        }
+    }
+    for dir in journal.created.iter().rev() {
+        let _ = std::fs::remove_dir(v.resolve(dir)?); // only when empty
+    }
+    patch_manifests(states, &journal.rewrites, true)?;
+    journal.status = "undone".into();
+    save(journal, run)?;
+    let mut lines = vec![format!("undone: {moved} files moved back, {restored} files restored byte for byte")];
+    if !kept.is_empty() {
+        lines.push(format!("{} files were changed after the sort; their changes are kept and only their links were pointed back:", kept.len()));
+        lines.extend(kept.iter().map(|path| format!("  {path}")));
+    }
+    Ok(lines)
+}
+
+/// Undo (21 §6) → the lines of its summary.
+pub fn undo(v: &Vault, states: &[PathBuf], apply: bool) -> Result<Vec<String>> {
+    let Some(first) = states.first() else { return refuse("no state folder") };
+    let _held = if apply { locks(states)? } else { vec![] };
+    let Some((run, mut journal)) = open_run(first)? else { return Ok(vec!["nothing to undo".into()]) };
+    if !apply {
+        return Ok(vec![format!(
+            "undo would move {} files back and restore {} rewritten files (run {}, status {}); add --apply",
+            journal.moves.len(),
+            journal.rewrites.len(),
+            run.file_name().unwrap_or_default().to_string_lossy(),
+            journal.status
+        )]);
+    }
+    undo_run(v, states, &run, &mut journal)
+}

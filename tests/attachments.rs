@@ -1,0 +1,421 @@
+//! acceptance/attachments.yaml
+mod common;
+use common::{now, write_file};
+use enigma_mcp::attachments::{self, By, Class, Item};
+use enigma_mcp::error::Kind;
+use enigma_mcp::store::sha256_hex;
+use enigma_mcp::vault::Vault;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, SystemTime};
+use tempfile::TempDir;
+
+const A: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+const B: &str = "bbbbbbbb-0000-4000-8000-000000000002";
+const DEAD: &str = "dddddddd-0000-4000-8000-000000000009";
+const S: &str = "Exp/_source-export";
+const ALPHA: &str = "Exp/Conversations/One/Alpha.md";
+const BETA: &str = "Exp/Conversations/Two/Beta.md";
+const INVENTORY: &str = "Exp/Attachment Inventory.md";
+const CATALOG: &str = "Shared/catalog.json";
+
+fn alpha_text() -> String {
+    format!(
+        "---\ntitle: Alpha\nconversation_id: {A}\n---\n# Alpha\n\n## Linked Attachments\n- [pic](../../_source-export/file_a1-pic.png) (png)\n- [doc](../../_source-export/user-U/h/mnt/data/file-b2-doc (1).pdf)\n- [both](../../_source-export/file_s1-both.png)\n- [voice](../../_source-export/{A}/audio/file_v1.wav)\n- [gone](../../_source-export/gone.png)\n- [web](https://example.com/x.png)\n- ![enc](../../_source-export/file_e1-my%20pic.png)\n\n## Conversation\n\nText.\r\nA line with another ending.\n"
+    )
+}
+
+struct Ex {
+    dir: TempDir,
+    vault: PathBuf,
+    state: PathBuf,
+}
+
+/// EX of the acceptance file.
+fn ex() -> Ex {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = dir.path().join("vault");
+    let state = dir.path().join("state");
+    std::fs::create_dir_all(&state).unwrap();
+    let w = |rel: &str, text: &str| write_file(&vault, rel, text);
+    w(ALPHA, &alpha_text());
+    w(BETA, &format!("---\nconversation_id: {B}\n---\n# Beta\n\n- [both](../../_source-export/file_s1-both.png)\n"));
+    w(INVENTORY, "# Attachment Inventory\n\n- [file_a1-pic.png](_source-export/file_a1-pic.png) (0.1 MB)\n- [file_o1-orphan.zip](_source-export/file_o1-orphan.zip)\n");
+    w("Other.md", "# Other\n\n[p](Exp/_source-export/file_a1-pic.png) and [q](<Exp/_source-export/file_e1-my pic.png>)\n");
+    for (rel, body) in [
+        ("file_a1-pic.png", "A1"),
+        ("file_s1-both.png", "S1"),
+        ("file_e1-my pic.png", "E1"),
+        ("file_d1-data.png", "D1"),
+        ("file_x1-dead.png", "X1"),
+        ("file_o1-orphan.zip", "O1"),
+        ("user-U/h/mnt/data/file-b2-doc (1).pdf", "B2"),
+        ("export_manifest.json", "{\"export_files\": [{\"path\": \"file_a1-pic.png\"}]}"),
+    ] {
+        w(&format!("{S}/{rel}"), body);
+    }
+    w(&format!("{S}/{A}/audio/file_v1.wav"), "V1");
+    w(&format!("{S}/{A}/image/file_i1.png"), "I1");
+    let data = json!([{"conversation_id": B, "mapping": {"m": {"parts": ["sediment://file_d1"]}}}, {"id": DEAD, "x": "file-service://file_x1"}]);
+    w(&format!("{S}/conversations-000.json"), &data.to_string());
+    let catalog = json!({"files": [{"path": format!("{S}/file_a1-pic.png"), "name": "file_a1-pic.png"}, {"path": format!("{S}/file_o1-orphan.zip")}, {"path": "Other.md"}]});
+    w(CATALOG, &serde_json::to_string_pretty(&catalog).unwrap());
+    // old, distinct times: a sort must give them back
+    for (i, rel) in [ALPHA, BETA, INVENTORY, "Other.md", CATALOG].iter().enumerate() {
+        let file = std::fs::OpenOptions::new().write(true).open(vault.join(rel)).unwrap();
+        file.set_modified(SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000 + i as u64, 123_000_000)).unwrap();
+    }
+    let hash = |rel: &str| sha256_hex(&std::fs::read(vault.join(rel)).unwrap());
+    let manifest = json!({"hashes": {ALPHA: hash(ALPHA), BETA: hash(BETA), "Other.md": "an older hash"}, "failures": {}});
+    std::fs::write(state.join("manifest.json"), manifest.to_string()).unwrap();
+    Ex { dir, vault, state }
+}
+
+impl Ex {
+    fn v(&self) -> Vault {
+        Vault::open(&self.vault).unwrap()
+    }
+
+    fn states(&self) -> Vec<PathBuf> {
+        vec![self.state.clone()]
+    }
+
+    fn sort(&self) -> enigma_mcp::error::Result<Vec<String>> {
+        attachments::sort(&self.v(), "Exp", &[CATALOG.to_string()], &self.states(), &now())
+    }
+
+    fn undo(&self, apply: bool) -> Vec<String> {
+        attachments::undo(&self.v(), &self.states(), apply).unwrap()
+    }
+
+    fn read(&self, rel: &str) -> String {
+        std::fs::read_to_string(self.vault.join(rel)).unwrap()
+    }
+
+    fn manifest(&self) -> Value {
+        serde_json::from_slice(&std::fs::read(self.state.join("manifest.json")).unwrap()).unwrap()
+    }
+
+    fn journal(&self) -> Value {
+        let run = std::fs::read_dir(self.state.join("attachment-sort")).unwrap().flatten().map(|e| e.path()).max().unwrap();
+        serde_json::from_slice(&std::fs::read(run.join("journal.json")).unwrap()).unwrap()
+    }
+}
+
+/// Every folder and every file of a tree: its bytes and its modification time.
+fn tree(root: &Path) -> BTreeMap<String, Option<(Vec<u8>, SystemTime)>> {
+    walkdir::WalkDir::new(root)
+        .min_depth(1)
+        .into_iter()
+        .flatten()
+        .map(|e| {
+            let rel = e.path().strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+            let file = e.file_type().is_file().then(|| (std::fs::read(e.path()).unwrap(), e.metadata().unwrap().modified().unwrap()));
+            (rel, file)
+        })
+        .collect()
+}
+
+fn item<'a>(items: &'a [Item], name: &str) -> &'a Item {
+    items.iter().find(|i| i.path.ends_with(name)).unwrap_or_else(|| panic!("no item {name}"))
+}
+
+#[test]
+fn attachments_as_01() {
+    let d = tempfile::tempdir().unwrap();
+    for file in ["N/a.png", "N/b c.png", "N/d (1).png", "top.png"] {
+        write_file(d.path(), file, "x");
+    }
+    let good = ["a.png", "./a.png", "../N/a.png", "/top.png", "b c.png", "b%20c.png", "<b c.png>", "d (1).png", "a.png \"title\"", "a.png#part"];
+    let external = ["https://x/a.png", "mailto:a@b.c", "#heading", "sandbox:/mnt/a.png"];
+    let bad = ["missing.png", "../../outside.png"];
+    let links: String = good.iter().chain(&external).chain(&bad).map(|t| format!("- [x]({t})\n")).collect();
+    write_file(d.path(), "N/n.md", &format!("# N\n\n{links}\n[x](a.png without its end\n"));
+    let (table, broken) = attachments::link_table(&Vault::open(d.path()).unwrap()).unwrap();
+    assert_eq!(table.len(), good.len(), "{table:?}");
+    assert!(table.iter().all(|(note, _)| note == "N/n.md"));
+    let files: Vec<&str> = table.iter().map(|(_, file)| file.as_str()).collect();
+    assert_eq!(files.iter().filter(|f| **f == "N/a.png").count(), 5);
+    assert!(files.contains(&"top.png") && files.contains(&"N/d (1).png"));
+    assert_eq!(files.iter().filter(|f| **f == "N/b c.png").count(), 3);
+    let targets: Vec<&str> = broken.iter().map(|(_, target)| target.as_str()).collect();
+    assert_eq!(targets, bad);
+}
+
+fn night(args: &[&str]) -> (i32, String) {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_enigma-night"));
+    for (k, _) in std::env::vars() {
+        if k.starts_with("ENIGMA_") {
+            cmd.env_remove(k);
+        }
+    }
+    let out = cmd.args(args).output().unwrap();
+    (out.status.code().unwrap_or(-1), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+}
+
+#[test]
+fn attachments_as_02() {
+    let d = tempfile::tempdir().unwrap();
+    for file in ["N/a.png", "top.png"] {
+        write_file(d.path(), file, "x");
+    }
+    write_file(d.path(), "N/n.md", "[a](a.png) [b](/top.png) [c](missing.png) [d](../../outside.png) [e](https://x/y)\n");
+    let vault = d.path().to_str().unwrap();
+    assert_eq!(night(&["links", vault]), (0, "links: 2 resolve, 2 do not\n".to_string()));
+    let (_, listed) = night(&["links", vault, "--list"]);
+    assert_eq!(listed, "links: 2 resolve, 2 do not\nN/n.md: missing.png\nN/n.md: ../../outside.png\n");
+}
+
+#[test]
+fn attachments_as_03() {
+    let ex = ex();
+    let plan = attachments::plan(&ex.v(), "Exp", &[CATALOG.to_string()]).unwrap();
+    let class = |name: &str| item(&plan.items, name).class;
+    assert_eq!((class("conversations-000.json"), class("export_manifest.json")), (Class::Data, Class::Data));
+    let voice = item(&plan.items, "file_v1.wav");
+    assert_eq!((voice.class, voice.parents.as_slice(), voice.by, voice.to.as_ref()), (Class::Voice, &[ALPHA.to_string()][..], By::Link, None));
+    let image = item(&plan.items, "file_i1.png");
+    assert_eq!((image.class, image.parents.as_slice(), image.by, image.to.as_ref()), (Class::Sorted, &[ALPHA.to_string()][..], By::Folder, None));
+    for (name, parents, by, folder) in [
+        ("file_a1-pic.png", vec![ALPHA], By::Link, format!("{A}/files")),
+        ("file_e1-my pic.png", vec![ALPHA], By::Link, format!("{A}/files")),
+        ("file-b2-doc (1).pdf", vec![ALPHA], By::Link, format!("{A}/files")),
+        ("file_s1-both.png", vec![ALPHA, BETA], By::Link, "_shared".to_string()),
+        ("file_d1-data.png", vec![BETA], By::Data, format!("{B}/files")),
+        ("file_x1-dead.png", vec![], By::Nothing, "_no-live-conversation".to_string()),
+        ("file_o1-orphan.zip", vec![], By::Nothing, "_no-live-conversation".to_string()),
+    ] {
+        let it = item(&plan.items, name);
+        assert_eq!((it.class, it.by), (Class::Loose, by), "{name}");
+        assert_eq!(it.parents, parents, "{name}");
+        assert_eq!(it.to.as_deref(), Some(format!("{S}/{folder}/{name}").as_str()), "{name}");
+    }
+    assert_eq!((plan.items.len(), plan.moves.len()), (11, 7));
+}
+
+#[test]
+fn attachments_as_04() {
+    let ex = ex();
+    let before = tree(&ex.vault);
+    let (code, said) = night(&["attachments", ex.vault.to_str().unwrap(), "--export", "Exp", "--catalog", CATALOG, "--state-dir", ex.state.to_str().unwrap()]);
+    assert_eq!(code, 0, "{said}");
+    let want = "attachments: 11 files in the export
+  stay: 2 export data files, 1 voice clips, 1 already in a conversation's folder
+  move: 7 loose files
+    4 into their conversation's folder (2 folders)
+    1 shared by several conversations, into _shared
+    2 with no live conversation, into _no-live-conversation
+  conversation known from: links 4, export data 1, nothing 2
+  rewrite: 11 links and catalog paths in 5 files
+  links today: 10 resolve, 1 do not
+files with no live conversation:
+  file_o1-orphan.zip
+  file_x1-dead.png
+dry run: nothing was changed; add --apply to sort
+";
+    assert_eq!(said, want);
+    assert_eq!(tree(&ex.vault), before);
+    assert!(!ex.state.join("attachment-sort").exists());
+}
+
+#[test]
+fn attachments_as_05() {
+    let taken = ex();
+    write_file(&taken.vault, &format!("{S}/{A}/files/file_a1-pic.png"), "already here");
+    let plan = attachments::plan(&taken.v(), "Exp", &[]).unwrap();
+    assert_eq!(item(&plan.items, "_source-export/file_a1-pic.png").to.as_deref(), Some(format!("{S}/{A}/files/file_a1-pic (2).png").as_str()));
+
+    let case = ex();
+    write_file(&case.vault, &format!("{S}/{A}/files/FILE_A1-PIC.PNG"), "another file, another case");
+    let plan = attachments::plan(&case.v(), "Exp", &[]).unwrap();
+    assert_eq!(item(&plan.items, "_source-export/file_a1-pic.png").to.as_deref(), Some(format!("{S}/{A}/files/file_a1-pic (2).png").as_str()));
+
+    let twice = ex();
+    write_file(&twice.vault, "Exp/Conversations/One/Gamma.md", &format!("---\nconversation_id: {A}\n---\n[o](../../_source-export/file_o1-orphan.zip)\n"));
+    let plan = attachments::plan(&twice.v(), "Exp", &[]).unwrap();
+    assert_eq!(item(&plan.items, "file_o1-orphan.zip").to.as_deref(), Some(format!("{S}/{A}/files/file_o1-orphan.zip").as_str()));
+
+    let titled = ex();
+    write_file(&titled.vault, "Other.md", "[p](Exp/_source-export/file_a1-pic.png \"a title\")\n");
+    let e = attachments::plan(&titled.v(), "Exp", &[]).err().expect("a link with a title must refuse the plan");
+    assert!(e.msg.contains("title or a fragment"), "{e}");
+
+    let wiki = ex();
+    write_file(&wiki.vault, "Other.md", "See [[Exp/_source-export/file_a1-pic.png]].\n");
+    let e = attachments::plan(&wiki.v(), "Exp", &[]).err().expect("a wikilink by path must refuse the plan");
+    assert!(e.msg.contains("wikilinks"), "{e}");
+
+    let escaped = ex();
+    write_file(&escaped.vault, &format!("{S}/file_u1-é.png"), "U1");
+    write_file(&escaped.vault, CATALOG, "{\"files\": [{\"path\": \"Exp/_source-export/file_u1-\\u00e9.png\"}]}");
+    let e = attachments::plan(&escaped.v(), "Exp", &[CATALOG.to_string()]).err().expect("an escaped catalog path must refuse the plan");
+    assert!(e.msg.contains("cannot rewrite"), "{e}");
+}
+
+#[test]
+fn attachments_as_06() {
+    let ex = ex();
+    let (table, broken) = attachments::link_table(&ex.v()).unwrap();
+    let lines = ex.sort().unwrap();
+    assert!(lines.last().unwrap().starts_with("sorted: 7 files moved, 5 files rewritten, 10 links checked"), "{lines:?}");
+    for (to, body) in [
+        (format!("{A}/files/file_a1-pic.png"), "A1"),
+        (format!("{A}/files/file_e1-my pic.png"), "E1"),
+        (format!("{A}/files/file-b2-doc (1).pdf"), "B2"),
+        ("_shared/file_s1-both.png".to_string(), "S1"),
+        (format!("{B}/files/file_d1-data.png"), "D1"),
+        ("_no-live-conversation/file_x1-dead.png".to_string(), "X1"),
+        ("_no-live-conversation/file_o1-orphan.zip".to_string(), "O1"),
+    ] {
+        assert_eq!(ex.read(&format!("{S}/{to}")), body, "{to}");
+    }
+    assert!(!ex.vault.join(S).join("file_a1-pic.png").exists());
+    let want = alpha_text()
+        .replace("(../../_source-export/file_a1-pic.png)", &format!("(../../_source-export/{A}/files/file_a1-pic.png)"))
+        .replace("(../../_source-export/user-U/h/mnt/data/file-b2-doc (1).pdf)", &format!("(../../_source-export/{A}/files/file-b2-doc (1).pdf)"))
+        .replace("(../../_source-export/file_s1-both.png)", "(../../_source-export/_shared/file_s1-both.png)")
+        .replace("(../../_source-export/file_e1-my%20pic.png)", &format!("(../../_source-export/{A}/files/file_e1-my%20pic.png)"));
+    assert_eq!(ex.read(ALPHA), want);
+    assert!(ex.read(INVENTORY).contains(&format!("](_source-export/{A}/files/file_a1-pic.png) (0.1 MB)")));
+    assert!(ex.read(INVENTORY).contains("](_source-export/_no-live-conversation/file_o1-orphan.zip)"));
+    assert_eq!(ex.read("Other.md"), format!("# Other\n\n[p](Exp/_source-export/{A}/files/file_a1-pic.png) and [q](<Exp/_source-export/{A}/files/file_e1-my pic.png>)\n"));
+    let catalog: Value = serde_json::from_str(&ex.read(CATALOG)).unwrap();
+    let paths: Vec<&str> = catalog["files"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap()).collect();
+    assert_eq!(paths, [format!("{S}/{A}/files/file_a1-pic.png").as_str(), &format!("{S}/_no-live-conversation/file_o1-orphan.zip"), "Other.md"]);
+    assert_eq!(catalog["files"][0]["name"], json!("file_a1-pic.png"));
+    let (after, broken_after) = attachments::link_table(&ex.v()).unwrap();
+    assert_eq!((after.len(), broken_after), (table.len(), broken));
+    assert!(after.iter().all(|(_, file)| ex.vault.join(file).is_file()));
+}
+
+#[test]
+fn attachments_as_07() {
+    let ex = ex();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(ex.vault.join(ALPHA), std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let before = tree(&ex.vault);
+    ex.sort().unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(ex.vault.join(ALPHA)).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    let hash = |rel: &str| sha256_hex(&std::fs::read(ex.vault.join(rel)).unwrap());
+    assert_eq!(ex.manifest()["hashes"], json!({ALPHA: hash(ALPHA), BETA: hash(BETA), "Other.md": "an older hash"}));
+    let after = tree(&ex.vault);
+    for rel in [ALPHA, BETA, INVENTORY, "Other.md", CATALOG] {
+        let (old, new) = (before[rel].as_ref().unwrap(), after[rel].as_ref().unwrap());
+        assert_ne!(old.0, new.0, "{rel} must be rewritten");
+        assert_eq!(old.1, new.1, "{rel} must keep its time");
+    }
+    assert!(!ex.vault.join(S).join("user-U").exists());
+    for data in ["conversations-000.json", "export_manifest.json"] {
+        assert_eq!(after[&format!("{S}/{data}")], before[&format!("{S}/{data}")]);
+    }
+    let journal = ex.journal();
+    assert_eq!((journal["status"].as_str(), journal["moves"].as_array().map(Vec::len)), (Some("applied"), Some(7)));
+    let run = std::fs::read_dir(ex.state.join("attachment-sort")).unwrap().flatten().next().unwrap().path();
+    assert_eq!(std::fs::read_to_string(run.join("before").join(ALPHA)).unwrap(), alpha_text());
+    let again = ex.sort().unwrap();
+    assert_eq!(again.last().map(String::as_str), Some("nothing to sort"));
+    assert_eq!(tree(&ex.vault), after);
+}
+
+#[test]
+fn attachments_as_08() {
+    let ex = ex();
+    let before = tree(&ex.vault);
+    let held = enigma_mcp::lock::acquire(&ex.state).unwrap();
+    let e = ex.sort().expect_err("a held lock must stop the sort");
+    assert!(e.is(Kind::LockBusy), "{e}");
+    drop(held);
+    assert_eq!(tree(&ex.vault), before);
+}
+
+#[test]
+fn attachments_as_09() {
+    let ex = ex();
+    write_file(&ex.vault, &format!("{S}/_shared"), "a file where a folder is needed");
+    let before = tree(&ex.vault);
+    let manifest = ex.manifest();
+    let e = ex.sort().expect_err("the move into _shared cannot be made");
+    assert!(e.msg.contains("was put back (undo complete)"), "{e}");
+    assert_eq!(tree(&ex.vault), before);
+    assert_eq!(ex.manifest(), manifest);
+    assert_eq!(ex.journal()["status"], json!("undone"));
+}
+
+#[test]
+fn attachments_as_10() {
+    let ex = ex();
+    let (before, manifest) = (tree(&ex.vault), ex.manifest());
+    ex.sort().unwrap();
+    assert_ne!(tree(&ex.vault), before);
+    let lines = ex.undo(true);
+    assert_eq!(lines, ["undone: 7 files moved back, 5 files restored byte for byte"]);
+    assert_eq!(tree(&ex.vault), before);
+    assert_eq!(ex.manifest(), manifest);
+    assert_eq!(ex.journal()["status"], json!("undone"));
+    assert_eq!(ex.undo(true), ["nothing to undo"]);
+}
+
+#[test]
+fn attachments_as_11() {
+    let ex = ex();
+    ex.sort().unwrap();
+    let sorted = tree(&ex.vault);
+    let lines = ex.undo(false);
+    assert!(lines[0].starts_with("undo would move 7 files back and restore 5 rewritten files"), "{lines:?}");
+    assert_eq!(tree(&ex.vault), sorted);
+}
+
+#[test]
+fn attachments_as_12() {
+    let ex = ex();
+    let before = tree(&ex.vault);
+    ex.sort().unwrap();
+    let edited = format!("{}\nA line added after the sort.\n", ex.read(ALPHA));
+    std::fs::write(ex.vault.join(ALPHA), edited).unwrap();
+    let lines = ex.undo(true);
+    assert_eq!(ex.read(ALPHA), format!("{}\nA line added after the sort.\n", alpha_text()));
+    assert!(lines.iter().any(|l| l.contains("changed after the sort")) && lines.iter().any(|l| l.trim() == ALPHA), "{lines:?}");
+    let after = tree(&ex.vault);
+    for (path, was) in &before {
+        if path != ALPHA {
+            assert_eq!(&after[path], was, "{path}");
+        }
+    }
+    assert_eq!(after.len(), before.len());
+}
+
+#[test]
+fn attachments_as_13() {
+    let ex = ex();
+    let before = tree(&ex.vault);
+    let beta = ex.read(BETA);
+    ex.sort().unwrap();
+    // as if the sort had stopped half way: one file not moved yet, one note not rewritten yet
+    std::fs::rename(ex.vault.join(S).join("_shared/file_s1-both.png"), ex.vault.join(S).join("file_s1-both.png")).unwrap();
+    std::fs::write(ex.vault.join(BETA), beta).unwrap();
+    let run = std::fs::read_dir(ex.state.join("attachment-sort")).unwrap().flatten().next().unwrap().path();
+    let mut journal = ex.journal();
+    journal["status"] = json!("applying");
+    std::fs::write(run.join("journal.json"), journal.to_string()).unwrap();
+    let e = ex.sort().expect_err("a half-done sort must be undone first");
+    assert!(e.msg.contains("stopped half way"), "{e}");
+    // a newer run folder without a journal is a sort that never started: it is in nobody's way
+    std::fs::create_dir_all(ex.state.join("attachment-sort/99991231-235959/before")).unwrap();
+    ex.undo(true);
+    let after = tree(&ex.vault);
+    for (path, was) in &before {
+        // Beta.md was put back by hand, so only its time differs
+        assert_eq!(after[path].as_ref().map(|f| &f.0), was.as_ref().map(|f| &f.0), "{path}");
+    }
+    assert_eq!(after.len(), before.len());
+    let _ = &ex.dir;
+}

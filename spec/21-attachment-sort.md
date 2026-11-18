@@ -1,0 +1,147 @@
+# 21 — Attachment inventory and sort
+
+Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance: `acceptance/attachments.yaml` (AS cases).
+
+A chat export leaves its files in one pile. This gives every file its conversation, moves the loose ones into
+one folder per conversation, and rewrites every link, with one command that puts everything back. It is part of
+`enigma-night`, not of the MCP server. It is the one place where Enigma moves files it did not write, so it
+never runs by itself: the default is a dry run, the real run is one attended sitting, and nothing is deleted.
+
+---
+
+## 1. The export
+
+EXPORT is a folder in the vault, named by `--export` (vault-relative). Inside it:
+
+- a **conversation note** is a note anywhere under EXPORT whose frontmatter has `conversation_id`; that id
+  names the conversation;
+- SOURCE is `EXPORT/_source-export`: the files of the export;
+- **export data** are the `.json` files directly in SOURCE. A file there named `conversations*.json` is a JSON
+  array of conversations, each with `conversation_id` or `id`.
+
+## 2. Links
+
+A **link** is a Markdown link `[text](target)` or image `![text](target)` in a note. The target runs from `](`
+to the matching `)` on the same line; parentheses inside it must balance. Enclosing `<` `>` are dropped.
+
+- A target that starts with `#`, or with a scheme (`https:`, `mailto:`, `sandbox:` …), is **external**.
+- Any other target **resolves** when it names a file in the vault walk: taken as written, then
+  percent-decoded, then without a trailing ` "title"`, then without a `#fragment`; relative to the note's
+  folder, or to the vault root when it starts with `/`. A target that leaves the vault does not resolve.
+
+The **link table** of a vault is every (note, resolved file) pair, with repeats. Pasted text that only looks
+like a link does not resolve and is not in it.
+
+`enigma-night links VAULT [--list]` prints `links: {n} resolve, {n} do not` and, with `--list`, one line
+`{note}: {target}` per link that does not.
+
+## 3. Inventory
+
+Every file under SOURCE gets a class, its parents and, when it is to move, a destination.
+
+| Class | Rule (first match) | Sort |
+|---|---|---|
+| `data` | a `.json` file directly in SOURCE | stays |
+| `voice` | `SOURCE/{id}/audio/…` where `{id}` is the id of a conversation note | stays |
+| `sorted` | under `SOURCE/{id}/…` for such an id, or under `SOURCE/_shared/` or `SOURCE/_no-live-conversation/` | stays |
+| `loose` | anything else | moves |
+
+**Parents** of a file are conversation notes, found in this order; the first source that gives any wins:
+
+1. `link`: the conversation notes that link to it (§2);
+2. `folder`: the conversation note whose id is the file's first folder under SOURCE;
+3. `data`: the export data. The file's id is the start of its name matching `file[-_][A-Za-z0-9]+`; a
+   conversation of the export data that mentions that id, and that has a conversation note, is a parent;
+4. none.
+
+**Destination** of a loose file named NAME:
+
+| Parents | Destination |
+|---|---|
+| exactly one, with conversation id ID | `SOURCE/ID/files/NAME` |
+| two or more | `SOURCE/_shared/NAME` |
+| none | `SOURCE/_no-live-conversation/NAME` |
+
+When the destination is taken (by an existing file or an earlier move of this plan, in path order), ` (2)`,
+` (3)` … is put before the extension. Names are compared without case, because most disks would treat
+`Photo.PNG` and `photo.png` as one file. The plan never has two files with one destination.
+
+A conversation id is used as a folder name, so only an id of letters, digits, `-` and `_` makes a note a
+conversation note. Two notes with one id are both parents of what they link.
+
+## 4. The plan (dry run)
+
+`enigma-night attachments VAULT --export EXPORT [--catalog FILE]… [--state-dir DIR]…`
+
+Prints the inventory and what a sort would do, and changes nothing:
+
+- counts per class, per parent source and per kind of destination, and the name of every file without a
+  parent (the set that would go to `_no-live-conversation`);
+- **rewrites**: in every note of the vault, every link (§2) that resolves to a file that moves gets a new
+  target: the path from the note's folder to the destination, percent-encoded if the old target was, in `<`
+  `>` if the old one was. Nothing else in the note changes, not even a line ending;
+- **catalogs**: in each `--catalog` file (vault-relative; a JSON listing of the vault kept by an agent) every
+  JSON string that is exactly the vault-relative path of a file that moves is replaced by its new path;
+- the link table: how many links resolve today and how many do not.
+
+The plan is refused, with the reason, when a note links a moved file in a way the rewriter does not handle
+(a wikilink `[[…]]` that names it by path, or a Markdown link that carries a title or a fragment), when a note with such a link is not valid UTF-8, or when a catalog
+still names an old path after the rewrite (a path written with `\u` escapes).
+
+State folders default to the one of 01 §4; `--state-dir` may be given several times when several agents keep
+separate state for this vault.
+
+## 5. The sort
+
+`… --apply`. Steps:
+
+1. The maintenance lock (03 §10) of every state folder is taken and held to the end, so no index run, sweep
+   or organizer of any agent can start in between. Busy → nothing happens.
+2. The plan of §4 is made and the link table recorded, with the SHA-256 of every file that will move.
+3. **Journal first.** `attachment-sort/{run}/journal.json` in the first state folder records every move,
+   every rewrite (the file's SHA-256 before and after, its modification time), every folder that will be
+   created; `attachment-sort/{run}/before/…` holds a copy of every file that will be rewritten. `{run}` is
+   the local time, `YYYYMMDD-HHMMSS`. Its status is `applying`.
+4. Files are moved by rename, and never onto an existing file: a destination that exists stops the sort.
+   Notes and catalogs are rewritten through a temporary file and a rename, and keep their permissions and
+   their old modification time: a sort must not make sixty old chats look as if they changed today. A file
+   that changed since the plan read it is not rewritten: the sort stops before anything moves.
+5. Folders under SOURCE that the moves left empty are removed (recorded in the journal). Nothing else is
+   ever removed.
+6. **Note hashes.** In `manifest.json` (06 §2) of every state folder, the hash of each rewritten note is
+   replaced by its new hash when it was the old one. The next index run then sees nothing to do: no note is
+   read by a model again because its links moved.
+7. **Check.** The link table is made again. It must be the old one with every moved file replaced by its
+   destination, each moved file must have the SHA-256 recorded for it, and as many links as before must fail
+   to resolve. If not, the run is undone (§6) and the command fails.
+8. Journal status `applied`. The summary is printed.
+
+A second sort of a sorted export plans nothing.
+
+## 6. Undo
+
+`… --undo` shows what would be put back; `… --undo --apply` does it, under the same locks. It takes the
+newest run whose status is not `undone`, also one that stopped half way (`applying`), and for each entry looks
+at what is there now:
+
+- a moved file that is at its destination and not at its old place is moved back; one already back is left;
+- a rewritten file whose bytes are still the ones the sort wrote gets its saved copy and its old
+  modification time back: byte for byte what it was. One that was changed since keeps the change: only its
+  links are pointed back, and the summary names it;
+- folders the sort created are removed when empty, folders it removed are made again;
+- note hashes in each `manifest.json` are put back where they are still the ones the sort wrote.
+
+Status `undone`. After an undo with no file changed in between, every file has the bytes, the place and the
+modification time it had before the sort, and the folders are the same folders. (A folder's own modification
+time is not put back.)
+
+A run folder without a journal is a sort that stopped before anything moved; it is ignored.
+
+## 7. Acceptance map
+
+| Cases | Section |
+|---|---|
+| AS-01, AS-02 | §2 |
+| AS-03…AS-05 | §3, §4 |
+| AS-06…AS-09 | §5 |
+| AS-10…AS-13 | §6 |

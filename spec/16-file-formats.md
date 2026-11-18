@@ -22,11 +22,15 @@ The state dir is `~/.enigma-mcp/<digest>/` or `ENIGMA_STATE_DIR` (01 §4).
 | `passages.db` | SQLite 3 (plus its `-wal` and `-shm` files) | night embedding (20) | row by row, in transactions | 19 §1 |
 | `helper.lock` | compact JSON `{pid, port, load, model, server}` | embedding helper (19 §3) | no (written in place) | 19 §3.2 |
 | `helper.log` | the model server's own output | embedding helper (19 §3) | replaced at each start | 19 §3.2 |
+| `attachment-sort/{run}/` | `journal.json` and `before/` copies | attachment sort (21 §5) | journal through a temp file and a rename | 21 §5 |
+| `embed_night.json` | compact JSON `{alerted, stalled}` | night embedding (20 §4) | yes (temp + rename) | 20 §4 |
+| `embed.lock` | empty file, OS lock | night embedding (20 §2) | — | 20 §2 |
 | `caretaker.lock` | empty file, OS lock | caretakers (03 §10) | — | §10 |
 
 All text files are UTF-8 with LF line endings on every OS. Everything except
-the journal, the Librarian state and the organizer suggestions state (which
-holds the acknowledged suggestions) is derived and may be deleted.
+the journal, the Librarian state, the organizer suggestions state (which
+holds the acknowledged suggestions) and the attachment sort's run folders
+(without them a sort cannot be undone) is derived and may be deleted.
 
 ## 2. YAML
 

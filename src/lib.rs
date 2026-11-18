@@ -1,4 +1,5 @@
 //! Enigma MCP: an MCP memory server for an Obsidian vault.
+pub mod attachments;
 pub mod cleanup;
 pub mod config;
 pub mod consolidate;

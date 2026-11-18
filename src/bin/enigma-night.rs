@@ -1,6 +1,7 @@
 //! `enigma-night`: the night program beside the MCP server (20 §4).
 use clap::{Parser, Subcommand};
 use enigma_mcp::error::{Kind, Result};
+use enigma_mcp::attachments;
 use enigma_mcp::helper::{self, Settings};
 use enigma_mcp::media::Tools;
 use enigma_mcp::night_embed::{self, Health, Options};
@@ -11,7 +12,7 @@ use std::time::{Duration, SystemTime};
 
 const ATTENDED_MINUTES: u64 = 55;
 
-/// Enigma's night program: local embedding of the vault.
+/// Enigma's night program: local embedding of the vault, and the attended attachment sort.
 #[derive(Parser)]
 #[command(name = "enigma-night", version, disable_help_subcommand = true)]
 struct Cli {
@@ -45,6 +46,57 @@ enum Cmd {
         #[arg(long)]
         state_dir: Option<PathBuf>,
     },
+    /// Sort an export's loose files into one folder per conversation (dry run unless --apply)
+    Attachments {
+        vault: PathBuf,
+        /// The export folder, vault-relative
+        #[arg(long)]
+        export: String,
+        /// A JSON listing of the vault whose paths must follow the files, vault-relative
+        #[arg(long)]
+        catalog: Vec<String>,
+        #[arg(long)]
+        state_dir: Vec<PathBuf>,
+        #[arg(long)]
+        apply: bool,
+        /// Put the last sort back
+        #[arg(long)]
+        undo: bool,
+    },
+    /// Count the Markdown links that resolve and that do not
+    Links {
+        vault: PathBuf,
+        /// Print every link that does not resolve
+        #[arg(long)]
+        list: bool,
+    },
+}
+
+fn attachments(vault: &Path, export: &str, catalogs: &[String], given: Vec<PathBuf>, apply: bool, undo: bool) -> Result<i32> {
+    let v = Vault::open(vault)?;
+    let states = if given.is_empty() { vec![state_dir(&v, None)?] } else { given.into_iter().map(|dir| state_dir(&v, Some(dir))).collect::<Result<_>>()? };
+    let lines = match (undo, apply) {
+        (true, _) => attachments::undo(&v, &states, apply)?,
+        (false, true) => attachments::sort(&v, export, catalogs, &states, &enigma_mcp::text::now())?,
+        (false, false) => {
+            let mut lines = attachments::describe(&attachments::plan(&v, export, catalogs)?);
+            lines.push("dry run: nothing was changed; add --apply to sort".into());
+            lines
+        }
+    };
+    for line in lines {
+        println!("{line}");
+    }
+    Ok(0)
+}
+
+fn links(vault: &Path, list: bool) -> Result<i32> {
+    let (table, broken) = attachments::link_table(&Vault::open(vault)?)?;
+    println!("links: {} resolve, {} do not", table.len(), broken.len());
+    for (note, target) in broken.iter().filter(|_| list) {
+        println!("{note}: {target}");
+    }
+    Ok(0)
 }
 
 fn state_dir(vault: &Vault, given: Option<PathBuf>) -> Result<PathBuf> {
@@ -93,6 +145,8 @@ fn main() -> ExitCode {
             };
             embed(&vault, state_dir, deadline, text_only)
         }
+        Cmd::Attachments { vault, export, catalog, state_dir, apply, undo } => attachments(&vault, &export, &catalog, state_dir, apply, undo),
+        Cmd::Links { vault, list } => links(&vault, list),
         Cmd::Stop { vault, state_dir: given } => Vault::open(&vault).and_then(|v| state_dir(&v, given)).map(|state| {
             println!("{}", if helper::stop_leftover(&state) { "stopped a leftover model server" } else { "no model server was left" });
             0
