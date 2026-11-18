@@ -197,6 +197,15 @@ snap take
 t SN-03 "the newest 14 dates are kept, other folders untouched" '[ ! -e "$N/snaps/2026-01-03_000000" ] && [ -e "$N/snaps/2026-01-04_000000" ] && [ -d "$N/snaps/replaced/keep" ] && [ -d "$N/snaps/other" ] && [ "$("$night/snapshot.sh" list | wc -l | tr -d " ")" = 14 ] && ! ls "$N/snaps" | grep -q partial'
 
 fresh
+for day in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16; do mkdir -p "$N/snaps/2026-01-${day}_000000"; done
+snap pin 2026-01-01_000000
+pinned="$out"
+snap take
+t SN-11 "a pinned snapshot outlives the 14 days" '[ "$pinned" = "pinned 2026-01-01_000000" ] && [ -e "$N/snaps/2026-01-01_000000/PINNED" ] && [ ! -e "$N/snaps/2026-01-02_000000" ] && [ -e "$N/snaps/2026-01-04_000000" ]'
+snap pin nope
+t SN-11 "an unknown snapshot cannot be pinned" '[ $rc -eq 2 ] && grep -q "pin: no snapshot nope" "$N/err"'
+
+fresh
 mv "$N/vault" "$N/vault.gone"
 snap take
 t SN-04 "a failed copy leaves no snapshot behind" '[ $rc -eq 1 ] && [ -z "$(ls "$N/snaps")" ]'

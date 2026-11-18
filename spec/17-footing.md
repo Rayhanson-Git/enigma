@@ -101,6 +101,11 @@ exit and the text on stdout are the alert. `ALERT_CMD` is an extra for setups wi
 
 `dev/night/snapshot.sh list` prints the whole snapshots, oldest first.
 
+`dev/night/snapshot.sh pin SNAPSHOT` (a name printed by `list`, or `latest`) writes an empty file `PINNED`
+into that snapshot and prints `pinned {name}`; unknown snapshot → `pin: no snapshot {name}`, exit 2. A pinned
+snapshot is never removed by step 4, whatever its age: it is the net under something that cannot be redone,
+such as the attachment sort (21). Deleting the file `PINNED` by hand un-pins it.
+
 `dev/night/snapshot.sh restore SNAPSHOT KIND REL [--apply]` where KIND is `vault`, `state` or `harness`,
 SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that part.
 

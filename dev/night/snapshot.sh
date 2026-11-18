@@ -27,8 +27,20 @@ prune() {
   rm -rf "${SNAPSHOT_ROOT:?}"/*.partial
   keep="$(whole | sed 's/_.*//' | sort -u | tail -n "$SNAPSHOT_KEEP")"
   for name in $(whole); do
+    # a pinned snapshot is the net under something that cannot be redone, so no age removes it
+    [ ! -e "$SNAPSHOT_ROOT/$name/PINNED" ] || continue
     printf '%s\n' "$keep" | grep -qxF "${name%%_*}" || rm -rf "${SNAPSHOT_ROOT:?}/$name"
   done
+}
+
+pin() {
+  local name="$1"
+  [ "$name" != latest ] || name="$(whole | tail -1)"
+  if [ -z "$name" ] || ! whole | grep -qxF "$name"; then
+    echo "pin: no snapshot $name" >&2
+    return 2
+  fi
+  : >"$SNAPSHOT_ROOT/$name/PINNED" && echo "pinned $name"
 }
 
 take() {
@@ -120,8 +132,12 @@ case "${1:-}" in
     [ $# -ge 4 ] || { echo "usage: snapshot.sh restore SNAPSHOT KIND REL [--apply]" >&2; exit 2; }
     restore "$2" "$3" "$4" "${5:-}"
     ;;
+  pin)
+    [ $# -ge 2 ] || { echo "usage: snapshot.sh pin SNAPSHOT" >&2; exit 2; }
+    pin "$2"
+    ;;
   *)
-    echo "usage: snapshot.sh take | list | restore SNAPSHOT KIND REL [--apply]" >&2
+    echo "usage: snapshot.sh take | list | pin SNAPSHOT | restore SNAPSHOT KIND REL [--apply]" >&2
     exit 2
     ;;
 esac
