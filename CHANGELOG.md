@@ -14,6 +14,27 @@
 - **`dev/` scripts** (not part of the binary): a sandboxed test runner, a commit guard that keeps vault
   material out of history, a nightly snapshot with restore, a night wrapper that exits non-zero only for
   run-level failures, and a morning check for unfinished nights and set-aside notes.
+- **A second program, `enigma-night`**, built beside `enigma-mcp`. The server binary is unchanged by everything
+  below, and nothing in the server reads the new store yet.
+- **Passage store** (spec 19 §1): one rebuildable SQLite file, `passages.db`, in the state folder. A vector
+  belongs to the hash of what was given to the model, so an edit to one exchange of a long chat embeds one
+  window, and a file that moves keeps its vectors.
+- **Embedding helper** (spec 19 §3): starts, attaches to and stops `llama-server` on loopback. Model files are
+  pinned by SHA-256, there is one instance, the model unloads when idle, every call has an absolute deadline,
+  and a guard leaves no server behind when the night script is killed.
+- **Night embedding** (spec 20): `enigma-night embed` embeds every chat exchange, note section, image, audio
+  file and video with EmbeddingGemma 2, locally. The media part of the model is loaded only when there is media to do. Audio is cut into 300-second windows at 16 kHz mono, video
+  into 50-second windows at one frame a second plus its sound track. It checks known inputs against stored
+  vectors before writing anything, stops at its deadline or on critical memory pressure, continues the next
+  night, prints one coverage line per file type, and reports a failure once. The night script runs it last and
+  only with `EMBED_NIGHT=on`.
+- **Passages leave out what an export wrote into a turn** (spec 18 §2.1): stored profile blocks, the model's
+  thoughts, tool calls written as code and voice pointers no longer count as something that was said.
+- **Attachment sort** (spec 21): `enigma-night attachments` gives every export file its conversation, moves the
+  loose ones into one folder per conversation and rewrites every link. Dry run by default; `--apply` checks
+  every link afterwards and puts everything back if one differs; `--undo --apply` restores the vault byte for
+  byte. `enigma-night links` counts the Markdown links that resolve.
+- `dev/night/snapshot.sh pin` keeps one snapshot beyond the 14 days.
 
 ## 1.3.1
 
