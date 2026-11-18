@@ -224,17 +224,17 @@ dry run: nothing was changed; add --apply to sort
 fn attachments_as_05() {
     let taken = ex();
     write_file(&taken.vault, &format!("{S}/{A}/files/file_a1-pic.png"), "already here");
-    let plan = attachments::plan(&taken.v(), "Exp", &[]).unwrap();
+    let plan = attachments::plan(&taken.v(), "Exp", &[CATALOG.to_string()]).unwrap();
     assert_eq!(item(&plan.items, "_source-export/file_a1-pic.png").to.as_deref(), Some(format!("{S}/{A}/files/file_a1-pic (2).png").as_str()));
 
     let case = ex();
     write_file(&case.vault, &format!("{S}/{A}/files/FILE_A1-PIC.PNG"), "another file, another case");
-    let plan = attachments::plan(&case.v(), "Exp", &[]).unwrap();
+    let plan = attachments::plan(&case.v(), "Exp", &[CATALOG.to_string()]).unwrap();
     assert_eq!(item(&plan.items, "_source-export/file_a1-pic.png").to.as_deref(), Some(format!("{S}/{A}/files/file_a1-pic (2).png").as_str()));
 
     let twice = ex();
     write_file(&twice.vault, "Exp/Conversations/One/Gamma.md", &format!("---\nconversation_id: {A}\n---\n[o](../../_source-export/file_o1-orphan.zip)\n"));
-    let plan = attachments::plan(&twice.v(), "Exp", &[]).unwrap();
+    let plan = attachments::plan(&twice.v(), "Exp", &[CATALOG.to_string()]).unwrap();
     assert_eq!(item(&plan.items, "file_o1-orphan.zip").to.as_deref(), Some(format!("{S}/{A}/files/file_o1-orphan.zip").as_str()));
 
     let titled = ex();
@@ -418,4 +418,35 @@ fn attachments_as_13() {
     }
     assert_eq!(after.len(), before.len());
     let _ = &ex.dir;
+}
+
+#[test]
+fn attachments_as_14() {
+    let ex = ex();
+    let settings = "Settings/plugin.json";
+    let body = format!("{{\"x\": {{\"file_exclusions\": \"Untitled,{S}/file_x1-dead.png,Other.md\"}}}}");
+    write_file(&ex.vault, settings, &body);
+    let e = attachments::plan(&ex.v(), "Exp", &[CATALOG.to_string()]).err().expect("an old place left in a settings file must refuse the plan");
+    assert!(e.msg.contains(settings), "{e}");
+    let before = tree(&ex.vault);
+    attachments::sort(&ex.v(), "Exp", &[CATALOG.to_string(), settings.to_string()], &ex.states(), &now()).unwrap();
+    assert_eq!(ex.read(settings), format!("{{\"x\": {{\"file_exclusions\": \"Untitled,{S}/_no-live-conversation/file_x1-dead.png,Other.md\"}}}}"));
+    ex.undo(true);
+    assert_eq!(tree(&ex.vault), before);
+}
+
+#[test]
+fn attachments_as_15() {
+    let ex = ex();
+    write_file(&ex.vault, "Other.md", &format!("{}\n[r]: Exp/_source-export/file_a1-pic.png\n", ex.read("Other.md")));
+    write_file(&ex.vault, "Notes/page.html", "<img src=\"../Exp/_source-export/file_s1-both.png\">\n");
+    let before = tree(&ex.vault);
+    let e = attachments::plan(&ex.v(), "Exp", &[CATALOG.to_string()]).err().expect("a reference-style link and an HTML src must refuse the plan");
+    assert!(e.msg.contains("Other.md") && e.msg.contains("Notes/page.html"), "{e}");
+    assert!(ex.sort().is_err());
+    assert_eq!(tree(&ex.vault), before);
+    // what does not move may be named anywhere
+    let fine = self::ex();
+    write_file(&fine.vault, "Notes/page.html", &format!("<audio src=\"../{S}/{A}/audio/file_v1.wav\"></audio> <img src=\"../{S}/gone.png\">\n"));
+    attachments::plan(&fine.v(), "Exp", &[CATALOG.to_string()]).unwrap();
 }

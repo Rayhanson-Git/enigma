@@ -385,6 +385,7 @@ pub fn plan(v: &Vault, export: &str, catalogs: &[String]) -> Result<Plan> {
             rewrites.push(Rewrite { path: catalog.clone(), before: sha256_hex(&old), bytes, count });
         }
     }
+    left_behind(&source, &files, &moves, &rewrites)?;
     Ok(Plan { items, moves, rewrites, resolved, unresolved })
 }
 
@@ -405,21 +406,83 @@ fn catalog_rewrite(bytes: &[u8], map: &HashMap<String, String>, name: &str) -> R
         let value: Value = serde_json::from_str(text).map_err(|e| bad(e.to_string()))?;
         let mut all = vec![];
         strings(&value, &mut all);
-        Ok(all.into_iter().filter(|s| map.contains_key(*s)).count())
+        // a whole string, or one item of a comma-separated list such as a plugin's exclusions
+        Ok(all.into_iter().flat_map(|s| s.split(',')).filter(|item| map.contains_key(*item)).count())
     };
     let expected = count(&text)?;
     if expected == 0 {
         return Ok((bytes.to_vec(), 0));
     }
-    let quoted = |s: &str| serde_json::to_string(s).unwrap_or_default();
+    let escaped = |s: &str| {
+        let quoted = serde_json::to_string(s).unwrap_or_default();
+        quoted[1..quoted.len() - 1].to_string()
+    };
     for (old, new) in map {
-        text = text.replace(&quoted(old), &quoted(new));
+        text = replace_bounded(&text, &escaped(old), &escaped(new));
     }
     // shortcut: paths are matched as plain UTF-8 JSON strings, add the \u-escaped form when an export has such names
     match count(&text)? {
         0 => Ok((text.into_bytes(), expected)),
         left => refuse(format!("catalog {name}: {left} of {expected} paths are written in a form this sort cannot rewrite")),
     }
+}
+
+/// `old` replaced by `new` wherever it stands between quotes or commas in raw JSON text.
+fn replace_bounded(text: &str, old: &str, new: &str) -> String {
+    let (bytes, mut out, mut last) = (text.as_bytes(), String::with_capacity(text.len()), 0);
+    let bounded = |b: Option<&u8>| matches!(b, Some(b'"' | b','));
+    for (at, _) in text.match_indices(old) {
+        let end = at + old.len();
+        if bounded(at.checked_sub(1).and_then(|i| bytes.get(i))) && bounded(bytes.get(end)) {
+            out.push_str(&text[last..at]);
+            out.push_str(new);
+            last = end;
+        }
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+const TEXT_FILES: [&str; 9] = ["md", "json", "canvas", "base", "txt", "yaml", "yml", "html", "htm"];
+
+/// Nothing left behind (21 §4): once the rewrites are made, no text file may still name a moved file's old place.
+fn left_behind(source: &str, files: &[(PathBuf, String)], moves: &[(String, String)], rewrites: &[Rewrite]) -> Result<()> {
+    if moves.is_empty() {
+        return Ok(());
+    }
+    let forms: BTreeSet<String> = moves
+        .iter()
+        .flat_map(|(from, _)| {
+            let inner = &from[source.len() + 1..];
+            [format!("{SOURCE}/{inner}"), format!("{SOURCE}/{}", percent_encode(inner))]
+        })
+        .collect();
+    let pattern = forms.iter().map(|form| regex::escape(form)).collect::<Vec<_>>().join("|");
+    let finder = regex::RegexBuilder::new(&pattern).size_limit(256 << 20).build().map_err(|e| Error::new(Kind::Internal, e.to_string()))?;
+    let after: HashMap<&str, &[u8]> = rewrites.iter().map(|r| (r.path.as_str(), r.bytes.as_slice())).collect();
+    let mut named = vec![];
+    for (abs, rel) in files {
+        let ext = rel.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).unwrap_or_default();
+        // the export's own data keeps the old layout: it is the record of the export, not a link
+        if !TEXT_FILES.contains(&ext.as_str()) || (dir_of(rel) == source && ext == "json") {
+            continue;
+        }
+        let bytes = match after.get(rel.as_str()) {
+            Some(new) => new.to_vec(),
+            None => std::fs::read(abs).map_err(io(abs))?,
+        };
+        if finder.is_match(&String::from_utf8_lossy(&bytes)) {
+            named.push(rel.as_str());
+        }
+    }
+    if named.is_empty() {
+        return Ok(());
+    }
+    refuse(format!(
+        "{} files would still name the old place of a file that moves, in a form this sort does not rewrite (fix them first, or pass a JSON one as --catalog): {}",
+        named.len(),
+        named.join(", ")
+    ))
 }
 
 /// The lines of a plan (21 §4).

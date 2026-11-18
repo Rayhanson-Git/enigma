@@ -80,13 +80,23 @@ Prints the inventory and what a sort would do, and changes nothing:
 - **rewrites**: in every note of the vault, every link (§2) that resolves to a file that moves gets a new
   target: the path from the note's folder to the destination, percent-encoded if the old target was, in `<`
   `>` if the old one was. Nothing else in the note changes, not even a line ending;
-- **catalogs**: in each `--catalog` file (vault-relative; a JSON listing of the vault kept by an agent) every
-  JSON string that is exactly the vault-relative path of a file that moves is replaced by its new path;
+- **catalogs**: in each `--catalog` file (vault-relative; a JSON file that names vault files by path, such as
+  a listing kept by an agent or a plugin's settings) every JSON string that is exactly the vault-relative path
+  of a file that moves is replaced by its new path, and so is every such path that is one item of a
+  comma-separated list in a string (Smart Connections keeps its `file_exclusions` that way);
 - the link table: how many links resolve today and how many do not.
 
 The plan is refused, with the reason, when a note links a moved file in a way the rewriter does not handle
-(a wikilink `[[…]]` that names it by path, or a Markdown link that carries a title or a fragment), when a note with such a link is not valid UTF-8, or when a catalog
-still names an old path after the rewrite (a path written with `\u` escapes).
+(a wikilink `[[…]]` that names it by path, or a Markdown link that carries a title or a fragment), when a note
+with such a link is not valid UTF-8, or when a catalog still names an old path after the rewrite (a path
+written with `\u` escapes).
+
+**Nothing left behind.** It is also refused, naming the files, when after the rewrites any text file of the
+vault (`.md`, `.json`, `.canvas`, `.base`, `.txt`, `.yaml`, `.yml`, `.html`, `.htm`) outside `.obsidian` and
+the export data files still holds `_source-export/{old place}` of a moved file, as written or
+percent-encoded: a reference-style link, an HTML `src`, a bare path or a setting the sort would not rewrite.
+Such a file is fixed first or passed as a catalog. `.obsidian` holds the app's own state, such as the
+recently opened files, which Obsidian drops by itself.
 
 State folders default to the one of 01 §4; `--state-dir` may be given several times when several agents keep
 separate state for this vault.
@@ -142,6 +152,6 @@ A run folder without a journal is a sort that stopped before anything moved; it 
 | Cases | Section |
 |---|---|
 | AS-01, AS-02 | §2 |
-| AS-03…AS-05 | §3, §4 |
+| AS-03…AS-05, AS-14, AS-15 | §3, §4 |
 | AS-06…AS-09 | §5 |
 | AS-10…AS-13 | §6 |
