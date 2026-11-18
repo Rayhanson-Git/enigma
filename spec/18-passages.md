@@ -92,6 +92,10 @@ scalar values) and must be at least 1.
    characters. Each window is stripped; empty windows are dropped. The first window keeps the unit's anchor,
    window k (from 2) has anchor `{anchor}.{k}`; every window keeps the unit's date.
 
+5. **Unique anchors.** A chat that writes a turn number twice (a merged or continued export) would give two
+   units one anchor. The k-th unit with an anchor already used (k from 2) gets `~{k}` appended before it is
+   cut into windows: `t2`, `t2~2`, and that one's windows `t2~2.2` ….
+
 Anchors are unique within a note and stable while the text above them keeps its turn numbers or section order.
 
 ## 5. Acceptance map
@@ -101,3 +105,4 @@ Anchors are unique within a note and stable while the text above them keeps its 
 | KD-01…KD-04 | §1 |
 | PS-01…PS-09 | §2–§4 |
 | PS-10…PS-13 | §2.1 |
+| PS-14 | §4 step 5 |

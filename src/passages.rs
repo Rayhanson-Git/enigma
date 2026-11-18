@@ -234,8 +234,13 @@ pub fn split(path: &str, text: &str, max_chars: usize) -> Vec<Passage> {
     }
     let max = max_chars.max(1);
     let units = if k == Kind::Chat { chat_units(text) } else { section_units(crate::vault::body(text), max) };
-    let mut out = vec![];
+    let mut out: Vec<Passage> = vec![];
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for (anchor, date, text) in units {
+        // a chat that repeats a turn number would repeat an anchor
+        let times = seen.entry(anchor.clone()).or_default();
+        *times += 1;
+        let anchor = if *times == 1 { anchor } else { format!("{anchor}~{times}") };
         let pieces = cut(strip(&text), max, &["\n\n", "\n"]);
         let windows = pieces.iter().map(|p| strip(p)).filter(|p| !p.is_empty());
         for (k, window) in windows.enumerate() {

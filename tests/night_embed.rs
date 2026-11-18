@@ -211,7 +211,8 @@ fn night_embed_ne_02() {
     let (rig, vault) = (Rig::new(), night_vault());
     run(&rig, &vault);
     let rep = run(&rig, &vault);
-    assert_eq!((rep.embedded, rep.left, rig.requests()), (0, 0, 14));
+    assert_eq!((rep.embedded, rep.left, rig.requests()), (0, 0, 12));
+    assert!(!rig.starts()[1].contains(&"--mmproj".to_string()), "nothing to do for media: a text load");
 }
 
 #[test]
@@ -236,6 +237,7 @@ fn night_embed_ne_04() {
     std::fs::rename(vault.path().join("Media/pic.png"), vault.path().join("Media/sorted/pic.png")).unwrap();
     let rep = run(&rig, &vault);
     assert_eq!((rep.embedded, rep.media[0].done, rep.media[0].total), (0, 1, 1));
+    assert!(!rig.starts()[1].contains(&"--mmproj".to_string()), "a moved file needs no media load");
     assert_eq!(anchors(&rig, "Media/sorted/pic.png"), ["m1"]);
     assert!(anchors(&rig, "Media/pic.png").is_empty());
 }

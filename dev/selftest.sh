@@ -329,7 +329,7 @@ fresh
 embed_stub 0
 run_night
 want="embed $N/vault --state-dir $N/state --deadline $(($(cat "$N/night/night-started.stamp") + 3300))"
-t NW-12 "the step runs once, after the sweep's stamp, with the absolute deadline" '[ $rc -eq 0 ] && [ "$(cat "$N/embed.calls")" = "$(printf "%s\nstamped" "$want")" ]'
+t NW-12 "the step runs once, after the sweep's stamp, with the absolute deadline; then a leftover server is stopped" '[ $rc -eq 0 ] && [ "$(cat "$N/embed.calls")" = "$(printf "%s\nstamped\nstop %s --state-dir %s\nstamped" "$want" "$N/vault" "$N/state")" ]'
 t NW-12 "its output and exit code are in the night log" 'grep -q "^embed: stub output" "$N/night/nightly.log" && grep -q "embedding step rc=0" "$N/night/nightly.log"'
 
 fresh

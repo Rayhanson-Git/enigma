@@ -154,7 +154,8 @@ SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that 
 9. With `EMBED_NIGHT=on`: the embedding step (20 §5) runs now, after the stamp, the history line and the
    sweep's result line are written, as `ENIGMA_NIGHT_BIN embed VAULT --state-dir STATE --deadline D` where D
    is the start time of step 1 plus `EMBED_DEADLINE_MINUTES`. Its output goes to `nightly.log`, followed by
-   a line `embedding step rc={n}`. When steps 6–7 gave exit 0 and the step exits 10 to 14, this script exits 6;
+   a line `embedding step rc={n}`, and then `ENIGMA_NIGHT_BIN stop VAULT --state-dir STATE` is run, whatever
+   the step's exit. When steps 6–7 gave exit 0 and the step exits 10 to 14, this script exits 6;
    no other exit of the step changes this script's exit code.
 10. `ALERT_CMD`, when set, runs with one line of text for every non-zero exit of this script.
 

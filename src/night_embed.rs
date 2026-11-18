@@ -224,6 +224,8 @@ struct Pass<'a> {
     rep: &'a mut Report,
     requests: usize,
     failures_in_a_row: usize,
+    /// the media part of the model is loaded
+    full: bool,
 }
 
 impl Pass<'_> {
@@ -266,7 +268,10 @@ impl Pass<'_> {
                 }
             }
         }
-        self.store.set_meta("stamp", &stamp)?;
+        if self.rep.unreadable == 0 {
+            // an unreadable note still has rows made under the old rules: it must be split again once it can be read
+            self.store.set_meta("stamp", &stamp)?;
+        }
         queue.sort_by_key(|(known, ..)| !known); // today's changes before the backfill; stable, so walk order stays
         Ok(queue.into_iter().map(|(_, hash, doc)| (hash, doc)).collect())
     }
@@ -287,13 +292,15 @@ impl Pass<'_> {
             let known = self.store.note_hash(&rel)?;
             if known.as_deref() != Some(hash.as_str())
                 && let Some(twin) = self.store.twin(&rel, &hash)?
+                && media::media_type(&twin) == Some(kind)
             {
                 let rows = self.store.rows(&twin)?;
                 self.store.replace(&rel, &hash, &rows)?; // a moved file: same bytes, same windows
             }
             let rows = self.store.rows(&rel)?;
             let complete = !rows.is_empty() && self.store.note_hash(&rel)?.as_deref() == Some(hash.as_str()) && self.store.missing(&rel)?.is_empty();
-            if !complete {
+            // a moved file took its rows over above; decoding needs the media part of the model
+            if !complete && self.full {
                 queue.push(MediaFile { known: known.is_some(), rel, abs, kind, hash });
             }
         }
@@ -364,14 +371,17 @@ impl Pass<'_> {
     }
 
     fn work(&mut self, v: &Vault) -> Result<()> {
-        if let Err(msg) = self_check(self.store, self.helper, !self.o.text_only, self.o.deadline)? {
+        if let Err(msg) = self_check(self.store, self.helper, self.full, self.o.deadline)? {
             self.rep.health = Some((Health::SelfCheck, msg));
             return Ok(());
         }
         let mut present = HashSet::new();
         let texts = self.scan_notes(v, &mut present)?;
         let media = self.scan_media(v, &mut present)?;
-        self.store.remove_missing(&present)?; // only here, after the complete walk
+        if !present.is_empty() {
+            // only here, after the complete walk; a walk that found nothing at all is a vault that went away
+            self.store.remove_missing(&present)?;
+        }
         for (hash, doc) in texts {
             if !self.window(&hash, &json!(doc), TEXT_TIMEOUT)? {
                 return Ok(());
@@ -384,6 +394,27 @@ impl Pass<'_> {
         }
         Ok(())
     }
+}
+
+/// Is there a media file whose windows the store does not hold complete, here or under another path of its type?
+/// Read-only (20 §2 step 3): the media part of the model is loaded only when there is media to do.
+fn media_to_do(v: &Vault, store: &Store) -> Result<bool> {
+    for (abs, rel) in crate::search::walk_files(v, None, false)? {
+        let Some(kind) = media::media_type(&rel) else { continue };
+        let Ok(hash) = file_sha256(&abs) else { continue }; // unreadable: nothing could be embedded from it
+        let holder = match store.note_hash(&rel)? {
+            Some(known) if known == hash => Some(rel),
+            _ => store.twin(&rel, &hash)?.filter(|twin| media::media_type(twin) == Some(kind)),
+        };
+        let complete = match holder {
+            Some(path) => !store.rows(&path)?.is_empty() && store.missing(&path)?.is_empty(),
+            None => false,
+        };
+        if !complete {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Coverage from the store and the vault walk (20 §3).
@@ -429,6 +460,15 @@ fn hold_lock(state: &Path) -> Result<std::fs::File> {
     Ok(file)
 }
 
+/// Stops the model server when it goes out of scope.
+struct StopServer<'a>(&'a Path);
+
+impl Drop for StopServer<'_> {
+    fn drop(&mut self) {
+        helper::stop_leftover(self.0);
+    }
+}
+
 /// embed(vault, state, settings, deadline) (20 §2).
 pub fn run(v: &Vault, state: &Path, s: &Settings, o: &Options) -> Result<Report> {
     let _lock = hold_lock(state)?;
@@ -440,13 +480,14 @@ pub fn run(v: &Vault, state: &Path, s: &Settings, o: &Options) -> Result<Report>
     } else if (o.critical)() {
         rep.stopped = Some("memory pressure is critical".into());
     } else {
-        match helper::start(state, s, if o.text_only { Load::Text } else { Load::Full }, o.deadline) {
+        let full = !o.text_only && media_to_do(v, &store)?;
+        match helper::start(state, s, if full { Load::Full } else { Load::Text }, o.deadline) {
             Err(f) => rep.health = Some((if f.fault == Fault::Pin { Health::Pin } else { Health::Start }, f.msg)),
             Ok(helper) => {
+                let _stop = StopServer(state); // also when the pass fails or panics: no server is left behind
                 let peak = Peak::watch(helper.pid);
-                let done = Pass { helper: &helper, store: &mut store, o, rep: &mut rep, requests: 0, failures_in_a_row: 0 }.work(v);
+                let done = Pass { helper: &helper, store: &mut store, o, rep: &mut rep, requests: 0, failures_in_a_row: 0, full }.work(v);
                 rep.peak_kb = peak.stop();
-                helper.stop(); // before the error is passed on: no server is left behind
                 done?;
             }
         }

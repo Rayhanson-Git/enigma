@@ -200,3 +200,10 @@ fn passages_ps_13() {
     let got = exchange_texts(&[(1, "User", "First."), (2, "Assistant", "One."), (3, "User", pointer), (4, "Assistant", "Two.")]);
     assert_eq!(got, [("t1".to_string(), "User: First.\n\nAssistant: One.".to_string()), ("t3".to_string(), "Assistant: Two.".to_string())]);
 }
+
+#[test]
+fn passages_ps_14() {
+    let got = exchange_texts(&[(1, "User", "First?"), (2, "Assistant", "One."), (1, "User", "Again?"), (2, "Assistant", "Two.")]);
+    let anchors: Vec<&str> = got.iter().map(|(anchor, _)| anchor.as_str()).collect();
+    assert_eq!(anchors, ["t1", "t1~2"]);
+}

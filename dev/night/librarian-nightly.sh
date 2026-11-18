@@ -68,6 +68,8 @@ if [ "$EMBED_NIGHT" = on ]; then
   "$ENIGMA_NIGHT_BIN" embed "$ENIGMA_VAULT_PATH" --state-dir "$ENIGMA_STATE_DIR" --deadline "$deadline" >>"$LOG" 2>&1
   erc=$?
   say "embedding step rc=$erc"
+  # a step that was killed cannot stop its own model server
+  "$ENIGMA_NIGHT_BIN" stop "$ENIGMA_VAULT_PATH" --state-dir "$ENIGMA_STATE_DIR" >>"$LOG" 2>&1 || true
   if [ "$code" -eq 0 ] && [ "$erc" -ge 10 ] && [ "$erc" -le 14 ]; then
     code=6 text="Enigma night: the embedding step needs attention (see nightly.log)"
   fi

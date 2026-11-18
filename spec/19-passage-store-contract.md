@@ -103,11 +103,11 @@ so a query vector and a night vector are comparable.
 1. **Pins.** The SHA-256 of every file to be loaded is computed and compared with its pin (hex, case ignored).
    A missing file, a missing pin or a mismatch is a `pin` fault. Nothing is started.
 2. **One instance.** `helper.lock` in the state folder is JSON: `{pid, port, load, model, server}`. When it
-   names a live process whose command line contains `server`, whose model id is the one asked for, whose load
+   names a live process whose command line contains `server` and `--port {port}`, whose model id is the one asked for, whose load
    covers the one asked for (`full` covers `text`) and which answers `GET /health` with 200 within 2 seconds,
    `start` **attaches** to it and starts nothing. Otherwise the leftover is stopped (§3.4) and the lock removed.
    A lock whose pid is dead, or is some other program, is only removed: a process that is not the recorded
-   server is never signalled.
+   server on the recorded port is never signalled.
 3. **Start.** A free loopback port is taken. The server is started in its own process group with exactly
    `-m {model} [--mmproj {media file}] --embedding -c 8192 -b 8192 -ub 8192 -np 1 --video-fps 1 --host 127.0.0.1
    --port {port} --sleep-idle-seconds {idle} --offline --no-webui` (`--mmproj` for a full load only). Its output
@@ -154,8 +154,9 @@ loaded server behind, whichever of the script, the helper's owner or the server 
 ### 3.6 Queries: absent or slow
 
 `query_vector(state, text, budget)` gives the query's vector or nothing. It reads the lock and makes one
-request; it never starts a server, never fails and never takes longer than the budget. No lock, a dead pid, a
-refused connection, a slow or bad reply: nothing. The caller then answers the way it does today and says that
+request; it never starts a server, never fails and never takes longer than the budget. No lock, a pid that is
+not the recorded server (the query text is sent to that server or to nobody), a refused connection, a slow or
+bad reply: nothing. The caller then answers the way it does today and says that
 meaning search was not used. Nothing in the server calls it yet (that is the next release), so search answers
 exactly as before whether or not a helper exists.
 

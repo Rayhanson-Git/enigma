@@ -18,6 +18,7 @@ const REQUEST_CAP: Duration = Duration::from_secs(600);
 const TERM_GRACE: Duration = Duration::from_secs(5);
 const GUARD_GRACE: Duration = Duration::from_secs(15);
 const DEFAULT_IDLE_SECONDS: u64 = 30;
+const REPLY_LIMIT: u64 = 64 << 20;
 const START_TRIES: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,6 +115,12 @@ fn read_lock(state: &Path) -> Option<Lock> {
     serde_json::from_slice(&std::fs::read(state.join(LOCK)).ok()?).ok()
 }
 
+/// Is the lock's process alive and still the server it recorded, on the port it recorded?
+fn is_server(lock: &Lock) -> bool {
+    let line = if os::alive(lock.pid) { os::command_line(lock.pid) } else { String::new() };
+    line.contains(&lock.server) && line.contains(&format!("--port {} ", lock.port))
+}
+
 #[cfg(unix)]
 mod os {
     use std::process::Command;
@@ -193,8 +200,7 @@ pub fn stop_leftover(state: &Path) -> bool {
     }
     // only the recorded server is ever signalled: the pid may belong to something else by now
     if let Some(lock) = read_lock(state)
-        && os::alive(lock.pid)
-        && os::command_line(lock.pid).contains(&lock.server)
+        && is_server(&lock)
     {
         stop_group(lock.pid);
     }
@@ -238,7 +244,7 @@ pub fn start(state: &Path, s: &Settings, load: Load, deadline: SystemTime) -> Re
     std::fs::create_dir_all(state).map_err(|e| Failure { fault: Fault::Start, msg: format!("{e}: {}", state.display()) })?;
     if let Some(lock) = read_lock(state) {
         let covers = lock.load == Load::Full.name() || load == Load::Text;
-        let ours = lock.model == model && covers && os::alive(lock.pid) && os::command_line(lock.pid).contains(&lock.server);
+        let ours = lock.model == model && covers && is_server(&lock);
         if ours && healthy(lock.port, HEALTH_WITHIN) {
             return Ok(Helper { pid: lock.pid, port: lock.port, model, state: state.to_path_buf() });
         }
@@ -277,10 +283,11 @@ fn launch(state: &Path, s: &Settings, media: Option<&PathBuf>, load: Load, model
         return Err(start_fault(format!("{e}: {}", state.join(LOCK).display())));
     }
     loop {
-        if healthy(port, HEALTH_WITHIN) {
+        let exited = !os::alive(pid);
+        // alive first: after losing the port, a health answer would come from whoever took it
+        if !exited && healthy(port, HEALTH_WITHIN) {
             return Ok(helper);
         }
-        let exited = !os::alive(pid);
         if exited || SystemTime::now() >= limit {
             helper.stop();
             let why = if exited { "the model server exited while starting" } else { "the model server was not ready in time" };
@@ -306,7 +313,7 @@ impl Helper {
         let url = format!("http://127.0.0.1:{}/v1/embeddings", self.port);
         let mut resp = agent(left.min(REQUEST_CAP)).post(&url).header("Content-Type", "application/json").send(&body[..]).map_err(|e| late(e.to_string()))?;
         let status = resp.status().as_u16();
-        let bytes = resp.body_mut().with_config().limit(u64::MAX).read_to_vec().map_err(|e| late(e.to_string()))?;
+        let bytes = resp.body_mut().with_config().limit(REPLY_LIMIT).read_to_vec().map_err(|e| late(e.to_string()))?;
         if status != 200 {
             return fail(Fault::Server, format!("HTTP {status}: {}", cut(&String::from_utf8_lossy(&bytes))));
         }
@@ -343,8 +350,8 @@ pub fn guard(state: &Path, deadline: SystemTime) {
 /// query_vector(state, text, budget) (19 §3.6): the query's vector, or nothing; never an error, never a start.
 pub fn query_vector(state: &Path, text: &str, budget: Duration) -> Option<Vec<f32>> {
     let lock = read_lock(state)?;
-    if !os::alive(lock.pid) {
-        return None;
+    if !is_server(&lock) {
+        return None; // the query text goes to the recorded server or to nobody
     }
     let helper = Helper { pid: lock.pid, port: lock.port, model: lock.model, state: state.to_path_buf() };
     helper.embed(&[json!(query(text))], SystemTime::now() + budget).ok()?.0.into_iter().next()

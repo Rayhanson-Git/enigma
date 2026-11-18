@@ -57,10 +57,12 @@ else a `YYYY-MM-DD` at the start of its file name, else null. Steps:
 2. **Deadline or memory.** The deadline has passed, or memory pressure is critical (macOS:
    `kern.memorystatus_vm_pressure_level` is 4; not checked elsewhere) → the run stops here and says why. A
    Mac at the "warning" level still runs: this one always is.
-3. **Helper.** `start` (19 §3.2) with a full load, or a text load when media is switched off. A fault ends the
-   run with health `pin` or `start`.
-4. **Self-check**, before anything is written about notes. Fixed inputs (two texts, one built-in picture
-   and, on a full load, one built-in tone) are embedded. A check vector the store does not hold yet is
+3. **Helper.** `start` (19 §3.2) with a full load only when there is media to do, else a text load. There is
+   media to do when media is not switched off and a read-only look finds a media file (§1) whose bytes the
+   store does not hold complete rows for, at its own path or at another path of the same media type (a moved
+   file). A fault ends the run with health `pin` or `start`.
+4. **Self-check**, before anything is written about notes. Fixed inputs (two texts and, on a full load, one
+   built-in picture and one built-in tone) are embedded. A check vector the store does not hold yet is
    stored. One it holds must match: cosine at least 0.999. A mismatch, or a failed check request, ends the run
    with health `selfcheck`; no row is written.
 5. **Scan notes.** Every note of the vault walk (04 §2) whose kind is embedded (18 §1), in walk order:
@@ -71,13 +73,16 @@ else a `YYYY-MM-DD` at the start of its file name, else null. Steps:
      note's file name without `.md` as title, whose date is the passage's or else the note date, and whose
      kind is the note's. The rows replace the note's rows when they differ.
    A changed stamp (another model file, window size or passage rule) makes every note be split again; windows
-   whose text is the same still keep their vectors.
+   whose text is the same still keep their vectors. The stamp is stored only when no note was unreadable, so
+   a note that could not be read is split again under the new rules once it can be.
 6. **Scan media** (skipped when media is switched off; rows stay). Every other file of the walk that has a
    media type: the file's SHA-256 is its `note_hash`. Unchanged and complete → skipped. A file whose bytes
-   the store already knows under another path (a moved file) takes over those rows without being decoded.
-   Anything else is queued for step 8.
+   the store already knows under another path of the same media type (a moved file) takes over those rows
+   without being decoded.
+   Anything else is queued for step 8, on a full load only.
 7. **Forget what is gone.** Only now, after the complete walk: `remove_missing` for every path that is no
-   longer an embedded note or a media file.
+   longer an embedded note or a media file. A walk that found no file at all removes nothing: that is a vault
+   that went away, not a vault that was emptied.
 8. **Embed.** One window per request. Text first, then media; within each, windows of files the store
    already knew (today's changes) before windows of new files (the backfill), each in walk order. A media
    file is decoded when its turn comes: its rows are written, then its windows embedded. Before every window
@@ -85,8 +90,8 @@ else a `YYYY-MM-DD` at the start of its file name, else null. Steps:
    request may take 120 seconds, a media request 600.
    - A failed request leaves that window without a vector and is counted. Three failed requests in a row end
      the pass with health `server`: the model server is not answering, or has become too slow to use.
-9. The helper is stopped. Every vector was stored as it arrived, so the next run continues where this one
-   stopped.
+9. The helper is stopped, also when the pass ends in an error. Every vector was stored as it arrived, so the
+   next run continues where this one stopped.
 
 ## 3. Report
 
@@ -139,7 +144,8 @@ was one.
 `dev/night/librarian-nightly.sh` (17 §3.2) runs the step last, after the sweep's stamp and result line are
 written, and only when `night.conf` sets `EMBED_NIGHT=on` (default `off`: new night parts ship switched off).
 `ENIGMA_NIGHT_BIN` names the `enigma-night` binary; the deadline handed down is the script's start plus
-`EMBED_DEADLINE_MINUTES` (default 55). The step's output goes to `nightly.log`.
+`EMBED_DEADLINE_MINUTES` (default 55). The step's output goes to `nightly.log`. Right after the step the
+script runs `enigma-night stop` (§4): a step that was killed cannot stop its own model server.
 
 - The sweep's own result is never changed by this step: the finished stamp, the history line and the sweep's
   result line are written before it starts.
