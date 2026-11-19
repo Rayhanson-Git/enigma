@@ -312,7 +312,8 @@ whose file changed.
    `get_backlinks` and `recall_bundle` take a walked note's kept text when
    rule 3 allows it and read the note as before when it does not; they keep
    nothing themselves. `organize_vault` reads the whole vault through rules 3
-   and 4. Their results are the same.
+   and 4 once a search of the same process has kept notes; a process that
+   never searched (a night run) keeps none. Their results are the same.
 8. **Many calls at once.** Tool calls may run at the same time. What is kept
    changes under one lock that is never held while a model embeds. A kept
    note never changes once made, and a search takes its notes and its word

@@ -286,6 +286,11 @@ pub fn size() -> (usize, usize, usize, usize) {
     (notes().count(), c.bytes, c.words.len(), notes().filter_map(|n| n.words.get()).map(|w| w.tf.len()).sum())
 }
 
+/// Has a search of this process kept notes of this vault?
+pub fn warm(root: &Path) -> bool {
+    lock().roots.get(root).is_some_and(|notes| !notes.is_empty())
+}
+
 /// Is this note of this vault kept?
 pub fn holds(root: &Path, rel: &str) -> bool {
     lock().roots.get(root).is_some_and(|notes| notes.contains_key(rel))

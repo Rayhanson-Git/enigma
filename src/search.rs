@@ -409,7 +409,9 @@ pub fn note_vectors(
     texts: Option<&[(String, String)]>,
     persist: bool,
 ) -> Result<Vectors> {
-    note_vectors_by(v, state_dir, emb, texts, persist, crate::switches::call_on("search_cache"))
+    // 04 §9 rule 7: only beside a search's kept notes; a process that never searched (the night) keeps none
+    let kept = crate::switches::call_on("search_cache") && crate::note_cache::warm(&v.root);
+    note_vectors_by(v, state_dir, emb, texts, persist, kept)
 }
 
 /// note_vectors, with the note cache of 04 §9 when `kept`.

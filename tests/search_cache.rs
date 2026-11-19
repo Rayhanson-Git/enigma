@@ -353,6 +353,8 @@ fn search_cache_sc_10() {
         .to_string()
     };
     set(state, json!({}), true);
+    tools();
+    assert_eq!(note_cache::size(), (0, 0, 0, 0), "a process that has not searched keeps nothing for the other tools");
     ask(root, state, plain("zebra"));
     write_file(root, "Plain.md", &PLAIN.replace("paint the zebra crossing", "repaint it [[Sea]]"));
     let on = [tools(), tools()];
