@@ -11,7 +11,10 @@ night (it refuses without `seal`; it counts against the daily allowance, 27 §2)
 `Claude/Decisions.md` dated in the last 14 days. Never `Claude/Inbox/`, never a clipped or derived note.
 The reply's `focus` (at most 5 lines, at most 1,200 characters, cut at the last whole line) replaces the
 profile's section `## Current focus` (from that heading to the next `## ` heading), or is appended as that
-section when there is none. The section lives only in the gated personal profile.
+section when there is none. Each entry is one line: an empty entry, or one holding a line break, is skipped, so
+the reply can never add a section. A reply that gives no line to write (no `focus`, not a list of strings, or no
+entry left) leaves the section as it is and is reported `focus: the reply held no focus; {n} new proposal(s)`;
+its proposals are still kept. The section lives only in the gated personal profile.
 
 **Shrink guard.** A new build more than 20% shorter than the published one is refused and reported
 `profile refresh refused: it would shrink by {n}%`. Every accepted build first keeps the old one as

@@ -34,24 +34,28 @@ fn keep_history(state: &Path, old: &str, now: &chrono::NaiveDateTime) -> Result<
     std::fs::write(&f, old).map_err(|e| Error::io(&e, &f))
 }
 
-/// The profile with its Current focus section replaced (or appended).
-pub fn with_focus(profile: &str, lines: &[String]) -> String {
+/// The profile with its Current focus section replaced (or appended) → (it, the lines written).
+/// 28 §1: an empty entry or one with a line break is skipped, so the reply can never add a section.
+pub fn with_focus(profile: &str, lines: &[String]) -> (String, usize) {
     let mut focus = String::new();
-    for l in lines.iter().take(5) {
+    let mut n = 0;
+    for l in lines.iter().map(|l| l.trim().trim_start_matches("- ")).filter(|l| !l.trim().is_empty() && !l.contains(['\n', '\r'])).take(5) {
         if focus.chars().count() + l.chars().count() + 3 > FOCUS_CAP {
             break;
         }
-        focus.push_str(&format!("- {}\n", l.trim().trim_start_matches("- ")));
+        focus.push_str(&format!("- {l}\n"));
+        n += 1;
     }
     let section = format!("{HEADING}\n{focus}");
-    match profile.find(HEADING) {
+    let built = match profile.find(HEADING) {
         Some(at) => {
             let rest = &profile[at + HEADING.len()..];
             let end = rest.find("\n## ").map_or(profile.len(), |i| at + HEADING.len() + i + 1);
             format!("{}{section}{}", &profile[..at], &profile[end..])
         }
         None => format!("{}\n\n{section}", profile.trim_end()),
-    }
+    };
+    (built, n)
 }
 
 /// A focus line compared without surrounding spaces and a leading list mark (31 §5).
@@ -202,7 +206,9 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &chrono::N
         (built, Some(notices), reference, 0)
     } else {
         let lines: Vec<String> = reply["focus"].as_array().into_iter().flatten().filter_map(|l| l.as_str().map(String::from)).collect();
-        (with_focus(&profile, &lines), None, profile.clone(), lines.len().min(5))
+        // 28 §1: a reply with no line to write leaves the section as it is
+        let (built, count) = with_focus(&profile, &lines);
+        (if count == 0 { profile.clone() } else { built }, None, profile.clone(), count)
     };
     let (old_n, new_n) = (against.chars().count() as f64, built.chars().count() as f64);
     // 31 §5: a night that changes nothing is never refused
@@ -237,6 +243,9 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &chrono::N
             std::fs::write(&log, text).map_err(|e| Error::io(&e, &log))?;
         }
         return Ok(format!("focus: {} checked edit(s) applied; {kept} new proposal(s)", notices.len()));
+    }
+    if count == 0 {
+        return Ok(format!("focus: the reply held no focus; {kept} new proposal(s)"));
     }
     Ok(format!("focus: refreshed ({count} lines); {kept} new proposal(s)"))
 }
