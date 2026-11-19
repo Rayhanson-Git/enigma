@@ -13,7 +13,7 @@ use std::path::Path;
 pub const EXCLUDED_DIRS: [&str; 7] = ["Claude", "00 - Maps of Content", ".obsidian", ".smart-env", ".trash", ".space", "copilot"];
 pub const EXCLUDED_ROOT_FILES: [&str; 3] = ["CLAUDE.md", "AGENTS.md", "README.md"];
 const VOTE_K: usize = 10;
-const VOTE_THRESHOLD: f64 = 0.7;
+pub const VOTE_THRESHOLD: f64 = 0.7;
 /// Days a suggestion may stay unticked before it is dropped (09 §3.1).
 pub const SUGGESTION_TTL_DAYS: i64 = 15;
 pub const SUGGESTIONS_FILE: &str = "organizer_suggestions.json";

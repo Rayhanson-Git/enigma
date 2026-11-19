@@ -3,6 +3,7 @@ mod common;
 use common::bin;
 use enigma_mcp::switches::Switches;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
@@ -287,4 +288,122 @@ fn housekeeping_hm_08() {
 
 fn search_cos(vecs: &std::collections::HashMap<String, Vec<f64>>, a: &Ent, b: &Ent) -> f64 {
     enigma_mcp::search::cosine(&vecs[&a.path], &vecs[&b.path])
+}
+
+// ---------------------------------------------------------------- the bars and the harness
+
+use enigma_mcp::housekeeping_check::*;
+
+fn named(path: &str, ty: &str, aliases: &[&str]) -> Ent {
+    Ent { name: path.rsplit('/').next().unwrap().into(), ty: ty.into(), path: path.into(), aliases: aliases.iter().map(|a| a.to_string()).collect(), summary: String::new() }
+}
+
+#[test]
+fn housekeeping_hm_09() {
+    let ents = vec![
+        named("P/Ann Lee", "person", &["Annie"]),
+        named("P/Annie", "person", &[]),
+        named("P/Bo", "person", &["Al"]),
+        named("P/Cy", "person", &["al"]),
+        named("O/Annie Co", "organization", &["Annie"]),
+    ];
+    // the stub is not live: consolidate::gather leaves it out (HM-07), so it is never given here
+    let want: BTreeSet<(String, String)> = [("P/Ann Lee", "P/Annie"), ("P/Bo", "P/Cy")].iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+    assert_eq!(positives(&ents), want);
+}
+
+fn row(agree: usize, right: usize, wrong: usize, few: usize) -> Votes {
+    Votes { judged: 10, agree, right, wrong, few, ..Votes::default() }
+}
+
+#[test]
+fn housekeeping_hm_10() {
+    let old = row(8, 6, 2, 0);
+    assert_eq!(organizer_verdict(Votes::default(), (100, 100), |_, _| old).met, None, "nothing judged");
+    // wrong falls with t: 4 at 0.70, 3 at 0.71, 2 from 0.72; right is 6 throughout
+    let new = |t: f64, _: usize| row(8, 6, if t < 0.705 { 4 } else if t < 0.715 { 3 } else { 2 }, 0);
+    assert_eq!(organizer_verdict(old, (100, 100), new), Verdict { met: Some(true), at: Some(72), min3: false });
+    assert_eq!(organizer_verdict(old, (89, 100), new).met, Some(false), "coverage under the floor");
+    assert_eq!(organizer_verdict(old, (100, 100), |_, _| row(7, 6, 0, 0)).met, Some(false), "agreement falls");
+    assert_eq!(organizer_verdict(old, (100, 100), |_, _| row(8, 5, 0, 0)).met, Some(false), "10 × 5 < 9 × 6");
+    // a few-neighbour vote at every t: judged with the minimum of 3, which here passes
+    let few = |_: f64, min: usize| if min == 3 { row(8, 6, 1, 0) } else { row(8, 6, 1, 1) };
+    assert_eq!(organizer_verdict(old, (100, 100), few), Verdict { met: Some(true), at: Some(70), min3: true });
+}
+
+fn blk(found: usize, batches: usize, over_cap: usize) -> Blocking {
+    Blocking { found, batches, over_cap, ..Blocking::default() }
+}
+
+#[test]
+fn housekeeping_hm_11() {
+    use enigma_mcp::housekeeping::Shape;
+    let old = blk(10, 4, 1);
+    // found falls with the threshold: 20 up to 0.80, 18 up to 0.90, then 5
+    let rows = |batches: usize, over: usize| -> Vec<(u32, Blocking)> {
+        (50..=99).map(|h| (h, blk(if h <= 80 { 20 } else if h <= 90 { 18 } else { 5 }, batches, over))).collect()
+    };
+    assert_eq!(shape_threshold(old, 30, &rows(6, 1)), Some(90));
+    assert_eq!(entity_verdict(29, (100, 100), old, &[(Shape::First, rows(6, 1))]).0.met, None, "29 positives");
+    assert_eq!(entity_verdict(30, (100, 100), old, &[(Shape::First, rows(7, 1))]).0.met, Some(false), "2 × 7 > 3 × 4");
+    assert_eq!(entity_verdict(30, (100, 100), old, &[(Shape::First, rows(6, 2))]).0.met, Some(false), "over cap 2 > 1");
+    assert_eq!(entity_verdict(30, (89, 100), old, &[(Shape::First, rows(6, 1))]).0.met, Some(false), "coverage");
+    let (v, shape) = entity_verdict(30, (100, 100), old, &[(Shape::First, rows(6, 1)), (Shape::Mean, rows(5, 1))]);
+    assert_eq!((v.met, v.at, shape), (Some(true), Some(90), Some(Shape::Mean)), "fewer batches wins");
+    assert_eq!(entity_verdict(30, (100, 100), old, &[(Shape::First, rows(6, 1)), (Shape::Mean, rows(6, 1))]).1, Some(Shape::First), "a tie goes to first");
+    // the nearest lists give candidate_pairs_at at every threshold
+    let mut ents: Vec<Ent> = (0..24).map(|i| ent(&format!("p{i:02}"), "person")).collect();
+    ents.extend((0..3).map(|i| ent(&format!("o{i}"), "organization")));
+    let vecs: std::collections::HashMap<String, Vec<f64>> =
+        ents.iter().enumerate().map(|(i, e)| (e.path.clone(), vec![(i as f64 * 0.1).cos(), (i as f64 * 0.1).sin()])).collect();
+    let near = nearest(&ents, &vecs);
+    for t in [0.5, 0.85, 0.95, 0.999] {
+        let from_lists: BTreeSet<(String, String)> = near.iter().filter(|(c, _)| *c >= t).map(|(_, p)| p.clone()).collect();
+        assert_eq!(from_lists, consolidate::candidate_pairs_at(&ents, &ents, &vecs, consolidate::K_NEIGHBORS, t), "t = {t}");
+    }
+}
+
+/// HM-12's words: every name, folder and word of a text in the fixture, none of which a line may hold.
+const SECRET: [&str; 10] = ["Zephyrfold", "Quillmarsh", "Brambleton", "Vexcalibre", "Orrinwood", "Thistlecomb", "Marrowgate", "Pellucida", "Ashgrove", "Dunmerrow"];
+
+fn secret_vault() -> (tempfile::TempDir, tempfile::TempDir) {
+    let (d, st) = (vault_with(&[]), tempfile::tempdir().unwrap());
+    let notes = [
+        ("Zephyrfold/Quillmarsh.md", "# Quillmarsh\n\nBrambleton orbit.\n"),
+        ("Zephyrfold/Vexcalibre.md", "# Vexcalibre\n\nBrambleton orbit again.\n"),
+        ("Orrinwood/Thistlecomb.md", "# Thistlecomb\n\nMarrowgate recipe.\n"),
+        ("Orrinwood/Pellucida.md", "# Pellucida\n\nMarrowgate recipe again.\n"),
+        ("Claude/Graph/People/Ashgrove.md", "---\nentity: person\naliases: [Dunmerrow]\n---\n\n# Ashgrove\n\nBrambleton.\n"),
+        ("Claude/Graph/People/Dunmerrow.md", "---\nentity: person\naliases: []\n---\n\n# Dunmerrow\n\nBrambleton.\n"),
+    ];
+    for (rel, text) in notes {
+        write_file(d.path(), rel, text);
+        seed(d.path(), st.path(), rel, &[Some((M, if text.contains("orbit") { X } else { Y }))], None);
+    }
+    (d, st)
+}
+
+#[test]
+fn housekeeping_hm_12() {
+    let (d, st) = secret_vault();
+    let (vault_before, state_before) = (tree(d.path()), tree(st.path()));
+    let v = open(&d);
+    let mut lines = check_notes(&v, st.path(), &FnEmb(cluster));
+    lines.extend(check_entities(&v, st.path(), &FnEmb(cluster)));
+    assert!(lines.iter().any(|l| l.starts_with("store model: m:abc")));
+    assert!(lines.iter().any(|l| l == "common set: 4 filed notes, 4 candidates judged"));
+    assert!(lines.iter().any(|l| l == "common set: 2 entities, 1 positive pairs"));
+    for l in &lines {
+        for word in SECRET {
+            assert!(!l.contains(word), "a line names {word}: {l}");
+        }
+        assert!(!l.contains('/') && !l.contains(".md"), "a line holds a path: {l}");
+    }
+    assert_eq!((tree(d.path()), tree(st.path())), (vault_before, state_before));
+    // no store: every verdict is not measured
+    let empty = tempfile::tempdir().unwrap();
+    let mut lines = check_notes(&v, empty.path(), &FnEmb(cluster));
+    lines.extend(check_entities(&v, empty.path(), &FnEmb(cluster)));
+    assert_eq!(lines.iter().filter(|l| l.starts_with("verdict: not measured")).count(), 2);
+    assert!(tree(empty.path()).is_empty());
 }

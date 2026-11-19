@@ -61,8 +61,8 @@ Of the files asked for, the reader counts: **covered** (a vector), **stale**, **
 is not embedded (18 §1) or its split has no passage). Coverage is covered of the counted, where the counted are
 all files asked for except those outside. A file that cannot be read is counted and not covered.
 
-`COVERAGE_FLOOR` = 0.90. For the organizer the files are the filed candidates (09 §3: candidates in a taxonomy
-folder); for merges they are the live entity notes (07 §1).
+`COVERAGE_FLOOR` = 0.90. For the organizer the files are the filed notes (09 §1: every note in a taxonomy
+folder, the neighbours of the vote); for merges they are the live entity notes (07 §1).
 
 ## 4. Entity vectors
 
@@ -138,7 +138,7 @@ Counts at a threshold T: **agree** (the winner is its own folder, whatever the s
 applying sweep would move out of their folder), **low** (share < T and not agree), **none** (no winner),
 **few** (confident votes resting on fewer than 3 neighbours).
 
-1. **Coverage** of filed candidates in the new space ≥ 0.90.
+1. **Coverage** of filed notes in the new space ≥ 0.90.
 2. **Agreement**: agree(new) ≥ agree(old).
 3. **Safety**: confident wrong(new, T) ≤ confident wrong(old, 0.7).
 4. **Use**: confident right(new, T) ≥ 0.9 × confident right(old, 0.7), in whole counts:
@@ -193,11 +193,11 @@ today's, 04 §5) and a copy of its state folder after a completed night. It load
 starts or asks the model server. It prints counts and times only: never a name, a path, a folder or a line
 of text, and a failure only as a fixed sentence. It writes nothing into either copy.
 
-- `housekeeping_check notes VAULT STATE`: the store's model; coverage of filed candidates (§3 counts); the
+- `housekeeping_check notes VAULT STATE`: the store's model; coverage of filed notes (§3 counts); the
   milliseconds of the store read; the old row at 0.7; the new rows for every T of §8.1, with and without the
   minimum of 3 neighbours; the chosen T, each bar and the verdict.
-- `housekeeping_check entities VAULT STATE`: the store's model; live entities, coverage, merge stubs; positive
-  pairs in the common set; the old row at 0.85 and, per shape, the rows for every T of §8.2; positives within
+- `housekeeping_check entities VAULT STATE`: the store's model; live entities and coverage; positive pairs in
+  the common set; the old row at 0.85 and, per shape, the rows for every T of §8.2; positives within
   reach per space; each shape's T, its bars, and the winning shape or the verdict `not wired`.
 
 ## 11. Acceptance map

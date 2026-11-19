@@ -21,6 +21,7 @@ pub mod guards;
 pub mod helper;
 pub mod hooks;
 pub mod housekeeping;
+pub mod housekeeping_check;
 pub mod indexer;
 pub mod json;
 pub mod lanes;
