@@ -1,0 +1,113 @@
+//! acceptance/focus.yaml
+mod common;
+use common::{mini_vault, write_file};
+use enigma_mcp::error::Result;
+use enigma_mcp::extractor::Complete;
+use enigma_mcp::focus;
+use enigma_mcp::vault::Vault;
+use serde_json::{Value, json};
+use std::sync::Mutex;
+
+const PROFILE: &str = "# Profile\n\n## Who he is\n- He lives in New York.\n\n## What he is building\n- He builds Enigma.\n- He builds JimBro.\n";
+
+struct Stub {
+    reply: Value,
+    seen: Mutex<String>,
+}
+impl Complete for Stub {
+    fn complete_json(&self, prompt: &str) -> Result<Value> {
+        *self.seen.lock().unwrap() = prompt.to_string();
+        Ok(self.reply.clone())
+    }
+}
+
+fn setup() -> (tempfile::TempDir, tempfile::TempDir) {
+    let d = mini_vault();
+    let st = tempfile::tempdir().unwrap();
+    std::fs::write(st.path().join("switches.json"), json!({"seal": "on"}).to_string()).unwrap();
+    enigma_mcp::profile::publish(st.path(), PROFILE).unwrap();
+    (d, st)
+}
+
+fn day(offset: i64) -> chrono::NaiveDateTime {
+    common::now() + chrono::Duration::days(offset)
+}
+
+fn published(st: &tempfile::TempDir) -> String {
+    enigma_mcp::profile::published(st.path()).unwrap()
+}
+
+#[test]
+fn focus_fc_01() {
+    let (d, st) = setup();
+    write_file(d.path(), "Claude/Sessions/2026-07-04 Lighthouse kickoff.md", "Started project Lighthouse this week.");
+    write_file(d.path(), "Claude/Inbox/2026-07-04.md", "- 10:00 a passing thought about Zeppelins");
+    let old = d.path().join("Claude/Sessions/2026-01-01 Old work.md");
+    write_file(d.path(), "Claude/Sessions/2026-01-01 Old work.md", "Old work on Atlantis.");
+    std::fs::File::options().write(true).open(&old).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60 * 86400)).unwrap();
+    let stub = Stub { reply: json!({"focus": ["Project Lighthouse, started this week"]}), seen: Mutex::new(String::new()) };
+    let now = chrono::Local::now().naive_local();
+    let line = focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &now).unwrap();
+    assert!(line.starts_with("focus: refreshed"), "{line}");
+    let seen = stub.seen.lock().unwrap().clone();
+    assert!(seen.contains("Started project Lighthouse") && !seen.contains("Zeppelins") && !seen.contains("Atlantis"), "{seen}");
+    assert!(published(&st).contains("## Current focus\n- Project Lighthouse, started this week"));
+    assert_eq!(std::fs::read_dir(st.path().join("profile/history")).unwrap().count(), 1);
+}
+
+#[test]
+fn focus_fc_02() {
+    let (d, st) = setup();
+    let short = Stub { reply: json!({"focus": []}), seen: Mutex::new(String::new()) };
+    enigma_mcp::profile::publish(st.path(), &format!("{PROFILE}\n## Current focus\n- {}\n", "a long line of focus ".repeat(30))).unwrap();
+    let before = published(&st);
+    let line = focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &short, &day(0)).unwrap();
+    assert!(line.starts_with("profile refresh refused: it would shrink by"), "{line}");
+    assert_eq!(published(&st), before);
+}
+
+#[test]
+fn focus_fc_03() {
+    let (d, st) = setup();
+    write_file(d.path(), "Projects/JimBro.md", "JimBro was retired in July.");
+    let v = Vault::open(d.path()).unwrap();
+    let props = json!([
+        {"old": "- He builds JimBro.", "new": "- He retired JimBro in July.", "source": "Projects/JimBro.md"},
+        {"old": "- He lives in New York.", "new": "- He lives in Boston.", "source": "Projects/JimBro.md"},
+        {"old": "- He builds Enigma.", "new": "- He builds Enigma 2.", "source": "Projects/JimBro.md"}
+    ]);
+    let stub = Stub { reply: json!({"focus": ["Enigma"], "proposals": props}), seen: Mutex::new(String::new()) };
+    focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
+    let all = focus::proposals(st.path());
+    assert_eq!(all.len(), 3);
+    let id = |old: &str| all.iter().find(|p| p["old"] == old).unwrap()["id"].as_str().unwrap().to_string();
+    focus::mark(st.path(), &id("- He builds Enigma."), false).unwrap();
+    assert!(focus::apply(&v, st.path(), &day(0)).unwrap().is_empty());
+    let notices = focus::apply(&v, st.path(), &day(7)).unwrap();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    let p = published(&st);
+    assert!(p.contains("- He retired JimBro in July.") && p.contains("- He lives in New York.") && p.contains("- He builds Enigma."), "{p}");
+    assert!(std::fs::read_to_string(st.path().join("profile/notices.log")).unwrap().contains("updated \"- He retired JimBro in July.\""));
+    focus::mark(st.path(), &id("- He lives in New York."), true).unwrap();
+    focus::apply(&v, st.path(), &day(8)).unwrap();
+    assert!(published(&st).contains("- He lives in Boston."));
+}
+
+#[test]
+fn focus_fc_04() {
+    let (d, st) = setup();
+    write_file(d.path(), "Claude/Inbox/2026-07-04.md", "- 10:00 he moved");
+    let stub = Stub { reply: json!({"focus": ["x"], "proposals": [{"old": "- He lives in New York.", "new": "- He moved.", "source": "Claude/Inbox/2026-07-04.md"}]}), seen: Mutex::new(String::new()) };
+    focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &day(0)).unwrap();
+    assert!(focus::proposals(st.path()).is_empty());
+}
+
+#[test]
+fn focus_fc_05() {
+    let st = tempfile::tempdir().unwrap();
+    let mut s = enigma_mcp::store::Store::open(st.path()).unwrap();
+    for i in 0..20 {
+        s.put_keys("C.md", &format!("t{i}"), &[("value".into(), ((i % 5) + 1).to_string(), format!("h{i}"))]).unwrap();
+    }
+    assert_eq!(focus::second_ratings(st.path()).unwrap(), "second ratings: 3 wait (the Codex lane is off)");
+}

@@ -175,6 +175,15 @@ impl Store {
         done.map_err(|e| self.fault(&e))
     }
 
+    /// The first family's value ratings (27 §5): (path, anchor, value).
+    pub fn values(&self) -> Result<Vec<(String, String, u64)>> {
+        self.run(|db| {
+            db.prepare("SELECT path, anchor, text FROM keys WHERE field = 'value'")?
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?.parse().unwrap_or(0))))?
+                .collect()
+        })
+    }
+
     /// The (path, anchor) pairs that have keys.
     pub fn keyed(&self) -> Result<HashSet<(String, String)>> {
         self.run(|db| db.prepare("SELECT DISTINCT path, anchor FROM keys")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())

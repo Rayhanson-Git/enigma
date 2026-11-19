@@ -1,0 +1,40 @@
+# 28 — Release V4: a profile that keeps itself current, and second ratings
+
+Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance: `acceptance/focus.yaml` (FC cases).
+Code: `src/focus.rs`, `src/bin/enigma-night.rs`, `src/main.rs`. The profile is 23 §2; stages are 27 §6.
+
+## 1. Current focus
+
+With the switch `profile_refresh` on and a profile published, the stage `focus` makes **one sealed call** a
+night (it refuses without `seal`; it counts against the daily allowance, 27 §2). Its sources are only: notes of
+`Claude/Sessions/` changed in the last 14 days, the open tasks of `Claude/Tasks.md`, and the lines of
+`Claude/Decisions.md` dated in the last 14 days. Never `Claude/Inbox/`, never a clipped or derived note.
+The reply's `focus` (at most 5 lines, at most 1,200 characters, cut at the last whole line) replaces the
+profile's section `## Current focus` (from that heading to the next `## ` heading), or is appended as that
+section when there is none. The section lives only in the gated personal profile.
+
+**Shrink guard.** A new build more than 20% shorter than the published one is refused and reported
+`profile refresh refused: it would shrink by {n}%`. Every accepted build first keeps the old one as
+`profile/history/personal-{YYYYMMDD-HHMMSS}.md`.
+
+## 2. Proposals
+
+The same reply may hold `proposals`: `{old, new, source}`, where `old` is a whole line of the profile, `new` its
+replacement and `source` a vault path. A proposal is kept in `profile/proposals.json` with an id, the section
+(the nearest `## ` heading above `old`), the date and `status` `pending`, only when `source` exists and is not
+in `Claude/Inbox/` and not derived (18 §1). The switch `timebound_sections` (default `What he is building`,
+`Current focus`) names the time-bound sections.
+
+- A pending proposal in a time-bound section applies itself after **7 nights**: `old` is replaced by `new`
+  (when `old` is still there), the old build is kept in `history/`, and one notice line is appended to
+  `profile/notices.log`: `{date} updated "{new}" (source {source})`.
+- `enigma-mcp profile untick ID` stops one; it never applies.
+- A proposal in any other section (identity, rules) applies only after `enigma-mcp profile tick ID`.
+- `enigma-mcp profile proposals` lists them.
+
+## 3. Second ratings
+
+The keys stage writes the first family's value rating (27 §5). With the switch `second_rating` on, the stage
+`ratings` asks the other family to rate the exchanges in the bottom 15% of those ratings, stored as key field
+`value2`. With the Codex lane off (27 §2: no preflight pass), the stage does not run and reports
+`second ratings: {n} wait (the Codex lane is off)`, so V5 falls back to the owner approving every archive list.

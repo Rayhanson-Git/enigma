@@ -175,7 +175,7 @@ list is not the expected one, or for a bad flag combination; 1 for other errors.
 
 ### profile
 
-`enigma-mcp profile (publish FILE|withdraw|show)` — 23 §2. Exit 0; 1 when publish was not confirmed; 2 for a
+`enigma-mcp profile (publish FILE|withdraw|show|proposals|tick ID|untick ID)` — 23 §2, 28 §2. Exit 0; 1 when publish was not confirmed; 2 for a
 file that is too long or not UTF-8, or publish without FILE.
 
 ### switch

@@ -163,6 +163,18 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
             });
         }
     }
+    if sw.on("profile_refresh") {
+        // 28: the nightly focus, then the proposals that are due
+        let focus = enigma_mcp::extractor::Cli::for_lane("claude", &state).and_then(|c| enigma_mcp::focus::refresh(&v, &state, &c, &now));
+        lines.push(focus.unwrap_or_else(|e| format!("focus: {}", e.msg)));
+        match enigma_mcp::focus::apply(&v, &state, &now) {
+            Ok(notices) => lines.extend(notices),
+            Err(e) => lines.push(format!("proposals: {}", e.msg)),
+        }
+    }
+    if sw.on("second_rating") {
+        lines.push(enigma_mcp::focus::second_ratings(&state).unwrap_or_else(|e| format!("second ratings: {}", e.msg)));
+    }
     if sw.on("captions") {
         let rows = enigma_mcp::lane::snapshot(&state).unwrap_or_default();
         let mut pictures: Vec<String> = rows.iter().filter(|r| r.kind == "image").map(|r| r.path.clone()).collect();

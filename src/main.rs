@@ -189,7 +189,7 @@ enum Cmd {
     },
     /// Publish, withdraw or show the personal profile (23 §2)
     Profile {
-        #[arg(value_parser = ["publish", "withdraw", "show"])]
+        #[arg(value_parser = ["publish", "withdraw", "show", "proposals", "tick", "untick"])]
         action: String,
         file: Option<PathBuf>,
     },
@@ -381,6 +381,20 @@ fn profile(action: &str, file: Option<PathBuf>) -> ExitCode {
         Err(e) => return fail(e, 1),
     };
     match action {
+        "proposals" => {
+            println!("{}", json::indented(&enigma_mcp::focus::proposals(&state)));
+            ExitCode::SUCCESS
+        }
+        "tick" | "untick" => {
+            let Some(id) = file else { return usage_fail("profile", "tick and untick need a proposal id") };
+            match enigma_mcp::focus::mark(&state, &id.to_string_lossy(), action == "tick") {
+                Ok(()) => {
+                    println!("{action}ed {}", id.display());
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(e, 1),
+            }
+        }
         "show" => {
             let text = std::fs::read_to_string(enigma_mcp::profile::file(&state)).ok();
             let shown = serde_json::json!({"published": text.is_some(), "characters": text.as_deref().map_or(0, |t| t.chars().count()), "path": enigma_mcp::profile::file(&state)});

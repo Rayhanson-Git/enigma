@@ -1,0 +1,7 @@
+# Acceptance: V4 (spec/28-profile-current.md). Synthetic notes; a stand-in completer.
+cases:
+  - {id: FC-01, given: "a session note from this week about project Lighthouse, an inbox capture, an old session", when: "focus runs", then: "the prompt holds the week's session and not the inbox or the old one; the profile's Current focus is the reply; the old build is in history/"}
+  - {id: FC-02, given: "a reply that would shrink the profile by more than 20%", then: "refused; the profile unchanged"}
+  - {id: FC-03, given: "a time-bound proposal citing an existing note, and an identity proposal", when: "apply runs today and 7 days later", then: "nothing applies today; after 7 days the time-bound one applies with a notice line; the identity one waits; unticked, a time-bound one never applies; ticked, the identity one applies"}
+  - {id: FC-04, given: "a proposal citing a note in Claude/Inbox/", then: "it is not kept"}
+  - {id: FC-05, given: "first-family values for 20 exchanges and the Codex lane off", then: "second ratings report 3 wait (the bottom 15%)"}

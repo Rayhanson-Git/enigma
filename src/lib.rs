@@ -9,6 +9,7 @@ pub mod error;
 pub mod evals;
 pub mod extractor;
 pub mod faults;
+pub mod focus;
 pub mod gate;
 pub mod graph;
 pub mod guards;

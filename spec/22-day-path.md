@@ -32,6 +32,7 @@ cached between calls.
 | `eg2_server`, `eg2_model`, `eg2_model_sha256` | a non-empty string | unset | the model server, text model and pin the day path starts (§3) |
 | `claude_bin`, `codex_bin`, `codex_home`, `call_timeout` | a non-empty string | unset | the sealed cloud command's programs, Codex home and time limit in seconds (24 §1) |
 | V3 keys: `extractor_lane`, `daily_calls`, `codex_week_calls`, `reread_snapshot`, `embed_minutes` (strings); `search_keys`, `reread`, `keys_stage`, `captions`, `ocr`, `media_files` (off/on); `claude_models`, `codex_models` (lists) | | off or unset | 27 |
+| V4 keys: `profile_refresh`, `second_rating` (off/on); `timebound_sections` (list) | | off or empty | 28 |
 | `night_home` | a path | unset | the folder that holds the night's stamps (17 §3) |
 | `night_bin` | a path | unset | the installed `enigma-night` (24 §5) |
 
