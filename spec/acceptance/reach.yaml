@@ -1,0 +1,11 @@
+# Acceptance: step 2 reach (spec/25-reach.md). Synthetic harness files in a temporary folder; never the real ones.
+cases:
+  - {id: RE-01, given: "codex off", when: "hook session-start --codex", then: "no output"}
+  - {id: RE-02, given: "codex and personal on, a published profile", when: "hook session-start --codex", then: "a date line and the profile end marker; with ENIGMA_CHILD=1, or under a parent 'codex exec', the date line without the profile"}
+  - {id: RE-03, given: "a harness file holding its Enigma block", when: "reach check --apply", then: "the file is unchanged, exit 0"}
+  - {id: RE-04, given: "a harness file without its block", when: "reach check, then reach check --apply", then: "the dry run changes nothing; --apply appends the block, keeps a dated .bak with the old bytes, and reports 'put back the Enigma block'"}
+  - {id: RE-05, given: "a missing block in a file that cannot be written", when: "reach check --apply on two nights, then a third after it can be written", then: "night 1 exit 0 with a failure noted, night 2 exit 3 with 'alert:', night 3 exit 0 and the block is there"}
+  - {id: RE-06, given: "a personal block present and personal off", when: "reach check --apply", then: "the block is taken out, a .bak kept; with personal on and a published profile it is put back with the profile's text"}
+  - {id: RE-07, given: "a Hermes personal block and a Hermes config with a telegram key", when: "reach check --apply", then: "the block is taken out; with a quiet config and an empty cron folder it is put back"}
+  - {id: RE-08, given: "allow files naming one sender, personal on, a published profile", when: "reach check --apply", then: "the gate file says allowed true with the agent and the profile path; with two senders, or personal off, allowed false"}
+  - {id: RE-09, given: "the OpenClaw handler and a gate allowing agent main", when: "agent:bootstrap events for agent:main:main, agent:main:telegram:group:1 and agent:main:cron:x", then: "only the first gains the ENIGMA-PROFILE.md record; with allowed false none does"}

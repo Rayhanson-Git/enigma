@@ -78,6 +78,32 @@ fn unreadable_in_reads() -> usize {
     files.iter().filter(|f| crate::guards::unreadable(f)).count()
 }
 
+/// hook session-start --codex (25 §1): the date, the health line, and the profile only for an interactive run.
+pub fn session_start_codex() -> String {
+    let Some(state) = hook_state() else { return String::new() };
+    let sw = crate::switches::Switches::load(&state);
+    if !sw.on("codex") {
+        return String::new();
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let date = format!("Today is {}.", crate::text::now().format("%Y-%m-%d"));
+    let health = crate::pulse::health_line(&sw, 0, now).map_or(date.clone(), |h| format!("{date}\n{h}"));
+    let names: Vec<String> = std::env::vars_os().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
+    let interactive = crate::profile::ancestors().is_some_and(|a| !a.iter().any(|l| codex_batch(l)));
+    let fresh = sw.on("personal")
+        && interactive
+        && crate::config::var("ENIGMA_CHILD").is_none()
+        && !names.iter().any(|n| n.starts_with("OPENCLAW"));
+    let profile = fresh.then(|| crate::profile::published(&state)).flatten();
+    assemble(Some(health), "", profile)
+}
+
+/// Is a command line that of `codex exec` (25 §1)?
+fn codex_batch(args: &str) -> bool {
+    let words: Vec<&str> = args.split_whitespace().collect();
+    words.iter().position(|w| *w == "codex" || w.ends_with("/codex")).is_some_and(|i| words[i + 1..].contains(&"exec"))
+}
+
 /// The state folder the hook reads switches from, without creating it.
 fn hook_state() -> Option<PathBuf> {
     if let Some(d) = crate::config::var("ENIGMA_STATE_DIR") {

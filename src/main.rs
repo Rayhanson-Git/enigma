@@ -143,6 +143,16 @@ enum Cmd {
     Hook {
         #[arg(value_parser = ["session-start", "stop-nudge"])]
         name: String,
+        /// The Codex form of session-start (25 §1)
+        #[arg(long)]
+        codex: bool,
+    },
+    /// Step 2 reach: the delivery check of Enigma's harness blocks (25 §3)
+    Reach {
+        #[arg(value_parser = ["check"])]
+        action: String,
+        #[arg(long)]
+        apply: bool,
     },
     /// Install, remove or print the nightly launchd job
     Schedule {
@@ -189,9 +199,9 @@ enum Cmd {
     },
 }
 
-const SUBCOMMANDS: [&str; 19] = [
+const SUBCOMMANDS: [&str; 20] = [
     "index", "consolidate", "organize", "librarian", "cleanup", "sheets", "recall", "evals", "index-nightly",
-    "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "schedule", "provision", "switch", "profile", "shed",
+    "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "schedule", "provision", "switch", "profile", "shed", "reach",
 ];
 
 fn usage_error(e: clap::Error) -> ExitCode {
@@ -576,9 +586,13 @@ fn main() -> ExitCode {
                 Err(e) => fail(e, 2),
             }
         }
-        Some(Cmd::Hook { name }) => {
+        Some(Cmd::Hook { name, codex }) => {
             let mut bytes = Vec::new();
             let _ = std::io::Read::read_to_end(&mut std::io::stdin(), &mut bytes);
+            if codex && name == "session-start" {
+                print!("{}", hooks::session_start_codex());
+                return ExitCode::SUCCESS;
+            }
             // undecodable stdin is not JSON: silence, like any other bad payload
             let stdin = String::from_utf8(bytes).unwrap_or_else(|_| "\u{0}".into());
             if name == "session-start" {
@@ -593,6 +607,16 @@ fn main() -> ExitCode {
         Some(Cmd::Switch { vault, name, value }) => switch(vault, name, value),
         Some(Cmd::Profile { action, file }) => profile(&action, file),
         Some(Cmd::Shed { vault, retract, expect, undo, apply }) => shed(&vault, retract, expect, undo, apply),
+        Some(Cmd::Reach { apply, .. }) => match config::state_dir(None).and_then(|st| enigma_mcp::reach::check(&st, apply)) {
+            Ok((report, code)) => {
+                for line in report["lines"].as_array().into_iter().flatten().filter_map(|l| l.as_str()) {
+                    println!("{line}");
+                }
+                println!("{}", json::indented(&report));
+                ExitCode::from(code as u8)
+            }
+            Err(e) => fail(e, 1),
+        },
         Some(Cmd::Schedule { action, job, vault, force, dry_run }) => {
             let exe = hooks::exe();
             let j = schedule::Job { name: &job, force, dry_run: dry_run || action == "print", exe: &exe };

@@ -1,0 +1,16 @@
+{
+  "_comment": "Enigma's Codex session-start entry (spec/25-reach.md §1). UNVERIFIED against the installed Codex hook format: check it against Codex's own docs before step 2, then review and trust it yourself in Codex (/hooks). Enigma never writes the trust value. Replace the three paths.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "ENIGMA_VAULT_PATH=/path/to/vault ENIGMA_STATE_DIR=/path/to/state /path/to/enigma-mcp hook session-start --codex",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}

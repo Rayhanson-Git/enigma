@@ -29,6 +29,7 @@ pub mod passages;
 pub mod profile;
 pub mod pulse;
 pub mod provision;
+pub mod reach;
 pub mod reader;
 pub mod recall;
 pub mod schedule;

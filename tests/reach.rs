@@ -1,0 +1,237 @@
+//! acceptance/reach.yaml
+#![cfg(unix)]
+mod common;
+use common::{bin, make_executable, mini_vault};
+use serde_json::{Value, json};
+use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+const START: &str = "<!-- enigma:open-profile:start -->";
+const END: &str = "<!-- enigma:open-profile:end -->";
+const PSTART: &str = "<!-- enigma:personal:start -->";
+const PEND: &str = "<!-- enigma:personal:end -->";
+
+struct Rig {
+    dir: tempfile::TempDir,
+    state: tempfile::TempDir,
+}
+
+impl Rig {
+    fn new() -> Rig {
+        Rig { dir: tempfile::tempdir().unwrap(), state: tempfile::tempdir().unwrap() }
+    }
+    fn p(&self, rel: &str) -> PathBuf {
+        self.dir.path().join(rel)
+    }
+    fn write(&self, rel: &str, text: &str) {
+        let p = self.p(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+    fn read(&self, rel: &str) -> String {
+        std::fs::read_to_string(self.p(rel)).unwrap_or_default()
+    }
+    fn switches(&self, v: Value) {
+        std::fs::write(self.state.path().join("switches.json"), v.to_string()).unwrap();
+    }
+    fn publish(&self, text: &str) {
+        let p = self.state.path().join("profile");
+        std::fs::create_dir_all(&p).unwrap();
+        std::fs::write(p.join("personal.md"), text).unwrap();
+    }
+    fn channels(&self, blocks: Value, extra: Value) {
+        let mut v = json!({"blocks": blocks});
+        for (k, val) in extra.as_object().unwrap() {
+            v[k] = val.clone();
+        }
+        std::fs::write(self.state.path().join("reach.json"), v.to_string()).unwrap();
+    }
+    fn open_block(&self) -> Value {
+        self.write("master/open.md", "Open profile text.\n");
+        json!({"name": "codex-open", "file": self.p("codex/AGENTS.md"), "master": self.p("master/open.md"), "start": START, "end": END, "personal": false})
+    }
+    fn personal_block(&self, name: &str, file: &str, quiet_hermes: bool) -> Value {
+        json!({"name": name, "file": self.p(file), "master": self.state.path().join("profile/personal.md"), "start": PSTART, "end": PEND, "personal": true, "quiet_hermes": quiet_hermes})
+    }
+    fn check(&self, apply: bool) -> (i32, String) {
+        let mut c = Command::new(bin());
+        c.args(["reach", "check"]).env("ENIGMA_STATE_DIR", self.state.path()).env_remove("ENIGMA_VAULT_PATH").env("PATH", self.p("nobin"));
+        if apply {
+            c.arg("--apply");
+        }
+        let o = c.output().unwrap();
+        (o.status.code().unwrap_or(-1), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
+    }
+    fn baks(&self, dir: &str) -> Vec<PathBuf> {
+        std::fs::read_dir(self.p(dir)).unwrap().flatten().map(|e| e.path()).filter(|p| p.to_string_lossy().contains(".enigma-")).collect()
+    }
+}
+
+fn codex_hook(state: &Path, program: Option<&Path>, env: &[(&str, &str)]) -> String {
+    let vault = mini_vault();
+    let mut c = match program {
+        Some(p) => {
+            let mut c = Command::new(p);
+            c.args(["exec", "hello"]);
+            c
+        }
+        None => {
+            let mut c = Command::new(bin());
+            c.args(["hook", "session-start", "--codex"]);
+            c
+        }
+    };
+    c.env("ENIGMA_STATE_DIR", state).env("ENIGMA_VAULT_PATH", vault.path()).env_remove("ENIGMA_CHILD");
+    for (k, v) in env {
+        c.env(k, v);
+    }
+    let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(br#"{"cwd": "/w/Lighthouse", "hook_event_name": "SessionStart"}"#).unwrap();
+    String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+}
+
+#[test]
+fn reach_re_01() {
+    let r = Rig::new();
+    assert_eq!(codex_hook(r.state.path(), None, &[]), "");
+}
+
+#[test]
+fn reach_re_02() {
+    let r = Rig::new();
+    r.publish("Owner facts.");
+    r.switches(json!({"codex": "on", "personal": "on"}));
+    let out = codex_hook(r.state.path(), None, &[]);
+    assert!(out.starts_with("Today is "), "{out}");
+    assert!(out.trim_end().ends_with("[enigma: end of personal profile]"), "{out}");
+    let child = codex_hook(r.state.path(), None, &[("ENIGMA_CHILD", "1")]);
+    assert!(child.starts_with("Today is ") && !child.contains("Owner facts."), "{child}");
+    let stub = r.p("bin/codex");
+    std::fs::create_dir_all(stub.parent().unwrap()).unwrap();
+    std::fs::write(&stub, format!("#!/bin/bash\n\"{}\" hook session-start --codex\n", bin())).unwrap();
+    make_executable(&stub);
+    let batch = codex_hook(r.state.path(), Some(&stub), &[]);
+    assert!(batch.starts_with("Today is ") && !batch.contains("Owner facts."), "{batch}");
+}
+
+#[test]
+fn reach_re_03_and_04() {
+    let r = Rig::new();
+    let block = r.open_block();
+    r.channels(json!([block]), json!({}));
+    let holding = format!("# Codex\n\n{START}\nOpen profile text.\n{END}\n");
+    r.write("codex/AGENTS.md", &holding);
+    assert_eq!(r.check(true).0, 0);
+    assert_eq!(r.read("codex/AGENTS.md"), holding);
+    assert!(r.baks("codex").is_empty());
+    r.write("codex/AGENTS.md", "# Codex\n");
+    assert_eq!(r.check(false).0, 0);
+    assert_eq!(r.read("codex/AGENTS.md"), "# Codex\n");
+    let (code, out) = r.check(true);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("put back the Enigma block codex-open"), "{out}");
+    let now = r.read("codex/AGENTS.md");
+    assert!(now.starts_with("# Codex\n") && now.contains(START) && now.contains("Open profile text.") && now.trim_end().ends_with(END), "{now}");
+    let baks = r.baks("codex");
+    assert_eq!(baks.len(), 1);
+    assert_eq!(std::fs::read_to_string(&baks[0]).unwrap(), "# Codex\n");
+}
+
+#[test]
+fn reach_re_05() {
+    let r = Rig::new();
+    r.channels(json!([r.open_block()]), json!({}));
+    r.write("codex/AGENTS.md", "# Codex\n");
+    let dir = r.p("codex");
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+    std::fs::set_permissions(r.p("codex/AGENTS.md"), std::fs::Permissions::from_mode(0o400)).unwrap();
+    let (c1, o1) = r.check(true);
+    let (c2, o2) = r.check(true);
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::set_permissions(r.p("codex/AGENTS.md"), std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(c1, 0, "{o1}");
+    assert_eq!(c2, 3, "{o2}");
+    assert!(o2.contains("alert: the Enigma block codex-open could not be put back twice"), "{o2}");
+    assert_eq!(r.check(true).0, 0);
+    assert!(r.read("codex/AGENTS.md").contains(START));
+}
+
+#[test]
+fn reach_re_06() {
+    let r = Rig::new();
+    r.publish("Owner facts.");
+    r.channels(json!([r.personal_block("claude-personal", "claude/personal.md", false)]), json!({}));
+    r.write("claude/personal.md", &format!("x\n{PSTART}\nOwner facts.\n{PEND}\n"));
+    r.switches(json!({"personal": "off"}));
+    assert_eq!(r.check(true).0, 0);
+    assert_eq!(r.read("claude/personal.md"), "x\n");
+    assert_eq!(r.baks("claude").len(), 1);
+    r.switches(json!({"personal": "on"}));
+    assert_eq!(r.check(true).0, 0);
+    assert!(r.read("claude/personal.md").contains("Owner facts."));
+}
+
+#[test]
+fn reach_re_07() {
+    let r = Rig::new();
+    r.publish("Owner facts.");
+    r.switches(json!({"personal": "on"}));
+    r.write("hermes/config.yaml", "model: x\ntelegram:\n  token: abc\n");
+    std::fs::create_dir_all(r.p("hermes/cron")).unwrap();
+    r.channels(json!([r.personal_block("hermes-personal", "hermes/SOUL.md", true)]), json!({"hermes": {"config": r.p("hermes/config.yaml"), "cron_dir": r.p("hermes/cron")}}));
+    r.write("hermes/SOUL.md", &format!("soul\n{PSTART}\nOwner facts.\n{PEND}\n"));
+    assert_eq!(r.check(true).0, 0);
+    assert_eq!(r.read("hermes/SOUL.md"), "soul\n");
+    r.write("hermes/config.yaml", "model: x\n");
+    assert_eq!(r.check(true).0, 0);
+    assert!(r.read("hermes/SOUL.md").contains("Owner facts."));
+}
+
+#[test]
+fn reach_re_08() {
+    let r = Rig::new();
+    r.publish("Owner facts.");
+    r.switches(json!({"personal": "on"}));
+    r.write("oc/telegram-allowFrom.json", r#"{"allowFrom": ["111"]}"#);
+    let gate = r.state.path().join("openclaw-gate.json");
+    r.channels(json!([]), json!({"openclaw": {"gate": gate, "agent": "main", "allow_files": [r.p("oc/telegram-allowFrom.json")]}}));
+    assert_eq!(r.check(true).0, 0);
+    let g: Value = serde_json::from_str(&std::fs::read_to_string(&gate).unwrap()).unwrap();
+    assert_eq!((g["allowed"].as_bool(), g["agent"].as_str()), (Some(true), Some("main")));
+    assert!(g["profile"].as_str().unwrap().ends_with("profile/personal.md"));
+    r.write("oc/telegram-allowFrom.json", r#"{"allowFrom": ["111", "222"]}"#);
+    r.check(true);
+    assert_eq!(serde_json::from_str::<Value>(&std::fs::read_to_string(&gate).unwrap()).unwrap()["allowed"], false);
+}
+
+#[test]
+fn reach_re_09() {
+    let Some(node) = ["/opt/homebrew/bin/node", "/usr/local/bin/node"].into_iter().map(PathBuf::from).chain(std::env::var_os("PATH").map(|p| std::env::split_paths(&p).map(|d| d.join("node")).collect::<Vec<_>>()).unwrap_or_default()).find(|p| p.is_file()) else {
+        eprintln!("node not found: RE-09 not run");
+        return;
+    };
+    let r = Rig::new();
+    r.publish("Owner facts.");
+    let handler = Path::new(env!("CARGO_MANIFEST_DIR")).join("dev/reach/openclaw/enigma-profile/handler.js");
+    let gate = r.p("gate.json");
+    let run = |allowed: bool| -> String {
+        std::fs::write(&gate, json!({"allowed": allowed, "agent": "main", "profile": r.state.path().join("profile/personal.md")}).to_string()).unwrap();
+        let script = format!(
+            r#"const h = (await import({h:?})).default; const out = [];
+for (const key of ["agent:main:main", "agent:main:telegram:group:1", "agent:main:cron:x"]) {{
+  const ev = {{type: "agent", action: "bootstrap", sessionKey: key, context: {{sessionKey: key, agentId: "main", bootstrapFiles: []}}, messages: []}};
+  await h(ev); out.push(key + "=" + ev.context.bootstrapFiles.map(f => f.name + ":" + f.content).join(","));
+}}
+console.log(out.join("\n"));"#,
+            h = handler.to_string_lossy()
+        );
+        let o = Command::new(&node).args(["--input-type=module", "-e", &script]).env("ENIGMA_OPENCLAW_GATE", &gate).output().unwrap();
+        String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr)
+    };
+    let yes = run(true);
+    assert!(yes.contains("agent:main:main=ENIGMA-PROFILE.md:Owner facts."), "{yes}");
+    assert!(yes.contains("agent:main:telegram:group:1=\n") && yes.contains("agent:main:cron:x="), "{yes}");
+    assert!(!run(false).contains("ENIGMA-PROFILE.md"));
+}

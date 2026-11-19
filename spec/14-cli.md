@@ -163,6 +163,11 @@ without `--force`).
 missing vault → `error: Vault root does not exist: {vault}`, exit 2; `--check`
 never checks the vault and reports every plugin missing.
 
+### reach
+
+`enigma-mcp reach check [--apply]` — 25 §3. Exit 0; 3 when a block could not be put back twice; 1 for other
+errors. `enigma-mcp hook session-start --codex` is the Codex form of the hook (25 §1).
+
 ### shed
 
 `enigma-mcp shed VAULT [--retract --expect FILE | --undo] [--apply]` — 24 §4. Exit 0; 2 when the retraction's
