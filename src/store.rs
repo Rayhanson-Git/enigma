@@ -42,6 +42,11 @@ pub fn window_hash(model: &str, text: &str) -> String {
     sha256_hex(format!("{model}\n{text}").as_bytes())
 }
 
+/// The hash of a search key (27 §5): the window hash of `key: {text}`.
+pub fn key_hash(model: &str, text: &str) -> String {
+    window_hash(model, &format!("key: {text}"))
+}
+
 /// A claim row with its exchange's date: (path, anchor, text, date).
 pub type Claim = (String, String, String, Option<String>);
 
@@ -174,6 +179,27 @@ impl Store {
                 tx.execute("INSERT INTO keys (path, anchor, field, seq, text, hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", params![path, anchor, field, seq as i64, text, hash])?;
             }
             tx.commit()
+        })();
+        done.map_err(|e| self.fault(&e))
+    }
+
+    /// rehash_keys(model) (27 §5): keys hashed under another model id get this one's hash → how many.
+    pub fn rehash_keys(&mut self, model: &str) -> Result<usize> {
+        let done = (|| {
+            let tx = self.db.transaction()?;
+            let rows: Vec<(String, String, String, i64, String, String)> = {
+                let mut st = tx.prepare("SELECT path, anchor, field, seq, text, hash FROM keys WHERE field NOT IN ('value', 'value2', 'passage')")?;
+                st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?
+            };
+            let mut n = 0;
+            for (path, anchor, field, seq, text, hash) in rows {
+                let now = key_hash(model, &text);
+                if now != hash {
+                    tx.execute("UPDATE keys SET hash = ?1 WHERE path = ?2 AND anchor = ?3 AND field = ?4 AND seq = ?5", params![now, path, anchor, field, seq])?;
+                    n += 1;
+                }
+            }
+            tx.commit().map(|_| n)
         })();
         done.map_err(|e| self.fault(&e))
     }

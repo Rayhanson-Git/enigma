@@ -83,7 +83,9 @@ never starts the re-read or a backlog.
   are removed with it. The value rating is kept in `keys` as field `value`, never embedded. The same holds for
   the second family's `value2` (28 §3) and the keyed-text hash `passage` (31 §2): never embedded, never scored.
 - **Embedding.** Right after the keys stage, the stage runner embeds every key without a vector with the night's
-  model server (text load), as documents titled `search key`.
+  model server (text load), as documents titled `search key`. A key whose hash was made under another model id
+  (the model file changed, 20 §2) first gets its hash under the night's model, so it is embedded again locally,
+  with no new call.
 - **Search.** With the switch `search_keys` on, a key row scores like a passage row of its `(path, anchor)`; the
   passage keeps its anchor and its raw excerpt (22 §2 step 6): a key never replaces what was said.
 - **Pass bar, set before measuring:** with keys on, first place and top 3 on the known-chat and drafted sets

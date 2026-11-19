@@ -119,3 +119,22 @@ fn keys_ky_05() {
     enigma_mcp::facts::build(&v, &f.rig.state, "2026-11-19").unwrap();
     assert!(enigma_mcp::facts::load(&f.rig.state).iter().any(|x| x.fact == "claim of t1"), "the ledger reads the same whole text the keys stage hashed");
 }
+
+#[test]
+fn keys_ky_06() {
+    // 27 §5: after a model change the keys are hashed and embedded again under the night's model
+    let mut f = Fix::new(&[("X.md", &three_chat()), ("Y.md", &chat(&["boats", "ships"]))]);
+    f.serve();
+    f.store_or("X.md", &f.model(), &[], &AWAY);
+    f.store("Y.md", &f.model(), &[("t1", &NEAR)]);
+    let old = window_hash("old-model:0", "key: harbour pilot boarding");
+    let mut s = Store::open(&f.rig.state).unwrap();
+    s.put_keys("X.md", "t3", &[("question".into(), "harbour pilot boarding".into(), old.clone())]).unwrap();
+    s.put_vector(&old, "old-model:0", &Q).unwrap();
+    drop(s);
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    assert_eq!(enigma_mcp::keys::embed_missing(&f.rig.state, f.helper.as_ref().unwrap(), later).unwrap(), 1);
+    assert!(Store::open(&f.rig.state).unwrap().has_vector(&window_hash(&f.model(), "key: harbour pilot boarding")).unwrap());
+    std::fs::write(f.rig.state.join("switches.json"), json!({"search_lane": "on", "search_keys": "on"}).to_string()).unwrap();
+    assert_eq!(f.search("zebra", None)[0]["path"], "X.md", "the key scores under the present model");
+}

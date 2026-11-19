@@ -1,7 +1,7 @@
 //! Search keys (27 §5): per exchange, a situating sentence, the questions it answers, aliases, a value and claims.
 use crate::error::{Error, Kind, Result};
 use crate::extractor::Complete;
-use crate::store::{Store, window_hash};
+use crate::store::{Store, key_hash};
 use crate::vault::Vault;
 use serde_json::Value;
 use std::path::Path;
@@ -41,7 +41,7 @@ fn rows(item: &Value, model: &str) -> Vec<(String, String, String)> {
     if let Some(v) = item["value"].as_u64().filter(|v| (1..=5).contains(v)) {
         out.push(("value".into(), v.to_string()));
     }
-    out.into_iter().map(|(f, t)| (f, t.clone(), window_hash(model, &format!("key: {t}")))).collect()
+    out.into_iter().map(|(f, t)| (f, t.clone(), key_hash(model, &t))).collect()
 }
 
 /// The exchanges of a chat, each whole (27 §5): uncut, so one that fits a window keeps that window's text.
@@ -134,7 +134,8 @@ pub fn stage(v: &Vault, state: &Path, model: &str, complete: &dyn Complete, dead
 
 /// Embeds the keys that have no vector yet with the night's helper (27 §5) → how many.
 pub fn embed_missing(state: &Path, helper: &crate::helper::Helper, deadline: SystemTime) -> Result<usize> {
-    let store = Store::open(state)?;
+    let mut store = Store::open(state)?;
+    store.rehash_keys(&helper.model)?; // after a model change every key is missing a vector of this model
     let mut done = 0;
     for chunk in store.keys_missing()?.chunks(16) {
         let inputs: Vec<Value> = chunk.iter().map(|(_, t)| Value::String(crate::helper::document("search key", t))).collect();
