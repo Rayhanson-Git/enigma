@@ -295,6 +295,8 @@ Turning `picture_text` on lets no picture and no picture's text leave the Mac.
 | PT-18…PT-22 | §5 |
 | PT-23, PT-24 | §5 steps 4 to 7 |
 | PT-25 | §2, §8, 27 §7 |
+| PT-26 | §1, 32 §2 step 6 |
+| PT-27 | §5 steps 6 and 7 |
 
 §6 and §7 have no case of their own: the bars are measured by the harness on the owner's side, and the question
 it asks of each picture is PT-01's.

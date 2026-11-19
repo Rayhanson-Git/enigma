@@ -1182,3 +1182,46 @@ fn picture_text_pt_25() {
     assert!(std::fs::read_to_string(gate.join("skip.txt")).unwrap().starts_with(&format!("{PASS}\t")) && !gate.join("cleared.txt").exists());
     assert_eq!(both.given, on.given, "and the stand-in is given nothing more");
 }
+
+// ------------------------------------------------------------------ the program and the tool
+
+fn wait_for(what: impl Fn() -> bool, within: Duration) -> bool {
+    let until = Instant::now() + within;
+    while Instant::now() < until && !what() {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    what()
+}
+
+#[test]
+fn picture_text_pt_26() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::Stdio;
+    let (rig, vault) = (Rig::new(), picture_vault());
+    let dir = rig.dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(&rig.state).unwrap();
+    std::fs::write(rig.state.join("switches.json"), r#"{"picture_text": "on"}"#).unwrap();
+    let hangs = reader_program(&dir, &format!("sleep 300 > /dev/null &\necho $! > \"{0}/child\"\necho $$ > \"{0}/pid\"\nwait", dir.display()));
+    let mut cmd = clean(env!("CARGO_BIN_EXE_enigma-night"));
+    cmd.args(["embed", vault.path().to_str().unwrap(), "--attended", "--state-dir"]).arg(&rig.state);
+    let mut night = cmd.envs(rig.env()).env("ENIGMA_TESSERACT", &hangs).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    assert!(wait_for(|| dir.join("pid").is_file() && dir.join("child").is_file(), Duration::from_secs(30)), "the reader was never run");
+    let (program, child) = (pid_in(&dir.join("pid")), pid_in(&dir.join("child")));
+    assert!(alive(program) && alive(child));
+    assert!(std::process::Command::new("kill").args(["-TERM", &night.id().to_string()]).status().unwrap().success());
+    let signal = night.wait().unwrap().signal();
+    enigma_mcp::helper::stop_leftover(&rig.state); // as the night script does after a step that was killed
+    assert!(wait_for(|| !alive(program) && !alive(child), Duration::from_secs(10)), "reader {} its program {}", alive(program), alive(child));
+    assert_eq!(signal, Some(15), "the night died of the signal it was sent");
+}
+
+#[test]
+fn picture_text_pt_27() {
+    let f = gallery();
+    switches(&f, opened(&f, "0.5"));
+    let mut server = common::Mcp::vault(f.vault.path(), &f.rig.state, &[]);
+    let hits = common::objects(&server.call("search_brain", json!({"query": "windlass"})));
+    server.close();
+    assert_eq!((hits[0]["path"].as_str(), &hits[0]["media"]), (Some(TRIP), &json!("image")), "{hits:?}");
+    nothing_of_a_picture(&hits);
+}
