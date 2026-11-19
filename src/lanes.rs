@@ -142,6 +142,13 @@ impl Extract for Lanes {
     }
 }
 
+pub const PREFLIGHT: &str = "codex-preflight.json";
+
+/// Has the Codex preflight (planted secret not returned, tool list empty) recorded a pass?
+pub fn preflight_passed(state: &Path) -> bool {
+    std::fs::read(state.join(PREFLIGHT)).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).is_some_and(|v| v["passed"] == json!(true))
+}
+
 /// The extractor for indexing (27 §2): the lanes when a lane or a cap is set, else 06 §5.8 as today.
 pub fn extractor(backend: Option<&str>, state: &Path) -> Result<Box<dyn Extract>> {
     let sw = Switches::load(state);
@@ -153,6 +160,7 @@ pub fn extractor(backend: Option<&str>, state: &Path) -> Result<Box<dyn Extract>
     if !matches!(mode.as_str(), "claude" | "codex" | "both") {
         return Err(Error::new(Kind::ExtractorError, format!("extractor_lane must be claude, codex or both, got {mode}")));
     }
-    let codex_allowed = sw.on("seal") && sw.path("codex_home").is_some();
+    // 27 §2: and only after the Codex preflight passed (not built yet, so Codex stays off)
+    let codex_allowed = sw.on("seal") && sw.path("codex_home").is_some() && preflight_passed(state);
     Ok(Box::new(Lanes { mode, claude: Cli::for_lane("claude", state)?, codex: Cli::for_lane("codex", state)?, codex_allowed, state: state.to_path_buf() }))
 }

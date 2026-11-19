@@ -9,3 +9,4 @@ cases:
   - {id: LN-06, given: "daily_calls 2", when: "index runs over NOTES, then again", then: "2 notes done, 'cap reached: 2 of 2 calls today; 1 notes wait', exit 0, no attempt for the third; the second run makes no call"}
   - {id: LN-07, given: "daily_calls 3", when: "8 threads reserve a call at once", then: "exactly 3 succeed"}
   - {id: LN-08, given: "two pending notes, one last changed yesterday", when: "index --changed-today", then: "only the other is processed; the old one stays pending"}
+  - {id: LN-09, given: "extractor_lane both, seal on, codex_home set, no codex-preflight.json pass", then: "codex never runs; claude does"}

@@ -47,6 +47,8 @@ impl Rig {
             }
         }
         std::fs::write(self.state.path().join("switches.json"), v.to_string()).unwrap();
+        // the Codex preflight is not built: these tests record its pass by hand
+        std::fs::write(self.state.path().join("codex-preflight.json"), r#"{"passed": true}"#).unwrap();
     }
     fn runs(&self, name: &str) -> usize {
         std::fs::read_to_string(self.dir.path().join(format!("{name}.runs"))).map(|t| t.lines().count()).unwrap_or(0)
@@ -177,4 +179,14 @@ fn lanes_ln_08() {
     let m: Value = serde_json::from_slice(&std::fs::read(r.state.path().join("manifest.json")).unwrap()).unwrap();
     assert!(m["hashes"].get("B.md").is_some() && m["hashes"].get("A.md").is_none(), "{m}");
     let _ = Path::new("");
+}
+
+#[test]
+fn lanes_ln_09() {
+    // without a recorded preflight pass the Codex lane stays off, even with seal, home and lane set
+    let r = Rig::new();
+    r.switches(json!({"extractor_lane": "both"}));
+    std::fs::remove_file(r.state.path().join("codex-preflight.json")).unwrap();
+    lanes::extractor(None, r.state.path()).unwrap().extract("A.md", "# A\n\nbody\n").unwrap();
+    assert_eq!((r.runs("claude"), r.runs("codex")), (1, 0));
 }

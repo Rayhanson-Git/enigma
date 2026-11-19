@@ -377,6 +377,14 @@ impl Cli {
     }
 
     fn invoke(&self, prompt: &str) -> Result<String> {
+        // 27 §1: text for Codex is always redacted, whoever calls
+        let redacted;
+        let prompt = if self.backend == "codex" {
+            redacted = crate::redact::redact(prompt).0;
+            redacted.as_str()
+        } else {
+            prompt
+        };
         if let Some(seal) = &self.seal {
             return self.invoke_sealed(seal, prompt);
         }
