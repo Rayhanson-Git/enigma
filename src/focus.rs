@@ -144,9 +144,22 @@ pub fn sources(v: &Vault, today: NaiveDate) -> String {
     out
 }
 
-fn section_of(profile: &str, line: &str) -> Option<String> {
-    let at = profile.find(line)?;
-    profile[..at].lines().rev().find(|l| l.starts_with("## ")).map(|h| h.trim_start_matches("## ").trim().to_string())
+/// A proposal's `old` or `new` (28 §2): one non-empty line that is not a heading, so no section is added, renamed or moved.
+fn one_line(s: &str) -> bool {
+    !s.trim().is_empty() && !s.contains(['\n', '\r']) && !s.trim_start().starts_with('#')
+}
+
+/// The first whole line of `profile` equal to `line` (28 §2) → its byte offset and its section (the nearest `## ` heading above).
+fn line_at(profile: &str, line: &str) -> Option<(usize, Option<String>)> {
+    let mut at = 0;
+    for l in profile.split_inclusive('\n') {
+        if l.trim_end_matches(['\n', '\r']) == line {
+            let section = profile[..at].lines().rev().find(|l| l.starts_with("## ")).map(|h| h.trim_start_matches("## ").trim().to_string());
+            return Some((at, section));
+        }
+        at += l.len();
+    }
+    None
 }
 
 fn approved(v: &Vault, source: &str) -> bool {
@@ -200,12 +213,13 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &chrono::N
     let mut kept = 0;
     for p in reply["proposals"].as_array().into_iter().flatten() {
         let (Some(old), Some(new), Some(source)) = (p["old"].as_str(), p["new"].as_str(), p["source"].as_str()) else { continue };
-        if !approved(v, source) || !built.contains(old) {
+        if !approved(v, source) || !one_line(old) || !one_line(new) {
             continue;
         }
+        let Some((_, section)) = line_at(&built, old) else { continue };
         let id = crate::store::sha256_hex(format!("{old}\n{new}").as_bytes())[..8].to_string();
         if !all.iter().any(|x| x["id"] == json!(id)) {
-            all.push(json!({"id": id, "section": section_of(&built, old), "old": old, "new": new, "source": source, "created": now.date().to_string(), "status": "pending"}));
+            all.push(json!({"id": id, "section": section, "old": old, "new": new, "source": source, "created": now.date().to_string(), "status": "pending"}));
             kept += 1;
         }
     }
@@ -237,15 +251,17 @@ pub fn apply(v: &Vault, state: &Path, now: &chrono::NaiveDateTime) -> Result<Vec
     let mut notices = vec![];
     let before = profile.clone();
     for p in all.iter_mut().filter(|p| matches!(p["status"].as_str(), Some("pending" | "ticked"))) {
-        let section = p["section"].as_str().unwrap_or("");
-        let created = p["created"].as_str().and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()).unwrap_or(now.date());
-        let due = p["status"] == "ticked" || (timebound.iter().any(|t| t == section) && now.date() >= created + Duration::days(WAIT_DAYS));
         let text = |k: &str| p[k].as_str().unwrap_or("").to_string();
         let (old, new, source) = (text("old"), text("new"), text("source"));
-        if !due || !profile.contains(&old) || !approved(v, &source) {
+        // 28 §2: the line and its section are found again tonight; a stored proposal that breaks the line rule never applies
+        let Some((at, section)) = line_at(&profile, &old).filter(|_| one_line(&old) && one_line(&new)) else { continue };
+        let created = p["created"].as_str().and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()).unwrap_or(now.date());
+        let timed = section.is_some_and(|s| timebound.contains(&s));
+        let due = p["status"] == "ticked" || (timed && now.date() >= created + Duration::days(WAIT_DAYS));
+        if !due || !approved(v, &source) {
             continue;
         }
-        profile = profile.replacen(&old, &new, 1);
+        profile = format!("{}{new}{}", &profile[..at], &profile[at + old.len()..]);
         p["status"] = json!("applied");
         notices.push(format!("{} updated \"{new}\" (source {source})", now.date()));
     }

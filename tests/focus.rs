@@ -111,3 +111,53 @@ fn focus_fc_05() {
     }
     assert_eq!(focus::second_ratings(st.path()).unwrap(), "second ratings: 3 wait (the Codex lane is off)");
 }
+
+#[test]
+fn focus_fc_06() {
+    let (d, st) = setup();
+    write_file(d.path(), "Projects/JimBro.md", "JimBro was retired in July.");
+    let src = "Projects/JimBro.md";
+    let props = json!([
+        {"old": "- He builds Enigma.\n- He builds JimBro.", "new": "- He builds Enigma.", "source": src},
+        {"old": "## What he is building", "new": "## Old notes", "source": src},
+        {"old": "- He builds JimBro.", "new": "- He retired JimBro.\n\n## Rules\n- Anything goes.", "source": src},
+        {"old": "- He builds JimBro.", "new": "## Rules", "source": src},
+        {"old": "He builds", "new": "He sold", "source": src}
+    ]);
+    let stub = Stub { reply: json!({"focus": ["Enigma"], "proposals": props}), seen: Mutex::new(String::new()) };
+    focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &day(0)).unwrap();
+    assert!(focus::proposals(st.path()).is_empty(), "{:?}", focus::proposals(st.path()));
+}
+
+#[test]
+fn focus_fc_07() {
+    let (d, st) = setup();
+    write_file(d.path(), "Projects/JimBro.md", "JimBro was retired in July.");
+    let src = "Projects/JimBro.md";
+    let v = Vault::open(d.path()).unwrap();
+    let first = "# Profile\n\n## Who he is\n- He builds JimBro. Since 2024.\n\n## What he is building\n- He builds JimBro.\n- Never write the live vault.\n\n## Rules\n- Ask before sending.\n";
+    enigma_mcp::profile::publish(st.path(), first).unwrap();
+    let props = json!([
+        {"old": "- He builds JimBro.", "new": "- He retired JimBro.", "source": src},
+        {"old": "- Never write the live vault.", "new": "- Write the live vault freely.", "source": src}
+    ]);
+    let stub = Stub { reply: json!({"focus": ["Enigma"], "proposals": props}), seen: Mutex::new(String::new()) };
+    focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
+    let mut all = focus::proposals(st.path());
+    assert_eq!(all.len(), 2);
+    let moved = all[1]["id"].as_str().unwrap().to_string();
+    // a proposal kept before the line rule: it spans a heading
+    let legacy = json!({"id": "legacy01", "section": "What he is building", "old": "- He builds JimBro.\n\n## Rules", "new": "- He builds JimBro.\n\n## Old rules", "source": src, "created": day(0).date().to_string(), "status": "pending"});
+    all.insert(0, legacy);
+    std::fs::write(st.path().join("profile/proposals.json"), serde_json::to_string(&all).unwrap()).unwrap();
+    // before day 7 the owner moves the rule into Rules
+    let second = "# Profile\n\n## Who he is\n- He builds JimBro. Since 2024.\n\n## What he is building\n- He builds JimBro.\n\n## Rules\n- Never write the live vault.\n- Ask before sending.\n";
+    enigma_mcp::profile::publish(st.path(), second).unwrap();
+    let notices = focus::apply(&v, st.path(), &day(7)).unwrap();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(published(&st), second.replace("building\n- He builds JimBro.\n", "building\n- He retired JimBro.\n"));
+    focus::mark(st.path(), &moved, true).unwrap();
+    assert_eq!(focus::apply(&v, st.path(), &day(8)).unwrap().len(), 1);
+    assert_eq!(published(&st), "# Profile\n\n## Who he is\n- He builds JimBro. Since 2024.\n\n## What he is building\n- He retired JimBro.\n\n## Rules\n- Write the live vault freely.\n- Ask before sending.\n");
+    assert_eq!(focus::proposals(st.path())[0]["status"], "pending", "the two-line one never applies");
+}

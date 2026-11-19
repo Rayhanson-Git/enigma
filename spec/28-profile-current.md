@@ -20,7 +20,8 @@ section when there is none. The section lives only in the gated personal profile
 ## 2. Proposals
 
 The same reply may hold `proposals`: `{old, new, source}`, where `old` is a whole line of the profile, `new` its
-replacement and `source` a vault path. A proposal is kept in `profile/proposals.json` with an id, the section
+replacement and `source` a vault path. `old` and `new` are each one non-empty line and neither is a heading (it does
+not start with `#`), so a proposal never adds, renames or moves a section. A proposal is kept in `profile/proposals.json` with an id, the section
 (the nearest `## ` heading above `old`), the date and `status` `pending`, only when `source` exists and is not
 in `Claude/Inbox/` and not derived (18 §1). The switch `timebound_sections` (default `What he is building`,
 `Current focus`) names the time-bound sections.
@@ -28,6 +29,10 @@ in `Claude/Inbox/` and not derived (18 §1). The switch `timebound_sections` (de
 - A pending proposal in a time-bound section applies itself after **7 nights**: `old` is replaced by `new`
   (when `old` is still there), the old build is kept in `history/`, and one notice line is appended to
   `profile/notices.log`: `{date} updated "{new}" (source {source})`.
+- When a proposal applies, its line and section are found again in the profile of that night: the first whole
+  line equal to `old`, under its nearest `## ` heading. Only that line is replaced. A pending proposal whose line
+  now stands outside the time-bound sections waits for a tick. A stored proposal that breaks the rules above never
+  applies.
 - `enigma-mcp profile untick ID` stops one; it never applies.
 - A proposal in any other section (identity, rules) applies only after `enigma-mcp profile tick ID`.
 - `enigma-mcp profile proposals` lists them.

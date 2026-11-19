@@ -5,3 +5,5 @@ cases:
   - {id: FC-03, given: "a time-bound proposal citing an existing note, and an identity proposal", when: "apply runs today and 7 days later", then: "nothing applies today; after 7 days the time-bound one applies with a notice line; the identity one waits; unticked, a time-bound one never applies; ticked, the identity one applies"}
   - {id: FC-04, given: "a proposal citing a note in Claude/Inbox/", then: "it is not kept"}
   - {id: FC-05, given: "first-family values for 20 exchanges and the Codex lane off", then: "second ratings report 3 wait (the bottom 15%)"}
+  - {id: FC-06, given: "proposals whose old spans two lines, whose old is a heading, whose new spans two lines, whose new is a heading, and whose old is only part of a line", when: "focus runs", then: "none is kept"}
+  - {id: FC-07, given: "a time-bound proposal whose old is also the start of a line in Who he is, one whose line the owner moves into Rules before day 7, and a two-line proposal already in proposals.json", when: "apply runs 7 days later", then: "only the first applies, to its own whole line; ticked, the moved one replaces only its line in Rules; the two-line one never applies"}
