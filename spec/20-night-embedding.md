@@ -156,7 +156,8 @@ script runs `enigma-night stop` (§4): a step that was killed cannot stop its ow
 
 **The stages step (27 §6).** With `night.conf` setting `STAGES_NIGHT=on` (default `off`), the script runs
 `enigma-night stages VAULT --state-dir STATE --deadline D` after the sweep's stamp and **before** the embedding
-step, with the same absolute deadline (the stage runner leaves the embedding step its `embed_minutes`). Each
+step, with the same absolute deadline (the stage runner leaves the embedding step its `embed_minutes`, less at
+most 2 minutes for the new search keys' vectors when the cloud stages ran up to their stop, 27 §6). Each
 stage is still off until its own switch turns it on. The step's output goes to `nightly.log` with
 `stages step rc={n}`. When the sweep's code is 0 and the step exits anything but 0 or 3 (another run is working),
 or `ENIGMA_NIGHT_BIN` is not a program, the script exits 6 with `Enigma night: the stages step needs attention

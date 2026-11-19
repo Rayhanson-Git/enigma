@@ -11,6 +11,8 @@ use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
 
 const ATTENDED_MINUTES: u64 = 55;
+/// The time the new keys' vectors get from the EG2 slice when the cloud stages ran up to their stop (27 §6).
+const KEYS_EMBED: Duration = Duration::from_secs(120);
 
 /// Enigma's night program: local embedding of the vault, and the attended attachment sort.
 #[derive(Parser)]
@@ -159,10 +161,11 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
             }
         };
         lines.push(line);
-        // 27 §5: the new keys get their vectors now, with the night's model server
+        // 27 §5: the new keys get their vectors now, with the night's model server; past the stop, from the EG2 slice
         if let Ok(s) = helper::Settings::from_env() {
-            let embedded = helper::start(&state, &s, helper::Load::Text, until).map_err(|f| f.to_string()).and_then(|h| {
-                let n = enigma_mcp::keys::embed_missing(&state, &h, until).map_err(|e| e.msg);
+            let by = until.max(SystemTime::now() + KEYS_EMBED).min(deadline);
+            let embedded = helper::start(&state, &s, helper::Load::Text, by).map_err(|f| f.to_string()).and_then(|h| {
+                let n = enigma_mcp::keys::embed_missing(&state, &h, by).map_err(|e| e.msg);
                 h.stop();
                 n
             });

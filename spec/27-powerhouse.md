@@ -98,7 +98,9 @@ never starts the re-read or a backlog.
 - **`enigma-night stages VAULT [--state-dir S] (--deadline T | --attended --minutes M)`** runs the cloud stages in
   order (`reread`, `keys`, `captions`), each resumable, each stopping at the deadline less the reserved EG2 slice
   (the switch `embed_minutes`, default 10), at the daily allowance (§2) or when its queue is empty. The EG2
-  embedding (20) stays the night script's own next step; the stage runner embeds only the new search keys. It prints one progress line per stage: done, left, and nights needed at today's pace.
+  embedding (20) stays the night script's own next step; the stage runner embeds only the new search keys, by the
+  stages' stop or, when that has passed (a stage ran up to it), within 2 minutes taken from the EG2 slice, never
+  past the deadline. It prints one progress line per stage: done, left, and nights needed at today's pace.
   A manual run is the same command and shares the allowance; `enigma-night`'s night lock keeps two from running.
 - **Order and shares.** The profile focus (28 §1, one call) runs first, then the re-read, then the keys. The
   re-read stops for the night once half of the day's allowance (`daily_calls`) is used, so the keys stage and

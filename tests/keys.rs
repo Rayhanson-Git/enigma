@@ -138,3 +138,31 @@ fn keys_ky_06() {
     std::fs::write(f.rig.state.join("switches.json"), json!({"search_lane": "on", "search_keys": "on"}).to_string()).unwrap();
     assert_eq!(f.search("zebra", None)[0]["path"], "X.md", "the key scores under the present model");
 }
+
+#[test]
+fn keys_ky_07() {
+    // 27 §6: a stage that ran up to its stop still leaves the new keys time for their vectors
+    let f = Fix::new(&[("Chats/C.md", &three_chat())]);
+    let hash = enigma_mcp::store::key_hash(&f.model(), "harbour pilot boarding");
+    Store::open(&f.rig.state).unwrap().put_keys("Chats/C.md", "t1", &[("question".into(), "harbour pilot boarding".into(), hash.clone())]).unwrap();
+    std::fs::write(f.rig.state.join("switches.json"), r#"{"seal": "on", "keys_stage": "on"}"#).unwrap();
+    let bin = tempfile::tempdir().unwrap();
+    let calls = bin.path().join("calls.log");
+    for name in ["claude", "codex"] {
+        let p = bin.path().join(name);
+        std::fs::write(&p, format!("#!/bin/sh\necho {name} >> '{}'\n", calls.display())).unwrap();
+        std::fs::set_permissions(&p, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    }
+    let path = format!("{}:{}", bin.path().display(), std::env::var("PATH").unwrap_or_default());
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_enigma-night"))
+        .args(["stages", f.vault.path().to_str().unwrap(), "--state-dir", f.rig.state.to_str().unwrap(), "--attended", "--minutes", "1"])
+        .envs(f.rig.env())
+        .env("PATH", path)
+        .env_remove("ENIGMA_VAULT_PATH")
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(out.contains("(deadline)") && out.contains("keys embedded: 1"), "{out} {}", String::from_utf8_lossy(&o.stderr));
+    assert!(Store::open(&f.rig.state).unwrap().has_vector(&hash).unwrap());
+    assert!(!calls.exists(), "no cloud call");
+}
