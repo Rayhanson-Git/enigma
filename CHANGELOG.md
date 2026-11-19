@@ -36,6 +36,37 @@
   byte. `enigma-night links` counts the Markdown links that resolve.
 - `dev/night/snapshot.sh pin` keeps one snapshot beyond the 14 days.
 
+- **Every part below is off until `switches.json` in the state folder turns it on** (spec 22 §1;
+  `enigma-mcp switch NAME VALUE`). With no switch file the server answers exactly as 1.3.1 does, apart from the
+  always-on items marked so.
+- **Passage search** (V2, spec 22): `search_brain` gains a meaning lane over EmbeddingGemma 2 passages from the
+  night's store, through one shared local model server; a hit can carry `anchors`, and `read_note` opens an
+  anchor as a short excerpt (always on, optional arguments). Optional `scope` (`chats`, `media`, `archive`,
+  `code`) and `after`/`before` dates. The small model loads on the first search (always on).
+- **Session start** (V2, spec 23): reads only the tasks, sessions and decisions files (always on); a health line
+  when the night has a problem; the personal profile only for sessions the switches allow (fail-closed).
+- **Rails** (V2, spec 24): unreadable or not-downloaded notes are never counted as deleted; sealed cloud calls
+  carry none of the owner's instruction files; drawers by file kind; maintenance tools hand work to the night.
+- **The powerhouse night** (V3, spec 27): `enigma-night stages` runs the profile focus, a bounded re-read and
+  search keys under one daily allowance (the re-read takes at most half), with Claude, Codex or both. Codex stays
+  off until its preflight passes; secrets are always stripped before Codex (always on). Pictures stay on the Mac
+  until a gate clears them. The night script runs the stages before the embedding step with `STAGES_NIGHT=on`.
+- **A profile that keeps itself current** (V4, spec 28): the current focus refreshes nightly; time-bound facts
+  update after seven nights unless unticked; identity and rules change only by a tick.
+- **Archive and briefs** (V5, spec 29): a never-delete archive list (`Claude/Archive.md`, links only, a tick
+  restores) hidden from normal search at read time; repository briefs on first touch.
+- **The toolshed** (V6, spec 30): a router picks the lanes and says why each hit matched; code memory per
+  listed repository (`scope=code`); `librarian_status` names the lanes that are on.
+- **Slow brain layers** (V7, spec 31): dated facts with evidence beside search hits; a fact stated again protects
+  its exchange from the archive; write tools can name similar notes; the profile's focus changes by small checked
+  edits; a nightly self-test queues exchanges search misses for new keys.
+- **Release-candidate checks**: the night script now runs `enigma-night stages` before the embedding step
+  (`STAGES_NIGHT=on`); before, none of the V3 to V7 night parts would have run. A review of V2 to V5 as shipped
+  fixed 25 defects, among them: the cutover's stale-server gate failed open; redaction missed secrets under
+  longer or quoted names; the re-read saved its progress only at the end; search keys went unembedded when the
+  stages hit their stop; profile proposals could rewrite identity lines untick'd; refreshes could publish over
+  the profile's size cap; a day-path start could race the night's model server.
+
 ## 1.3.1
 
 - `related_notes` and `context_bundle` stop as soon as there is nothing left to follow, so a very large `hops`
