@@ -10,6 +10,7 @@ ALERT_CMD=""
 LIBRARIAN_ARGS=(--max-moves 0)
 NIGHT_LOCK=/tmp/enigma-librarian.lock
 EMBED_NIGHT=off
+STAGES_NIGHT=off
 ENIGMA_NIGHT_BIN=""
 EMBED_DEADLINE_MINUTES=55
 indexer_running() { pgrep -f "enigma-mcp index " >/dev/null; }

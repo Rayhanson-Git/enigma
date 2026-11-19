@@ -10,6 +10,7 @@ SNAPSHOT_KEEP=14
 SNAPSHOT_FILES=(.claude/settings.json .claude/CLAUDE.md .codex/AGENTS.md .codex/hooks.json .codex/config.toml)
 # The embedding step (spec/20-night-embedding.md). Ships switched off; the model files are pinned by SHA-256.
 # EMBED_NIGHT=on
+# STAGES_NIGHT=on    # the cloud stages (each still off until its own switch)
 # ENIGMA_NIGHT_BIN="$HOME/tools/enigma-mcp/bin/enigma-night"
 # export ENIGMA_EG2_SERVER=/opt/homebrew/bin/llama-server
 # export ENIGMA_EG2_MODEL="$HOME/models/embeddinggemma-2-BF16.gguf" ENIGMA_EG2_MODEL_SHA256=...

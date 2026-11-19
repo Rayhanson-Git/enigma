@@ -154,6 +154,14 @@ script runs `enigma-night stop` (§4): a step that was killed cannot stop its ow
   exits 6 with `Enigma night: the embedding step needs attention (see nightly.log)`. Any other exit of the
   step (0, 2, 3, 75, a killed step) leaves the script's exit code alone and is logged.
 
+**The stages step (27 §6).** With `night.conf` setting `STAGES_NIGHT=on` (default `off`), the script runs
+`enigma-night stages VAULT --state-dir STATE --deadline D` after the sweep's stamp and **before** the embedding
+step, with the same absolute deadline (the stage runner leaves the embedding step its `embed_minutes`). Each
+stage is still off until its own switch turns it on. The step's output goes to `nightly.log` with
+`stages step rc={n}`. When the sweep's code is 0 and the step exits anything but 0 or 3 (another run is working),
+or `ENIGMA_NIGHT_BIN` is not a program, the script exits 6 with `Enigma night: the stages step needs attention
+(see nightly.log)`.
+
 ## 6. Acceptance map
 
 | Cases | Section |

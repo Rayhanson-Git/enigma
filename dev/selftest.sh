@@ -357,6 +357,37 @@ result 5 0 '{"index": "boom"}'
 run_night
 t NW-13 "a sweep error keeps its own exit code" '[ $rc -eq 1 ] && [ "$(stamp exit)" = 1 ]'
 
+# NW-14/15: the stages step runs before the embedding step, with the same deadline (spec/20 §5)
+stages_stub() {
+  cat >"$N/embed" <<STUB
+#!/bin/bash
+echo "\$*" >>"$N/embed.calls"
+[ -e "$N/night/night-finished.stamp" ] && echo stamped >>"$N/embed.calls"
+echo "\$1: stub output"
+[ "\$1" = stages ] && exit $1
+exit 0
+STUB
+  chmod +x "$N/embed"
+  printf 'EMBED_NIGHT=on\nSTAGES_NIGHT=on\nENIGMA_NIGHT_BIN="%s/embed"\n' "$N" >>"$N/night.conf"
+}
+fresh
+stages_stub 0
+run_night
+d=$(($(cat "$N/night/night-started.stamp") + 3300))
+t NW-14 "stages runs after the sweep's stamp and before embed, with the same deadline" '[ $rc -eq 0 ] && [ "$(head -4 "$N/embed.calls")" = "$(printf "stages %s --state-dir %s --deadline %s\nstamped\nembed %s --state-dir %s --deadline %s\nstamped" "$N/vault" "$N/state" "$d" "$N/vault" "$N/state" "$d")" ] && grep -q "stages step rc=0" "$N/night/nightly.log"'
+fresh
+embed_stub 0
+run_night
+t NW-14 "STAGES_NIGHT unset never runs stages" '! grep -q "^stages" "$N/embed.calls"'
+fresh
+stages_stub 2
+run_night
+t NW-15 "a stages step that fails exits 6 with one alert; the embedding step still runs" '[ $rc -eq 6 ] && [ "$(count "$N/alerts")" = 1 ] && grep -q "^embed " "$N/embed.calls"'
+fresh
+stages_stub 3
+run_night
+t NW-15 "another run working (3) is no alert" '[ $rc -eq 0 ] && [ ! -e "$N/alerts" ]'
+
 fresh
 mkdir -p "$N/night"
 run_morning
