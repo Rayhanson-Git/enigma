@@ -178,6 +178,12 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
     if sw.on("repo_briefs") {
         lines.push(format!("briefs: {} written", enigma_mcp::briefs::build(&state)));
     }
+    if sw.on("code_memory") {
+        lines.push(match enigma_mcp::code::build(&v, &state) {
+            Ok(n) => format!("code memory: {n} mention(s)"),
+            Err(e) => format!("code memory: {}", e.msg),
+        });
+    }
     if sw.on("captions") {
         let rows = enigma_mcp::lane::snapshot(&state).unwrap_or_default();
         let mut pictures: Vec<String> = rows.iter().filter(|r| r.kind == "image").map(|r| r.path.clone()).collect();

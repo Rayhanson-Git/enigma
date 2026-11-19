@@ -84,7 +84,7 @@ fn toolshed_ts_05() {
 fn toolshed_ts_06() {
     let d = common::mini_vault();
     let state = tempfile::tempdir().unwrap();
-    std::fs::write(state.path().join("switches.json"), json!({"router": "on", "search_lane": "on"}).to_string()).unwrap();
+    std::fs::write(state.path().join("switches.json"), json!({"router": "on", "search_lane": "on", "code_memory": "on"}).to_string()).unwrap();
     let mut m = common::Mcp::vault(d.path(), state.path(), &[]);
     assert_eq!(
         m.tool_names(),
@@ -96,5 +96,89 @@ fn toolshed_ts_06() {
         ]
     );
     m.close();
+}
+
+// ------------------------------------------------------------- code memory
+
+fn git(repo: &std::path::Path, args: &[&str]) {
+    let ok = std::process::Command::new("git").arg("-C").arg(repo).args(args).output().unwrap().status.success();
+    assert!(ok, "git {args:?}");
+}
+
+/// A listed repository `shipyard` with src/lib.rs (10 lines), a session that cites lines 2-3, a note that does not name it.
+fn code_fix() -> (Fix, tempfile::TempDir) {
+    let parent = tempfile::tempdir().unwrap();
+    let repo = parent.path().join("shipyard");
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    std::fs::write(repo.join("src/lib.rs"), (1..=10).map(|i| format!("line {i}\n")).collect::<String>()).unwrap();
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["add", "."]);
+    let session = "# Hull fix\n\nIn shipyard the hull check lives at src/lib.rs:2-3 and the keel test in src/lib.rs.\n";
+    let f = Fix::new(&[("Claude/Sessions/2026-11-18 Hull.md", session), ("Other.md", "# Other\n\nsee src/lib.rs for the hull\n")]);
+    set(&f, json!({"code_memory": "on", "repos": [repo.display().to_string()]}));
+    (f, parent)
+}
+
+fn build(f: &Fix) -> usize {
+    let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
+    enigma_mcp::code::build(&v, &f.rig.state).unwrap()
+}
+
+fn code_hint() -> enigma_mcp::search::Hints {
+    enigma_mcp::search::Hints { scope: Some("code".into()), ..Default::default() }
+}
+
+#[test]
+fn toolshed_ts_08() {
+    let f = Fix::new(&[("Other.md", "# Other\n\nhull\n")]);
+    let unknown = f.search_with("hull", &enigma_mcp::search::Hints { scope: Some("tools".into()), ..Default::default() }).unwrap_err().msg;
+    let code = f.search_with("hull", &code_hint()).unwrap_err().msg;
+    assert_eq!(code.replace("\"code\"", "X").replace("'code'", "X"), unknown.replace("\"tools\"", "X").replace("'tools'", "X"));
+}
+
+#[test]
+fn toolshed_ts_09_and_10() {
+    let (f, parent) = code_fix();
+    let repo = parent.path().join("shipyard");
+    let before = std::fs::read(f.vault.path().join("Other.md")).unwrap();
+    assert_eq!(build(&f), 2, "two mentions in the session, none in the other note");
+    let links = enigma_mcp::code::load(&f.rig.state);
+    assert!(links.iter().all(|m| m.note == "Claude/Sessions/2026-11-18 Hull.md" && m.file == "src/lib.rs"), "{links:?}");
+    let lesson = links.iter().find(|m| m.lines == Some([2, 3])).expect("the cited lines");
+    let first = lesson.hash.clone().expect("hashed");
+    assert!(!lesson.stale);
+    let hits = f.search_with("hull check", &code_hint()).unwrap();
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_eq!(hits[0]["code"][0], json!({"repo": repo.display().to_string(), "file": "src/lib.rs", "lines": [2, 3]}));
+    assert_eq!(std::fs::read(f.vault.path().join("Other.md")).unwrap(), before);
+    assert!(!repo.join(".enigma").exists() && !f.vault.path().join("code").exists(), "kept in the state only");
+    // an edit elsewhere leaves the lesson fresh; an edit to a cited line makes it stale and keeps the first hash
+    std::fs::write(repo.join("src/lib.rs"), (1..=10).map(|i| if i == 8 { "changed\n".into() } else { format!("line {i}\n") }).collect::<String>()).unwrap();
+    build(&f);
+    assert!(!enigma_mcp::code::load(&f.rig.state).iter().any(|m| m.stale));
+    std::fs::write(repo.join("src/lib.rs"), (1..=10).map(|i| if i == 2 { "changed\n".into() } else { format!("line {i}\n") }).collect::<String>()).unwrap();
+    build(&f);
+    let lesson = enigma_mcp::code::load(&f.rig.state).into_iter().find(|m| m.lines == Some([2, 3])).unwrap();
+    assert!(lesson.stale && lesson.hash.as_deref() == Some(first.as_str()), "{lesson:?}");
+    assert_eq!(f.search_with("hull check", &code_hint()).unwrap()[0]["code"][0]["stale"], true);
+}
+
+#[test]
+fn toolshed_ts_11() {
+    let parent = tempfile::tempdir().unwrap();
+    let repo = parent.path().join("shipyard");
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    std::fs::write(repo.join("src/lib.rs"), "a\nb\nc\n").unwrap();
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["add", "."]);
+    let text = chat(&["fix shipyard src/lib.rs:2 please", "done", "unrelated hull talk", "ok"]);
+    let f = Fix::new(&[("Chats/Yard.md", &text)]);
+    set(&f, json!({"code_memory": "on", "repos": [repo.display().to_string()]}));
+    assert_eq!(build(&f), 1);
+    // archived after the night: left out at read time
+    common::write_file(f.vault.path(), "Claude/Archive.md", "- [ ] [[Chats/Yard#t1]] 2026-11-18\n");
+    assert!(f.search_with("hull", &code_hint()).unwrap().is_empty());
+    // and at the next night
+    assert_eq!(build(&f), 0);
 }
 

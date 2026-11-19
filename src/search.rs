@@ -442,9 +442,11 @@ impl Hints {
         (self.after.is_some() || self.before.is_some()).then(|| (self.after.as_deref().unwrap_or("0000-00-00"), self.before.as_deref().unwrap_or("9999-99-99")))
     }
 
-    fn check(&self) -> Result<()> {
-        if let Some(s) = self.scope.as_deref().filter(|s| !matches!(*s, "chats" | "media" | "archive")) {
-            return Err(Error::vault(format!("scope must be 'chats', 'media' or 'archive', got {}", crate::text::quote_str(s))));
+    /// `code` is a scope only while code memory is on (30 §5); otherwise it is refused like any unknown scope.
+    fn check(&self, code: bool) -> Result<()> {
+        if let Some(s) = self.scope.as_deref().filter(|s| !(matches!(*s, "chats" | "media" | "archive") || (code && *s == "code"))) {
+            let allowed = if code { "'chats', 'media', 'archive' or 'code'" } else { "'chats', 'media' or 'archive'" };
+            return Err(Error::vault(format!("scope must be {allowed}, got {}", crate::text::quote_str(s))));
         }
         for (name, d) in [("after", &self.after), ("before", &self.before)] {
             let shaped = |d: &str| d.len() == 10 && d.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() });
@@ -498,7 +500,7 @@ pub fn hybrid_with(
     limit: i64,
     hints: &Hints,
 ) -> Result<Vec<Value>> {
-    hints.check()?;
+    hints.check(crate::switches::Switches::load(state_dir).on("code_memory"))?;
     let archived = crate::archive::archived(v);
     if hints.scope.as_deref() == Some("archive") {
         // 29 §1: archived exchanges on purpose, by their words
@@ -515,7 +517,11 @@ pub fn hybrid_with(
     }
     let mut corpus = candidates(v, tags, folder)?;
     let window = hints.window();
-    if hints.scope.is_some() {
+    // 30 §5: the notes that mention a listed repository's files
+    let code = (hints.scope.as_deref() == Some("code")).then(|| crate::code::by_note(state_dir, &archived));
+    if let Some(c) = &code {
+        corpus.retain(|(r, _)| c.contains_key(r));
+    } else if hints.scope.is_some() {
         corpus.retain(|(r, t)| crate::passages::kind(r, Some(t)) == crate::passages::Kind::Chat);
     }
     if let Some(w) = window {
@@ -548,7 +554,15 @@ pub fn hybrid_with(
         }
         return Ok(hits);
     }
-    fused(v, state_dir, emb, query, &corpus, &raw, unfiltered, limit, window, true, &archived)
+    let mut hits = fused(v, state_dir, emb, query, &corpus, &raw, unfiltered, limit, window, true, &archived)?;
+    if let Some(c) = code {
+        for hit in &mut hits {
+            if let Some(mentions) = hit["path"].as_str().and_then(|p| c.get(p)) {
+                hit["code"] = json!(mentions.iter().take(crate::code::SHOWN).map(crate::code::shown).collect::<Vec<_>>());
+            }
+        }
+    }
+    Ok(hits)
 }
 
 /// The lanes of 04 §7 and 22 §2 over one corpus, fused.

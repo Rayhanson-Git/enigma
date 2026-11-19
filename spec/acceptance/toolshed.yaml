@@ -6,3 +6,7 @@ cases:
   - {id: TS-04, given: "router all", then: "the phrase lane is fused even when the words lane found notes; some hit's why names phrase"}
   - {id: TS-05, given: "an exchange archived, router on", then: "no hit, anchor or excerpt from it under every mode"}
   - {id: TS-06, given: "every V6 switch on", then: "the tool list is exactly the 25 names of 1.3.1, in order"}
+  - {id: TS-08, given: "code_memory off", when: "scope=code", then: "the same error as any scope that is not allowed"}
+  - {id: TS-09, given: "code_memory on, a listed git repository with src/lib.rs, a session naming the repository and citing src/lib.rs:2-3, a note citing src/lib.rs without naming the repository", when: "the night builds code memory", then: "code/links.json in the state holds the session's mention with lines and a hash, not the other note's; scope=code finds the session with code [{repo, file, lines}]; vault and repository unchanged"}
+  - {id: TS-10, given: "TS-09, then line 2 of src/lib.rs edited", when: "the night builds again", then: "the lesson is stale and keeps its first hash; an edit elsewhere leaves it fresh"}
+  - {id: TS-11, given: "TS-09 with the citing exchange archived", then: "no mention from it, at the night and at read time"}

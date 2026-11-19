@@ -3,6 +3,7 @@ pub mod archive;
 pub mod attachments;
 pub mod briefs;
 pub mod cleanup;
+pub mod code;
 pub mod config;
 pub mod consolidate;
 pub mod conventions;
