@@ -124,4 +124,6 @@ fn cutover_co_03_to_05() {
     let now = [t.read("install/enigma-mcp"), t.read("state/manifest.json"), t.read("state/graph.db"), t.read("vault/Claude/Graph/Topics/T.md"), t.read("harness/settings.json")];
     assert_eq!(now, old);
     assert!(t.p("vault/Claude/Graph/Topics/U.md").is_file(), "nothing is deleted");
+    let kept: Vec<PathBuf> = std::fs::read_dir(&b).unwrap().flatten().map(|e| e.path()).filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("replaced-")).collect();
+    assert_eq!(std::fs::read_to_string(kept[0].join("vault/Claude/Graph/Topics/T.md")).unwrap(), "# T changed\n", "the replaced version is kept");
 }

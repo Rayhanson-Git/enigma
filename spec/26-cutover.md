@@ -47,5 +47,6 @@ their count and parent program names and exits 1 while there is any, 0 when ther
 
 `dev/cutover/rollback.sh BACKUP` checks `SHA256SUMS`, then puts every file of `WHERE` back where it came from (a
 binary by copy to `.enigma-mcp.new` and rename; a folder file by file), and checks that each original now has
-the copy's bytes. It deletes nothing: an entity note made after the cutover stays. It prints the stale-gate
+the copy's bytes. Each file it overwrites is first kept in `BACKUP/replaced-{stamp}/`. It deletes nothing: an
+entity note made after the cutover stays. It prints the stale-gate
 reminder, because servers started on the new build keep running it until restarted.

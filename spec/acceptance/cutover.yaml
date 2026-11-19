@@ -6,4 +6,4 @@ cases:
   - {id: CO-02, given: "CLAUDECODE=1", when: "cutover.sh", then: "exit 2 and nothing changed"}
   - {id: CO-03, when: "cutover.sh", then: "the installed binary has the new bytes; the backup holds the old binary, manifest.json, graph.db, Claude/Graph/T.md and the harness file, and its SHA256SUMS checks"}
   - {id: CO-04, given: "an old-build server started before the swap", then: "stale-check exits 1 and names it; after it stops, exit 0"}
-  - {id: CO-05, given: "after CO-03 the manifest, graph.db, T.md and the harness file changed and a new entity note U.md was made", when: "rollback.sh BACKUP", then: "the binary, manifest.json, graph.db, T.md and the harness file have their old bytes; U.md is still there"}
+  - {id: CO-05, given: "after CO-03 the manifest, graph.db, T.md and the harness file changed and a new entity note U.md was made", when: "rollback.sh BACKUP", then: "the binary, manifest.json, graph.db, T.md and the harness file have their old bytes; U.md is still there, and the replaced T.md is kept in the backup's replaced folder"}
