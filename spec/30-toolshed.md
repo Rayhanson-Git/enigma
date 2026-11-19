@@ -123,7 +123,7 @@ Memory about code lives in Enigma's state, never in the vault or a repository.
 
 ## 6. The lanes line
 
-**Normative.** Acceptance: `acceptance/toolshed.yaml`. Code: `src/librarian.rs`.
+**Normative.** Acceptance: `acceptance/toolshed.yaml`. Code: `src/guards.rs`, `src/search.rs`.
 
 While the router is not `off`, `librarian_status` gains `lanes`: one line naming the search lanes that are on
 (names of §2's table; keys count inside `passages`, shown as `passages with keys`; `phrase` is named under
