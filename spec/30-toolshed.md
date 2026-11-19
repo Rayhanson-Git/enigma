@@ -1,0 +1,118 @@
+# 30 — Release V6: the toolshed
+
+Author: Harvey Rayhanson (Rayhanson-Git). A section is normative once it says so and names its acceptance file.
+No tool is added, renamed or removed: everything here is a switch, an optional value of `scope`, or a field on a
+result. Every part is off until `switches.json` (22 §1) turns it on.
+
+## 1. Gates and pass bars
+
+**Normative.** Written before anything below was measured. Harnesses: `examples/media_gate.rs`,
+`examples/toolshed_check.rs`. Question sets live outside every git worktree (`eval/` in the data folder); the
+harnesses print counts only.
+
+- **Baseline, reproduced at the branch tip** before anything new was measured: V2's known-item check and V3's
+  scoped media check give their recorded results again. Measured numbers live in the results files of the data
+  folder (`eval/results-v6-*.txt`), never in this spec.
+- **The media set.** Positives: per image or voice clip with a parent exchange (27 §4 step 1), at most 200 of
+  each kind, the question is the first 12 words the user said in that exchange (at least 4). Negatives: the
+  text questions whose target exchange is the parent of no file. Each question falls in the calibration half
+  or the report half by the first byte of the SHA-256 of its id. A question made from the words around a
+  picture does not test what the picture shows: that claim stays **unproven** until the owner checks a set.
+- **Bar 1, media in plain search (exit test 1).** Calibrate on the calibration half, report on the other: with
+  no `scope`, the right picture's conversation comes back in the top 10 with `media` for at least **44%** of the
+  image questions (V3's scoped rate: captions were never built, so there is no caption baseline), at most **5%**
+  of the negative questions get any picture, and the known items lose nothing in the top 10. Missed → the
+  threshold stays unset, the claim is dropped and reported.
+- **Bar 2, the router (exit test 2).** In one warm process, three arms over every set: V5 as built, every lane
+  open, and the router. The router ships only if, on every set, its top-10 and first-place counts are at least
+  those of every lane open and its mean time a query is at most 5% above it. The result is written into the
+  release status either way and recorded with `/decide` at the release, with the owner's yes.
+- **Bar 3, keyword ranking by passage.** Kept only if known-item first places rise, no set loses a top-10 hit,
+  and a query costs at most 25 ms more.
+
+## 2. The router
+
+**Normative.** Acceptance: `acceptance/toolshed.yaml` (TS cases). Code: `src/search.rs`. Switch: `router`
+(`off`, `shadow`, `on`, `all`).
+
+With no `scope`, search fuses lanes (04 §7, 22 §2). The lanes, by name:
+
+| Lane | What it ranks |
+|---|---|
+| `words` | the keyword lane (04 §4) |
+| `meaning` | the small model's note lane (04 §5) |
+| `passages` | the passage lane (22 §2), keys included (27 §5) |
+| `phrase` | the substring lane (04 §7) |
+
+- **`off`.** Today's lanes: `words`, `meaning`, `passages` when used, `phrase` only when `words` is empty.
+- **`on`.** The router opens a lane only where it applies: `words` always; `passages` when used; `meaning` only
+  when `passages` was not used (the passage lane already holds a note's small-model place when the night has
+  not read it, 22 §2 step 4); `phrase` only when `words` is empty. Archive, media and code open only with
+  their `scope`.
+- **`all`.** Every lane open, `phrase` included: the second arm of the comparison in §1, never a release setting.
+- **Why.** With any mode but `off`, each hit has `why`: the names of the fused lanes that placed it, in the order
+  of the table. With `shadow` the hits and their order are exactly `off`'s.
+
+**Results** (vault copy, `examples/toolshed_check.rs`; numbers in `eval/results-v6-router-*.txt`):
+
+- **The first rule missed bar 2.** It placed more notes first than V5 on four of the five copied-line sets and
+  was faster, but every lane open placed more first on four sets, and on the copied-title set it was one first
+  place behind both. Every lane differs from V5 only by `phrase`; this rule differs from V5 only by leaving out
+  `meaning`.
+
+## 3. Media in plain search
+
+**Measured, not built** (vault copy, real model server, `examples/media_gate.rs`; numbers in
+`eval/results-v6-media.txt`). Bar 1 was missed both ways it was tried:
+
+- **A threshold on a picture's own score.** Text questions score higher against some picture than the right
+  pictures score against their own questions, so any threshold that keeps negatives under the bar returns
+  almost no right picture.
+- **The exchange plain search already found.** Returning a picture when a found exchange is its parent stays
+  below the bar for right pictures and far above it for negatives.
+
+So no `pictures` lane is built and no `media_threshold` switch exists: a plain question does not bring back
+pictures, and pictures are found on purpose with `scope=media` (22 §5, 27 §4). The roadmap's route to finding a
+picture by what it shows is captions (27 §7), which wait for the owner's yeses.
+
+## 4. Keyword ranking by passage
+
+**Measured, not kept** (vault copy, `examples/toolshed_check.rs`, with the router of §2 on; numbers in
+`eval/results-v6-router-v1.txt`). The `words` lane ranked a chat by its best exchange instead of the whole note.
+Known-chat first places rose, but two sets lost a top-10 hit and voice-clip conversations lost many first
+places. Bar 3 asks that no set loses a top-10 hit, so the switch and its code were removed.
+
+## 5. Code memory
+
+**Normative.** Acceptance: `acceptance/toolshed.yaml`. Code: `src/code.rs`. Switches: `code_memory`, `repos`
+(29 §3).
+
+Memory about code lives in Enigma's state, never in the vault or a repository.
+
+- **Links.** The night (`enigma-night stages`) writes `code/links.json` in the state folder. For each listed
+  repository it reads the tracked files (`git ls-files`, read only). A note of kind `chat`, `session` or `note`
+  mentions a file when the note names the repository (its folder name or its absolute path) and holds the
+  file's repository path; a mention in an archived exchange is left out. Each mention records the repository,
+  the file, the note, the anchor of the unit that holds it (22 §4; `head` for a note without units).
+- **Lessons.** A mention followed by `:{a}` or `:{a}-{b}` cites lines. The first night that sees the citation
+  records the SHA-256 of those lines; a later night that finds other lines there marks the lesson `stale`. A
+  lesson whose file is gone is `stale` too. The recorded hash is kept while the citation stays in the note.
+- **`scope=code`.** With `code_memory` on, the candidates are the notes with mentions, searched like
+  `scope=chats`; each hit has `code`: its mentions, at most 5, as `{repo, file, lines?, stale?}`. With the
+  switch off, `scope=code` is an error exactly like any other scope that is not allowed.
+
+## 6. The lanes line
+
+**Normative.** Acceptance: `acceptance/toolshed.yaml`. Code: `src/librarian.rs`.
+
+While the router is not `off`, `librarian_status` gains `lanes`: one line naming the search lanes that are on,
+the router's mode and the scopes, for example `words, meaning, passages; router on; scopes chats, media,
+archive, code`. Nothing is added to the session-start hook.
+
+## 7. Measured, not built
+
+- **Symbol index.** Built only with a recorded win of off-the-shelf tags over plain text search (exit test 5).
+- **Per-prompt push.** Built only if a replay of real past prompts shows a false-push rate of 5% or less and a
+  hook time of 150 ms or less (exit test 6). The replay reads past prompts read-only and prints counts only.
+- **Usage counts.** How often search is called and how many sessions touch a listed repository, from
+  `search_lane.jsonl` and the brief stamps (29 §3).
