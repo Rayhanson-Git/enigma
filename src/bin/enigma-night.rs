@@ -163,6 +163,10 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
             });
         }
     }
+    if sw.on("facts") {
+        // 31 §2: the claims replayed into the ledger, no model call
+        lines.push(enigma_mcp::facts::build(&state, &now.date().to_string()).unwrap_or_else(|e| format!("facts: {}", e.msg)));
+    }
     if sw.on("profile_refresh") {
         // 28: the nightly focus, then the proposals that are due
         let focus = enigma_mcp::extractor::Cli::for_lane("claude", &state).and_then(|c| enigma_mcp::focus::refresh(&v, &state, &c, &now));

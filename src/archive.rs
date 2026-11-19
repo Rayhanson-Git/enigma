@@ -100,6 +100,8 @@ pub fn propose(v: &Vault, state: &Path, apply: bool, today: &str) -> Result<Vec<
         Err(_) => vec![],
     };
     let existing = lines(v);
+    // 31 §4: an exchange whose fact is stated again elsewhere is never listed
+    let restated = if crate::switches::Switches::load(state).on("facts") { crate::facts::restated(state) } else { HashSet::new() };
     let (mut new, mut total) = (vec![], 0usize);
     for (abs, rel) in crate::search::walk(v, None)? {
         let Ok(text) = crate::vault::read_lenient(&abs) else { continue };
@@ -113,7 +115,7 @@ pub fn propose(v: &Vault, state: &Path, apply: bool, today: &str) -> Result<Vec<
             total += 1;
             let key = (rel.clone(), anchor.clone());
             let low = first.get(&key).is_some_and(|x| *x <= LOW) && second.get(&key).is_some_and(|x| *x <= LOW);
-            if (low || approved.contains(&key)) && !existing.contains_key(&key) && !protected(&rel, &text[a..b], &names) {
+            if (low || approved.contains(&key)) && !existing.contains_key(&key) && !restated.contains(&key) && !protected(&rel, &text[a..b], &names) {
                 new.push(key);
             }
         }

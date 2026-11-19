@@ -11,6 +11,7 @@ pub mod embed;
 pub mod error;
 pub mod evals;
 pub mod extractor;
+pub mod facts;
 pub mod faults;
 pub mod focus;
 pub mod gate;

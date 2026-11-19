@@ -639,6 +639,15 @@ fn fused(
             hit
         })
         .collect();
+    if sw.on("facts") {
+        // 31 §2: the dated facts a hit's note states, beside what was said, never instead of it
+        let per = crate::facts::by_note(state_dir, archived);
+        for hit in &mut hits {
+            if let Some(f) = hit["path"].as_str().and_then(|p| per.get(p)) {
+                hit["facts"] = json!(f);
+            }
+        }
+    }
     let lane_notice = passage.filter(|o| o.mode == "on").and_then(|o| o.reason).map(|r| format!("meaning search over passages was not used: {r}"));
     let notices: Vec<String> = [small_notice, lane_notice].into_iter().flatten().collect();
     if let (false, Some(first)) = (notices.is_empty(), hits.first_mut()) {

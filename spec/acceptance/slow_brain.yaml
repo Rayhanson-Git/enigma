@@ -1,0 +1,9 @@
+# Acceptance: the slow brain layers (spec/31-slow-brain.md). Fixture vaults, the fake model server, fixture key rows.
+cases:
+  - {id: SB-01, given: "claim rows on three exchanges of a chat: the same fact twice (different case and punctuation), one undated-by-claim fact, one secret", when: "the ledger is built", then: "two facts; the restated one has evidence 2 with each exchange's date and the stated dates; no fact holds the secret; no note's bytes change"}
+  - {id: SB-02, given: "SB-01, facts on", when: "a plain search", then: "the chat's hit has facts newest first {fact, date, source, evidence}; with facts off it has none and the hits are otherwise equal"}
+  - {id: SB-03, given: "SB-01, then the keys removed (store rebuilt), then the newest exchange archived", when: "the ledger is built each time", then: "the ledger is unchanged; at read time the archived source is hidden and the fact speaks from the older one; a tick brings it back"}
+  - {id: SB-04, given: "SB-01, then the newest exchange keyed again without the claim", then: "that source is removed and hidden; stating the claim again un-removes it"}
+  - {id: SB-05, given: "a fact from a note whose passages have no date and one from a dated exchange", then: "the undated fact comes after the dated one"}
+  - {id: SB-06, given: "facts on; an exchange rated low by both families whose fact is stated again in another exchange", when: "archive", then: "it is not listed; with facts off it is"}
+  - {id: SB-07, given: "facts on, a recording stand-in claude and codex on PATH", when: "enigma-night stages", then: "a facts line and zero calls"}

@@ -42,6 +42,9 @@ pub fn window_hash(model: &str, text: &str) -> String {
     sha256_hex(format!("{model}\n{text}").as_bytes())
 }
 
+/// A claim row with its exchange's date: (path, anchor, text, date).
+pub type Claim = (String, String, String, Option<String>);
+
 // every statement names its columns: a newer build may have added some (19 §1)
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS passages (path TEXT NOT NULL, anchor TEXT NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL,
@@ -191,6 +194,20 @@ impl Store {
                 .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?.parse().unwrap_or(0))))?
                 .collect()
         })
+    }
+
+    /// The claims of the keys stage with their exchange's date (31 §2).
+    pub fn claims(&self) -> Result<Vec<Claim>> {
+        self.run(|db| {
+            db.prepare("SELECT k.path, k.anchor, k.text, p.date FROM keys k LEFT JOIN passages p ON p.path = k.path AND p.anchor = k.anchor WHERE k.field = 'claim' ORDER BY k.path, k.anchor, k.seq")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+                .collect()
+        })
+    }
+
+    /// The (path, anchor) pairs of the passage rows.
+    pub fn exchanges(&self) -> Result<HashSet<(String, String)>> {
+        self.run(|db| db.prepare("SELECT path, anchor FROM passages")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
     }
 
     /// The (path, anchor) pairs that have keys.
