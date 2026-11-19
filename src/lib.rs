@@ -34,6 +34,7 @@ pub mod recall;
 pub mod schedule;
 pub mod search;
 pub mod server;
+pub mod shed;
 pub mod sheets;
 pub mod store;
 pub mod switches;

@@ -75,3 +75,31 @@ Enigma tool disappeared from every agent. Now:
 3. A model that cannot be loaded leaves the server running. `search_brain` and `context_bundle` answer from the
    keyword lane (and the passage lane when it is on) and the first hit has `notice`:
    `meaning search with the small model was not used: {reason}`. The loading is tried again on a later call.
+
+## 4. Drawers: the kind function in the scan and in search
+
+**Normative.** Acceptance: `acceptance/drawers.yaml` (DR cases). Code: `src/shed.rs`, `src/indexer.rs`,
+`src/search.rs`, `src/cleanup.rs`. Switch: `drawers`.
+
+Three hard-coded lists decide today what the indexer reads (the `Claude/Graph/` prefix, the caretaker notes, the
+ignored `copilot` folder) and one decides what search counts half (the `Claude/Graph/` prefix). With `drawers`
+on, the kind (18 §1) decides instead; the ignored folder stays, as an ignore and not a kind:
+
+1. **Scan.** The indexer's scan (06 §3) holds a note when its kind is `chat`, `session` or `note` and its first
+   folder is not ignored. Generated notes (`derived`), instruction files and entities never feed extraction.
+2. **Present is not scanned.** For deleted notes (12 §2) a note is present when it exists, whatever its kind:
+   a tracked note that is no longer scanned is not deleted. Only the attended retraction (rule 5) lets go of it.
+3. **Search weight.** A hit whose kind is `entity`, `derived` or `instruction` counts half (04 §7).
+4. **`enigma-mcp shed VAULT`** prints `{drawers: {kind: count}, files, reclassified}`: every file of the walk
+   (notes and other files, 20 §2) in exactly one drawer, and the notes the manifest tracks whose kind is no
+   longer scanned.
+5. **The attended retraction.** `enigma-mcp shed VAULT --retract --expect FILE [--apply]`. FILE holds the
+   expected paths, one per line. Without `--apply` it prints the list and whether it equals FILE. With
+   `--apply`, under the caretaker lock: the list must equal FILE exactly (as sets), else nothing changes and the
+   exit is 2. Then `manifest.json`, `graph.db` and the folder `Claude/Graph/` are copied to
+   `shed-undo/{YYYYMMDD-HHMMSS}/` in the state folder, every mention of each listed note is removed from the
+   entity notes (12 §3), the notes leave the manifest, and the graph cache is rebuilt.
+6. **Undo.** `enigma-mcp shed VAULT --undo [--apply]` takes the newest copy. Without `--apply` it lists the
+   files that differ. With `--apply` it first copies the present versions of those files to
+   `shed-undo/{stamp}/replaced/`, then puts the copy's `manifest.json`, `graph.db` and every entity note that
+   differs back. Nothing is deleted: an entity note made after the copy stays.

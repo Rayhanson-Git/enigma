@@ -95,7 +95,14 @@ pub fn scan_notes(v: &Vault) -> Result<IndexMap<String, String>> {
     let mut out = IndexMap::new();
     for (abs, rel) in crate::search::walk(v, None)? {
         let first = rel.split('/').next().unwrap_or("");
-        if rel.starts_with("Claude/Graph/") || CARETAKER_NOTES.contains(&rel.as_str()) || DEFAULT_IGNORE.contains(&first) {
+        let skip = if crate::switches::call_on("drawers") {
+            // 24 §4 rule 1: the kind decides; generated notes, instructions and entities never feed extraction
+            use crate::passages::Kind;
+            !matches!(crate::passages::kind(&rel, None), Kind::Note | Kind::Session | Kind::Chat)
+        } else {
+            rel.starts_with("Claude/Graph/") || CARETAKER_NOTES.contains(&rel.as_str())
+        };
+        if skip || DEFAULT_IGNORE.contains(&first) {
             continue;
         }
         if crate::guards::active() && crate::guards::dataless(&abs) {

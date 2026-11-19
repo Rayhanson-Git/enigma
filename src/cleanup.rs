@@ -29,8 +29,12 @@ pub fn deleted_notes(v: &Vault, state_dir: &Path) -> Result<(Vec<String>, usize)
     if crate::guards::active() {
         crate::guards::refuse_blind(&crate::guards::blind_spots(v).0)?;
     }
-    let scan = scan_notes(v)?;
-    Ok((t.iter().filter(|p| !scan.contains_key(*p)).cloned().collect(), t.len()))
+    let mut present: BTreeSet<String> = scan_notes(v)?.into_keys().collect();
+    if crate::switches::call_on("drawers") {
+        // 24 §4 rule 2: a note that exists is present, scanned or not
+        present.extend(crate::search::walk(v, None)?.into_iter().map(|(_, rel)| rel));
+    }
+    Ok((t.iter().filter(|p| !present.contains(*p)).cloned().collect(), t.len()))
 }
 
 pub fn suspect(deleted: usize, tracked: usize) -> bool {
@@ -50,12 +54,18 @@ pub fn retract_deleted(v: &Vault, state_dir: &Path, limit: usize, force: bool) -
     if !force && suspect(deleted.len(), n_tracked) {
         return Ok(json!({"retracted_notes": 0, "removed_mentions": 0, "remaining": deleted.len(), "suspect_mass_deletion": true}));
     }
-    let todo: Vec<&String> = deleted.iter().take(limit).collect();
+    let todo: Vec<String> = deleted.iter().take(limit).cloned().collect();
+    let removed = retract_notes(v, state_dir, &todo)?;
+    Ok(json!({"retracted_notes": todo.len(), "removed_mentions": removed, "remaining": deleted.len() - todo.len()}))
+}
+
+/// Removes every mention of the given notes from the entity notes and lets the manifest forget them → mentions removed.
+pub fn retract_notes(v: &Vault, state_dir: &Path, todo: &[String]) -> Result<usize> {
     let db = state_dir.join("graph.db");
     let g = if db.exists() { Some(Graph::load(&db)?) } else { None };
     let mut m = Manifest::load(state_dir)?;
     let mut removed = 0;
-    for note in &todo {
+    for note in todo {
         let entities: Vec<String> = match &g {
             Some(g) => g.note_entity_paths(note),
             None => {
@@ -78,13 +88,13 @@ pub fn retract_deleted(v: &Vault, state_dir: &Path, limit: usize, force: bool) -
                 Err(err) => return Err(err),
             }
         }
-        m.hashes.shift_remove(*note);
-        m.failures.shift_remove(*note);
+        m.hashes.shift_remove(note);
+        m.failures.shift_remove(note);
     }
     if !todo.is_empty() {
         m.save(state_dir)?;
     }
-    Ok(json!({"retracted_notes": todo.len(), "removed_mentions": removed, "remaining": deleted.len() - todo.len()}))
+    Ok(removed)
 }
 
 #[derive(Clone, PartialEq)]

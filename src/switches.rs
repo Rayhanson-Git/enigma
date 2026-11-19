@@ -152,3 +152,19 @@ pub fn set(state: &Path, name: &str, value: &str) -> std::result::Result<(), Str
         format!("{}: {e}", file.display())
     })
 }
+
+// ---------------------------------------------------------------- this call
+
+static CALL: std::sync::RwLock<Vec<&'static str>> = std::sync::RwLock::new(Vec::new());
+
+/// Reads the switch file once for a tool call or a command, for the code that has no state folder at hand.
+pub fn refresh_call(state: &Path) {
+    let sw = Switches::load(state);
+    let on: Vec<&'static str> = KEYS.iter().filter(|(k, s)| matches!(s, Shape::Mode(_)) && sw.on(k)).map(|(k, _)| *k).collect();
+    *CALL.write().unwrap_or_else(|e| e.into_inner()) = on;
+}
+
+/// Was this part on when the call began?
+pub fn call_on(name: &str) -> bool {
+    CALL.read().unwrap_or_else(|e| e.into_inner()).contains(&name)
+}

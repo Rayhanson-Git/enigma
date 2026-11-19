@@ -1,13 +1,11 @@
 //! Read guards (24 §2): an unreadable or not-downloaded note is skipped and counted, never failed on or deleted.
 use crate::error::{Error, Result};
-use crate::switches::Switches;
 use crate::vault::{Vault, read_lenient};
 use serde_json::{Map, Value, json};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 // shortcut: one count per process, so two tool calls at the same moment may share a notice; per-call counts if that confuses an agent
-static ACTIVE: AtomicBool = AtomicBool::new(false);
 static SKIPPED: AtomicUsize = AtomicUsize::new(0);
 /// The scan hash of a skipped note: never pending, never deleted (24 §2 rule 2).
 pub const SKIPPED_HASH: &str = "-";
@@ -15,14 +13,14 @@ const PLACEHOLDER: &str = ".icloud";
 const STATUS_MAX: usize = 2048;
 const SKIPPED_DIRS: [&str; 3] = [".obsidian", ".trash", ".git"];
 
-/// Reads the switch for this call and starts a fresh count.
+/// Reads the switches for this call (22 §1) and starts a fresh count.
 pub fn refresh(state: &Path) {
-    ACTIVE.store(Switches::load(state).on("guards"), Ordering::SeqCst);
+    crate::switches::refresh_call(state);
     SKIPPED.store(0, Ordering::SeqCst);
 }
 
 pub fn active() -> bool {
-    ACTIVE.load(Ordering::SeqCst)
+    crate::switches::call_on("guards")
 }
 
 pub fn skipped() -> usize {

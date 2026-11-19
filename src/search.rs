@@ -368,6 +368,11 @@ pub fn rrf(lanes: &[Vec<String>]) -> Vec<String> {
 const DERIVED_WEIGHT: f64 = 0.5;
 
 fn hit_weight(rel: &str) -> f64 {
+    if crate::switches::call_on("drawers") {
+        // 24 §4 rule 3
+        use crate::passages::Kind;
+        return if matches!(crate::passages::kind(rel, None), Kind::Entity | Kind::Derived | Kind::Instruction) { DERIVED_WEIGHT } else { 1.0 };
+    }
     if rel.starts_with("Claude/Graph/") { DERIVED_WEIGHT } else { 1.0 }
 }
 

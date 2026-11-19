@@ -163,6 +163,11 @@ without `--force`).
 missing vault → `error: Vault root does not exist: {vault}`, exit 2; `--check`
 never checks the vault and reports every plugin missing.
 
+### shed
+
+`enigma-mcp shed VAULT [--retract --expect FILE | --undo] [--apply]` — 24 §4. Exit 0; 2 when the retraction's
+list is not the expected one, or for a bad flag combination; 1 for other errors.
+
 ### profile
 
 `enigma-mcp profile (publish FILE|withdraw|show)` — 23 §2. Exit 0; 1 when publish was not confirmed; 2 for a

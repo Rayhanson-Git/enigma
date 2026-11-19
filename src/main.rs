@@ -162,6 +162,18 @@ enum Cmd {
         #[arg(long)]
         check: bool,
     },
+    /// Drawer counts, the attended retraction and its undo (24 §4)
+    Shed {
+        vault: PathBuf,
+        #[arg(long)]
+        retract: bool,
+        #[arg(long)]
+        expect: Option<PathBuf>,
+        #[arg(long)]
+        undo: bool,
+        #[arg(long)]
+        apply: bool,
+    },
     /// Publish, withdraw or show the personal profile (23 §2)
     Profile {
         #[arg(value_parser = ["publish", "withdraw", "show"])]
@@ -177,9 +189,9 @@ enum Cmd {
     },
 }
 
-const SUBCOMMANDS: [&str; 18] = [
+const SUBCOMMANDS: [&str; 19] = [
     "index", "consolidate", "organize", "librarian", "cleanup", "sheets", "recall", "evals", "index-nightly",
-    "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "schedule", "provision", "switch", "profile",
+    "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "schedule", "provision", "switch", "profile", "shed",
 ];
 
 fn usage_error(e: clap::Error) -> ExitCode {
@@ -321,6 +333,32 @@ fn guarded_state(v: &Vault) -> Result<PathBuf> {
     let st = config::state_dir(Some(&v.root))?;
     enigma_mcp::guards::refresh(&st);
     Ok(st)
+}
+
+/// enigma-mcp shed (24 §4).
+fn shed(vault: &Path, retract: bool, expect: Option<PathBuf>, undo: bool, apply: bool) -> ExitCode {
+    let run = || -> Result<serde_json::Value> {
+        let v = Vault::open(vault)?;
+        let st = guarded_state(&v)?;
+        match (retract, undo, expect) {
+            (true, false, Some(e)) => enigma_mcp::shed::retract(&v, &st, &e, apply),
+            (true, _, None) => Err(Error::invalid("--retract needs --expect FILE")),
+            (false, true, _) => enigma_mcp::shed::undo(&v, &st, apply),
+            (false, false, _) => enigma_mcp::shed::drawers(&v, &st),
+            (true, true, _) => Err(Error::invalid("--retract and --undo are separate steps")),
+        }
+    };
+    match run() {
+        Ok(r) => {
+            println!("{}", json::indented(&r));
+            ExitCode::SUCCESS
+        }
+        Err(e) if e.kind.is(Kind::InvalidArgument) => {
+            eprintln!("enigma-mcp shed: {}", e.msg);
+            ExitCode::from(2)
+        }
+        Err(e) => fail(e, 1),
+    }
 }
 
 /// enigma-mcp profile (23 §2).
@@ -554,6 +592,7 @@ fn main() -> ExitCode {
         }
         Some(Cmd::Switch { vault, name, value }) => switch(vault, name, value),
         Some(Cmd::Profile { action, file }) => profile(&action, file),
+        Some(Cmd::Shed { vault, retract, expect, undo, apply }) => shed(&vault, retract, expect, undo, apply),
         Some(Cmd::Schedule { action, job, vault, force, dry_run }) => {
             let exe = hooks::exe();
             let j = schedule::Job { name: &job, force, dry_run: dry_run || action == "print", exe: &exe };
