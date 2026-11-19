@@ -48,4 +48,5 @@ The fake embedder used in caretaker tests maps a text to [len(text), 0.0] (deter
 | store.yaml | 19-passage-store-contract §1 |
 | helper.yaml | 19-passage-store-contract §3 |
 | night_embed.yaml (media windows, the pass, the program) | 20-night-embedding |
+| documents.yaml (document types, converters, the night, search, privacy) | 32-documents |
 | attachments.yaml (links, inventory, sort, undo) | 21-attachment-sort |

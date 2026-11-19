@@ -21,7 +21,8 @@ server binary is not involved, so this step can be added to an install without r
 | `audio` | wav, mp3, m4a, ogg, oga, opus, flac, aac |
 | `video` | mp4, mov, m4v, webm, mkv |
 
-Any other file that is not a note has no media type: it is counted and not embedded.
+Any other file that is not a note has no media type: it is counted and not embedded, unless it is a document
+and `documents` is switched on (32).
 
 **windows(file)** → the windows of a media file, in order, numbered from 1:
 

@@ -11,16 +11,16 @@ section is normative once it says so and names its acceptance file; the others a
 
 One SQLite file, `passages.db`, in the state folder (16 §1), never inside the vault or a synced folder. It is
 derived data: deleting it loses nothing, and it is rebuilt from the notes with no cloud call. On POSIX the file
-is created owner-only (mode 600); it holds vectors of private notes. It has three tables.
+is created owner-only (mode 600); it holds vectors of private notes. It has these tables (and `keys`, 27 §5).
 
 **`passages`**: one row per passage of a note or per window of a media file. Key: (`path`, `anchor`).
 
 | Column | Meaning |
 |---|---|
-| `path` | vault-relative path of the note or media file |
-| `anchor` | 18 §4 for a note; `m{n}` (n from 1) for the n-th window of a media file |
+| `path` | vault-relative path of the note, media file or document |
+| `anchor` | 18 §4 for a note; `m{n}` (n from 1) for the n-th window of a media file; `d{n}` for the n-th unit of a document (32 §3) |
 | `seq` | position of the row within its file, from 0 |
-| `kind` | 18 §1 for a note; `image`, `audio` or `video` for a media window |
+| `kind` | 18 §1 for a note; `image`, `audio` or `video` for a media window; `document` for a document's unit |
 | `date` | the passage's own date (a chat exchange), else the note's date (20 §2), else null. Never a file time. |
 | `note_hash` | SHA-256 (lowercase hex) of the file's raw bytes when the rows were written |
 | `hash` | the window hash: what was given to the model (below) |
@@ -34,7 +34,15 @@ is created owner-only (mode 600); it holds vectors of private notes. It has thre
 | `dim` | number of values in the vector |
 | `vector` | unit-length 32-bit floats, little endian |
 
-**`meta`**: `key`, `value` text pairs (the scan stamp of 20 §2).
+**`meta`**: `key`, `value` text pairs (the scan stamp of 20 §2, the documents stamp of 32 §5).
+
+**`document_text`**: one row per unit of a document (32). Key: (`path`, `anchor`).
+
+| Column | Meaning |
+|---|---|
+| `path`, `anchor` | those of the unit's row in `passages` |
+| `text` | the unit's text as it was given to the model, without the title |
+| `cut` | 1 when the document's text was cut at the cap (32 §2), else 0 |
 
 - **window_hash(model, text)** = SHA-256, lowercase hex, of `{model id}` + LF + the exact text given to the
   model. A media window's "text" is `media` LF `{image|audio|video}` LF `{SHA-256 of the file's bytes}` LF
@@ -45,6 +53,10 @@ is created owner-only (mode 600); it holds vectors of private notes. It has thre
   embeds one window; a media file that moves keeps its vectors.
 - **replace(path, note_hash, rows)** replaces a file's rows as a set, in one transaction: afterwards the file
   has exactly the given rows, in the given order. A failure leaves the old rows.
+- **replace_document(path, note_hash, rows, texts, cut)** does the same for a document and writes, in the same
+  transaction, one `document_text` row per row: afterwards the document has exactly these rows and these texts.
+  With no rows it has neither. `replace` and `remove_missing` remove a path's texts with its rows, and
+  **remove_documents()** removes the rows and texts of every document (32 §5 step 1).
 - **put_vector(hash, model, vector)** scales the vector to unit length and stores it. An empty vector, a
   vector holding a value that is not finite, and a vector of length zero are refused (`InvalidData`); nothing
   is written. Storing a hash again replaces its vector.

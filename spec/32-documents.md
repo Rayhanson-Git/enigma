@@ -1,0 +1,151 @@
+# 32 — Documents: PDFs and other files, embedded and found
+
+Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance: `acceptance/documents.yaml` (DC cases).
+Code: `src/documents.rs`, `src/store.rs`, `src/night_embed.rs`, `src/lane.rs`, `src/search.rs`, `src/reader.rs`.
+Switch: `documents` (`off`, `on`; default `off`, 22 §1).
+
+The night embeds notes, chats, pictures, sound and video (20). Any other file was counted and not embedded, so a
+PDF or a spreadsheet export in the vault could not be found. With `documents` on, the text of such a file is
+taken out at night, cut into units, embedded by the same local model and found by a plain search. With the
+switch off, and with no switch file, the night and every answer are exactly what they were.
+
+---
+
+## 1. What a document is
+
+**doc_type(path)** by the file name's extension, case ignored:
+
+| Type | Extensions | Its text comes from |
+|---|---|---|
+| `pdf` | pdf | `pdftotext` (`ENIGMA_PDFTOTEXT`, default `pdftotext` on `PATH`): `-enc UTF-8 -q {file} -` |
+| `rich` | doc, docx, rtf, odt, htm, html, webarchive; on macOS only | `textutil` (`ENIGMA_TEXTUTIL`, default `/usr/bin/textutil`): `-convert txt -stdout -noload -nostore {file}` |
+| `text` | txt, csv, tsv, json, yaml, yml, toml, xml, canvas, base, log, js, ts, py, rs, sh, css | the file, read as text |
+
+- A file in a folder whose name starts with `.`, or whose own name does, has no document type: that is a
+  program's data (a plugin's index of every note), not something the owner wrote or kept.
+- Notes (00 §2) and media (20 §1) are not documents. Every other file (an archive, a program, an extension not
+  listed) has no document type: it stays counted and not embedded.
+- `-noload -nostore` keep `textutil` from fetching what an HTML file links and from writing beside it.
+
+## 2. Taking the text
+
+**text(file, type, tools, limit)** → the text and whether it was cut, or a failure. A converter is a program
+this code does not control, so it is run as narrowly as `ffmpeg` is (20 §1):
+
+1. **No shell, one argument.** The program is started directly with the arguments of §1; `{file}` is the
+   file's absolute path as one argument. Its input is closed, its error output is thrown away, and only its
+   standard output is read. Nothing is written but that.
+2. **A time limit.** The night gives every file at most 60 seconds, and never more than the time left to its
+   deadline. A converter still running at the limit is killed: a failure.
+3. **A cap.** At most 500,000 characters of text are taken from one file, and at most four times as many
+   bytes are read (from the converter, or from a `text` file). A converter that writes more is stopped there.
+   A file with more text is **cut** at the cap and counted.
+4. **Failures.** A program that cannot be started, a failing exit, a time-out, and a `text` file that cannot
+   be read or holds a zero byte in what was read (a video named `.ts`) are a **failed** file. A program that
+   cannot be started is also named in the report, once.
+5. **The text.** Bytes that are not UTF-8 are dropped, line ends are normalised (00 §3.1) and every form feed
+   (a page break of `pdftotext`) becomes a blank line. A text that is empty once stripped is an **empty**
+   file: a scanned PDF without a text layer.
+
+A failed or empty file gets no rows this run, is reported by count, and is tried again another night. It never
+stops the run and never counts as work left (20 §3), so it cannot make a night look stalled.
+
+## 3. Units
+
+The text is cut by the window rule of 18 §4 step 4 at `MAX_CHARS` (20 §2): paragraphs packed greedily, a long
+paragraph cut at line ends, a long line cut at `MAX_CHARS` characters; each unit stripped, empty ones dropped.
+Unit n (from 1) has the anchor `d{n}`, the kind `document` and no date. It is embedded as the document shape
+of 19 §3.3 with the file's name without its last extension as title, on the model server's text load: no
+media part is needed.
+
+## 4. The store
+
+19 §1 holds the rows and, in the table `document_text`, each unit's text and whether its file was cut. A
+converter cannot be run for every hit, so an excerpt and a read come from what the night embedded.
+
+- The rows and the texts of one document are written in one transaction and leave together: a document that
+  left the vault (`remove_missing`), or whose bytes changed, has neither.
+- The text is kept in the state folder only, owner-only like the rest of `passages.db`.
+
+## 5. In the night
+
+Added to the pass of 20 §2 when `documents` is on. With it off, a document is one of the other files, nothing
+is converted, and rows an earlier night wrote stay (as media rows do when media is switched off).
+
+1. **Stamp.** `{model id}|{MAX_CHARS}|{document rules version}|{cap}` is kept in `meta` as `documents_stamp`.
+   When it differs, every document row and text is removed and the new stamp stored: each document is then
+   converted again in its turn. Vectors stay, so a window whose text is the same is not embedded again.
+2. **Scan**, after the media scan, every file of the walk that has a document type, in walk order:
+   - not downloaded (24 §2), or its bytes cannot be read → counted as unreadable; its rows are kept;
+   - its SHA-256 is its rows' `note_hash` → it is not converted. Windows of it that lack a vector are queued
+     with their stored text;
+   - anything else (new, changed, or without rows) → its old rows and text are removed now, and it is queued.
+3. **Forget what is gone** (20 §2 step 7) counts a document as present, also with the switch off.
+4. **Embed**, between the notes' text and the media: first the queued windows of documents already converted,
+   then each queued document, files the store knew before the new ones, each in walk order. A document is
+   converted when its turn comes, its rows and texts are written, then its windows are embedded as text
+   windows. The deadline is checked before every document.
+
+Report (20 §3), with the switch on, after the video line:
+
+```
+embed: coverage documents {done} of {total} files ({p}%), {w} windows; {e} without text, {f} failed, {c} cut
+embed: documents: cannot run {program}: {the system's message}
+```
+
+A document is done when it has rows and every one has a vector. `{e}` and `{f}` are this run's; `{c}` counts
+the documents in the store whose text was cut. The second line is printed once for each program that could
+not be started. Documents are no longer among the `other files`. Work left (`{n} left`) counts a document that
+was queued and not reached, or that has rows without a vector; not an empty, failed or unreadable one.
+
+## 6. In search
+
+Only `search_brain` finds documents: `context_bundle`, the similar notes of a write (31 §6) and the eval
+harness (13) search notes as before. A document may be returned when all of these hold; otherwise no document
+row scores and the result is today's:
+
+- `documents` is on, `search_lane` is `on` and the passage lane was used (22 §2);
+- the search has no `scope`, no date window (a document has no date) and no tag filter (it has no tags). A
+  `folder` filter keeps the documents below that folder.
+
+Then:
+
+1. **One lane.** Document rows score in the passage lane beside the notes' rows (22 §2 steps 2–3). A document
+   scores its best unit and has up to 3 anchors.
+2. **Live check.** A document is kept only when its file is in the vault now, its bytes are on this machine
+   and their SHA-256 equals its rows' `note_hash`. A document that changed since the night, or is not
+   downloaded, is not returned: its stored text may no longer be what the file says. It takes no place from
+   the small-model lane.
+3. **Result.** `{path, kind: "document", excerpt, anchors}` (and `why` with the router). The excerpt is taken
+   from the stored text of its best unit: the first line that holds the query, ignoring case, else the first
+   200 characters.
+4. **Known limit: meaning only.** A document is not in the keyword lane. Adding its text to that lane's
+   corpus would change the weight of every word for every note, and a lane of its own would need every
+   document's text read for every search. So an exact word or number in a PDF is found only as far as the
+   model places it. Also, a search whose filters leave no note returns nothing, as before.
+
+The lanes line (30 §6) names documents inside the passage lane: `passages with documents`, or `passages with
+keys and documents`.
+
+## 7. Reading a unit
+
+`read_note` with a path that has a document type and an anchor `d{n}` (also as `{path}#d{n}`, 22 §4) returns
+that unit's stored text, bounded as in 22 §4, when `documents` is on, the unit exists and the file passes the
+live check of §6. In every other case `read_note` is exactly what it was.
+
+## 8. Nothing leaves this machine
+
+Document text never enters a cloud stage. The keys stage, the re-read, the index, the facts, the profile
+stages, the captions and the briefs read notes; none reads a document or `document_text`. The self-test
+(31 §7), which decides what the keys stage is asked again, leaves document rows out of its ranking, so a
+document can never cause a cloud call either. The converters and the model server are local programs.
+
+## 9. Acceptance map
+
+| Cases | Section |
+|---|---|
+| DC-01…DC-07 | §1–§3 |
+| DC-08, DC-09 | §4 |
+| DC-10…DC-17 | §5 |
+| DC-18…DC-24 | §6, §7 |
+| DC-25 | §8 |
