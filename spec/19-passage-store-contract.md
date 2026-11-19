@@ -61,6 +61,9 @@ or `-shm` file found with another mode is set to 600 at every open. It has these
   With no rows it has neither. `replace` and `remove_missing` remove a path's texts with its rows, and
   **remove_documents()** removes the rows and texts of every document (32 §5: a changed stamp, or the switch
   off).
+- **What is removed is overwritten.** The store's connection runs with SQLite's `secure_delete` on, so the
+  bytes of a removed row (a document's text among them) do not stay in the file's free space. What the disk
+  itself may still hold of an older copy is out of this code's reach.
 - **put_vector(hash, model, vector)** scales the vector to unit length and stores it. An empty vector, a
   vector holding a value that is not finite, and a vector of length zero are refused (`InvalidData`); nothing
   is written. Storing a hash again replaces its vector.

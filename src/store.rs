@@ -78,8 +78,8 @@ impl Store {
         // made owner-only before SQLite writes: its -wal and -shm files take the mode this file has when they are made
         owner_file(&file).map_err(|e| Error::io(&e, &file))?;
         let store = Store { db: Connection::open(&file).map_err(|e| Error::new(Kind::IoError, format!("{e}: {}", file.display())))?, file };
-        // WAL: a day server may read while the night writes
-        store.run(|db| db.execute_batch(&format!("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; {SCHEMA}")))?;
+        // WAL: a day server may read while the night writes. secure_delete: a removed document's text is overwritten (19 §1)
+        store.run(|db| db.execute_batch(&format!("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON; {SCHEMA}")))?;
         for beside in ["-wal", "-shm"] {
             // one left by a build that made the store with the default mode, still held by a running server
             let mut name = store.file.clone().into_os_string();

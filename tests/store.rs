@@ -170,3 +170,18 @@ fn store_st_12() {
     let _again = Store::open(d.path()).unwrap();
     assert_eq!(mode(&wal), 0o600);
 }
+
+#[test]
+fn store_st_13() {
+    const WORD: &[u8] = b"quillon-4417";
+    let holds = |d: &TempDir| std::fs::read(d.path().join("passages.db")).unwrap().windows(WORD.len()).any(|w| w == WORD);
+    let (d, mut s) = fresh();
+    let doc = [row("d1", "document", &window_hash("m", "d1"))];
+    s.replace_document("Docs/a.pdf", "h1", &doc, &[format!("The account is {}.", String::from_utf8_lossy(WORD))], false).unwrap();
+    drop(s);
+    assert!(holds(&d), "the text is in the file");
+    let mut s = Store::open(d.path()).unwrap();
+    s.remove_documents().unwrap();
+    drop(s);
+    assert!(!holds(&d), "removed, its bytes are overwritten");
+}
