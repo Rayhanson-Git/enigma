@@ -37,6 +37,7 @@ if crash == "always" or (crash == "once" and not os.path.exists(crashed)):
 if behave().get("ready") is False:
     started()
     time.sleep(600)
+time.sleep(behave().get("load", 0))  # loading the model: the port is not bound yet
 
 
 class Handler(BaseHTTPRequestHandler):

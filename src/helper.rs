@@ -473,19 +473,23 @@ pub fn query_or_start(state: &Path, s: Option<&Settings>, text: &str, budget: Du
     let clock = std::time::Instant::now();
     let first = query_embedding(state, text, budget);
     let Some(s) = s else { return first };
-    if first.is_ok() || recorded_alive(state) {
-        return first; // a live server is never replaced by a query, only waited for
+    // a live server is never replaced by a query, only waited for (22 §3 step 5): it may still be loading
+    let starting = !recorded_alive(state);
+    if first.is_ok() || (!starting && clock.elapsed() >= budget) {
+        return first;
     }
-    if let Some(why) = recent_failure(state, s) {
-        return Err(format!("the model server could not start: {why}"));
+    if starting {
+        if let Some(why) = recent_failure(state, s) {
+            return Err(format!("the model server could not start: {why}"));
+        }
+        if night_busy(state) {
+            return Err("the night is using the model".into());
+        }
+        start_in_background(state, s);
     }
-    if night_busy(state) {
-        return Err("the night is using the model".into());
-    }
-    start_in_background(state, s);
     loop {
         let left = budget.saturating_sub(clock.elapsed());
-        if let Some(why) = recent_failure(state, s) {
+        if starting && let Some(why) = recent_failure(state, s) {
             return Err(format!("the model server could not start: {why}"));
         }
         if let Some(lock) = read_lock(state)

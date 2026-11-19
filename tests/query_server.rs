@@ -69,7 +69,8 @@ fn query_server_qs_05() {
     let h = helper::start(&rig.state, &rig.settings, Load::Text, SystemTime::now() + Duration::from_secs(30)).unwrap();
     rig.behave(json!({"delay": 6}));
     let clock = Instant::now();
-    assert!(ask(&rig, Some(&rig.settings)).is_err());
+    let e = ask(&rig, Some(&rig.settings)).unwrap_err();
+    assert!(e.contains("did not answer within"), "{e}");
     assert!(clock.elapsed() < BUDGET + Duration::from_millis(1500), "{:?}", clock.elapsed());
     assert!(common::fake_server::alive(h.pid));
     assert_eq!(rig.starts().len(), 1);
@@ -98,5 +99,30 @@ fn query_server_qs_07() {
     assert!(e.contains("starting"), "{e}");
     assert!(clock.elapsed() < BUDGET + Duration::from_millis(1500));
     assert_eq!(rig.starts().len(), 1);
+    done(&rig);
+}
+
+/// Waits until no start holds helper.start.lock, so a test never stops a server a start is still waiting for.
+fn settled(rig: &Rig) {
+    let f = std::fs::File::open(rig.state.join(helper::START_LOCK)).unwrap();
+    let clock = Instant::now();
+    while f.try_lock().is_err() {
+        assert!(clock.elapsed() < Duration::from_secs(10), "a start still holds the lock");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn query_server_qs_08() {
+    let rig = Rig::new();
+    let wrong = Settings { model_sha256: "0".repeat(64), ..rig.settings.clone() };
+    assert!(ask(&rig, Some(&wrong)).unwrap_err().contains("pin"));
+    rig.behave(json!({"load": 1.5}));
+    let e = helper::query_or_start(&rig.state, Some(&rig.settings), "q", Duration::from_millis(300)).unwrap_err();
+    assert!(e.contains("starting"), "{e}");
+    let (model, v) = ask(&rig, Some(&wrong)).expect("the recorded server is waited for while it loads");
+    assert_eq!((model, v.len()), (helper::model_id(&rig.settings), 4));
+    assert_eq!(rig.starts().len(), 1);
+    settled(&rig);
     done(&rig);
 }

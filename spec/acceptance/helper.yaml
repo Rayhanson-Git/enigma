@@ -2,7 +2,8 @@
 # FAKE = a stand-in server written by the test: it takes the real flags, records them in `argv.json` beside itself,
 # listens on --port, answers GET /health with 200 and POST /v1/embeddings with one 4-value vector per input
 # (derived from the input) and "usage": {"prompt_tokens": 7 per input}. A file `behave.json` beside it can make it
-# never become ready ("ready": false), exit at start ("crash": "once" or "always"), answer 500 ("fail": true) or wait ("delay": seconds) before answering.
+# never become ready ("ready": false), load slowly and bind its port only after some seconds ("load": seconds),
+# exit at start ("crash": "once" or "always"), answer 500 ("fail": true) or wait ("delay": seconds) before answering.
 # MODEL, MMPROJ = small files; their pins are their real SHA-256 unless a case says otherwise.
 cases:
   - {id: EH-01, given: "the pin of MODEL is 64 zeros", when: "start(text)", then: "pin fault naming the file; no helper.lock; FAKE was never started (no argv.json). The same for a missing MODEL file, and for start(full) without a media file setting"}
