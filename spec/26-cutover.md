@@ -1,0 +1,51 @@
+# 26 — Cutover, canaries and rollback of release V2
+
+Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance: `acceptance/cutover.yaml` (CO cases).
+Code: `dev/cutover/`, `src/hooks.rs`. The rules are 19 §5; this file is how they are carried out.
+
+---
+
+## 1. The swap
+
+Run from a plain Terminal, never from an agent session: restarting the Desktop app ends the sessions it hosts.
+`dev/cutover/cutover.sh CONF` reads a shell file that sets `INSTALL_DIR` (the folder of the installed
+`enigma-mcp`), `NEW_MCP` (the new binary), `STATE_DIR`, `VAULT`, `BACKUP_ROOT` and the bash array
+`HARNESS_FILES` (absolute paths of harness files the step may change; empty for step 1).
+
+1. **Refusals.** `CLAUDECODE` is set (an agent's shell) → exit 2. The time is from 04:15 to 06:30 (the night) →
+   exit 2. `NEW_MCP` missing, or `{NEW_MCP} --version` failing → exit 2. Nothing is changed by a refusal.
+2. **Backup.** `BACKUP = BACKUP_ROOT/{YYYYMMDD-HHMMSS}`, mode 700: the installed `enigma-mcp` (and `enigma-night`
+   when present), `manifest.json`, `graph.db` and `switches.json` of `STATE_DIR` when present,
+   `VAULT/Claude/Graph/` as a whole, and every `HARNESS_FILES` entry that exists, each under a name that says
+   where it came from, plus `SHA256SUMS` and `WHERE` (one `{copy}\t{original}` line per file). Copies are
+   clones where the disk allows (`cp -c`).
+3. **Swap by rename.** The new binary is copied to `INSTALL_DIR/.enigma-mcp.new`, made executable, then renamed
+   over `INSTALL_DIR/enigma-mcp`. The swap time is written to `BACKUP/SWAPPED_AT`. No new part is switched on:
+   a missing `switches.json` means every part is off (22 §1).
+4. **Stale gate.** Step 4 is `stale-check.sh` (§3); the cutover ends with its result and the list of agents to
+   restart. Exit 0 only when no server of the old build is left.
+
+## 2. Canaries
+
+With the switch `canary` on, each session-start hook run writes `canary/session-start-{epoch}-{pid}.json` in the
+state folder (mode 600): the time, the payload's `source`, the values of `CLAUDE_CODE_ENTRYPOINT`,
+`CLAUDE_CODE_CHILD_SESSION`, `CLAUDE_CODE_SESSION_ATTENDED` and `CLAUDECODE`, the **names** (never the values)
+of every other environment variable, the first word of each ancestor's command line (23 §2.1 rule 6), and the
+gate's answer (23 §2.1: `allowed`, or the first rule that said no). The hook's output is unchanged. These
+files are what sets `personal_entrypoints`: each installed Claude Code copy, the Desktop Code tab, an
+OpenClaw-launched session and a headless run are started once with the canary on, and the owner reads the
+values. The sealed flag line (24 §1) gets its own canary: one sealed call per installed `claude` with a planted
+marker in a `CLAUDE.md` of the working folder's parents and in the user instruction file, run by hand.
+
+## 3. Stale gate
+
+`dev/cutover/stale-check.sh CONF` lists every process whose command line holds `INSTALL_DIR/enigma-mcp` as a word (the first, or the second after an interpreter)
+and that started before `SWAPPED_AT` of the newest backup: the servers still running the old build. It prints
+their count and parent program names and exits 1 while there is any, 0 when there is none.
+
+## 4. Rollback
+
+`dev/cutover/rollback.sh BACKUP` checks `SHA256SUMS`, then puts every file of `WHERE` back where it came from (a
+binary by copy to `.enigma-mcp.new` and rename; a folder file by file), and checks that each original now has
+the copy's bytes. It deletes nothing: an entity note made after the cutover stays. It prints the stale-gate
+reminder, because servers started on the new build keep running it until restarted.

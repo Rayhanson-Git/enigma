@@ -1,0 +1,27 @@
+#!/bin/bash
+# V2 rollback (spec/26-cutover.md §4): every backed-up file back in place, byte for byte; nothing deleted.
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+backup="${1:-}"
+[ -r "$backup/WHERE" ] && [ -r "$backup/SHA256SUMS" ] || die "usage: $0 BACKUP (a folder made by cutover.sh)"
+(cd "$backup" && shasum -a 256 -c --quiet SHA256SUMS) || die "the backup does not match its SHA256SUMS; nothing was changed"
+put() { # put COPY ORIGINAL: one file back, by rename
+  local copy="$1" orig="$2"
+  mkdir -p "$(dirname "$orig")"
+  cp -p "$copy" "$orig.rollback-new"
+  mv -f "$orig.rollback-new" "$orig"
+}
+bad=0
+while IFS=$'\t' read -r name orig; do
+  if [ -d "$backup/$name" ]; then
+    while IFS= read -r -d '' f; do
+      rel="${f#"$backup/$name/"}"
+      put "$f" "$orig/$rel"
+      cmp -s "$f" "$orig/$rel" || { echo "rollback: $orig/$rel differs" >&2; bad=1; }
+    done < <(find "$backup/$name" -type f -print0)
+  else
+    put "$backup/$name" "$orig"
+    cmp -s "$backup/$name" "$orig" || { echo "rollback: $orig differs" >&2; bad=1; }
+  fi
+done <"$backup/WHERE"
+[ "$bad" = 0 ] || exit 1
+say "rolled back from $backup; servers started since the cutover still run the new build until restarted (stale-check.sh)"

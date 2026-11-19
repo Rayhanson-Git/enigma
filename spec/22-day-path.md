@@ -27,6 +27,7 @@ cached between calls.
 | `drawers` | `off`, `on` | `off` | the kind function in the scan and in search weighting (24 §4) |
 | `delegation` | `off`, `on` | `off` | server maintenance tools run the night program (24 §5) |
 | `codex` | `off`, `on` | `off` | the Codex form of the session-start hook (25 §1) |
+| `canary` | `off`, `on` | `off` | the session-start hook records what it can see (26 §2) |
 | `eg2_server`, `eg2_model`, `eg2_model_sha256` | a non-empty string | unset | the model server, text model and pin the day path starts (§3) |
 | `claude_bin`, `codex_bin`, `codex_home`, `call_timeout` | a non-empty string | unset | the sealed cloud command's programs, Codex home and time limit in seconds (24 §1) |
 | `night_home` | a path | unset | the folder that holds the night's stamps (17 §3) |

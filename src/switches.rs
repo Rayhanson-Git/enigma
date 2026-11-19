@@ -13,7 +13,7 @@ enum Shape {
 const ON_OFF: &[&str] = &["off", "on"];
 
 /// Every key, in the order of 22 §1; the first value of a mode is its default.
-const KEYS: [(&str, Shape); 19] = [
+const KEYS: [(&str, Shape); 20] = [
     ("search_lane", Shape::Mode(&["off", "shadow", "on"])),
     ("query_server", Shape::Mode(ON_OFF)),
     ("pulse", Shape::Mode(ON_OFF)),
@@ -24,6 +24,7 @@ const KEYS: [(&str, Shape); 19] = [
     ("drawers", Shape::Mode(ON_OFF)),
     ("delegation", Shape::Mode(ON_OFF)),
     ("codex", Shape::Mode(ON_OFF)),
+    ("canary", Shape::Mode(ON_OFF)),
     ("eg2_server", Shape::Path),
     ("eg2_model", Shape::Path),
     ("eg2_model_sha256", Shape::Path),

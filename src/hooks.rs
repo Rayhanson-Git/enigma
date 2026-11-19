@@ -39,18 +39,34 @@ pub fn session_start(stdin: &str) -> (String, String) {
     let health = crate::pulse::health_line(&sw, skipped, now);
     let source = payload(stdin).and_then(|p| p.get("source").and_then(Value::as_str).map(String::from));
     let names: Vec<String> = std::env::vars_os().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
-    let profile = if sw.on("personal") {
-        let ancestors = crate::profile::ancestors();
-        crate::profile::allowed(&sw, source.as_deref(), &crate::config::var, &names, ancestors.as_deref())
-            .ok()
-            .and_then(|()| crate::profile::published(&state))
-    } else {
-        None
-    };
+    let ancestors = (sw.on("personal") || sw.on("canary")).then(crate::profile::ancestors).flatten();
+    let gate = crate::profile::allowed(&sw, source.as_deref(), &crate::config::var, &names, ancestors.as_deref());
+    if sw.on("canary") {
+        canary(&state, source.as_deref(), &names, ancestors.as_deref(), &gate);
+    }
+    let profile = gate.ok().and_then(|()| crate::profile::published(&state));
     if health.is_none() && profile.is_none() {
         return (recall, err); // exactly 15 §3
     }
     (assemble(health, &recall, profile), err)
+}
+
+/// The canary record of one hook run (26 §2): names of variables, never their values, except four that gate the profile.
+fn canary(state: &Path, source: Option<&str>, names: &[String], ancestors: Option<&[String]>, gate: &std::result::Result<(), &str>) {
+    const SHOWN: [&str; 4] = ["CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDECODE"];
+    let values: Map<String, Value> = SHOWN.iter().filter_map(|k| crate::config::var(k).map(|v| ((*k).to_string(), json!(v)))).collect();
+    let mut sorted: Vec<&String> = names.iter().collect();
+    sorted.sort();
+    let firsts: Option<Vec<&str>> = ancestors.map(|a| a.iter().map(|l| l.split_whitespace().next().unwrap_or("")).collect());
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let record = json!({"at": at, "source": source, "values": values, "names": sorted, "ancestors": firsts, "gate": match gate { Ok(()) => "allowed", Err(why) => *why }});
+    let dir = state.join("canary");
+    if std::fs::create_dir_all(&dir).is_ok() {
+        let file = dir.join(format!("session-start-{at}-{}.json", std::process::id()));
+        if std::fs::write(&file, crate::json::indented(&record)).is_ok() {
+            let _ = crate::config::owner_only(&file, 0o600);
+        }
+    }
 }
 
 /// The unreadable notes among the places the recall block reads (11 §4, 24 §2 rule 4).

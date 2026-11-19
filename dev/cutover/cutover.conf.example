@@ -1,0 +1,7 @@
+# Settings for dev/cutover/*.sh (spec/26-cutover.md). Copy, fill in, keep outside the repository.
+INSTALL_DIR=/path/to/the/folder/of/the/installed/enigma-mcp
+NEW_MCP=/path/to/the/new/enigma-mcp   # a copy outside the build folder, so it runs unstaged
+STATE_DIR=/path/to/the/state/folder   # the one every server's ENIGMA_STATE_DIR names
+VAULT=/path/to/the/vault
+BACKUP_ROOT=/path/to/a/backup/folder  # outside the vault and outside any synced folder
+HARNESS_FILES=()                      # step 1 changes no harness file; step 2 lists the ones it edits

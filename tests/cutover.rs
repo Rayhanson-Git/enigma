@@ -1,0 +1,127 @@
+//! acceptance/cutover.yaml
+#![cfg(target_os = "macos")]
+mod common;
+use common::{bin, make_executable, mini_vault, write_file};
+use serde_json::{Value, json};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+fn script(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("dev/cutover").join(name)
+}
+
+fn hook(state: &Path, vault: &Path, canary: bool) -> String {
+    std::fs::write(state.join("switches.json"), json!({"canary": if canary { "on" } else { "off" }}).to_string()).unwrap();
+    let mut c = Command::new(bin());
+    c.args(["hook", "session-start"]).env("ENIGMA_VAULT_PATH", vault).env("ENIGMA_STATE_DIR", state).env("CLAUDE_CODE_ENTRYPOINT", "cli").env("SECRET_TOKEN", "abc123");
+    let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(br#"{"cwd": "/w/Lighthouse", "source": "startup"}"#).unwrap();
+    String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+}
+
+#[test]
+fn cutover_co_01() {
+    let d = mini_vault();
+    let st = tempfile::tempdir().unwrap();
+    let off = hook(st.path(), d.path(), false);
+    assert_eq!(hook(st.path(), d.path(), true), off);
+    let files: Vec<_> = std::fs::read_dir(st.path().join("canary")).unwrap().flatten().collect();
+    assert_eq!(files.len(), 1);
+    let text = std::fs::read_to_string(files[0].path()).unwrap();
+    let v: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["values"]["CLAUDE_CODE_ENTRYPOINT"], "cli");
+    assert_eq!(v["source"], "startup");
+    assert!(v["names"].as_array().unwrap().contains(&json!("SECRET_TOKEN")));
+    assert!(!text.contains("abc123"));
+    assert!(v["gate"].is_string());
+}
+
+struct Tree {
+    root: tempfile::TempDir,
+}
+
+impl Tree {
+    fn new() -> Tree {
+        let root = tempfile::tempdir().unwrap();
+        let r = root.path().canonicalize().unwrap();
+        // the old build: its running server shows the binary's path first, the way a real binary does
+        write_file(&r, "install/enigma-mcp", "#!/bin/bash\nexec -a \"$0\" /bin/sleep \"$@\"\n");
+        make_executable(&r.join("install/enigma-mcp"));
+        write_file(&r, "new/enigma-mcp", "#!/bin/bash\n[ \"$1\" = --version ] && echo \"enigma-mcp new\" && exit 0\nexec sleep 600\n");
+        make_executable(&r.join("new/enigma-mcp"));
+        write_file(&r, "state/manifest.json", "{\"hashes\": {}}");
+        write_file(&r, "state/graph.db", "graph bytes");
+        write_file(&r, "vault/Claude/Graph/Topics/T.md", "# T\n");
+        write_file(&r, "harness/settings.json", "{\"a\": 1}");
+        let conf = format!(
+            "INSTALL_DIR={r}/install\nNEW_MCP={r}/new/enigma-mcp\nSTATE_DIR={r}/state\nVAULT={r}/vault\nBACKUP_ROOT={r}/backups\nHARNESS_FILES=({r}/harness/settings.json)\n",
+            r = r.display()
+        );
+        write_file(&r, "cutover.conf", &conf);
+        Tree { root }
+    }
+    fn p(&self, rel: &str) -> PathBuf {
+        self.root.path().canonicalize().unwrap().join(rel)
+    }
+    fn run(&self, name: &str, arg: &Path, env: &[(&str, &str)]) -> (i32, String) {
+        let mut c = Command::new(script(name));
+        c.arg(arg).env_remove("CLAUDECODE");
+        for (k, v) in env {
+            c.env(k, v);
+        }
+        let o = c.output().unwrap();
+        (o.status.code().unwrap_or(-1), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
+    }
+    fn read(&self, rel: &str) -> Vec<u8> {
+        std::fs::read(self.p(rel)).unwrap()
+    }
+    fn backup(&self) -> PathBuf {
+        let mut b: Vec<PathBuf> = std::fs::read_dir(self.p("backups")).unwrap().flatten().map(|e| e.path()).collect();
+        b.sort();
+        b.pop().unwrap()
+    }
+}
+
+#[test]
+fn cutover_co_02() {
+    let t = Tree::new();
+    let before = t.read("install/enigma-mcp");
+    let (code, out) = t.run("cutover.sh", &t.p("cutover.conf"), &[("CLAUDECODE", "1")]);
+    assert_eq!(code, 2, "{out}");
+    assert_eq!(t.read("install/enigma-mcp"), before);
+    assert!(!t.p("backups").exists());
+}
+
+#[test]
+fn cutover_co_03_to_05() {
+    let t = Tree::new();
+    let old = [t.read("install/enigma-mcp"), t.read("state/manifest.json"), t.read("state/graph.db"), t.read("vault/Claude/Graph/Topics/T.md"), t.read("harness/settings.json")];
+    // an old-build server that is running before the swap
+    let mut server = Command::new(t.p("install/enigma-mcp")).arg("600").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let (code, out) = t.run("cutover.sh", &t.p("cutover.conf"), &[]);
+    assert_eq!(code, 1, "the stale gate must hold while the old server runs: {out}");
+    assert!(out.contains("old build still running"), "{out}");
+    assert_eq!(t.read("install/enigma-mcp"), t.read("new/enigma-mcp"));
+    let b = t.backup();
+    for f in ["bin/enigma-mcp", "state/manifest.json", "state/graph.db", "vault/Claude/Graph/Topics/T.md", "harness/1-settings.json"] {
+        assert!(b.join(f).is_file(), "{f}");
+    }
+    assert!(Command::new("shasum").args(["-a", "256", "-c", "--quiet", "SHA256SUMS"]).current_dir(&b).status().unwrap().success());
+    server.kill().unwrap();
+    server.wait().unwrap();
+    let (code, out) = t.run("stale-check.sh", &t.p("cutover.conf"), &[]);
+    assert_eq!(code, 0, "{out}");
+    // the cutover's world changes, then the rollback
+    write_file(&t.p(""), "state/manifest.json", "{\"hashes\": {\"x\": 1}}");
+    write_file(&t.p(""), "state/graph.db", "changed");
+    write_file(&t.p(""), "vault/Claude/Graph/Topics/T.md", "# T changed\n");
+    write_file(&t.p(""), "vault/Claude/Graph/Topics/U.md", "# U\n");
+    write_file(&t.p(""), "harness/settings.json", "{\"a\": 2}");
+    let (code, out) = t.run("rollback.sh", &b, &[]);
+    assert_eq!(code, 0, "{out}");
+    let now = [t.read("install/enigma-mcp"), t.read("state/manifest.json"), t.read("state/graph.db"), t.read("vault/Claude/Graph/Topics/T.md"), t.read("harness/settings.json")];
+    assert_eq!(now, old);
+    assert!(t.p("vault/Claude/Graph/Topics/U.md").is_file(), "nothing is deleted");
+}
