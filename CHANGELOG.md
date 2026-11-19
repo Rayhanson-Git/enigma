@@ -2,6 +2,17 @@
 
 ## Unreleased (2.0 beta)
 
+- **Pictures found by the words inside them** (spec 33; switch `picture_text`, off by default). At night a
+  program on this Mac (`tesseract`; `ENIGMA_TESSERACT`, `ENIGMA_TESSERACT_LANGS`) reads the text inside each
+  picture; the text is embedded as units of the picture and kept owner-only in the state folder, like a
+  document's. An unchanged picture is not read again, a picture without text is remembered as such, a failed
+  one is tried again another night, and a run with the switch off removes all of it. A plain `search_brain`
+  uses the text only once a threshold is recorded (`picture_text_min`, with `picture_text_model`, the model
+  it was measured on): the picture is replaced by the conversation that holds it, which gains `media`; a
+  picture's path and its text are never returned, and no other hit is moved. No picture and no picture's text
+  leaves the Mac: the switch is not `ocr`, the upload gate clears nothing because of it, and no cloud stage is
+  given either. Two bars were written before anything was measured; `examples/picture_text_check.rs` measures
+  them on a vault copy, counts only, and until one is met a plain question still brings back no picture.
 - **An extractor outage no longer uses up a note's attempts.** When two or more notes are tried and every one
   fails on the extractor (a dead login, no network, a missing CLI), `index` now fails with
   `index outage: …` (exit 1) and takes back the attempt it counted. Before, one bad night could set notes aside
