@@ -22,6 +22,20 @@ fn turn() -> MutexGuard<'static, ()> {
     one
 }
 
+/// Lets the notes written so far be left alone for long enough to be kept (04 §9 rule 3). Other tests take their
+/// turn meanwhile, so this one starts again with nothing kept.
+fn settle(one: MutexGuard<'static, ()>) -> MutexGuard<'static, ()> {
+    drop(one);
+    std::thread::sleep(note_cache::SETTLED + Duration::from_millis(100));
+    turn()
+}
+
+/// Does the cache answer for this note's file as it is now? Asked with a read that finds nothing, so it keeps nothing.
+fn answers(root: &Path, rel: &str) -> bool {
+    let v = Vault::open(root).unwrap();
+    note_cache::read(&v.root, &v.root.join(rel), rel, |_| Ok(None)).unwrap().is_some()
+}
+
 /// Writes the switch file with the cache on or off, and reads it for this call.
 fn set(state: &Path, mut sw: Value, cache: bool) {
     sw["search_cache"] = json!(if cache { "on" } else { "off" });
@@ -138,8 +152,9 @@ const QUERIES: [&str; 16] = [
 
 #[test]
 fn search_cache_sc_01() {
-    let _one = turn();
+    let one = turn();
     let (f, parent) = sea();
+    let _one = settle(one);
     let repos = json!([parent.path().join("shipyard").display().to_string()]);
     let (root, state) = (f.vault.path(), f.rig.state.as_path());
     let none = "";
@@ -198,16 +213,18 @@ fn search_cache_sc_01() {
     for part in ["\"anchors\"", "\"why\"", "\"facts\"", "\"code\"", "\"media\"", "\"archived\"", "\"notice\"", "(title match)", "error: scope"] {
         assert!(replies.iter().any(|r| r.contains(part)), "no reply holds {part}");
     }
-    assert!(note_cache::holds(&Vault::open(root).unwrap().root, "Plain.md"));
+    assert!(answers(root, "Plain.md") && answers(root, "Chats/Sea.md") && answers(root, "Latin.md"));
 }
 
 #[test]
 fn search_cache_sc_02() {
-    let _one = turn();
+    let one = turn();
     let (f, _parent) = sea();
+    let _one = settle(one);
     let v = Vault::open(f.vault.path()).unwrap();
     set(&f.rig.state, json!({}), true);
     ask(f.vault.path(), &f.rig.state, plain("zebra"));
+    assert!(answers(f.vault.path(), "Plain.md") && note_cache::size().3 > 50, "the notes are kept and counted");
     let whole = search::candidates(&v, None, None).unwrap();
     let mut changed = whole.clone();
     changed[3].1.push_str("\nzebra pilot harbour zebra\n");
@@ -231,27 +248,39 @@ fn search_cache_sc_02() {
 
 #[test]
 fn search_cache_sc_03() {
-    let _one = turn();
+    let mut one = turn();
     let d = common::vault_with(&[("A.md", "# A\n\nzebra one\n"), ("B.md", "# B\n\nzebra two\n")]);
     let st = tempfile::tempdir().unwrap();
     let (root, state, a) = (d.path(), st.path(), d.path().join("A.md"));
     let sw = json!({"router": "all"});
+    // before each change the cache answers for the note as it is: left alone for a while, then searched
+    let kept = |one, rel: &str| {
+        let one = settle(one);
+        set(state, sw.clone(), true);
+        ask(root, state, plain("zebra"));
+        assert!(answers(root, rel), "{rel} is kept before the change");
+        one
+    };
     assert!(same(root, state, &sw, plain("zebra")).contains("zebra one"));
+    one = kept(one, "A.md");
     std::fs::write(&a, "# A\n\nzebra one and more\n").unwrap();
     assert!(same(root, state, &sw, plain("zebra")).contains("zebra one and more"), "an edit");
+    one = kept(one, "A.md");
     let before = std::fs::metadata(&a).unwrap().modified().unwrap();
     std::fs::write(&a, "# A\n\nzebra six and more\n").unwrap();
     std::fs::File::options().write(true).open(&a).unwrap().set_modified(before + Duration::from_secs(1)).unwrap();
     assert!(same(root, state, &sw, plain("zebra")).contains("zebra six and more"), "an edit of the same length");
+    one = kept(one, "A.md");
     let before = std::fs::metadata(&a).unwrap().modified().unwrap();
-    std::thread::sleep(Duration::from_millis(30)); // a coarse change-time clock still moves
     std::fs::write(&a, "# A\n\nzebra ten and more\n").unwrap();
     std::fs::File::options().write(true).open(&a).unwrap().set_modified(before).unwrap();
     assert!(same(root, state, &sw, plain("zebra")).contains("zebra ten and more"), "the same length and the old modified time");
+    one = kept(one, "A.md");
     std::fs::remove_file(&a).unwrap();
     assert!(!same(root, state, &sw, plain("zebra")).contains("A.md"), "a deleted note");
     write_file(root, "New/C.md", "# C\n\nzebra three\n");
     assert!(same(root, state, &sw, plain("zebra")).contains("New/C.md"), "a new note");
+    let _one = kept(one, "B.md");
     std::fs::rename(root.join("B.md"), root.join("New/Moved.md")).unwrap();
     let renamed = same(root, state, &sw, plain("zebra two"));
     assert!(renamed.contains("New/Moved.md") && !renamed.contains("\"B.md\""), "a renamed note: {renamed}");
@@ -259,11 +288,13 @@ fn search_cache_sc_03() {
 
 #[test]
 fn search_cache_sc_04() {
-    let _one = turn();
+    let one = turn();
     let d = common::vault_with(&[("Locked.md", "# Locked\n\nzebra secret\n"), ("Open.md", "# Open\n\nzebra\n")]);
+    let _one = settle(one);
     let st = tempfile::tempdir().unwrap();
     let (root, state, locked) = (d.path(), st.path(), d.path().join("Locked.md"));
     assert!(same(root, state, &json!({"guards": "on"}), plain("zebra")).contains("Locked.md"));
+    assert!(answers(root, "Locked.md"), "kept before it is locked");
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
     let guarded = same(root, state, &json!({"guards": "on"}), plain("zebra"));
     let failed = same(root, state, &json!({"guards": "off"}), plain("zebra"));
@@ -276,19 +307,22 @@ fn search_cache_sc_04() {
 
 #[test]
 fn search_cache_sc_05() {
-    let _one = turn();
+    let one = turn();
     let d = common::vault_with(&[("Bad.md", "---\ncreated: 2026-02-31\ntags: [grid]\n---\n# Bad\n\nzebra\n"), ("Open.md", "# Open\n\nzebra\n")]);
+    let _one = settle(one);
     let st = tempfile::tempdir().unwrap();
     let grid: &[&str] = &["grid"];
     assert!(same(d.path(), st.path(), &json!({}), plain("zebra")).contains("Bad.md"));
+    assert!(answers(d.path(), "Bad.md"), "kept before the search that fails");
     let failed = same(d.path(), st.path(), &json!({}), ("zebra", Some(grid), None, 20, None, None, None));
     assert!(failed.starts_with("error: ") && failed.contains("that day does not exist"), "{failed}");
 }
 
 #[test]
 fn search_cache_sc_06() {
-    let _one = turn();
+    let one = turn();
     let (f, _parent) = sea();
+    let _one = settle(one);
     let (root, state) = (f.vault.path(), f.rig.state.as_path());
     let sw = json!({"router": "all"});
     set(state, sw.clone(), false);
@@ -308,12 +342,14 @@ fn search_cache_sc_06() {
             });
         }
     });
+    assert!(answers(root, "Plain.md") && note_cache::size().3 > 50, "the threads searched kept notes");
 }
 
 #[test]
 fn search_cache_sc_07_08_09() {
-    let _one = turn();
+    let one = turn();
     let d = common::vault_with(&[("A.md", "# A\n\nzebra one\n"), ("Dir/B.md", "# B\n\nzebra two\n")]);
+    let _one = settle(one);
     let st = tempfile::tempdir().unwrap();
     let (root, state) = (d.path(), st.path());
     let v = Vault::open(root).unwrap();
@@ -338,8 +374,9 @@ fn search_cache_sc_07_08_09() {
 
 #[test]
 fn search_cache_sc_10() {
-    let _one = turn();
+    let one = turn();
     let (f, _parent) = sea();
+    let _one = settle(one);
     let (root, state) = (f.vault.path(), f.rig.state.as_path());
     let v = Vault::open(root).unwrap();
     let tools = || {
@@ -359,9 +396,10 @@ fn search_cache_sc_10() {
     tools();
     assert_eq!(note_cache::size(), (0, 0, 0, 0), "a process that has not searched keeps nothing for the other tools");
     ask(root, state, plain("zebra"));
+    assert!(answers(root, "Plain.md") && answers(root, "Projects/Tagged.md"), "the tools have kept notes to take");
     write_file(root, "Plain.md", &PLAIN.replace("paint the zebra crossing", "repaint it [[Sea]]"));
     let on = [tools(), tools()];
-    assert!(note_cache::holds(&v.root, "Plain.md"));
+    assert!(note_cache::holds(&v.root, "Plain.md") && !answers(root, "Plain.md"), "the edited note is kept as it was, and not given out");
     set(state, json!({}), false);
     let off = tools();
     assert!(off.contains("repaint it") && off.contains("Plain.md") && off.contains("2026-01-02 Hull"), "{off}");
@@ -370,13 +408,15 @@ fn search_cache_sc_10() {
 
 #[test]
 fn search_cache_sc_12() {
-    let _one = turn();
+    let one = turn();
     let d = common::vault_with(&[("X.md", "# X\n\nzebra\n")]);
+    let _one = settle(one);
     let v = Vault::open(d.path()).unwrap();
     for trial in 0..10 {
         note_cache::drop_idle(Duration::ZERO);
         // kept by a walk, its words not yet counted and in no list
         let text = note_cache::read(&v.root, &v.root.join("X.md"), "X.md", guards::read).unwrap().unwrap();
+        assert!(note_cache::holds(&v.root, "X.md"));
         let one = vec![("X.md".to_string(), text)];
         let many: Vec<(String, String)> = one.iter().cycle().take(200_000).cloned().collect();
         std::thread::scope(|s| {
@@ -386,4 +426,25 @@ fn search_cache_sc_12() {
             assert_eq!(may.iter().filter(|m| !**m).count(), 0, "trial {trial}: a note that holds the phrase is ruled out");
         });
     }
+}
+
+#[test]
+fn search_cache_sc_14() {
+    let one = turn();
+    let d = common::vault_with(&[("A.md", "# A\n\nzebra one\n"), ("B.md", "# B\n\nzebra two\n")]);
+    let st = tempfile::tempdir().unwrap();
+    let (root, state) = (d.path(), st.path());
+    let sw = json!({});
+    // where file times are coarse, a note changed again in the tick it was read in would look the same
+    assert!(same(root, state, &sw, plain("zebra")).contains("zebra one"));
+    assert!(!answers(root, "A.md") && note_cache::size().0 == 0, "a note read just after it was written is not kept");
+    let _one = settle(one);
+    assert!(same(root, state, &sw, plain("zebra")).contains("zebra one"));
+    assert!(answers(root, "A.md") && answers(root, "B.md"), "left alone for long enough, it is kept");
+    // a modified time ahead of the clock says nothing about how long the file was left alone
+    let ahead = std::time::SystemTime::now() + Duration::from_secs(3600);
+    std::fs::File::options().write(true).open(root.join("A.md")).unwrap().set_modified(ahead).unwrap();
+    std::thread::sleep(note_cache::SETTLED + Duration::from_millis(100));
+    assert!(same(root, state, &sw, plain("zebra")).contains("zebra one"));
+    assert!(!answers(root, "A.md") && answers(root, "B.md"), "a file dated ahead of the clock is read each time");
 }

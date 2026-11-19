@@ -4,7 +4,7 @@ use indexmap::IndexSet;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The note text one process keeps; a note that does not fit is read each time, as without the cache.
 pub const MAX_TEXT: usize = 64 << 20;
@@ -16,6 +16,8 @@ const MIN_WORDS: usize = 50_000;
 const MAX_FITS: usize = 32;
 /// Without a search for this long, everything kept is dropped: an idle server gives the memory back.
 pub const IDLE: Duration = Duration::from_secs(15 * 60);
+/// A note is kept only when its file was left alone for this long before it was read (04 §9 rule 3).
+pub const SETTLED: Duration = Duration::from_secs(2);
 
 /// A file's identity: modified time (ns), size, and on unix change time (ns), device and inode. Elsewhere those
 /// are 0: enough for the fact ledger's memo (31 §2), not for a note (see `stamp`).
@@ -42,6 +44,16 @@ fn stamp(abs: &Path) -> Option<Stamp> {
     let link = std::fs::symlink_metadata(abs).ok()?;
     let target = if link.file_type().is_symlink() { std::fs::metadata(abs).ok()? } else { link.clone() };
     (!crate::guards::dataless_file(&link) && !crate::guards::dataless_file(&target)).then(|| stamp_of(&target)).flatten()
+}
+
+/// Was the file left alone for SETTLED before `now`? A file clock may tick only once a second or two, and a change
+/// in the tick of the last one leaves every part of the stamp the same; a time ahead of the clock proves no age.
+// shortcut: `now` is this machine's clock and the times are the volume's, so a share whose clock runs behind by
+// more than SETTLED is trusted too early; and a volume with no real change time still hides a same-size rewrite
+// with its modified time put back. Upgrade to a comparison of the text if either is met in use.
+fn settled(st: &Stamp, now: SystemTime) -> bool {
+    let now = now.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as i128);
+    now - (st.0 as i128).max(st.2) >= SETTLED.as_nanos() as i128
 }
 
 /// A note's token counts of 04 §4 step 2 (text and weighted title): (word number, count) by word number, and their sum.
@@ -207,6 +219,7 @@ impl Cache {
 
 /// A walked note's text: the kept one while its file is the same, else `read` (the read of today: its error, its skip), then kept.
 pub fn read(root: &Path, abs: &Path, rel: &str, read: impl FnOnce(&Path) -> Result<Option<String>>) -> Result<Option<String>> {
+    let now = SystemTime::now();
     let Some(st) = stamp(abs) else { return read(abs) };
     let kept = lock().roots.get(root).and_then(|notes| notes.get(rel)).filter(|n| n.stamp == st).cloned();
     if let Some(n) = kept {
@@ -214,7 +227,7 @@ pub fn read(root: &Path, abs: &Path, rel: &str, read: impl FnOnce(&Path) -> Resu
     }
     // stamped before the read: a write in between only costs one more read later
     let text = read(abs)?;
-    if let Some(t) = &text {
+    if let Some(t) = text.as_ref().filter(|_| settled(&st, now)) {
         lock().put(root, rel, st, t);
     }
     Ok(text)
@@ -344,6 +357,18 @@ mod tests {
         c.bytes = MAX_TEXT;
         c.put(Path::new("/5"), "big.md", (0, 0, 0, 0, 0), "x");
         assert!(!c.roots[Path::new("/5")].contains_key("big.md"));
+    }
+
+    #[test]
+    fn a_file_is_settled_when_both_its_times_are_old_enough() {
+        let at = |secs: u64| UNIX_EPOCH + Duration::from_secs(secs);
+        let ns = |secs: u64| u128::from(secs) * 1_000_000_000;
+        let stamp = |modified: u64, changed: u64| (ns(modified), 9, ns(changed) as i128, 1, 1);
+        assert!(settled(&stamp(100, 100), at(102)) && settled(&stamp(5, 100), at(200)));
+        assert!(!settled(&stamp(100, 100), at(101)), "changed a second ago");
+        assert!(!settled(&stamp(5, 100), at(101)), "an old modified time put back a second ago");
+        assert!(!settled(&stamp(500, 100), at(200)), "a modified time ahead of the clock");
+        assert!(!settled(&(ns(102) - 1, 9, 0, 0, 0), at(103)) && settled(&(ns(100), 9, 0, 0, 0), at(102)), "no change time: the modified time alone");
     }
 
     #[test]
