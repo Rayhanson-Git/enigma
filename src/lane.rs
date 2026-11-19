@@ -166,11 +166,24 @@ pub fn rank(rows: &[Vec32], model: &str, q: &[f32], keep: impl Fn(&Vec32) -> boo
 
 /// merge(passage, small, fresh) (22 §2 step 4): fresh notes by their passage place, the others by their small-model place.
 pub fn merge(passage: &[String], small: &[String], fresh: impl Fn(&str) -> bool) -> Vec<String> {
-    let mut placed: Vec<(usize, u8, &String)> = passage.iter().enumerate().filter(|(_, p)| fresh(p)).map(|(i, p)| (i, 0, p)).collect();
-    placed.extend(small.iter().enumerate().filter(|(_, p)| !fresh(p)).map(|(i, p)| (i, 1, p)));
+    merge_with(passage, small, fresh, &[])
+}
+
+/// merge with the live documents put in (32 §6 step 3): (the candidate notes that score above it, its path) each,
+/// best first. A document stands before the note of its place and takes none of the 50; the lane ends with its 50th note.
+pub fn merge_with(passage: &[String], small: &[String], fresh: impl Fn(&str) -> bool, documents: &[(usize, String)]) -> Vec<String> {
+    let mut placed: Vec<(usize, u8, &String)> = documents.iter().map(|(i, p)| (*i, 0, p)).collect();
+    placed.extend(passage.iter().enumerate().filter(|(_, p)| fresh(p)).map(|(i, p)| (i, 1, p)));
+    placed.extend(small.iter().enumerate().filter(|(_, p)| !fresh(p)).map(|(i, p)| (i, 2, p)));
     placed.sort_by_key(|(i, tie, _)| (*i, *tie));
-    let mut seen = HashSet::new();
-    placed.into_iter().filter(|(_, _, p)| seen.insert(p.as_str())).take(DEPTH).map(|(_, _, p)| p.clone()).collect()
+    let (mut seen, mut out, mut notes) = (HashSet::new(), Vec::new(), 0);
+    for (_, tie, p) in placed {
+        if notes < DEPTH && seen.insert(p.as_str()) {
+            out.push(p.clone());
+            notes += usize::from(tie > 0);
+        }
+    }
+    out
 }
 
 type Stamp = (u128, u64);
@@ -311,18 +324,17 @@ pub fn run<'s>(
         let mut anchors = HashMap::new();
         let mut passage = Vec::new();
         let stored: HashSet<&str> = if documents.is_some() { rows.iter().filter(|r| r.kind == crate::documents::KIND).map(|r| r.path.as_str()).collect() } else { HashSet::new() };
-        let mut found = HashSet::new();
+        let mut found: Vec<(usize, String)> = Vec::new();
         for h in hits {
             if passage.len() >= DEPTH {
                 break;
             }
             if stored.contains(h.path.as_str()) {
-                // 32 §6 step 2: kept only as the night read it; it takes no place from the small-model lane
-                if documents.is_some_and(|below| below(&h.path)) && document_live(root, &h.path, &h.note_hash) {
-                    fresh.insert(h.path.clone());
-                    found.insert(h.path.clone());
+                // 32 §6 steps 2 and 3: kept only as the night read it, beside the notes: it is no candidate, is never
+                // fresh and takes no place, so the notes of this lane are those of a search without documents
+                if found.len() < DEPTH && documents.is_some_and(|below| below(&h.path)) && document_live(root, &h.path, &h.note_hash) {
                     anchors.insert(h.path.clone(), h.anchors);
-                    passage.push(h.path);
+                    found.push((passage.len(), h.path));
                 }
                 continue;
             }
@@ -344,7 +356,7 @@ pub fn run<'s>(
             waited.set(asked.elapsed());
             lane
         };
-        Ok((merge(&passage, small, |p| fresh.contains(p)), anchors, found))
+        Ok((merge_with(&passage, small, |p| fresh.contains(p), &found), anchors, found.into_iter().map(|(_, path)| path).collect()))
     })();
     let ms = clock.elapsed().saturating_sub(waited.get()).as_millis();
     Some(match result {

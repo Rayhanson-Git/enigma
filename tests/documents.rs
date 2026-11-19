@@ -685,6 +685,53 @@ fn documents_dc_26() {
     assert_eq!((cover(&rep).1, rep.other), (3, 2), "the two PDFs and the memo are documents; the data and the script are other files");
 }
 
+#[test]
+fn documents_dc_27() {
+    let mut f = Fix::new(&[]);
+    let lean = |tan: f32| [1.0, tan, 0.0, 0.0]; // the smaller, the nearer the query
+    let notes: Vec<String> = (0..60).map(|i| format!("Notes/n{i:02}.md")).collect();
+    for rel in &notes {
+        write_file(f.vault.path(), rel, &format!("# {rel}\n\nA note.\n"));
+    }
+    f.serve();
+    for (i, rel) in notes.iter().enumerate() {
+        f.store_or(rel, &f.model(), &[], &lean(0.01 * (i + 1) as f32));
+    }
+    let docs: Vec<String> = (0..10).map(|k| format!("Docs/d{k}.txt")).collect();
+    for (k, rel) in docs.iter().enumerate() {
+        write_file(f.vault.path(), rel, &format!("document {k}"));
+        store_doc(&f, rel, &[("a unit", &lean(0.305 + 0.0001 * k as f32))]);
+    }
+    on(&f);
+    let (root, sw) = (Vault::open(f.vault.path()).unwrap().root, enigma_mcp::switches::Switches::load(&f.rig.state));
+    let small: Vec<String> = notes.iter().rev().cloned().collect();
+    // (the lane, each hit's anchors, the documents among them, whether the small model was asked)
+    let lane = |candidates: &[String], documents: bool| {
+        let asked = std::cell::Cell::new(false);
+        let ask = || {
+            asked.set(true);
+            &small[..]
+        };
+        let corpus: HashSet<&str> = candidates.iter().map(String::as_str).collect();
+        let any: &dyn Fn(&str) -> bool = &|_| true;
+        let out = enigma_mcp::lane::run(&root, &f.rig.state, &sw, "q", &corpus, &ask, None, &HashSet::new(), documents.then_some(any)).unwrap();
+        (out.lane.unwrap_or_else(|| panic!("{:?}", out.reason)), out.anchors, out.documents, asked.get())
+    };
+    let is_note = |p: &String| notes.contains(p);
+    let (without, anchors, none, asked) = lane(&notes, false);
+    let (with, anchors_with, found, asked_with) = lane(&notes, true);
+    assert!(without.len() == 50 && none.is_empty());
+    assert_eq!(with.iter().filter(|p| is_note(p)).collect::<Vec<_>>(), without.iter().collect::<Vec<_>>(), "no note's place depends on the documents");
+    assert_eq!(anchors_with.iter().filter(|(p, _)| is_note(p)).collect::<std::collections::BTreeMap<_, _>>(), anchors.iter().collect(), "nor its anchors");
+    assert_eq!((found, asked_with), (docs.iter().cloned().collect(), asked));
+    let first = with.iter().position(|p| p == &docs[0]).unwrap();
+    assert_eq!((&with[first..first + 10], with[first + 10].as_str()), (&docs[..], "Notes/n30.md"), "{with:?}");
+    let (without, _, _, asked) = lane(&notes[..45], false);
+    let (with, _, found, asked_with) = lane(&notes[..45], true);
+    assert_eq!((asked, asked_with), (false, false), "every candidate is fresh: the small model is not asked");
+    assert_eq!((without.as_slice(), with.iter().filter(|p| is_note(p)).count(), found.len(), with.len()), (&notes[..45], 45, 10, 55));
+}
+
 // ------------------------------------------------------------------ nothing leaves this machine
 
 const NOTEMARK: &str = "NOTEMARK-7731";

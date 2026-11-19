@@ -79,7 +79,8 @@ lane is computed beside today's keyword and note lanes, from the passage store t
    night, or new) takes in this lane the place it has in this search's small-model lane, so a note written
    today is never pushed down; a fresh note takes the place of its passage score. The two are merged by
    place, a passage place first when both give the same place. Only fresh notes keep anchors. The lane keeps
-   its first 50 notes.
+   its first 50 notes. A document (32 §6) takes none of these places: the notes, their places, their
+   anchors and which of them are fresh are exactly what they are in a search that returns no document.
 5. **Fusion.** `on`: the lanes are fused as in 04 §7 (keyword, small model, passages, and the substring lane
    when the keyword lane is empty), with the same weights. `shadow`: the lane is computed and logged, and the
    result is exactly today's.

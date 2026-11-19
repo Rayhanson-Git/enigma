@@ -126,12 +126,18 @@ Then:
 2. **Live check.** A document is kept only when its path has a document type (§1: a row an earlier night
    wrote for a file that no longer has one never scores, and leaves with the next night), its file is in the
    vault now, its bytes are on this machine and their SHA-256 equals its rows' `note_hash`. A document that changed since the night, or is not
-   downloaded, is not returned: its stored text may no longer be what the file says. It takes no place from
-   the small-model lane.
-3. **Result.** `{path, kind: "document", excerpt, anchors}` (and `why` with the router). The excerpt is taken
+   downloaded, is not returned: its stored text may no longer be what the file says.
+3. **Its place.** A document takes no note's place. The lane's notes are chosen, placed and merged with the
+   small-model lane exactly as with `documents` off (22 §2 step 4): which note is fresh, which keeps anchors
+   and the order of the notes among themselves do not depend on how many documents match, and the small model
+   is asked in the same searches. A live document is then put in by place: its place is the number of
+   candidate notes that score above it in the passage ranking, and at the same place it stands before a
+   note. Nothing stands after the lane's 50th note, a document that scores below the 50th candidate note is
+   not kept, and at most 50 documents are.
+4. **Result.** `{path, kind: "document", excerpt, anchors}` (and `why` with the router). The excerpt is taken
    from the stored text of its best unit: the first line that holds the query, ignoring case, else the first
    200 characters.
-4. **Known limit: meaning only.** A document is not in the keyword lane. Adding its text to that lane's
+5. **Known limit: meaning only.** A document is not in the keyword lane. Adding its text to that lane's
    corpus would change the weight of every word for every note, and a lane of its own would need every
    document's text read for every search. So an exact word or number in a PDF is found only as far as the
    model places it. Also, a search whose filters leave no note returns nothing, as before.
@@ -162,3 +168,4 @@ document can never cause a cloud call either. The converters and the model serve
 | DC-18…DC-24 | §6, §7 |
 | DC-25 | §8 |
 | DC-26 | §1, §6 |
+| DC-27 | §6 step 3, 22 §2 step 4 |

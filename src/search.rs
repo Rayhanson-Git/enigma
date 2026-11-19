@@ -808,7 +808,7 @@ fn fused(
         .map(|rel| {
             let text = texts.get(rel.as_str()).copied().unwrap_or("");
             let mut hit = match used.and_then(|o| o.anchors.get(&rel)).filter(|a| !a.is_empty()) {
-                // 32 §6 step 3: a document's excerpt comes from what the night stored, never from a converter
+                // 32 §6 step 4: a document's excerpt comes from what the night stored, never from a converter
                 Some(anchors) if used.is_some_and(|o| o.documents.contains(&rel)) => {
                     let unit = crate::lane::document_unit(state_dir, &rel, &anchors[0]).map(|(text, _)| text).unwrap_or_default();
                     json!({"path": rel, "kind": crate::documents::KIND, "excerpt": said_line(&unit, query), "anchors": anchors})
