@@ -90,6 +90,11 @@ pub fn digest(v: &Vault, state_dir: &Path, since: Option<&str>, now: &NaiveDateT
 
 /// resume(project, limit) (11 §3).
 pub fn resume(v: &Vault, state_dir: &Path, project: &str, limit: usize) -> Value {
+    bundle(v, state_dir, project, limit, false)
+}
+
+/// The resume bundle; `light` reads only the three places of 11 §4 step 2 and no graph cache.
+fn bundle(v: &Vault, state_dir: &Path, project: &str, limit: usize, light: bool) -> Value {
     let q = casefold(project);
     json!({
         "mode": "resume",
@@ -125,10 +130,18 @@ pub fn resume(v: &Vault, state_dir: &Path, project: &str, limit: usize) -> Value
             Ok(one("lines", Value::Array(lines)))
         }),
         "tasks": section(|| {
-            let open = crate::notes::list_tasks(v, false, None)?;
+            let open = if light {
+                let rel = "Claude/Tasks.md";
+                if v.resolve(rel)?.is_file() { crate::notes::tasks_of(rel, &v.read(rel)?, false) } else { vec![] }
+            } else {
+                crate::notes::list_tasks(v, false, None)?
+            };
             Ok(one("tasks", open.into_iter().filter(|t| casefold(t["text"].as_str().unwrap_or_default()).contains(&q)).collect()))
         }),
         "entities": section(|| {
+            if light {
+                return Ok(one("entities", json!([])));
+            }
             let db = state_dir.join("graph.db");
             if !db.exists() {
                 let mut m = one("entities", json!([]));
@@ -146,7 +159,7 @@ pub fn context_block(v: &Vault, state_dir: &Path, project: &str, budget: i64) ->
     if project.is_empty() {
         return String::new();
     }
-    let b = resume(v, state_dir, project, 10);
+    let b = bundle(v, state_dir, project, 10, true);
     let ok = |k: &str| b[k]["status"] == "ok";
     let mut parts: Vec<String> = Vec::new();
     if ok("sessions") {

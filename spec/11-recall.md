@@ -69,7 +69,9 @@ Session `created` values compare as text, so `2026-07-03 09:00` sorts after
 ## 4. Context block: context_block(project, budget = 2000)
 
 1. project absent or empty → empty string.
-2. bundle = resume(project, limit 10). parts, in order:
+2. bundle = resume(project, limit 10), except that it reads only `Claude/Sessions/`, `Claude/Decisions.md` and
+   `Claude/Tasks.md` (its open tasks only) and no graph cache: the block runs at every session start and must
+   not walk the vault (release V2, fast start). parts, in order:
    - if sessions is ok: for its first 3 notes,
      `Session: {title} — {first 300 characters of excerpt}` where title is the
      last path segment with one trailing `.md` removed;
@@ -99,4 +101,4 @@ parsing errors exit 2. The session-start hook relies on this (15 §5).
 
 ## 7. Acceptance map
 
-RC-01…RC-16 → §§1–5.
+RC-01…RC-17 → §§1–5.

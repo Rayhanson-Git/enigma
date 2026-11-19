@@ -45,3 +45,6 @@ cases:
     given: 'sessions "A" (project enigma, created 2026-07-01 10:00), "B" (enigma, created 2026-07-09 10:00), "C" (enigma, created "July 1")'
     when: resume("enigma")
     then: 'sessions paths == [".../C.md", ".../B.md", ".../A.md"] (created compared as text, descending: "J" > "2")'
+  - id: RC-17 context block reads three places only
+    given: an open task "flux check" in Claude/Tasks.md, an open task "flux elsewhere" in Projects/Plan.md, a note Projects/Locked.md that cannot be read, a graph.db that is not a database
+    then: the block for "flux" lists "Open task: flux check" and not "flux elsewhere"; it is produced although the locked note and the bad graph cache exist

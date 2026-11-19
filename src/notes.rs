@@ -130,15 +130,21 @@ static TASK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\s\x1c-\x1f]*[-*]
 pub fn list_tasks(v: &Vault, include_done: bool, folder: Option<&str>) -> Result<Vec<Value>> {
     let mut out = Vec::new();
     for (abs, rel) in crate::search::walk(v, folder)? {
-        let text = read_lenient(&abs)?;
-        for line in split_lines(&text) {
-            let Some(c) = TASK.captures(line) else { continue };
-            let done = &c[1] != " ";
-            if done && !include_done {
-                continue;
-            }
-            out.push(json!({"path": rel, "text": strip(&c[2]), "done": done}));
-        }
+        out.extend(tasks_of(&rel, &read_lenient(&abs)?, include_done));
     }
     Ok(out)
+}
+
+/// The checkbox tasks of one note's text.
+pub fn tasks_of(rel: &str, text: &str, include_done: bool) -> Vec<Value> {
+    let mut out = Vec::new();
+    for line in split_lines(text) {
+        let Some(c) = TASK.captures(line) else { continue };
+        let done = &c[1] != " ";
+        if done && !include_done {
+            continue;
+        }
+        out.push(json!({"path": rel, "text": strip(&c[2]), "done": done}));
+    }
+    out
 }
