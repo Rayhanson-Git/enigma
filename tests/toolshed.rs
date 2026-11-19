@@ -433,19 +433,6 @@ fn toolshed_ts_18_store_lane_shapes() {
     let only = enigma_mcp::search_check::store_lane(f.vault.path(), &f.rig.state, &archived, &model, &Q, &corpus, Shape::Best);
     assert_eq!(only.0, ["Chats/b.md"], "{only:?}");
 
-    // the seam: with no lane given, search is what it was; a lane given gets the passage lane's query vector
-    set(&f, json!({"search_lane": "on", "router": "on"}));
-    let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
-    let emb = common::FnEmb(common::keyword_vec);
-    let plain = enigma_mcp::search::hybrid(&v, &f.rig.state, &emb, "two", None, None, 20).unwrap();
-    assert_eq!(enigma_mcp::search::hybrid_meaning(&v, &f.rig.state, &emb, "two", None, None, 20, None).unwrap(), plain);
-    let got = std::cell::RefCell::new(vec![]);
-    let given = |q: Option<(&str, &[f32])>, _: &HashSet<&str>| {
-        got.borrow_mut().push(q.map(|(m, q)| (m.to_string(), q.to_vec())));
-        vec![]
-    };
-    enigma_mcp::search::hybrid_meaning(&v, &f.rig.state, &emb, "two", None, None, 20, Some(&given)).unwrap();
-    assert_eq!(*got.borrow(), [Some((model.clone(), Q.to_vec()))], "asked once, with the vector the lane had");
 }
 
 #[test]
@@ -492,4 +479,39 @@ fn toolshed_ts_18_store_arms_beyond_the_fifty() {
     for l in &lines {
         assert!(!l.contains('/') && !l.contains(".md") && !l.contains("tide") && !l.contains("Unread") && !l.contains("c00"), "a line holds a path or a word: {l}");
     }
+}
+
+#[test]
+fn toolshed_ts_18_seam() {
+    // a chat the night read; two notes it never read, one holding the small model's word; the query's words find neither
+    let mut f = Fix::new(&[("Chats/Sea.md", &three_chat()), ("Freight.md", "# Freight\n\nfreight rates\n"), ("Other.md", "# Other\n\nrates\n")]);
+    f.serve();
+    let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
+    let emb = common::FnEmb(common::keyword_vec);
+    let got = std::cell::RefCell::new(vec![]);
+    // what the small model gives here: the one note holding its word
+    let given = |q: Option<(&str, &[f32])>, corpus: &HashSet<&str>| {
+        got.borrow_mut().push(q.map(|(m, q)| (m.to_string(), q.to_vec())));
+        ["Freight.md"].iter().filter(|p| corpus.contains(**p)).map(|p| p.to_string()).collect::<Vec<_>>()
+    };
+    let search = |meaning: Option<enigma_mcp::search::Meaning>| enigma_mcp::search::hybrid_meaning(&v, &f.rig.state, &emb, "freights", None, None, 20, meaning).unwrap();
+    let paths = |hits: &[Value]| hits.iter().map(|h| h["path"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    // no store yet: the passage lane has the query vector but is not used, so the router opens the meaning lane
+    set(&f, json!({"search_lane": "on", "router": "on"}));
+    let plain = enigma_mcp::search::hybrid(&v, &f.rig.state, &emb, "freights", None, None, 20).unwrap();
+    assert_eq!(search(Some(&given)), plain, "the meaning lane");
+    assert_eq!(got.take(), [Some((f.model(), Q.to_vec()))], "handed the vector the passage lane had");
+    // a store: the places of the notes the night never read
+    f.store("Chats/Sea.md", &f.model(), &[("t5", &Q)]);
+    let plain = enigma_mcp::search::hybrid(&v, &f.rig.state, &emb, "freights", None, None, 20).unwrap();
+    assert!(paths(&plain).contains(&"Freight.md".to_string()), "{plain:?}");
+    assert_eq!(search(Some(&given)), plain, "the places of the unread notes");
+    assert_eq!(got.take(), [Some((f.model(), Q.to_vec()))]);
+    let nothing = |_: Option<(&str, &[f32])>, _: &HashSet<&str>| Vec::<String>::new();
+    assert_ne!(paths(&search(Some(&nothing))), paths(&plain), "the lane given decides those places");
+    // the router off: the meaning lane always
+    set(&f, json!({"search_lane": "on", "router": "off"}));
+    let plain = enigma_mcp::search::hybrid(&v, &f.rig.state, &emb, "freights", None, None, 20).unwrap();
+    assert_eq!(search(Some(&given)), plain);
+    assert_eq!(search(None), plain, "given no lane, search is hybrid");
 }

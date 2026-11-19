@@ -67,7 +67,7 @@ pub fn store_lane(
     for r in rows.iter() {
         let passage = r.kind != crate::lane::KEY && !crate::lane::is_media(&r.kind) && r.kind != crate::documents::KIND && r.kind != crate::picture_text::KIND;
         let exchange = r.anchor.split('.').next().unwrap_or(&r.anchor);
-        if r.model != model || r.vector.len() != q.len() || !passage || !corpus.contains(r.path.as_str()) || archived.contains(&(r.path.clone(), exchange.to_string())) {
+        if r.model != model || r.vector.len() != q.len() || !passage || !corpus.contains(r.path.as_str()) || (!archived.is_empty() && archived.contains(&(r.path.clone(), exchange.to_string()))) {
             continue;
         }
         let score: f32 = r.vector.iter().zip(&q).map(|(a, b)| a * b).sum();
