@@ -280,6 +280,21 @@ fn refuse_apply(what: &str, cli: &str) -> Result<()> {
     Ok(())
 }
 
+/// Runs a maintenance command in the night program as a child (24 §5) → its JSON output.
+fn delegate(v: &Vault, st: &std::path::Path, command: &str, flag: Option<&str>) -> Result<Value> {
+    const LIMIT_SECS: u64 = 20 * 60;
+    let program = crate::switches::Switches::load(st).path("night_bin").unwrap_or_else(crate::hooks::exe);
+    let mut cmd = std::process::Command::new(&program);
+    cmd.arg(command).arg(&v.root).args(flag).env("ENIGMA_VAULT_PATH", &v.root).env("ENIGMA_STATE_DIR", st).env("ENIGMA_CHILD", "1");
+    let failed = |why: String| Error::new(Kind::Internal, format!("delegated {command} failed: {why}"));
+    match crate::extractor::run_command(cmd, "", LIMIT_SECS, true) {
+        crate::extractor::RunOutcome::Exit { code: 0, stdout, .. } => serde_json::from_str(stdout.trim()).map_err(|e| failed(format!("its output is not JSON: {e}"))),
+        crate::extractor::RunOutcome::Exit { stderr, code, .. } => Err(failed(stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or(&format!("exit {code}")).trim().to_string())),
+        crate::extractor::RunOutcome::Timeout => Err(failed(format!("no answer within {} minutes", LIMIT_SECS / 60))),
+        crate::extractor::RunOutcome::SpawnError(e) => Err(failed(format!("{}: {e}", program.display()))),
+    }
+}
+
 fn not_implemented(name: &str) -> Result<Ret> {
     Err(Error::new(Kind::Internal, format!("{name} is not implemented in this build")))
 }
@@ -351,6 +366,9 @@ impl Server {
                     refuse_apply("index_brain(force=true)", "enigma-mcp index <vault> --force")?;
                 }
                 let st = state()?;
+                if crate::switches::call_on("delegation") {
+                    return Ok(Ret::Obj(delegate(&v, &st, "index", a.b("force").then_some("--force"))?));
+                }
                 let _lock = lock::acquire(&st)?;
                 let ex = Cli::extraction(None, Some(&st))?;
                 let o = indexer::Options { force: a.b("force"), ..Default::default() };
@@ -358,8 +376,14 @@ impl Server {
             }
             "consolidate_graph" => {
                 let st = state()?;
-                let ex = Cli::consolidation(None, Some(&st))?;
                 let apply = a.b("apply");
+                if crate::switches::call_on("delegation") {
+                    if apply {
+                        refuse_apply("consolidate_graph(apply=true)", "enigma-mcp consolidate <vault> --apply")?;
+                    }
+                    return Ok(Ret::Obj(delegate(&v, &st, "consolidate", apply.then_some("--apply"))?));
+                }
+                let ex = Cli::consolidation(None, Some(&st))?;
                 let _lock = if apply {
                     refuse_apply("consolidate_graph(apply=true)", "enigma-mcp consolidate <vault> --apply")?;
                     Some(lock::acquire(&st)?)

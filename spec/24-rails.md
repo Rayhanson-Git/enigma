@@ -103,3 +103,16 @@ on, the kind (18 §1) decides instead; the ignored folder stays, as an ignore an
    files that differ. With `--apply` it first copies the present versions of those files to
    `shed-undo/{stamp}/replaced/`, then puts the copy's `manifest.json`, `graph.db` and every entity note that
    differs back. Nothing is deleted: an entity note made after the copy stays.
+
+## 5. Delegation
+
+**Normative.** Acceptance: `acceptance/delegation.yaml` (DL cases). Code: `src/server.rs`. Switch: `delegation`.
+
+With `delegation` on, the two server tools that call a cloud model, `index_brain` and `consolidate_graph`, do not
+extract inside the server. They run the program named by the switch `night_bin` (else the server's own
+executable) as a child: `{program} index {vault} [--force]` or `{program} consolidate {vault} [--apply]`, with
+`ENIGMA_VAULT_PATH`, `ENIGMA_STATE_DIR` and `ENIGMA_CHILD=1`, stdin empty, for at most 20 minutes. The child
+takes the caretaker lock and, with `seal` on, makes only sealed calls (§1). Its JSON output is the tool's
+result; any other exit is the tool error `delegated {command} failed: {its last stderr line}`. The refusals of
+`ENIGMA_NO_TOOL_APPLY` still apply first. `organize_vault` and `undo_move` stay in the server: they call no
+cloud model.
