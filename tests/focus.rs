@@ -191,3 +191,31 @@ fn focus_fc_09() {
         assert_eq!(focus::proposals(st.path()).len(), 1, "{focus:?}");
     }
 }
+
+#[test]
+fn focus_fc_10() {
+    let (d, st) = setup();
+    write_file(d.path(), "Projects/JimBro.md", "JimBro was retired in July.");
+    let v = Vault::open(d.path()).unwrap();
+    let cap = enigma_mcp::profile::CAP;
+    let full = format!("{PROFILE}- {}\n", "x".repeat(cap - 13 - PROFILE.chars().count()));
+    assert_eq!(full.chars().count(), cap - 10);
+    enigma_mcp::profile::publish(st.path(), &full).unwrap();
+    let grow = Stub { reply: json!({"focus": ["Shipping V4"]}), seen: Mutex::new(String::new()) };
+    assert_eq!(focus::refresh(&v, st.path(), &grow, &day(0)).unwrap(), format!("profile refresh refused: it would exceed {cap} characters"));
+    assert_eq!(published(&st), full);
+    let src = "Projects/JimBro.md";
+    let props = json!([
+        {"old": "- He builds JimBro.", "new": "- He retired JimBro in July and moved on to new work.", "source": src},
+        {"old": "- He builds Enigma.", "new": "- He builds Enigma 2.", "source": src}
+    ]);
+    let stub = Stub { reply: json!({"proposals": props}), seen: Mutex::new(String::new()) };
+    focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
+    let long = focus::proposals(st.path())[0]["id"].as_str().unwrap().to_string();
+    let notices = focus::apply(&v, st.path(), &day(7)).unwrap();
+    assert_eq!(notices.len(), 2, "{notices:?}");
+    assert!(notices[0].contains("updated \"- He builds Enigma 2.\""), "{notices:?}");
+    assert_eq!(notices[1], format!("proposal {long} held: it would take the profile over {cap} characters"));
+    assert_eq!(published(&st), full.replace("- He builds Enigma.", "- He builds Enigma 2."));
+    assert_eq!(focus::proposals(st.path())[0]["status"], "pending");
+}

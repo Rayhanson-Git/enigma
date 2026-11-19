@@ -215,6 +215,10 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &chrono::N
     if built != profile && new_n < old_n * (1.0 - SHRINK) {
         return Ok(format!("profile refresh refused: it would shrink by {:.0}%", (1.0 - new_n / old_n) * 100.0));
     }
+    // 28 §1: a profile over the cap is no longer shown anywhere
+    if built != profile && built.chars().count() > crate::profile::CAP {
+        return Ok(format!("profile refresh refused: it would exceed {} characters", crate::profile::CAP));
+    }
     let mut all = load(state);
     let mut kept = 0;
     for p in reply["proposals"].as_array().into_iter().flatten() {
@@ -257,7 +261,7 @@ pub fn apply(v: &Vault, state: &Path, now: &chrono::NaiveDateTime) -> Result<Vec
     let listed = sw.list("timebound_sections");
     let timebound: Vec<String> = if listed.is_empty() { DEFAULT_TIMEBOUND.iter().map(|s| s.to_string()).collect() } else { listed };
     let mut all = load(state);
-    let mut notices = vec![];
+    let (mut notices, mut held) = (vec![], vec![]);
     let before = profile.clone();
     for p in all.iter_mut().filter(|p| matches!(p["status"].as_str(), Some("pending" | "ticked"))) {
         let text = |k: &str| p[k].as_str().unwrap_or("").to_string();
@@ -270,7 +274,12 @@ pub fn apply(v: &Vault, state: &Path, now: &chrono::NaiveDateTime) -> Result<Vec
         if !due || !approved(v, &source) {
             continue;
         }
-        profile = format!("{}{new}{}", &profile[..at], &profile[at + old.len()..]);
+        let next = format!("{}{new}{}", &profile[..at], &profile[at + old.len()..]);
+        if next.chars().count() > crate::profile::CAP {
+            held.push(format!("proposal {} held: it would take the profile over {} characters", p["id"].as_str().unwrap_or(""), crate::profile::CAP));
+            continue;
+        }
+        profile = next;
         p["status"] = json!("applied");
         notices.push(format!("{} updated \"{new}\" (source {source})", now.date()));
     }
@@ -291,6 +300,7 @@ pub fn apply(v: &Vault, state: &Path, now: &chrono::NaiveDateTime) -> Result<Vec
         std::fs::write(&log, text).map_err(|e| Error::io(&e, &log))?;
     }
     save(state, &all)?;
+    notices.extend(held);
     Ok(notices)
 }
 

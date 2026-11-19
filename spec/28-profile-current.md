@@ -17,7 +17,9 @@ entry left) leaves the section as it is and is reported `focus: the reply held n
 its proposals are still kept. The section lives only in the gated personal profile.
 
 **Shrink guard.** A new build more than 20% shorter than the published one is refused and reported
-`profile refresh refused: it would shrink by {n}%`. Every accepted build first keeps the old one as
+`profile refresh refused: it would shrink by {n}%`. A new build over the profile's cap (8,500 characters, 23 §2)
+is refused and reported `profile refresh refused: it would exceed 8500 characters`, so a published profile never
+grows past the point where it is no longer shown. Every accepted build first keeps the old one as
 `profile/history/personal-{YYYYMMDD-HHMMSS}.md`.
 
 ## 2. Proposals
@@ -33,7 +35,9 @@ in `Claude/Inbox/` and not derived (18 §1). The switch `timebound_sections` (de
   (when `old` is still there), the old build is kept in `history/`, and one notice line is appended to
   `profile/notices.log`: `{date} updated "{new}" (source {source})`.
 - When a proposal applies, its line and section are found again in the profile of that night: the first whole
-  line equal to `old`, under its nearest `## ` heading. Only that line is replaced. A pending proposal whose line
+  line equal to `old`, under its nearest `## ` heading. Only that line is replaced. A proposal that would take
+  the profile over its cap stays as it is and the night reports `proposal {id} held: it would take the profile
+  over 8500 characters`. A pending proposal whose line
   now stands outside the time-bound sections waits for a tick. A stored proposal that breaks the rules above never
   applies.
 - `enigma-mcp profile untick ID` stops one; it never applies.
