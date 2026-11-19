@@ -122,7 +122,16 @@ impl Drop for StoreView {
     }
 }
 
-fn store_view(state: &Path) -> std::io::Result<StoreView> {
+const REFUSED: &str = "the state folder is refused as a live path";
+const UNREADABLE: &str = "the passage store cannot be read";
+
+/// The store's view, after the staged guard: a refused state folder is never read or copied (34 §10).
+fn store_view(state: &Path) -> Result<StoreView, &'static str> {
+    crate::config::refuse_live_tree(state).map_err(|_| REFUSED)?;
+    copy_view(state).map_err(|_| UNREADABLE)
+}
+
+fn copy_view(state: &Path) -> std::io::Result<StoreView> {
     let wal = format!("{}-wal", store::FILE);
     if !state.join(&wal).is_file() {
         return Ok(StoreView { dir: state.to_path_buf(), own: false });
@@ -140,9 +149,9 @@ fn store_view(state: &Path) -> std::io::Result<StoreView> {
 /// `housekeeping_check notes` (34 §10).
 pub fn check_notes(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<String> {
     let mut out = vec![];
-    let Ok(view) = store_view(state) else {
-        out.push("the passage store cannot be read".into());
-        return out;
+    let view = match store_view(state) {
+        Ok(view) => view,
+        Err(line) => return vec![line.into()],
     };
     let Some(model) = model_line(&view.dir, &mut out) else {
         out.push("verdict: not measured; the organizer stays on the old model".into());
@@ -329,9 +338,9 @@ fn block_line(label: &str, b: Blocking, positives: usize) -> String {
 pub fn check_entities(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<String> {
     let mut out = vec![];
     let not_wired = "verdict: not measured; the merge job stays on the old model";
-    let Ok(view) = store_view(state) else {
-        out.push("the passage store cannot be read".into());
-        return out;
+    let view = match store_view(state) {
+        Ok(view) => view,
+        Err(line) => return vec![line.into()],
     };
     let Some(model) = model_line(&view.dir, &mut out) else {
         out.push(not_wired.into());

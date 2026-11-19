@@ -441,3 +441,31 @@ fn housekeeping_hm_12_beside_a_writer() {
     assert!(lines.iter().any(|l| l.starts_with("filed notes: 5; new space: 5 of 5 counted")), "the row in the -wal is counted");
     assert_eq!(tree(copy.path()), before);
 }
+
+/// HM-12 in a staged build whose marker lists the state folders: run as a child from a stage copy of this binary.
+#[test]
+fn housekeeping_hm_12_live_state() {
+    if let (Ok(vault), Ok(states)) = (std::env::var("HK_VAULT"), std::env::var("HK_STATES")) {
+        let v = enigma_mcp::vault::Vault::open(Path::new(&vault)).unwrap();
+        for st in states.split('\n').map(Path::new) {
+            let before = tree(st);
+            assert_eq!(check_notes(&v, st, &FnEmb(cluster)), ["the state folder is refused as a live path"]);
+            assert_eq!(check_entities(&v, st, &FnEmb(cluster)), ["the state folder is refused as a live path"]);
+            assert_eq!(tree(st), before);
+        }
+        return;
+    }
+    let (d, st) = secret_vault();
+    write_file(d.path(), "Notes/G.md", "# G\n\nWords about G.\n");
+    let wal = copy_beside_a_writer(d.path(), st.path());
+    let states = [st.path().canonicalize().unwrap(), wal.path().canonicalize().unwrap()];
+    let stage = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(stage.path().join("bin")).unwrap();
+    let exe = stage.path().join("bin/housekeeping");
+    std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
+    std::fs::write(stage.path().join(".enigma-staged"), states.iter().map(|p| format!("{}\n", p.display())).collect::<String>()).unwrap();
+    let joined = states.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n");
+    let out = Command::new(&exe).args(["housekeeping_hm_12_live_state", "--exact", "--nocapture"]).env("HK_VAULT", d.path()).env("HK_STATES", joined).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && text.contains("1 passed"), "{text}{}", String::from_utf8_lossy(&out.stderr));
+}

@@ -197,7 +197,9 @@ today's, 04 §5) and a copy of its state folder after a completed night. It load
 starts or asks the model server. It prints counts and times only: never a name, a path, a folder or a line
 of text, and a failure only as a fixed sentence. It writes nothing into either copy: a store copied beside a
 `-wal` file is read from a private copy of `passages.db` and its `-wal` in the system's temporary folder,
-removed afterwards, since reading through a `-wal` rewrites the `-shm` file beside it (§2).
+removed afterwards, since reading through a `-wal` rewrites the `-shm` file beside it (§2). A STATE that a
+staged build refuses (01 §10) is never read, copied or opened, with or without a `-wal` beside the store: each
+check prints only `the state folder is refused as a live path`.
 
 - `housekeeping_check notes VAULT STATE`: the store's model; coverage of filed notes (§3 counts); the
   milliseconds of the store read; the old row at 0.7; the new rows for every T of §8.1, with and without the
