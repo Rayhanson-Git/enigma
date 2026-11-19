@@ -657,17 +657,17 @@ pub fn hybrid_with(
     }
     let unfiltered = tags.is_none_or(|t| t.is_empty()) && folder.is_none_or(|f| f.is_empty()) && hints.scope.is_none() && window.is_none();
     if hints.scope.as_deref() == Some("media") {
-        let reason = match crate::lane::media(state_dir, query, corpus, &raw, window, &archived) {
+        let reason = match crate::lane::media(state_dir, &sw, query, corpus, &raw, window, &archived) {
             Ok(hits) => return Ok(slice(hits, limit)),
             Err(reason) => reason,
         };
-        let mut hits = fused(v, state_dir, emb, query, corpus, &raw, unfiltered, limit, window, false, &archived)?;
+        let mut hits = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, false, &archived)?;
         if let Some(first) = hits.first_mut() {
             first["notice"] = json!(format!("media search was not used: {reason}"));
         }
         return Ok(hits);
     }
-    let mut hits = fused(v, state_dir, emb, query, corpus, &raw, unfiltered, limit, window, true, &archived)?;
+    let mut hits = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, true, &archived)?;
     if let Some(c) = code {
         for hit in &mut hits {
             if let Some(mentions) = hit["path"].as_str().and_then(|p| c.get(p)) {
@@ -678,11 +678,12 @@ pub fn hybrid_with(
     Ok(hits)
 }
 
-/// The lanes of 04 §7 and 22 §2 over one corpus, fused.
+/// The lanes of 04 §7 and 22 §2 over one corpus, fused; `sw` is the search's one read of the switch file.
 #[allow(clippy::too_many_arguments)]
 fn fused(
     v: &Vault,
     state_dir: &Path,
+    sw: &crate::switches::Switches,
     emb: &dyn Embedder,
     query: &str,
     corpus: &[(String, String)],
@@ -693,7 +694,6 @@ fn fused(
     with_lane: bool,
     archived: &HashSet<(String, String)>,
 ) -> Result<Vec<Value>> {
-    let sw = crate::switches::Switches::load(state_dir);
     let kept = sw.on("search_cache"); // 04 §9
     let ranked = if kept { rank_kept(&v.root, corpus, query, LANE_DEPTH) } else { rank(corpus, query, LANE_DEPTH) };
     let keyword: Vec<String> = ranked.into_iter().map(|(r, _)| r).collect();
@@ -711,7 +711,7 @@ fn fused(
         Ok(lane) => (lane, None),
         Err(e) => (vec![], Some(format!("meaning search with the small model was not used: {}", e.msg))),
     };
-    let passage = if with_lane { crate::lane::run(&v.root, state_dir, query, &in_corpus, &sem, window, archived) } else { None };
+    let passage = if with_lane { crate::lane::run(&v.root, state_dir, sw, query, &in_corpus, &sem, window, archived) } else { None };
     let used = passage.as_ref().filter(|o| o.mode == "on" && o.lane.is_some());
     // 30 §2: the router opens a lane only where it applies; `all` opens every lane for the gate's comparison
     let router = sw.mode("router").to_string();
@@ -754,7 +754,8 @@ fn fused(
         .collect();
     if sw.on("facts") {
         // 31 §2: the dated facts a hit's note states, beside what was said, never instead of it
-        let per = crate::facts::all_by_note(state_dir, archived);
+        let shown: HashSet<String> = hits.iter().filter_map(|h| h["path"].as_str().map(String::from)).collect();
+        let per = crate::facts::of_notes(state_dir, archived, Some(&shown));
         for hit in &mut hits {
             if let Some(list) = hit["path"].as_str().and_then(|p| per.get(p)) {
                 let anchors: Vec<&str> = hit["anchors"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();

@@ -223,21 +223,21 @@ pub fn day_settings(sw: &Switches) -> Option<helper::Settings> {
 }
 
 /// run(...) (22 §2): None when the lane is off; otherwise the lane, or the reason it was not used.
-pub fn run(root: &Path, state: &Path, query: &str, corpus: &HashSet<&str>, small: &[String], window: Option<(&str, &str)>, archived: &HashSet<(String, String)>) -> Option<Outcome> {
-    let sw = Switches::load(state);
+#[allow(clippy::too_many_arguments)]
+pub fn run(root: &Path, state: &Path, sw: &Switches, query: &str, corpus: &HashSet<&str>, small: &[String], window: Option<(&str, &str)>, archived: &HashSet<(String, String)>) -> Option<Outcome> {
     let mode = sw.mode("search_lane").to_string();
     if mode == "off" {
         return None;
     }
-    let settings = if sw.on("query_server") { day_settings(&sw) } else { None };
+    let settings = if sw.on("query_server") { day_settings(sw) } else { None };
     let clock = Instant::now();
     let result = (|| -> Result<Ranked, String> {
         let (model, q) = helper::query_or_start(state, settings.as_ref(), query, BUDGET)?;
         let rows = snapshot(state)?;
         let keys = sw.on("search_keys");
         let hits = rank(&rows, &model, &q, |r| {
-            // 29 §1: an archived exchange never scores, its passage rows and keys alike
-            if archived.contains(&(r.path.clone(), r.anchor.split('.').next().unwrap_or(&r.anchor).to_string())) {
+            // 29 §1: an archived exchange never scores, its passage rows and keys alike (no key is built when nothing is archived)
+            if !archived.is_empty() && archived.contains(&(r.path.clone(), r.anchor.split('.').next().unwrap_or(&r.anchor).to_string())) {
                 return false;
             }
             if r.kind == KEY {
@@ -282,17 +282,17 @@ fn unit_in_window(text: &str, unit: &(String, usize, usize), window: Option<(&st
 /// `chats` are read without their archived exchanges; `raw` are the same chats whole (29 §1).
 pub fn media(
     state: &Path,
+    sw: &Switches,
     query: &str,
     chats: &[(String, String)],
     raw: &[(String, String)],
     window: Option<(&str, &str)>,
     archived: &HashSet<(String, String)>,
 ) -> Result<Vec<serde_json::Value>, String> {
-    let sw = Switches::load(state);
     if sw.mode("search_lane") != "on" {
         return Err(format!("the passage lane is {}", sw.mode("search_lane")));
     }
-    let settings = if sw.on("query_server") { day_settings(&sw) } else { None };
+    let settings = if sw.on("query_server") { day_settings(sw) } else { None };
     let clock = Instant::now();
     let result = (|| -> Result<Vec<serde_json::Value>, String> {
         let (model, q) = helper::query_or_start(state, settings.as_ref(), query, BUDGET)?;

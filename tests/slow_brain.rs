@@ -675,3 +675,24 @@ fn slow_brain_sb_26() {
     assert!(out.contains("self-test: 13 probe(s), 3 missed"), "{out} {}", String::from_utf8_lossy(&o.stderr));
     assert!(!calls.exists(), "no cloud call");
 }
+
+#[test]
+fn slow_brain_sb_27() {
+    let f = fix();
+    build(&f);
+    set(&f, json!({"search_lane": "on", "facts": "on"}));
+    assert_eq!(hit_facts(&f).len(), 2);
+    common::write_file(f.vault.path(), "Chats/Bay.md", &chat(&["Where is the bay", "North of the harbour."]));
+    f.store("Chats/Bay.md", &f.model(), &[]);
+    claims(&f, "Chats/Bay.md", "t1", &["2026-02-01: The bay is north of the harbour", "2026-01-01: The harbour pilot is Ana."]);
+    build(&f);
+    let pilot = hit_facts(&f).into_iter().find(|x| x["fact"].as_str().unwrap().contains("pilot")).unwrap();
+    assert_eq!(pilot["evidence"], 3, "the ledger built again is read again: {pilot}");
+    let all = enigma_mcp::facts::all_by_note(&f.rig.state, &Default::default());
+    assert_eq!(all.len(), 2);
+    let named: std::collections::HashSet<String> = ["Chats/Bay.md".to_string(), "Nope.md".to_string()].into();
+    let some = enigma_mcp::facts::of_notes(&f.rig.state, &Default::default(), Some(&named));
+    assert_eq!(some.keys().collect::<Vec<_>>(), ["Chats/Bay.md"]);
+    assert_eq!(some["Chats/Bay.md"], all["Chats/Bay.md"]);
+    assert_eq!(some["Chats/Bay.md"].len(), 2);
+}

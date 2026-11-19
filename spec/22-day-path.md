@@ -13,7 +13,7 @@ Every part this release adds is off until it is switched on, and it is switched 
 many long-lived servers and the hook read their environment from several harness configurations, so an
 environment variable cannot turn a part on without restarting them all. `switches.json` lives in the state
 folder (16 §1). It is read on every call that uses a switch (a tool call, a hook run, a night run); nothing is
-cached between calls.
+cached between calls. One search reads it once and its lanes go by that reading.
 
 | Key | Values | Default | Turns on |
 |---|---|---|---|

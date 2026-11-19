@@ -18,9 +18,9 @@ const MAX_FITS: usize = 32;
 pub const IDLE: Duration = Duration::from_secs(15 * 60);
 
 /// A file's identity: modified time (ns), size, and where the system has them change time (ns), device and inode.
-type Stamp = (u128, u64, i128, u64, u64);
+pub(crate) type Stamp = (u128, u64, i128, u64, u64);
 
-fn stamp_of(m: &std::fs::Metadata) -> Option<Stamp> {
+pub(crate) fn stamp_of(m: &std::fs::Metadata) -> Option<Stamp> {
     let ns = m.modified().ok()?.duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     #[cfg(unix)]
     {

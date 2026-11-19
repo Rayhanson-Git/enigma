@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 pub const FILE: &str = "facts/ledger.json";
 /// A hit carries at most this many facts.
@@ -57,6 +58,24 @@ pub fn parse(raw: &str) -> Option<(Option<String>, String)> {
 
 pub fn load(state: &Path) -> Vec<Fact> {
     std::fs::read(state.join(FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// The last ledger read for a search: its file, the file's identity then, its facts.
+type Kept = Option<(std::path::PathBuf, crate::note_cache::Stamp, Arc<Vec<Fact>>)>;
+static KEPT: Mutex<Kept> = Mutex::new(None);
+
+/// load for the searches of a server: the ledger is read and parsed again only when its file changed.
+fn kept(state: &Path) -> Arc<Vec<Fact>> {
+    let file = state.join(FILE);
+    // stamped before the read: a ledger replaced in between is read once more by the next search
+    let Some(stamp) = std::fs::metadata(&file).ok().and_then(|m| crate::note_cache::stamp_of(&m)) else { return Arc::new(load(state)) };
+    let mut memo = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, _, facts)) = memo.as_ref().filter(|(f, s, _)| *f == file && *s == stamp) {
+        return facts.clone();
+    }
+    let facts = Arc::new(load(state));
+    *memo = Some((file, stamp, facts.clone()));
+    facts
 }
 
 /// The ledger for the night: none yet is empty; one that cannot be read or parsed stops the stage (31 §2).
@@ -197,15 +216,23 @@ pub fn for_hit(list: &[(Value, Vec<String>)], anchors: &[&str]) -> Vec<Value> {
 
 /// Every note's facts with their stating exchanges, newest first.
 pub fn all_by_note(state: &Path, archived: &HashSet<(String, String)>) -> NoteFacts {
+    of_notes(state, archived, None)
+}
+
+/// all_by_note for the notes named (a search's hits); None names every note. A fact no named note states is passed over.
+pub fn of_notes(state: &Path, archived: &HashSet<(String, String)>, notes: Option<&HashSet<String>>) -> NoteFacts {
     let mut per: HashMap<String, Vec<(When, Value, Vec<String>)>> = HashMap::new();
-    for f in load(state) {
-        let shown = visible(&f, archived);
+    for f in kept(state).iter() {
+        if notes.is_some_and(|wanted| !f.sources.iter().any(|s| wanted.contains(&s.path))) {
+            continue;
+        }
+        let shown = visible(f, archived);
         // the newest dated source speaks for the fact; an undated fact sorts last
         let Some(newest) = shown.iter().max_by_key(|s| when(s)) else { continue };
         let day = newest.date.as_deref().and_then(|d| d.get(..10));
         let v = json!({"fact": f.fact, "date": day, "source": format!("{}#{}", newest.path, newest.anchor), "evidence": shown.len()});
-        let notes: HashSet<&str> = shown.iter().map(|s| s.path.as_str()).collect();
-        for n in notes {
+        let stating: HashSet<&str> = shown.iter().map(|s| s.path.as_str()).filter(|p| notes.is_none_or(|wanted| wanted.contains(*p))).collect();
+        for n in stating {
             let at: Vec<String> = shown.iter().filter(|s| s.path == n).map(|s| base(&s.anchor).to_string()).collect();
             per.entry(n.to_string()).or_default().push((when(newest), v.clone(), at));
         }

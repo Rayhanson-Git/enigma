@@ -58,7 +58,8 @@ data folder, never in this spec.
   stated in the exchanges the hit points at (its anchors, in their order), then the note's other facts newest
   first, each `{fact, date, source, evidence}` (`source` is `path#anchor` of its newest shown source; `date` is
   that source's exchange date). The hit's text, excerpt and anchors are unchanged: facts never replace what was
-  said.
+  said. A server reads and parses the ledger again only when its file changed (its modified time, size and,
+  where the system has them, change time, device and inode), and works out the facts of the hits' notes only.
 
 ## 3. Supersession and the `replaced` flag
 
