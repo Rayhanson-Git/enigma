@@ -17,7 +17,7 @@ const COLD_RUNS: usize = 20;
 fn top(state: &Path, text: &str) -> Option<(f32, String)> {
     let (model, q) = helper::query_embedding(state, text, Duration::from_secs(10)).ok()?;
     let rows = snapshot(state).ok()?;
-    let hits = rank(&rows, &model, &q, |r| !is_media(&r.kind) && r.kind != enigma_mcp::lane::KEY).ok()?;
+    let hits = rank(&rows, &model, &q, |r| !is_media(&r.kind) && r.kind != enigma_mcp::lane::KEY && r.kind != enigma_mcp::picture_text::KIND).ok()?;
     hits.into_iter().next().map(|h| (h.score, h.path))
 }
 

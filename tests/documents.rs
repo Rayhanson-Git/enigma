@@ -274,7 +274,7 @@ fn doc_vault() -> TempDir {
 fn night_until(rig: &Rig, vault: &TempDir, documents: Option<Tools>, deadline: SystemTime) -> Report {
     std::fs::create_dir_all(&rig.state).unwrap();
     let media = enigma_mcp::media::Tools { ffmpeg: "/no/such/ffmpeg".into(), ffprobe: "/no/such/ffprobe".into(), scratch: rig.state.clone() };
-    let o = Options { deadline, text_only: false, critical: &|| false, tools: media, documents };
+    let o = Options { deadline, text_only: false, critical: &|| false, tools: media, documents, pictures: None };
     let rep = night_embed::run(&Vault::open(vault.path()).unwrap(), &rig.state, &rig.settings, &o).unwrap();
     assert!(rep.health.is_none(), "{:?}", rep.health);
     rep

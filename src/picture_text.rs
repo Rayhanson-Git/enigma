@@ -11,6 +11,8 @@ pub const RULES: &str = "1";
 pub const CAP: usize = 20_000;
 /// A picture whose text has fewer words has no text (33 §1).
 pub const MIN_WORDS: usize = 4;
+/// What the model is given as the title of every unit: a picture's file name says nothing (33 §3).
+pub const TITLE: &str = "text in a picture";
 /// The words of a P2 question, and the fewest words a picture needs to get one (33 §6).
 pub const QUESTION_WORDS: usize = 6;
 pub const QUESTION_FROM: usize = 8;
@@ -39,6 +41,11 @@ pub fn read(file: &Path, reader: &Reader, limit: Duration) -> Result<String, Fai
     let bytes = convert(&reader.program, &[], file, &["stdout", "-l", &reader.langs], limit, CAP * 4)?;
     let text = shaped(&bytes, CAP).text;
     Ok(if words(&text).len() < MIN_WORDS { String::new() } else { text })
+}
+
+/// The units of a picture's text (33 §3): (anchor, text).
+pub fn units(text: &str, max_chars: usize) -> Vec<(String, String)> {
+    crate::passages::windows(text, max_chars).into_iter().enumerate().map(|(i, unit)| (format!("x{}", i + 1), unit)).collect()
 }
 
 /// The P2 question of a picture (33 §6): six consecutive words of its text, from a place its bytes fix.

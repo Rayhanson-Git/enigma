@@ -328,6 +328,9 @@ pub fn run<'s>(
             if r.kind == crate::documents::KIND {
                 return documents.is_some(); // 32 §6: a document row scores only where a document may be returned
             }
+            if r.kind == crate::picture_text::KIND {
+                return false; // 33 §3: a picture's text is no note's row
+            }
             // 29 §1: an archived exchange never scores, its passage rows and keys alike (no key is built when nothing is archived)
             if !archived.is_empty() && archived.contains(&(r.path.clone(), r.anchor.split('.').next().unwrap_or(&r.anchor).to_string())) {
                 return false;

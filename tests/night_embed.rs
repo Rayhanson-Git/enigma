@@ -36,7 +36,7 @@ fn tools(rig: &Rig) -> Tools {
 
 fn run_with(rig: &Rig, vault: &TempDir, settings: &Settings, text_only: bool, critical: &dyn Fn() -> bool, deadline: SystemTime) -> Report {
     std::fs::create_dir_all(&rig.state).unwrap();
-    let o = Options { deadline, text_only, critical, tools: tools(rig), documents: None };
+    let o = Options { deadline, text_only, critical, tools: tools(rig), documents: None, pictures: None };
     night_embed::run(&Vault::open(vault.path()).unwrap(), &rig.state, settings, &o).unwrap()
 }
 

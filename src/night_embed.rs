@@ -4,6 +4,7 @@ use crate::error::{Error, Kind, Result};
 use crate::helper::{self, Fault, Helper, Load, Settings};
 use crate::media::{self, Tools, Type};
 use crate::passages::{self, embedded, kind, split};
+use crate::picture_text;
 use crate::store::{Row, Store, file_sha256, sha256_hex, window_hash};
 use crate::vault::Vault;
 use serde::{Deserialize, Serialize};
@@ -27,6 +28,7 @@ const FAILURES_IN_A_ROW: usize = 3;
 const STALLED_RUNS: u32 = 3;
 const SAME: f32 = 0.999;
 const DOCUMENTS_STAMP: &str = "documents_stamp";
+const PICTURES_STAMP: &str = "picture_text_stamp";
 const CHECK_TEXTS: [(&str, &str); 2] = [
     ("text:1", "Enigma self-check: the lighthouse keeper logs the tide at dawn."),
     ("text:2", "Enigma self-check: invoices are filed by month in the blue folder."),
@@ -77,6 +79,27 @@ pub struct Docs {
     pub missing: Vec<(String, String)>,
 }
 
+/// The pictures' text of one run (33 §4).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Pictures {
+    /// read with every unit embedded, pictures in the vault, units in the store
+    pub cover: Cover,
+    /// read this run, with text or without
+    pub read: usize,
+    /// spent in the reader this run
+    pub seconds: f64,
+    /// in the store, without text
+    pub without: usize,
+    pub failed: usize,
+    pub unreadable: usize,
+    /// queued and not reached
+    pub waiting: usize,
+    /// with text and no parent exchange in any chat: search never returns them
+    pub orphans: usize,
+    /// the reader when it could not be started: (program, the system's message)
+    pub missing: Option<(String, String)>,
+}
+
 #[derive(Debug, Default)]
 pub struct Report {
     pub text_done: usize,
@@ -87,6 +110,8 @@ pub struct Report {
     pub media_off: bool,
     /// none while documents are switched off
     pub documents: Option<Docs>,
+    /// none while picture text is switched off
+    pub pictures: Option<Pictures>,
     pub other: usize,
     pub unreadable: usize,
     pub failed: usize,
@@ -134,6 +159,23 @@ impl Report {
             ));
             out.extend(d.missing.iter().map(|(program, why)| format!("embed: documents: cannot run {program}: {why}")));
         }
+        if let Some(p) = &self.pictures {
+            let c = p.cover;
+            out.push(format!(
+                "embed: coverage picture text {} of {} pictures ({}%), {} windows; {} read in {:.0} s, {} without text, {} failed, {} unreadable, {} with no conversation",
+                c.done,
+                c.total,
+                percent(c.done, c.total),
+                c.windows,
+                p.read,
+                p.seconds,
+                p.without,
+                p.failed,
+                p.unreadable,
+                p.orphans
+            ));
+            out.extend(p.missing.iter().map(|(program, why)| format!("embed: picture text: cannot run {program}: {why}")));
+        }
         out.push(format!("embed: not embedded: {} other files, {} unreadable, {} failed", self.other, self.unreadable, self.failed));
         let rate = if self.seconds > 0.0 { self.tokens as f64 / self.seconds } else { 0.0 };
         let stopped = self.stopped.as_ref().map(|why| format!("; stopped: {why}")).unwrap_or_default();
@@ -163,6 +205,8 @@ pub struct Options<'a> {
     pub tools: Tools,
     /// The converters when `documents` is switched on (32); none: no document is converted.
     pub documents: Option<documents::Tools>,
+    /// The reader when `picture_text` is switched on (33); none: no picture is read.
+    pub pictures: Option<picture_text::Reader>,
 }
 
 /// The note date (20 §2): never a file time.
@@ -260,6 +304,13 @@ struct DocFile {
     rel: String,
     abs: PathBuf,
     kind: documents::Type,
+    hash: String,
+}
+
+struct PicFile {
+    known: bool,
+    rel: String,
+    abs: PathBuf,
     hash: String,
 }
 
@@ -447,6 +498,88 @@ impl Pass<'_> {
         Ok(true)
     }
 
+    /// 33 §4 steps 1 and 2: the units of pictures already read that still lack a vector, and the pictures to
+    /// read (those the store had read before first). With picture text switched off nothing is scanned.
+    fn scan_pictures(&mut self, files: &Files) -> Result<(Windows, Vec<PicFile>)> {
+        let Some(reader) = &self.o.pictures else { return Ok(Default::default()) };
+        let stamp = format!("{}|{MAX_CHARS}|{}|{}|{}", self.helper.model, picture_text::RULES, picture_text::CAP, reader.langs);
+        if self.store.meta(PICTURES_STAMP)?.as_deref() != Some(stamp.as_str()) {
+            // units made under other rules, read in other languages or hashed for another model: every picture is read again in its turn
+            self.store.remove_picture_text()?;
+            self.store.set_meta(PICTURES_STAMP, &stamp)?;
+        }
+        let (mut windows, mut queue, mut queued, mut unreadable) = (vec![], vec![], HashSet::new(), 0);
+        for (abs, rel) in files.iter().filter(|(_, rel)| media::media_type(rel) == Some(Type::Image)) {
+            let known = self.store.picture_read(rel)?;
+            // hashing a file that is not downloaded would fetch it (24 §2)
+            let hash = if crate::guards::dataless(abs) { None } else { file_sha256(abs).ok() };
+            match hash {
+                Some(hash) if known.as_deref() != Some(hash.as_str()) => {
+                    if known.is_some() {
+                        // changed: its stored text is no longer what the picture says, whatever the reader gives tonight
+                        self.store.forget_picture_text(rel)?;
+                    }
+                    queue.push(PicFile { known: known.is_some(), rel: rel.clone(), abs: abs.clone(), hash });
+                }
+                same_or_unread => {
+                    unreadable += usize::from(same_or_unread.is_none());
+                    // what is stored stays: only what the model still owes its units, from the stored text
+                    let texts: HashMap<String, String> = self.store.document_texts(rel)?.into_iter().collect();
+                    for row in self.store.picture_missing(rel)? {
+                        if let Some(text) = texts.get(&row.anchor).filter(|_| queued.insert(row.hash.clone())) {
+                            windows.push((row.hash, helper::document(picture_text::TITLE, text)));
+                        }
+                    }
+                }
+            }
+        }
+        queue.sort_by_key(|f| !f.known);
+        let pictures = self.rep.pictures.get_or_insert_default();
+        (pictures.waiting, pictures.unreadable) = (queue.len(), unreadable);
+        Ok((windows, queue))
+    }
+
+    /// A picture when its turn comes (33 §4 step 3): read, its units and what was read written, the units embedded.
+    /// False when the pass has to stop.
+    fn picture(&mut self, f: &PicFile, reader: &picture_text::Reader) -> Result<bool> {
+        let left = self.o.deadline.duration_since(SystemTime::now()).unwrap_or_default();
+        if left.is_zero() {
+            self.rep.stopped = Some("the deadline has passed".into());
+            return Ok(false);
+        }
+        let pictures = self.rep.pictures.get_or_insert_default();
+        pictures.waiting = pictures.waiting.saturating_sub(1);
+        let clock = Instant::now();
+        let read = picture_text::read(&f.abs, reader, documents::LIMIT.min(left));
+        pictures.seconds += clock.elapsed().as_secs_f64();
+        let text = match read {
+            Ok(text) => text,
+            Err(failure) => {
+                pictures.failed += 1;
+                if let documents::Failure::NoProgram(program, why) = failure {
+                    pictures.missing.get_or_insert((program, why));
+                }
+                return Ok(true);
+            }
+        };
+        pictures.read += 1;
+        let (mut rows, mut texts, mut inputs) = (vec![], vec![], vec![]);
+        for (anchor, unit) in picture_text::units(&text, MAX_CHARS) {
+            let input = helper::document(picture_text::TITLE, &unit);
+            rows.push(Row { anchor, kind: picture_text::KIND.into(), date: None, hash: window_hash(&self.helper.model, &input) });
+            texts.push(unit);
+            inputs.push(input);
+        }
+        // also for a picture without text: it is remembered, and not read again until its bytes change
+        self.store.put_picture_text(&f.rel, &f.hash, &rows, &texts)?;
+        for (row, input) in rows.iter().zip(inputs) {
+            if !self.store.has_vector(&row.hash)? && !self.window(&row.hash, &json!(input), TEXT_TIMEOUT)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// One window (step 8). False when the pass has to stop.
     fn window(&mut self, hash: &str, input: &Value, timeout: Duration) -> Result<bool> {
         let now = SystemTime::now();
@@ -520,6 +653,7 @@ impl Pass<'_> {
         let media = self.scan_media(&files, &mut present)?;
         // with documents switched off none is counted: a vault left with only documents is a vault that went away, as before
         let (unit_texts, docs) = self.scan_documents(&files, &mut present)?;
+        let (picture_units, pictures) = self.scan_pictures(&files)?;
         if !present.is_empty() {
             // only here, after the complete walk; a walk that found nothing at all is a vault that went away
             self.store.remove_missing(&present)?;
@@ -532,6 +666,19 @@ impl Pass<'_> {
         if let Some(tools) = &self.o.documents {
             for file in &docs {
                 if !self.document(file, tools)? {
+                    return Ok(());
+                }
+            }
+        }
+        // 33 §4 step 3: after the documents, before the media, on the text load
+        if let Some(reader) = &self.o.pictures {
+            for (hash, unit) in picture_units {
+                if !self.window(&hash, &json!(unit), TEXT_TIMEOUT)? {
+                    return Ok(());
+                }
+            }
+            for file in &pictures {
+                if !self.picture(file, reader)? {
                     return Ok(());
                 }
             }
@@ -578,7 +725,21 @@ fn cover(v: &Vault, store: &Store, rep: &mut Report) -> Result<()> {
         }
     }
     let mut owed = 0; // document windows without a vector
+    let read: HashMap<String, (usize, usize)> = if rep.pictures.is_some() { store.pictures_read()?.into_iter().map(|(path, units, open)| (path, (units, open))).collect() } else { HashMap::new() };
+    let (mut with_text, mut owed_units) = (HashSet::new(), 0); // pictures with text, and their units without a vector
     for (_, rel) in crate::search::walk_files(v, None, false)? {
+        if let (Some(Type::Image), Some(pictures)) = (media::media_type(&rel), &mut rep.pictures) {
+            pictures.cover.total += 1;
+            if let Some((units, open)) = read.get(rel.as_str()) {
+                pictures.cover.windows += units;
+                pictures.cover.done += usize::from(*open == 0);
+                pictures.without += usize::from(*units == 0);
+                owed_units += open;
+                if *units > 0 {
+                    with_text.insert(rel.clone());
+                }
+            }
+        }
         let cover = match (media::media_type(&rel), &mut rep.documents) {
             (Some(kind), _) => &mut rep.media[kind as usize],
             (None, Some(docs)) if documents::doc_type(&rel).is_some() => &mut docs.cover,
@@ -601,7 +762,23 @@ fn cover(v: &Vault, store: &Store, rep: &mut Report) -> Result<()> {
         rep.left += owed + docs.waiting;
         docs.cut = store.documents_cut()?;
     }
+    if let Some(pictures) = &mut rep.pictures {
+        // 33 §4: a failed, an unreadable or a textless picture is not work left
+        rep.left += pictures.waiting + owed_units;
+        pictures.orphans = without_parent(v, &with_text)?;
+    }
     Ok(())
+}
+
+/// How many of these pictures no chat is the parent of (27 §4 step 1): search can never return them (33 §5).
+fn without_parent(v: &Vault, pictures: &HashSet<String>) -> Result<usize> {
+    if pictures.is_empty() {
+        return Ok(0);
+    }
+    let read = |abs: PathBuf| std::fs::read(abs).ok().map(|bytes| crate::text::normalize_newlines(&crate::text::decode_lenient(&bytes)));
+    let chats: Vec<(String, String)> =
+        crate::search::walk(v, None)?.into_iter().filter_map(|(abs, rel)| Some((rel, read(abs)?))).filter(|(rel, text)| kind(rel, Some(text)) == passages::Kind::Chat).collect();
+    Ok(pictures.len() - crate::media_map::parents(&chats, pictures).len())
 }
 
 fn hold_lock(state: &Path) -> Result<std::fs::File> {
@@ -636,7 +813,16 @@ pub fn run(v: &Vault, state: &Path, s: &Settings, o: &Options) -> Result<Report>
         // 32 §5: switched off, no document's text is kept, whatever ends this run; vectors stay
         store.remove_documents()?;
     }
-    let mut rep = Report { media_off: o.text_only, documents: o.documents.as_ref().map(|_| Docs::default()), ..Default::default() };
+    if o.pictures.is_none() {
+        // 33 §4: the same for the text read inside pictures
+        store.remove_picture_text()?;
+    }
+    let mut rep = Report {
+        media_off: o.text_only,
+        documents: o.documents.as_ref().map(|_| Docs::default()),
+        pictures: o.pictures.as_ref().map(|_| Pictures::default()),
+        ..Default::default()
+    };
     let clock = Instant::now();
     if SystemTime::now() >= o.deadline {
         rep.stopped = Some("the deadline has passed".into());
@@ -673,7 +859,8 @@ pub fn conclude(state: &Path, rep: &Report) -> (i32, Option<String>) {
     let finished = rep.stopped.is_none() && rep.left == 0;
     let cause = match &rep.health {
         Some((health, _)) => Some(*health),
-        None if rep.embedded > 0 || finished => {
+        // 33 §4: a picture that was read is progress, with text or without
+        None if rep.embedded > 0 || rep.pictures.as_ref().is_some_and(|p| p.read > 0) || finished => {
             memo.stalled = 0;
             None
         }

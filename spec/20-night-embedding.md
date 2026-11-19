@@ -84,6 +84,9 @@ else a `YYYY-MM-DD` at the start of its file name, else null. Steps:
    Then the documents are scanned (32 §5): with `documents` on they are embedded in step 8 between the notes'
    text and the media; with it off they are other files, and what an earlier night stored for them was removed
    when the run began.
+   Then, with `picture_text` on, the pictures are scanned for the text inside them (33 §4): it is read and
+   embedded in step 8 after the documents and before the media, on the text load; with the switch off what an
+   earlier night stored of it was removed when the run began.
 7. **Forget what is gone.** Only now, after the complete walk: `remove_missing` for every path that is no
    longer an embedded note or a media file. A walk that found no file at all removes nothing: that is a vault
    that went away, not a vault that was emptied.
@@ -112,6 +115,7 @@ embed: run: {n} windows embedded in {s} s ({t} tokens, {r} a second), {n} left; 
 
 With `documents` on there is one more coverage line, after the video line, and documents are no longer among
 the other files (32 §5).
+With `picture_text` on there is one more coverage line after that one (33 §4); the image line is unchanged.
 
 A media file is done when it has rows and every one has a vector; its windows are its rows. `{p}` has one
 decimal and is rounded down, so `100.0` means all. With media switched off the three media lines end in
@@ -129,7 +133,8 @@ divided by what this run embedded, rounded up). A health failure adds a line `em
   explicit `--attended` (deadline: N minutes from now, default 55). With neither it prints why and exits 2.
 - The guard of 19 §3.5 runs for the whole run.
 - `ENIGMA_EG2_*` (19 §3.1), `ENIGMA_FFMPEG` and `ENIGMA_FFPROBE` are read from the environment; so are
-  `ENIGMA_PDFTOTEXT` and `ENIGMA_TEXTUTIL` (32 §1), used only while the switch `documents` is on.
+  `ENIGMA_PDFTOTEXT` and `ENIGMA_TEXTUTIL` (32 §1), used only while the switch `documents` is on, and
+  `ENIGMA_TESSERACT` and `ENIGMA_TESSERACT_LANGS` (33 §1), used only while `picture_text` is on.
 
 | Exit | Meaning |
 |---|---|
@@ -137,7 +142,7 @@ divided by what this run embedded, rounded up). A health failure adds a line `em
 | 2 | wrong arguments, or the vault or state folder cannot be used |
 | 3 | another embedding run holds the lock |
 | 10, 11, 12, 13 | health `pin`, `start`, `selfcheck`, `server` |
-| 14 | health `stalled`: the third run in a row that left windows and embedded none |
+| 14 | health `stalled`: the third run in a row that left windows, embedded none and read no picture's text (33 §4) |
 | 75 | ended by its guard |
 
 **A failure is reported once.** `embed_night.json` in the state folder keeps `{alerted, stalled}`. A health

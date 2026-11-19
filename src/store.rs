@@ -69,7 +69,12 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS keys (path TEXT NOT NULL, anchor TEXT NOT NULL, field TEXT NOT NULL, seq INTEGER NOT NULL, text TEXT NOT NULL,
   hash TEXT NOT NULL, PRIMARY KEY (path, anchor, field, seq));
 CREATE TABLE IF NOT EXISTS document_text (path TEXT NOT NULL, anchor TEXT NOT NULL, text TEXT NOT NULL, cut INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (path, anchor));";
+  PRIMARY KEY (path, anchor));
+CREATE TABLE IF NOT EXISTS picture_read (path TEXT PRIMARY KEY, note_hash TEXT NOT NULL, units INTEGER NOT NULL);";
+
+/// A picture's text rows are a set of their own under its path (33 §3): what speaks of a file's rows leaves them out.
+const OWN: &str = "kind <> 'picture_text'";
+const TEXT: &str = "kind = 'picture_text'";
 
 impl Store {
     pub fn open(state_dir: &Path) -> Result<Store> {
@@ -102,15 +107,12 @@ impl Store {
 
     /// The file's rows in order.
     pub fn rows(&self, path: &str) -> Result<Vec<Row>> {
-        self.select("SELECT anchor, kind, date, hash FROM passages WHERE path = ?1 ORDER BY seq", path)
+        self.select(&format!("SELECT anchor, kind, date, hash FROM passages WHERE path = ?1 AND {OWN} ORDER BY seq"), path)
     }
 
     /// The file's rows whose window has no vector yet, in order.
     pub fn missing(&self, path: &str) -> Result<Vec<Row>> {
-        self.select(
-            "SELECT anchor, kind, date, hash FROM passages WHERE path = ?1 AND hash NOT IN (SELECT hash FROM vectors) ORDER BY seq",
-            path,
-        )
+        self.select(&format!("SELECT anchor, kind, date, hash FROM passages WHERE path = ?1 AND {OWN} AND hash NOT IN (SELECT hash FROM vectors) ORDER BY seq"), path)
     }
 
     fn select(&self, sql: &str, path: &str) -> Result<Vec<Row>> {
@@ -121,13 +123,13 @@ impl Store {
     }
 
     pub fn note_hash(&self, path: &str) -> Result<Option<String>> {
-        self.run(|db| db.query_row("SELECT note_hash FROM passages WHERE path = ?1 LIMIT 1", [path], |r| r.get(0)).optional())
+        self.run(|db| db.query_row(&format!("SELECT note_hash FROM passages WHERE path = ?1 AND {OWN} LIMIT 1"), [path], |r| r.get(0)).optional())
     }
 
     /// The path of some other file whose rows were written from the same bytes (a moved media file).
     pub fn twin(&self, path: &str, note_hash: &str) -> Result<Option<String>> {
         self.run(|db| {
-            db.query_row("SELECT path FROM passages WHERE note_hash = ?1 AND path <> ?2 LIMIT 1", [note_hash, path], |r| r.get(0)).optional()
+            db.query_row(&format!("SELECT path FROM passages WHERE note_hash = ?1 AND path <> ?2 AND {OWN} LIMIT 1"), [note_hash, path], |r| r.get(0)).optional()
         })
     }
 
@@ -140,8 +142,8 @@ impl Store {
     pub fn replace_document(&mut self, path: &str, note_hash: &str, rows: &[Row], texts: &[String], cut: bool) -> Result<()> {
         let done = (|| {
             let tx = self.db.transaction()?;
-            tx.execute("DELETE FROM passages WHERE path = ?1", [path])?;
-            tx.execute("DELETE FROM document_text WHERE path = ?1", [path])?;
+            tx.execute(&format!("DELETE FROM passages WHERE path = ?1 AND {OWN}"), [path])?;
+            tx.execute(&format!("DELETE FROM document_text WHERE path = ?1 AND anchor NOT IN (SELECT anchor FROM passages WHERE path = ?1 AND {TEXT})"), [path])?;
             for (seq, r) in rows.iter().enumerate() {
                 tx.execute(
                     "INSERT INTO passages (path, anchor, seq, kind, date, note_hash, hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -174,7 +176,73 @@ impl Store {
         let done = (|| {
             let tx = self.db.transaction()?;
             tx.execute("DELETE FROM passages WHERE kind = ?1", [crate::documents::KIND])?;
-            tx.execute("DELETE FROM document_text", [])?;
+            // every text but a picture's (33 §3)
+            tx.execute(&format!("DELETE FROM document_text WHERE NOT EXISTS (SELECT 1 FROM passages p WHERE p.path = document_text.path AND p.anchor = document_text.anchor AND p.{TEXT})"), [])?;
+            tx.commit()
+        })();
+        done.map_err(|e| self.fault(&e))
+    }
+
+    /// The SHA-256 a picture's bytes had when its text was read (33 §3), whether it gave any or not.
+    pub fn picture_read(&self, path: &str) -> Result<Option<String>> {
+        self.run(|db| db.query_row("SELECT note_hash FROM picture_read WHERE path = ?1", [path], |r| r.get(0)).optional())
+    }
+
+    /// A picture's text rows whose window has no vector yet, in order (33 §4).
+    pub fn picture_missing(&self, path: &str) -> Result<Vec<Row>> {
+        self.select(&format!("SELECT anchor, kind, date, hash FROM passages WHERE path = ?1 AND {TEXT} AND hash NOT IN (SELECT hash FROM vectors) ORDER BY seq"), path)
+    }
+
+    /// Every picture that was read: (path, its units, its units without a vector), ordered by path (33 §4).
+    pub fn pictures_read(&self) -> Result<Vec<(String, usize, usize)>> {
+        self.run(|db| {
+            let open = format!("SELECT COUNT(*) FROM passages p WHERE p.path = r.path AND p.{TEXT} AND p.hash NOT IN (SELECT hash FROM vectors)");
+            let mut q = db.prepare(&format!("SELECT r.path, r.units, ({open}) FROM picture_read r ORDER BY r.path"))?;
+            q.query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as usize, r.get::<_, i64>(2)? as usize)))?.collect()
+        })
+    }
+
+    /// What is stored of pictures' text, for one path or for all: text rows, their texts, what was read.
+    fn clear_picture_text(tx: &rusqlite::Transaction, path: Option<&str>) -> rusqlite::Result<()> {
+        let (one, of) = (path.map_or(String::new(), |_| " AND path = ?1".into()), path.map_or(vec![], |p| vec![p]));
+        let of = rusqlite::params_from_iter(of);
+        tx.execute(&format!("DELETE FROM document_text WHERE EXISTS (SELECT 1 FROM passages p WHERE p.path = document_text.path AND p.anchor = document_text.anchor AND p.{TEXT}){one}"), of.clone())?;
+        tx.execute(&format!("DELETE FROM passages WHERE {TEXT}{one}"), of.clone())?;
+        tx.execute(&format!("DELETE FROM picture_read WHERE 1{one}"), of).map(drop)
+    }
+
+    /// put_picture_text(path, note_hash, rows, texts) (33 §3): a picture's units, their texts and what was read, as one set.
+    pub fn put_picture_text(&mut self, path: &str, note_hash: &str, rows: &[Row], texts: &[String]) -> Result<()> {
+        let done = (|| {
+            let tx = self.db.transaction()?;
+            Self::clear_picture_text(&tx, Some(path))?;
+            for (seq, (r, text)) in rows.iter().zip(texts).enumerate() {
+                tx.execute(
+                    "INSERT INTO passages (path, anchor, seq, kind, date, note_hash, hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![path, r.anchor, seq as i64, r.kind, r.date, note_hash, r.hash],
+                )?;
+                tx.execute("INSERT INTO document_text (path, anchor, text, cut) VALUES (?1, ?2, ?3, 0)", params![path, r.anchor, text])?;
+            }
+            tx.execute("INSERT INTO picture_read (path, note_hash, units) VALUES (?1, ?2, ?3)", params![path, note_hash, rows.len() as i64])?;
+            tx.commit()
+        })();
+        done.map_err(|e| self.fault(&e))
+    }
+
+    /// forget_picture_text(path) (33 §3): a picture whose bytes changed keeps no text and no memory of the reading.
+    pub fn forget_picture_text(&mut self, path: &str) -> Result<()> {
+        self.clear_pictures(Some(path))
+    }
+
+    /// remove_picture_text() (33 §3): every picture's text rows, texts and read memory; media rows and vectors stay.
+    pub fn remove_picture_text(&mut self) -> Result<()> {
+        self.clear_pictures(None)
+    }
+
+    fn clear_pictures(&mut self, path: Option<&str>) -> Result<()> {
+        let done = (|| {
+            let tx = self.db.transaction()?;
+            Self::clear_picture_text(&tx, path)?;
             tx.commit()
         })();
         done.map_err(|e| self.fault(&e))
@@ -207,7 +275,8 @@ impl Store {
 
     /// remove_missing(present) (19 §1) → the number of paths removed. Call only after a complete walk.
     pub fn remove_missing(&mut self, present: &HashSet<String>) -> Result<usize> {
-        let known: Vec<String> = self.run(|db| db.prepare("SELECT DISTINCT path FROM passages")?.query_map([], |r| r.get(0))?.collect())?;
+        // a picture without text and without a vector of its own has no row, only what was read of it (33 §3)
+        let known: Vec<String> = self.run(|db| db.prepare("SELECT path FROM passages UNION SELECT path FROM picture_read")?.query_map([], |r| r.get(0))?.collect())?;
         let gone: Vec<&String> = known.iter().filter(|p| !present.contains(*p)).collect();
         let done = (|| {
             let tx = self.db.transaction()?;
@@ -215,6 +284,7 @@ impl Store {
                 tx.execute("DELETE FROM passages WHERE path = ?1", [p])?;
                 tx.execute("DELETE FROM keys WHERE path = ?1", [p])?; // 27 §5: keys leave with their path
                 tx.execute("DELETE FROM document_text WHERE path = ?1", [p])?; // 32 §4: so does a document's text
+                tx.execute("DELETE FROM picture_read WHERE path = ?1", [p])?; // 33 §3: and what was read of a picture
             }
             tx.commit()
         })();
@@ -322,7 +392,7 @@ impl Store {
     pub fn files(&self) -> Result<Vec<(String, usize, usize)>> {
         self.run(|db| {
             let mut q = db.prepare(
-                "SELECT path, COUNT(*), COALESCE(SUM(hash NOT IN (SELECT hash FROM vectors)), 0) FROM passages GROUP BY path ORDER BY path",
+                &format!("SELECT path, COUNT(*), COALESCE(SUM(hash NOT IN (SELECT hash FROM vectors)), 0) FROM passages WHERE {OWN} GROUP BY path ORDER BY path"),
             )?;
             q.query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as usize, r.get::<_, i64>(2)? as usize)))?.collect()
         })

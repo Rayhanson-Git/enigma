@@ -21,9 +21,9 @@ or `-shm` file found with another mode is set to 600 at every open. It has these
 | Column | Meaning |
 |---|---|
 | `path` | vault-relative path of the note, media file or document |
-| `anchor` | 18 §4 for a note; `m{n}` (n from 1) for the n-th window of a media file; `d{n}` for the n-th unit of a document (32 §3) |
+| `anchor` | 18 §4 for a note; `m{n}` (n from 1) for the n-th window of a media file; `d{n}` for the n-th unit of a document (32 §3); `x{n}` for the n-th unit of the text read inside a picture (33 §3) |
 | `seq` | position of the row within its file, from 0 |
-| `kind` | 18 §1 for a note; `image`, `audio` or `video` for a media window; `document` for a document's unit |
+| `kind` | 18 §1 for a note; `image`, `audio` or `video` for a media window; `document` for a document's unit; `picture_text` for a unit of a picture's text |
 | `date` | the passage's own date (a chat exchange), else the note's date (20 §2), else null. Never a file time. |
 | `note_hash` | SHA-256 (lowercase hex) of the file's raw bytes when the rows were written |
 | `hash` | the window hash: what was given to the model (below) |
@@ -37,7 +37,8 @@ or `-shm` file found with another mode is set to 600 at every open. It has these
 | `dim` | number of values in the vector |
 | `vector` | unit-length 32-bit floats, little endian |
 
-**`meta`**: `key`, `value` text pairs (the scan stamp of 20 §2, the documents stamp of 32 §5).
+**`meta`**: `key`, `value` text pairs (the scan stamp of 20 §2, the documents stamp of 32 §5, the picture text
+stamp of 33 §4).
 
 **`document_text`**: one row per unit of a document (32). Key: (`path`, `anchor`).
 
@@ -47,6 +48,16 @@ or `-shm` file found with another mode is set to 600 at every open. It has these
 | `text` | the unit's text as it was given to the model, without the title |
 | `cut` | 1 when the document's text was cut at the cap (32 §2), else 0 |
 
+A unit of a picture's text (33 §3) keeps its text in this table too, with `cut` 0.
+
+**`picture_read`**: one row per picture whose text was read (33 §3). Key: `path`.
+
+| Column | Meaning |
+|---|---|
+| `path` | vault-relative path of the picture |
+| `note_hash` | SHA-256 of the picture's bytes when it was read |
+| `units` | the number of text units it gave; 0 for a picture without text |
+
 - **window_hash(model, text)** = SHA-256, lowercase hex, of `{model id}` + LF + the exact text given to the
   model. A media window's "text" is `media` LF `{image|audio|video}` LF `{SHA-256 of the file's bytes}` LF
   `{window number}` LF `{window size in seconds (20 §1), 0 for an image}`, so a media row is keyed by content and
@@ -54,13 +65,19 @@ or `-shm` file found with another mode is set to 600 at every open. It has these
 - **Rows are reused by `hash`.** A vector belongs to a window hash, not to a row. A window whose text did not
   change keeps its vector, whatever happened to the rest of the note; an edit to one exchange of a long chat
   embeds one window; a media file that moves keeps its vectors.
+- **A picture's text rows are a set of their own** (33 §3). The rows of kind `picture_text` stand under the
+  picture's path beside its media rows, and nothing below that speaks of "a file's rows" means them:
+  `replace` neither removes nor returns them, the rows, the missing rows, the `note_hash` and the twin of a
+  path are those of its other rows, and `files()` does not count them. They are written by
+  `put_picture_text`, removed by `forget_picture_text` and `remove_picture_text` (33 §3), and leave with
+  their path in `remove_missing`, which also forgets what was read of a picture that left.
 - **replace(path, note_hash, rows)** replaces a file's rows as a set, in one transaction: afterwards the file
   has exactly the given rows, in the given order. A failure leaves the old rows.
 - **replace_document(path, note_hash, rows, texts, cut)** does the same for a document and writes, in the same
   transaction, one `document_text` row per row: afterwards the document has exactly these rows and these texts.
   With no rows it has neither. `replace` and `remove_missing` remove a path's texts with its rows, and
   **remove_documents()** removes the rows and texts of every document (32 §5: a changed stamp, or the switch
-  off).
+  off); the text of a picture's unit stays.
 - **What is removed is overwritten.** The store's connection runs with SQLite's `secure_delete` on, so the
   bytes of a removed row (a document's text among them) do not stay in the file's free space. **Known
   limit:** while another connection holds the store open (a day server), `passages.db-wal` can still hold

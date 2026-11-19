@@ -96,7 +96,7 @@ pub fn run(v: &Vault, state: &Path, helper: &Helper, deadline: SystemTime, today
                 .embed(&[json!(crate::helper::query(probe))], deadline)
                 .map_err(|f| f.to_string())
                 // 32 §8: a document row is never ranked here, so a document can never make the keys stage ask the cloud again
-                .and_then(|(vs, _)| rank(&rows, &helper.model, &vs.into_iter().next().unwrap_or_default(), |r| !is_media(&r.kind) && r.kind != crate::documents::KIND && (r.kind != KEY || keys)));
+                .and_then(|(vs, _)| rank(&rows, &helper.model, &vs.into_iter().next().unwrap_or_default(), |r| !is_media(&r.kind) && r.kind != crate::documents::KIND && r.kind != crate::picture_text::KIND && (r.kind != KEY || keys)));
             let hits = match hit {
                 Ok(h) => h,
                 Err(e) => {
