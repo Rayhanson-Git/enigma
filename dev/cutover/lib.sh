@@ -4,8 +4,8 @@ set -euo pipefail
 die() { echo "cutover: $*" >&2; exit 2; }
 say() { echo "cutover: $*"; }
 load_conf() {
-  [ -r "${1:-}" ] || die "usage: $0 CONF (a shell file setting INSTALL_DIR, NEW_MCP, STATE_DIR, VAULT, BACKUP_ROOT, HARNESS_FILES)"
-  HARNESS_FILES=()
+  [ -r "${1:-}" ] || die "usage: $0 CONF (a shell file setting INSTALL_DIR, NEW_MCP, STATE_DIR, VAULT, BACKUP_ROOT, HARNESS_FILES; optionally NEW_NIGHT, NIGHT_DIR, NEW_NIGHT_SCRIPTS)"
+  HARNESS_FILES=() NEW_NIGHT="" NIGHT_DIR="" NEW_NIGHT_SCRIPTS=""
   # shellcheck disable=SC1090
   . "$1"
   for v in INSTALL_DIR STATE_DIR VAULT BACKUP_ROOT; do [ -n "${!v:-}" ] || die "$v is not set in $1"; done

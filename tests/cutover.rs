@@ -149,3 +149,85 @@ fn cutover_co_06_07() {
     let (code, out) = t.run("stale-check.sh", &t.p("cutover.conf"), &[("PATH", &path)]);
     assert_eq!(code, 0, "{out}");
 }
+
+/// CO-08/09: an installed enigma-night and night folder, their new versions, and the settings that name them.
+fn night_tree(t: &Tree) -> String {
+    let r = t.p("install").parent().unwrap().to_path_buf();
+    write_file(&r, "install/enigma-night", "#!/bin/bash\necho enigma-night old\n");
+    make_executable(&r.join("install/enigma-night"));
+    write_file(&r, "new/enigma-night", "#!/bin/bash\n[ \"$1\" = --version ] && echo \"enigma-night new\" && exit 0\nexit 1\n");
+    make_executable(&r.join("new/enigma-night"));
+    write_file(&r, "night/librarian-nightly.sh", "old nightly");
+    make_executable(&r.join("night/librarian-nightly.sh"));
+    write_file(&r, "night/lib.sh", "old lib");
+    write_file(&r, "night/night.conf", "STAGES_NIGHT=off\n");
+    for (name, body) in [("librarian-nightly.sh", "new nightly"), ("lib.sh", "new lib"), ("snapshot.sh", "new snapshot"), ("night.conf", "STAGES_NIGHT=on\n")] {
+        write_file(&r, &format!("newnight/{name}"), body);
+    }
+    make_executable(&r.join("newnight/librarian-nightly.sh"));
+    make_executable(&r.join("newnight/snapshot.sh"));
+    format!("NEW_NIGHT={r}/new/enigma-night\nNIGHT_DIR={r}/night\nNEW_NIGHT_SCRIPTS={r}/newnight\n", r = r.display())
+}
+
+fn conf_with(t: &Tree, extra: &str) -> PathBuf {
+    let conf = String::from_utf8(t.read("cutover.conf")).unwrap() + extra;
+    std::fs::write(t.p("night-cutover.conf"), conf).unwrap();
+    t.p("night-cutover.conf")
+}
+
+#[test]
+fn cutover_co_08() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = Tree::new();
+    let conf = conf_with(&t, &night_tree(&t));
+    let mode = |rel: &str| std::fs::metadata(t.p(rel)).unwrap().permissions().mode() & 0o777;
+    let old_night = t.read("install/enigma-night");
+    let (code, out) = t.run("cutover.sh", &conf, &[]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(t.read("install/enigma-night"), t.read("new/enigma-night"));
+    assert_eq!(mode("install/enigma-night"), 0o755);
+    for s in ["librarian-nightly.sh", "lib.sh", "snapshot.sh"] {
+        assert_eq!(t.read(&format!("night/{s}")), t.read(&format!("newnight/{s}")), "{s}");
+        assert_eq!(mode(&format!("night/{s}")), mode(&format!("newnight/{s}")), "{s} keeps its mode");
+    }
+    assert_eq!(t.read("night/night.conf"), b"STAGES_NIGHT=off\n", "night.conf is the owner's: STAGES_NIGHT stays off");
+    let left: Vec<String> = std::fs::read_dir(t.p("night")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with('.')).collect();
+    assert!(left.is_empty(), "no half-copied script is left: {left:?}");
+    let b = t.backup();
+    assert_eq!(std::fs::read(b.join("bin/enigma-night")).unwrap(), old_night);
+    assert_eq!(std::fs::read(b.join("night/librarian-nightly.sh")).unwrap(), b"old nightly");
+    assert_eq!(std::fs::read(b.join("night/lib.sh")).unwrap(), b"old lib");
+    assert!(!b.join("night/night.conf").exists() && !b.join("night/snapshot.sh").exists(), "only the replaced scripts are kept");
+    let (code, out) = t.run("rollback.sh", &b, &[]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(t.read("install/enigma-night"), old_night);
+    assert_eq!(mode("install/enigma-night"), 0o755);
+    assert_eq!(t.read("night/librarian-nightly.sh"), b"old nightly");
+    assert_eq!(mode("night/librarian-nightly.sh"), 0o755);
+    assert_eq!(t.read("night/lib.sh"), b"old lib");
+    assert!(t.p("night/snapshot.sh").is_file(), "nothing is deleted");
+    assert_eq!(t.read("night/night.conf"), b"STAGES_NIGHT=off\n");
+}
+
+#[test]
+fn cutover_co_09() {
+    let t = Tree::new();
+    let settings = night_tree(&t);
+    let before = [t.read("install/enigma-mcp"), t.read("install/enigma-night"), t.read("night/librarian-nightly.sh")];
+    let unchanged = |t: &Tree| {
+        assert_eq!([t.read("install/enigma-mcp"), t.read("install/enigma-night"), t.read("night/librarian-nightly.sh")], before);
+        assert!(!t.p("backups").exists());
+    };
+    // a new enigma-night that cannot say its version
+    std::fs::write(t.p("broken-night"), "#!/bin/bash\nexit 1\n").unwrap();
+    make_executable(&t.p("broken-night"));
+    let conf = conf_with(&t, &format!("{settings}NEW_NIGHT={}\n", t.p("broken-night").display()));
+    let (code, out) = t.run("cutover.sh", &conf, &[]);
+    assert_eq!(code, 2, "{out}");
+    unchanged(&t);
+    // a night folder without the new scripts
+    let conf = conf_with(&t, &format!("NIGHT_DIR={}\n", t.p("night").display()));
+    let (code, out) = t.run("cutover.sh", &conf, &[]);
+    assert_eq!(code, 2, "{out}");
+    unchanged(&t);
+}

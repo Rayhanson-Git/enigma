@@ -10,18 +10,30 @@ Code: `dev/cutover/`, `src/hooks.rs`. The rules are 19 §5; this file is how the
 Run from a plain Terminal, never from an agent session: restarting the Desktop app ends the sessions it hosts.
 `dev/cutover/cutover.sh CONF` reads a shell file that sets `INSTALL_DIR` (the folder of the installed
 `enigma-mcp`), `NEW_MCP` (the new binary), `STATE_DIR`, `VAULT`, `BACKUP_ROOT` and the bash array
-`HARNESS_FILES` (absolute paths of harness files the step may change; empty for step 1).
+`HARNESS_FILES` (absolute paths of harness files the step may change; empty for step 1). Optional, for a release
+that ships the night program (V1-V7): `NEW_NIGHT` (the new `enigma-night`), and `NIGHT_DIR` (the folder the live
+night runs its scripts from) with `NEW_NIGHT_SCRIPTS` (a folder holding the new night scripts, such as a copy of
+`dev/night/`).
 
 1. **Refusals.** `CLAUDECODE` is set (an agent's shell) → exit 2. The time is from 04:15 to 06:30 (the night) →
-   exit 2. `NEW_MCP` missing, or `{NEW_MCP} --version` failing → exit 2. Nothing is changed by a refusal.
+   exit 2. `NEW_MCP` missing, or `{NEW_MCP} --version` failing → exit 2. `NEW_NIGHT` set but not a program, or
+   `{NEW_NIGHT} --version` failing → exit 2. Only one of `NIGHT_DIR` and `NEW_NIGHT_SCRIPTS` set, either not a
+   folder, `NEW_NIGHT_SCRIPTS` holding no script, or `NIGHT_DIR` not an absolute path → exit 2. Nothing is
+   changed by a refusal.
 2. **Backup.** `BACKUP = BACKUP_ROOT/{YYYYMMDD-HHMMSS}`, mode 700: the installed `enigma-mcp` (and `enigma-night`
    when present), `manifest.json`, `graph.db` and `switches.json` of `STATE_DIR` when present,
-   `VAULT/Claude/Graph/` as a whole, and every `HARNESS_FILES` entry that exists, each under a name that says
-   where it came from, plus `SHA256SUMS` and `WHERE` (one `{copy}\t{original}` line per file). Copies are
-   clones where the disk allows (`cp -c`).
+   `VAULT/Claude/Graph/` as a whole, every `HARNESS_FILES` entry that exists, and each file of `NIGHT_DIR` that
+   a new night script will replace (never the folder as a whole: it may hold logs and stamps), each under a name
+   that says where it came from, plus `SHA256SUMS` and `WHERE` (one `{copy}\t{original}` line per file). Copies
+   are clones where the disk allows (`cp -c`).
 3. **Swap by rename.** The new binary is copied to `INSTALL_DIR/.enigma-mcp.new`, made executable, then renamed
-   over `INSTALL_DIR/enigma-mcp`. The swap time is written to `BACKUP/SWAPPED_AT`. No new part is switched on:
-   a missing `switches.json` means every part is off (22 §1).
+   over `INSTALL_DIR/enigma-mcp`. The swap time is written to `BACKUP/SWAPPED_AT`. With `NEW_NIGHT`, the new
+   `enigma-night` is then swapped the same way beside it (`.enigma-night.new`). With `NIGHT_DIR`, each file of
+   `NEW_NIGHT_SCRIPTS` is copied with its mode to `NIGHT_DIR/.{name}.new` and renamed over `NIGHT_DIR/{name}`,
+   so the night never reads half a script. `night.conf` is never copied, backed up or changed: the night's
+   switches (`EMBED_NIGHT`, `STAGES_NIGHT`) stay as the owner set them. No new part is switched on: a missing
+   `switches.json` means every part is off (22 §1), and switching the stages step on (`STAGES_NIGHT=on`) is a
+   later step, taken only with the owner's yes.
 4. **Stale gate.** Step 4 is `stale-check.sh` (§3); the cutover ends with its result and the list of agents to
    restart. Exit 0 only when no server of the old build is left.
 
@@ -50,5 +62,7 @@ be read counts as old and is named with `start time unreadable`: the gate never 
 `dev/cutover/rollback.sh BACKUP` checks `SHA256SUMS`, then puts every file of `WHERE` back where it came from (a
 binary by copy to `.enigma-mcp.new` and rename; a folder file by file), and checks that each original now has
 the copy's bytes. Each file it overwrites is first kept in `BACKUP/replaced-{stamp}/`. It deletes nothing: an
-entity note made after the cutover stays. It prints the stale-gate
+entity note made after the cutover stays, and so does a file the cutover added where none was (a first
+`enigma-night`, a night script the old set did not have). The kept `enigma-night` and night scripts come back
+like every other file of `WHERE`. It prints the stale-gate
 reminder, because servers started on the new build keep running it until restarted.

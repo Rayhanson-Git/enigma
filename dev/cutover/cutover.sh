@@ -1,5 +1,5 @@
 #!/bin/bash
-# V2 cutover, step 1: back up, swap the binary by rename, then the stale gate (spec/26-cutover.md §1).
+# V2 cutover, step 1: back up, swap the binaries and night scripts by rename, then the stale gate (spec/26-cutover.md §1).
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 [ -z "${CLAUDECODE:-}" ] || die "run this from a plain Terminal, not from an agent session (restarting the Desktop app would end it)"
 now=$((10#$(date +%H%M)))
@@ -8,6 +8,21 @@ load_conf "${1:-}"
 [ -n "${NEW_MCP:-}" ] && [ -x "$NEW_MCP" ] || die "NEW_MCP is not an executable file"
 "$NEW_MCP" --version >/dev/null 2>&1 || die "$NEW_MCP --version failed; nothing was changed"
 [ -x "$INSTALL_DIR/enigma-mcp" ] || die "no installed enigma-mcp in $INSTALL_DIR"
+if [ -n "$NEW_NIGHT" ]; then
+  [ -x "$NEW_NIGHT" ] || die "NEW_NIGHT is not an executable file"
+  "$NEW_NIGHT" --version >/dev/null 2>&1 || die "$NEW_NIGHT --version failed; nothing was changed"
+fi
+scripts=() # the new night scripts, by name; night.conf is the owner's and is never copied
+if [ -n "$NIGHT_DIR$NEW_NIGHT_SCRIPTS" ]; then
+  [ -n "$NIGHT_DIR" ] && [ -n "$NEW_NIGHT_SCRIPTS" ] || die "NIGHT_DIR and NEW_NIGHT_SCRIPTS are set together or not at all"
+  case "$NIGHT_DIR" in /*) ;; *) die "NIGHT_DIR must be an absolute path";; esac
+  [ -d "$NIGHT_DIR" ] && [ -d "$NEW_NIGHT_SCRIPTS" ] || die "NIGHT_DIR and NEW_NIGHT_SCRIPTS must be folders"
+  for f in "$NEW_NIGHT_SCRIPTS"/*; do
+    [ -f "$f" ] && [ "${f##*/}" != night.conf ] || continue
+    scripts+=("${f##*/}")
+  done
+  [ "${#scripts[@]}" -gt 0 ] || die "NEW_NIGHT_SCRIPTS holds no script"
+fi
 
 backup="$BACKUP_ROOT/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$backup"; chmod 700 "$BACKUP_ROOT" "$backup"
@@ -25,6 +40,7 @@ for f in manifest.json graph.db switches.json; do keep "$STATE_DIR/$f" "state/$f
 keep "$VAULT/Claude/Graph" vault/Claude/Graph
 i=0
 for h in "${HARNESS_FILES[@]+"${HARNESS_FILES[@]}"}"; do i=$((i + 1)); keep "$h" "harness/$i-$(basename "$h")"; done
+for s in "${scripts[@]+"${scripts[@]}"}"; do keep "$NIGHT_DIR/$s" "night/$s"; done
 (cd "$backup" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 shasum -a 256 >SHA256SUMS)
 say "backup: $backup ($(wc -l <"$backup/WHERE" | tr -d ' ') item(s))"
 
@@ -33,5 +49,16 @@ chmod 755 "$INSTALL_DIR/.enigma-mcp.new"
 mv -f "$INSTALL_DIR/.enigma-mcp.new" "$INSTALL_DIR/enigma-mcp"
 date +%s >"$backup/SWAPPED_AT"
 say "swapped: $INSTALL_DIR/enigma-mcp is now $("$INSTALL_DIR/enigma-mcp" --version 2>/dev/null)"
+if [ -n "$NEW_NIGHT" ]; then
+  cp "$NEW_NIGHT" "$INSTALL_DIR/.enigma-night.new"
+  chmod 755 "$INSTALL_DIR/.enigma-night.new"
+  mv -f "$INSTALL_DIR/.enigma-night.new" "$INSTALL_DIR/enigma-night"
+  say "swapped: $INSTALL_DIR/enigma-night is now $("$INSTALL_DIR/enigma-night" --version 2>/dev/null)"
+fi
+for s in "${scripts[@]+"${scripts[@]}"}"; do
+  cp -p "$NEW_NIGHT_SCRIPTS/$s" "$NIGHT_DIR/.$s.new"
+  mv -f "$NIGHT_DIR/.$s.new" "$NIGHT_DIR/$s"
+done
+[ -z "$NIGHT_DIR" ] || say "night scripts: ${#scripts[@]} copied into $NIGHT_DIR; night.conf is unchanged, so STAGES_NIGHT stays as it was"
 say "every new part is off until switched on (enigma-mcp switch NAME on); rollback: $(dirname "${BASH_SOURCE[0]}")/rollback.sh $backup"
 exec "$(dirname "${BASH_SOURCE[0]}")/stale-check.sh" "$1"
