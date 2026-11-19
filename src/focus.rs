@@ -30,7 +30,15 @@ fn dir(state: &Path) -> std::path::PathBuf {
 fn keep_history(state: &Path, old: &str, now: &chrono::NaiveDateTime) -> Result<()> {
     let h = dir(state).join("history");
     std::fs::create_dir_all(&h).map_err(|e| Error::io(&e, &h))?;
-    let f = h.join(format!("personal-{}.md", now.format("%Y%m%d-%H%M%S")));
+    let stamp = now.format("%Y%m%d-%H%M%S");
+    let mut f = h.join(format!("personal-{stamp}.md"));
+    // 28 §1: a refresh and an apply on the same night share `now`; each keeps its own build
+    for n in 2.. {
+        if !f.exists() {
+            break;
+        }
+        f = h.join(format!("personal-{stamp}-{n}.md"));
+    }
     std::fs::write(&f, old).map_err(|e| Error::io(&e, &f))
 }
 

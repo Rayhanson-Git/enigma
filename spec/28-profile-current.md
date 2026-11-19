@@ -20,7 +20,8 @@ its proposals are still kept. The section lives only in the gated personal profi
 `profile refresh refused: it would shrink by {n}%`. A new build over the profile's cap (8,500 characters, 23 §2)
 is refused and reported `profile refresh refused: it would exceed 8500 characters`, so a published profile never
 grows past the point where it is no longer shown. Every accepted build first keeps the old one as
-`profile/history/personal-{YYYYMMDD-HHMMSS}.md`.
+`profile/history/personal-{YYYYMMDD-HHMMSS}.md` (with `-{n}` added when that name is taken, so a refresh and
+the proposals applied the same night keep both earlier builds).
 
 ## 2. Proposals
 

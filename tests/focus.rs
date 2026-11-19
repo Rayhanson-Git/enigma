@@ -219,3 +219,21 @@ fn focus_fc_10() {
     assert_eq!(published(&st), full.replace("- He builds Enigma.", "- He builds Enigma 2."));
     assert_eq!(focus::proposals(st.path())[0]["status"], "pending");
 }
+
+#[test]
+fn focus_fc_11() {
+    let (d, st) = setup();
+    write_file(d.path(), "Projects/JimBro.md", "JimBro was retired in July.");
+    let v = Vault::open(d.path()).unwrap();
+    let props = json!([{"old": "- He builds JimBro.", "new": "- He retired JimBro in July.", "source": "Projects/JimBro.md"}]);
+    let stub = Stub { reply: json!({"focus": ["Enigma"], "proposals": props}), seen: Mutex::new(String::new()) };
+    focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
+    let before_refresh = published(&st);
+    let stub = Stub { reply: json!({"focus": ["Enigma 2"]}), seen: Mutex::new(String::new()) };
+    focus::refresh(&v, st.path(), &stub, &day(7)).unwrap();
+    let before_apply = published(&st);
+    assert_eq!(focus::apply(&v, st.path(), &day(7)).unwrap().len(), 1);
+    let kept: Vec<String> = std::fs::read_dir(st.path().join("profile/history")).unwrap().map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap()).collect();
+    assert_eq!(kept.len(), 3);
+    assert!(kept.contains(&before_refresh) && kept.contains(&before_apply));
+}
