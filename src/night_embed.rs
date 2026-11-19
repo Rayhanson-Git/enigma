@@ -677,7 +677,12 @@ impl Pass<'_> {
                     return Ok(());
                 }
             }
-            for file in &pictures {
+            for (at, file) in pictures.iter().enumerate() {
+                // reading asks the model nothing, so the memory rule of step 8 is kept here: every 25 pictures
+                if at > 0 && at.is_multiple_of(PRESSURE_EVERY) && (self.o.critical)() {
+                    self.rep.stopped = Some("memory pressure is critical".into());
+                    return Ok(());
+                }
                 if !self.picture(file, reader)? {
                     return Ok(());
                 }

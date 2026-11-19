@@ -496,6 +496,22 @@ fn picture_text_pt_14() {
     let fast = reader_program(rig.dir.path(), &format!("echo '{SHOT_SAID}'"));
     let next = night_with(&rig, &vault, Some(reader(&fast)), true, later(60));
     assert_eq!((counts(&next), next.left), ((2, 2, 2, 2, 0, 0), 0));
+    // pictures without text ask the model nothing: memory pressure is still looked at, every 25 pictures
+    for i in 0..30 {
+        write_file(vault.path(), &format!("Photos/p{i:02}.jpg"), &format!("jpg {i}"));
+    }
+    let silent = reader_program(rig.dir.path(), "exit 0");
+    let asked = std::cell::Cell::new(0);
+    let critical = || {
+        asked.set(asked.get() + 1);
+        asked.get() > 1 // not when the run begins: at the first look during the reading
+    };
+    let media = enigma_mcp::media::Tools { ffmpeg: "/no/such/ffmpeg".into(), ffprobe: "/no/such/ffprobe".into(), scratch: rig.state.clone() };
+    let o = Options { deadline: later(60), text_only: true, critical: &critical, tools: media, documents: None, pictures: Some(reader(&silent)) };
+    let pressed = night_embed::run(&Vault::open(vault.path()).unwrap(), &rig.state, &rig.settings, &o).unwrap();
+    assert_eq!((pressed.stopped.as_deref(), pictures(&pressed).read, pressed.left), (Some("memory pressure is critical"), 25, 5));
+    let rest = night_with(&rig, &vault, Some(reader(&silent)), true, later(60));
+    assert_eq!((pictures(&rest).read, rest.left, counts(&rest).0), (5, 0, 32));
 }
 
 #[test]

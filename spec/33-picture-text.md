@@ -116,7 +116,9 @@ that one reading.
    already read, then each queued picture, pictures the store had read before the new ones, each in walk
    order. A picture is read when its turn comes; its units, their texts and what was read are written; then
    its units are embedded as text windows. The deadline is checked before every picture, and the reader's
-   limit is never longer than the time left; the memory rule of 20 §2 step 8 holds for the windows.
+   limit is never longer than the time left. Memory pressure is checked every 25 windows as in 20 §2 step 8,
+   and also before every 25th picture, since a run of pictures without text asks the model nothing; either
+   one stops the pass cleanly.
 4. **Progress is kept.** Every picture is stored as soon as it is read, so a night that ends early loses
    nothing and the next night continues with the pictures not yet read. With several hundred pictures one
    night may not finish. A picture that was read, with text or without, is progress: a run that read
