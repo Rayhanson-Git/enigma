@@ -25,7 +25,9 @@ switch off, and with no switch file, the night and every answer are exactly what
   program's data (a plugin's index of every note), not something the owner wrote or kept.
 - Notes (00 §2) and media (20 §1) are not documents. Every other file (an archive, a program, an extension not
   listed) has no document type: it stays counted and not embedded.
-- `-noload -nostore` keep `textutil` from fetching what an HTML file links and from writing beside it.
+- `-noload -nostore` ask `textutil` not to fetch what an HTML file links and not to write beside it. That it
+  fetches nothing is checked with a loopback listener (DC-07); on the build machine it opened no connection
+  without the flags either, so what the flags add there is **unproven**. They are kept as the stated intent.
 
 ## 2. Taking the text
 

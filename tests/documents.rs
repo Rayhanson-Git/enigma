@@ -184,8 +184,14 @@ fn documents_dc_07() {
     let real = Tools { pdftotext: "/no/such".into(), textutil: textutil.into() };
     let rtf = file(d.path(), "pilot.rtf", b"{\\rtf1\\ansi The harbour pilot boards at dawn.}");
     assert_eq!(documents::text(&rtf, Type::Rich, &real, LIMIT).unwrap().text, "The harbour pilot boards at dawn.");
-    let html = file(d.path(), "buoys.html", b"<html><body><p>Buoys mark the channel.</p></body></html>");
+    // a page that links a picture and a style sheet on this machine: nothing is fetched
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = listener.local_addr().unwrap();
+    let page = format!("<html><head><link rel=\"stylesheet\" href=\"http://{at}/s.css\"></head><body><p>Buoys mark the channel.</p><img src=\"http://{at}/x.png\"></body></html>");
+    let html = file(d.path(), "buoys.html", page.as_bytes());
     assert_eq!(documents::text(&html, Type::Rich, &real, LIMIT).unwrap().text, "Buoys mark the channel.");
+    listener.set_nonblocking(true).unwrap();
+    assert!(listener.accept().is_err(), "textutil opened a connection");
 }
 
 fn doc_rows(anchors: &[&str]) -> Vec<Row> {
@@ -359,18 +365,18 @@ fn documents_dc_15() {
     assert_eq!(store(&rig).document_texts(LIST).unwrap().len(), 1, "rows and texts of an earlier night stay");
     assert_eq!(store(&rig).rows(REPORT).unwrap().len(), 1);
     assert_eq!((again.other, runs(rig.dir.path()).len(), again.embedded), (4, 1, 0), "switched off: nothing is converted");
-}
-
-/// The enigma-night program on this rig, with CONV as its PDF converter.
-fn night_program(rig: &Rig, vault: &TempDir, program: &Path) -> String {
-    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_enigma-night"));
-    for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("ENIGMA_")) {
     // only the documents are left: with the switch off that is a vault that went away, as before
     for folder in ["Chats", "Notes"] {
         std::fs::remove_dir_all(vault.path().join(folder)).unwrap();
     }
     night(&rig, &vault, None);
     assert!(!store(&rig).rows("Chats/c.md").unwrap().is_empty() && !store(&rig).rows(REPORT).unwrap().is_empty(), "no row is removed");
+}
+
+/// The enigma-night program on this rig, with CONV as its PDF converter.
+fn night_program(rig: &Rig, vault: &TempDir, program: &Path) -> String {
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_enigma-night"));
+    for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("ENIGMA_")) {
         cmd.env_remove(name);
     }
     cmd.envs(rig.env()).env("ENIGMA_PDFTOTEXT", program).arg("embed").arg(vault.path()).arg("--attended").arg("--state-dir").arg(&rig.state);
@@ -403,17 +409,18 @@ fn documents_dc_16() {
     assert_eq!((store(&rig).rows("Docs/long.pdf").unwrap().len(), store(&rig).document_texts("Docs/long.pdf").unwrap().len()), (3, 3));
     assert_eq!((cover(&first), first.left), ((0, 1, 3), 1));
     rig.behave(json!({}));
+    faults::arm("dataless", Fault::Os(0), 1); // not downloaded by now: the stored text needs no file
     let second = night(&rig, &vault, Some(tools(&program)));
+    faults::reset();
     assert_eq!((second.embedded, cover(&second), second.left, runs(rig.dir.path()).len()), (1, (1, 1, 3), 0, 1), "from the stored text: no second conversion");
+    assert_eq!(second.unreadable, 1);
     assert!(rig.inputs().last().unwrap().starts_with("\"title: long | text: zebra b"));
 }
 
 #[test]
-    faults::arm("dataless", Fault::Os(0), 1); // not downloaded by now: the stored text needs no file
 fn documents_dc_17() {
     // another stamp: converted again, nothing embedded again
     let (rig, vault, program, _) = first_run();
-    assert_eq!(second.unreadable, 1);
     store(&rig).set_meta("documents_stamp", "other").unwrap();
     let rep = night(&rig, &vault, Some(tools(&program)));
     assert_eq!((rep.embedded, cover(&rep), runs(rig.dir.path()).len()), (0, (2, 2, 2), 2));
@@ -438,7 +445,9 @@ fn documents_dc_17() {
     let slow = conv(rig.dir.path(), "sleep 30");
     let cut_short = night_until(&rig, &vault, Some(tools(&slow)), SystemTime::now() + Duration::from_secs(6));
     let docs = cut_short.documents.clone().unwrap();
-    assert_eq!((docs.failed, docs.waiting, cut_short.left, cut_short.stopped.as_deref()), (1, 1, 1, Some("the deadline has passed")));
+    // a slow start of the model server may leave both unstarted; a started one is stopped by the deadline
+    assert_eq!((docs.failed + docs.waiting, docs.cover.done, cut_short.stopped.as_deref()), (2, 0, Some("the deadline has passed")));
+    assert!(docs.waiting >= 1 && cut_short.left == docs.waiting, "{docs:?}, {} left", cut_short.left);
     let fast = conv(rig.dir.path(), "echo Some text.");
     let next = night(&rig, &vault, Some(tools(&fast)));
     assert_eq!((cover(&next), next.left), ((2, 2, 2), 0));
@@ -689,12 +698,17 @@ fn documents_dc_25() {
     let (vault, state) = (f.vault.path().to_str().unwrap(), f.rig.state.to_str().unwrap());
     let stages = clean(env!("CARGO_BIN_EXE_enigma-night")).args(["stages", vault, "--state-dir", state, "--attended", "--minutes", "30"]).envs(f.rig.env()).output().unwrap();
     let said = format!("{}{}", String::from_utf8_lossy(&stages.stdout), String::from_utf8_lossy(&stages.stderr));
-    assert!(stages.status.success() && said.contains("re-read: ") && said.contains("keys: ") && said.contains("self-test: "), "{said}");
+    assert!(stages.status.success() && said.contains("self-test: "), "{said}");
+    let packs: usize = said.split("re-read: ").nth(1).and_then(|rest| rest.split(' ').next()).and_then(|n| n.parse().ok()).unwrap_or(0);
+    assert!(packs >= 1, "the re-read read its packs: {said}");
     let index = clean(common::bin()).args(["index", vault]).env("ENIGMA_VAULT_PATH", vault).env("ENIGMA_STATE_DIR", state).env("ENIGMA_EXTRACTOR", "claude").output().unwrap();
     assert!(index.status.success(), "{}{}", String::from_utf8_lossy(&index.stdout), String::from_utf8_lossy(&index.stderr));
     let prompts = std::fs::read_to_string(&log).unwrap_or_default();
     assert!(prompts.contains(NOTEMARK), "the stand-in was called with the notes' text: {said}\n{prompts}");
-    assert!(prompts.matches("\n-p\n").count() + usize::from(prompts.starts_with("-p\n")) >= 4, "the focus, the re-read, the keys stage and the index each called it: {said}");
+    assert!(prompts.contains("--- the profile ---"), "the focus stage called it: {said}");
+    assert!(prompts.contains("--- exchange t1 ---"), "the keys stage called it: {said}");
+    let indexed: Value = serde_json::from_slice(&index.stdout).unwrap_or_default();
+    assert_eq!(indexed["processed"], 3, "the index read the three notes and nothing else: {indexed}");
     assert!(!prompts.contains(DOCMARK) && !prompts.contains("secret"), "no document text and no document name in any prompt or argument");
     assert!(!said.contains(DOCMARK));
 }
