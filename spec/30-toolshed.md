@@ -27,6 +27,12 @@ harnesses print counts only.
   open, and the router. The router ships only if, on every set, its top-10 and first-place counts are at least
   those of every lane open and its mean time a query is at most 5% above it. The result is written into the
   release status either way and recorded with `/decide` at the release, with the owner's yes.
+- **Bar 2b, the one revision of the router** (written after bar 2's result, before measuring this). The router
+  also opens `phrase` when that lane is selective: it holds at most **5** notes. The reason holds for any set:
+  the phrase lane lists notes in path order, not by rank, so it says something only when it is short. It ships
+  only if, on every set and on the reworded variant (every question of 5 or more words with its middle word
+  removed), its top-10 and first-place counts are at least those of every lane open and its time a query is at
+  most 5% above it; its time against V5 is reported too. A miss is reported plainly; there is no third rule.
 - **Bar 3, keyword ranking by passage.** Kept only if known-item first places rise, no set loses a top-10 hit,
   and a query costs at most 25 ms more.
 
@@ -47,7 +53,8 @@ With no `scope`, search fuses lanes (04 §7, 22 §2). The lanes, by name:
 - **`off`.** Today's lanes: `words`, `meaning`, `passages` when used, `phrase` only when `words` is empty.
 - **`on`.** The router opens a lane only where it applies: `words` always; `passages` when used; `meaning` only
   when `passages` was not used (the passage lane already holds a note's small-model place when the night has
-  not read it, 22 §2 step 4); `phrase` only when `words` is empty. Archive, media and code open only with
+  not read it, 22 §2 step 4); `phrase` when `words` is empty or the phrase lane holds at most 5 notes (bar 2b;
+  the first rule opened it only when `words` was empty). Archive, media and code open only with
   their `scope`.
 - **`all`.** Every lane open, `phrase` included: the second arm of the comparison in §1, never a release setting.
 - **Why.** With any mode but `off`, each hit has `why`: the names of the fused lanes that placed it, in the order

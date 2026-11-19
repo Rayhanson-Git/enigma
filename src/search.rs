@@ -417,14 +417,17 @@ pub fn excerpt(text: &str, rel: &str, query: &str) -> String {
     }
 }
 
-fn substring_lane(corpus: &[(String, String)], query: &str) -> Vec<String> {
+/// The phrase lane holds at most this many notes to count as selective (30 bar 2b).
+const SELECTIVE: usize = 5;
+
+fn substring_lane(corpus: &[(String, String)], query: &str, depth: usize) -> Vec<String> {
     let ql = query.to_lowercase();
     let mut sorted: Vec<&(String, String)> = corpus.iter().collect();
     sorted.sort_by(|a, b| a.0.cmp(&b.0));
     sorted
         .into_iter()
         .filter(|(rel, text)| stem_of(rel).to_lowercase().contains(&ql) || split_lines(text).iter().any(|l| l.to_lowercase().contains(&ql)))
-        .take(LANE_DEPTH)
+        .take(depth)
         .map(|(rel, _)| rel.clone())
         .collect()
 }
@@ -609,8 +612,16 @@ fn fused(
     if let Some(lane) = passages {
         lanes.push(("passages", lane));
     }
-    if words_empty || router == "all" {
-        lanes.push(("phrase", substring_lane(corpus, query)));
+    // bar 2b: the phrase lane is in path order, so the router opens it only when it is short
+    let phrase = if words_empty || router == "all" {
+        Some(substring_lane(corpus, query, LANE_DEPTH))
+    } else if router == "on" {
+        Some(substring_lane(corpus, query, SELECTIVE + 1)).filter(|l| l.len() <= SELECTIVE)
+    } else {
+        None
+    };
+    if let Some(lane) = phrase {
+        lanes.push(("phrase", lane));
     }
     let fusion: Vec<Vec<String>> = lanes.iter().map(|(_, l)| l.clone()).collect();
     let texts: HashMap<&str, &str> = corpus.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();

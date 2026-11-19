@@ -61,8 +61,6 @@ fn toolshed_ts_04() {
     let why = whys(&hits);
     assert!(why.iter().any(|w| w.contains(&"words".to_string())), "{why:?}");
     assert!(why.iter().any(|w| w.contains(&"phrase".to_string())), "{why:?}");
-    set(&f, json!({"search_lane": "on", "router": "on"}));
-    assert!(whys(&f.search("harbour pilot", None)).iter().all(|w| !w.contains(&"phrase".to_string())));
 }
 
 #[test]
@@ -188,4 +186,17 @@ fn toolshed_ts_12() {
     assert!(enigma_mcp::guards::status(state.path()).unwrap().get("lanes").is_none(), "router off: no lanes line");
     std::fs::write(state.path().join("switches.json"), json!({"search_lane": "on", "router": "on", "code_memory": "on"}).to_string()).unwrap();
     assert_eq!(enigma_mcp::guards::status(state.path()).unwrap()["lanes"], "words, meaning, passages; router on; scopes chats, media, archive, code");
+}
+
+#[test]
+fn toolshed_ts_13() {
+    let notes: Vec<(String, String)> = (0..6).map(|i| (format!("N{i}.md"), format!("# N{i}\n\nthe tide table {i}\n"))).collect();
+    let mut all: Vec<(&str, &str)> = notes.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+    all.push(("Rare.md", "# Rare\n\nthe gannet nests on the far stack\n"));
+    let f = Fix::new(&all);
+    set(&f, json!({"router": "on"}));
+    assert!(whys(&f.search("tide", None)).iter().all(|w| !w.contains(&"phrase".to_string())), "six notes: not selective");
+    let hits = f.search("gannet nests on the far", None);
+    let rare = hits.iter().find(|h| h["path"] == "Rare.md").expect("found");
+    assert!(rare["why"].as_array().unwrap().iter().any(|x| x == "phrase"), "{rare}");
 }

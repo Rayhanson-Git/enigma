@@ -11,3 +11,4 @@ cases:
   - {id: TS-10, given: "TS-09, then line 2 of src/lib.rs edited", when: "the night builds again", then: "the lesson is stale and keeps its first hash; an edit elsewhere leaves it fresh"}
   - {id: TS-11, given: "TS-09 with the citing exchange archived", then: "no mention from it, at the night and at read time"}
   - {id: TS-12, given: "search_lane on, router on, code_memory on", when: "librarian_status", then: "lanes reads 'words, meaning, passages; router on; scopes chats, media, archive, code'; with the router off there is no lanes field"}
+  - {id: TS-13, given: "router on; a word held by six notes; a phrase held by one", then: "the word's search never fuses phrase; the phrase's search does, and its one note's why names phrase"}
