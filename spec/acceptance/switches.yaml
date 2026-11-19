@@ -8,3 +8,4 @@ cases:
   - {id: SW-06, when: "enigma-mcp switch search_lane maybe, and enigma-mcp switch no_such_part on", then: "exit 2 each, a message on stderr, the file unchanged (absent stays absent)"}
   - {id: SW-07, given: "switches.json {night_home: /n, personal_entrypoints: [a]}", when: "switch personal_entrypoints 'cli,claude-vscode' then switch night_home unset", then: "personal_entrypoints is [cli, claude-vscode]; night_home is gone from the file"}
   - {id: SW-08, given: "a switches.json changed between two reads in the same process", then: "the second read sees the change: nothing is cached"}
+  - {id: SW-09, then: "documents is off with no switches.json and in the printed switches; 'enigma-mcp switch documents on' turns it on; 'enigma-mcp switch documents maybe' exits 2 and leaves it on"}

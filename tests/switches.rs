@@ -112,3 +112,14 @@ fn switches_sw_08() {
     put(d.path(), r#"{"pulse": "on"}"#);
     assert!(Switches::load(d.path()).on("pulse"));
 }
+
+#[test]
+fn switches_sw_09() {
+    let d = tempfile::tempdir().unwrap();
+    assert!(!Switches::load(d.path()).on("documents"));
+    assert_eq!(switch(d.path(), &[]).1["documents"], "off");
+    let (code, out, _) = switch(d.path(), &["documents", "on"]);
+    assert_eq!((code, &out["documents"]), (0, &json!("on")));
+    assert_eq!(switch(d.path(), &["documents", "maybe"]).0, 2);
+    assert!(Switches::load(d.path()).on("documents"));
+}

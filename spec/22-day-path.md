@@ -38,6 +38,7 @@ cached between calls. One search reads it once and its lanes go by that reading.
 | `night_home` | a path | unset | the folder that holds the night's stamps (17 §3) |
 | `night_bin` | a path | unset | the `enigma-mcp` that delegation runs; unset = the server's own (24 §5). Never `enigma-night`: it has no `index` or `consolidate` |
 | `search_cache` | `off`, `on` | `off` | the per-note search cache (04 §9); keeps nothing on Windows |
+| `documents` | `off`, `on` | `off` | PDFs and other documents are embedded at night, found by `search_brain` and read by anchor (32) |
 
 - No file: every key has its default.
 - A file that cannot be read, is not JSON, or is not a JSON object: every key has its default, and the problem
