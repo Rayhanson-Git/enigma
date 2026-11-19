@@ -33,7 +33,9 @@ phase A neither is read by any code that acts.
 
 `enigma-mcp` only **reads** the passage store. It never talks to the model server for housekeeping and never
 writes the store; only `enigma-night` writes it (20). The reader opens `passages.db` read-only, never creates
-it, and never changes a file in the state folder (HM-06).
+it, and never changes a file in the state folder (HM-06): when no writer holds the store (no `-wal` file beside
+it) it is opened immutable, since a plain read-only open would leave SQLite's `-wal` and `-shm` files behind;
+beside a writer they are there already.
 
 - **The model.** The store's model id is the one in its own stamp: the meta key `stamp` is
   `{model id}|{MAX_CHARS}|{passage rules}` (20 §2 step 5), and the model id is what stands before the last two

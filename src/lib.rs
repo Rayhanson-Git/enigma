@@ -20,6 +20,7 @@ pub mod graph;
 pub mod guards;
 pub mod helper;
 pub mod hooks;
+pub mod housekeeping;
 pub mod indexer;
 pub mod json;
 pub mod lanes;
