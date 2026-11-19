@@ -281,12 +281,11 @@ fn refuse_apply(what: &str, cli: &str) -> Result<()> {
 }
 
 /// The personal profile for onboard (29 §2): only for listed agents, in a server that is not a child or OpenClaw's.
-fn onboard_profile(v: &Vault) -> Option<String> {
-    let st = config::state_dir(Some(&v.root)).ok()?;
-    let sw = crate::switches::Switches::load(&st);
+fn onboard_profile(st: &std::path::Path) -> Option<String> {
+    let sw = crate::switches::Switches::load(st);
     let clean = config::var("ENIGMA_CHILD").is_none() && !std::env::vars_os().any(|(k, _)| k.to_string_lossy().starts_with("OPENCLAW"));
     let listed = sw.list("onboard_agents").contains(&config::agent_name());
-    (sw.on("onboard_personal") && clean && listed).then(|| crate::profile::published(&st)).flatten()
+    (sw.on("onboard_personal") && clean && listed).then(|| crate::profile::published(st)).flatten()
 }
 
 /// Runs `index` or `consolidate` in a child `enigma-mcp` (night_bin, else this executable; 24 §5) → its JSON output.
@@ -343,9 +342,11 @@ impl Server {
 
     fn run(&self, name: &str, a: &Args) -> Result<Ret> {
         let v = Vault::from_env()?;
-        let state = || config::state_dir(Some(&v.root));
-        if let Ok(st) = state() {
-            crate::guards::refresh(&st);
+        // found once per call: the folder is made and checked (01 §4, §10) once, not at every use below
+        let found = config::state_dir(Some(&v.root));
+        let state = || found.clone();
+        if let Ok(st) = &found {
+            crate::guards::refresh(st);
         }
         let now = text::now();
         Ok(match name {
@@ -377,7 +378,7 @@ impl Server {
             }
             "get_backlinks" => Ret::List(search::backlinks(&v, a.s("path"))?.into_iter().map(Value::String).collect()),
             "list_recent" => Ret::List(search::list_recent(&v, a.i("n"))?),
-            "onboard" => Ret::Obj(self.onboard(&v)?),
+            "onboard" => Ret::Obj(self.onboard(&v, state())?),
             "graph_stats" => Ret::Obj(Graph::load(&graph::require_db(&state()?)?)?.stats()),
             "find_entity" => Ret::List(Graph::load(&graph::require_db(&state()?)?)?.find(a.s("query"), a.os("type"))),
             "related_notes" => Ret::List(Graph::load(&graph::require_db(&state()?)?)?.related(a.s("path"), a.i("hops"), a.i("limit"))?),
@@ -484,13 +485,14 @@ impl Server {
         Ok(json!({"hits": hits, "entities": g.entities_at(&paths), "related_notes": related}))
     }
 
-    fn onboard(&self, v: &Vault) -> Result<Value> {
+    fn onboard(&self, v: &Vault, state: Result<std::path::PathBuf>) -> Result<Value> {
         let read_or = |rel: &str, fallback: &str| match v.read(rel) {
             Ok(t) => Ok(t),
             Err(e) if e.is(Kind::VaultError) => Ok(fallback.to_string()),
             Err(e) => Err(e),
         };
-        let db = config::state_dir(Some(&v.root))?.join("graph.db");
+        let state = state?;
+        let db = state.join("graph.db");
         let graph = if db.exists() { Graph::load(&db)?.stats() } else { json!("not built yet \u{2014} call index_brain") };
         Ok(json!({
             "instructions": instructions(self.profile),
@@ -500,7 +502,7 @@ impl Server {
             "graph": graph,
         }))
         .map(|mut o: Value| {
-            if let Some(p) = onboard_profile(v) {
+            if let Some(p) = onboard_profile(&state) {
                 o["personal_profile"] = json!(p);
             }
             o
