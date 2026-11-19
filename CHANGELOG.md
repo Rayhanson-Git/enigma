@@ -2,6 +2,14 @@
 
 ## Unreleased (2.0 beta)
 
+- **Housekeeping on the Google model: the measuring parts only** (spec 34; switches `organizer_model` and
+  `merge_model`, off by default, with their measured settings). Nothing acts yet: the organizer's vote and the
+  choice of merge candidates still use the old small model, whatever the switches say. What exists is a
+  read-only reader of the passage store (a note's vector is the mean of its stored passages, used only when
+  every passage has a vector of the store's model and the file is unchanged since the night) and
+  `examples/housekeeping_check.rs`, which measures both jobs against bars written before anything was
+  measured, on a vault copy, counts only. A job is wired later only if its bar is met. The `librarian`,
+  `organize`, `consolidate` and `index` commands still load the old model as before.
 - **Pictures found by the words inside them** (spec 33; switch `picture_text`, off by default). At night a
   program on this Mac (`tesseract`; `ENIGMA_TESSERACT`, `ENIGMA_TESSERACT_LANGS`) reads the text inside each
   picture; the text is embedded as units of the picture and kept owner-only in the state folder, like a
