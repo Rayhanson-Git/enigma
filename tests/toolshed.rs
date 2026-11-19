@@ -329,3 +329,58 @@ fn toolshed_ts_13() {
     let rare = hits.iter().find(|h| h["path"] == "Rare.md").expect("found");
     assert!(rare["why"].as_array().unwrap().iter().any(|x| x == "phrase"), "{rare}");
 }
+
+/// Every file under a folder: (relative path, length, modification time).
+fn tree(dir: &std::path::Path) -> Vec<(String, u64, std::time::SystemTime)> {
+    let mut out = vec![];
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            if e.path().is_dir() {
+                todo.push(e.path());
+            } else {
+                let m = std::fs::metadata(e.path()).unwrap();
+                out.push((e.path().strip_prefix(dir).unwrap().to_string_lossy().into_owned(), m.len(), m.modified().unwrap()));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+#[test]
+fn toolshed_ts_17() {
+    // a chat the night read, and a note it never read that only its small-model place finds
+    let f = Fix::new(&[("Chats/Sea.md", &three_chat()), ("Projects/Freight.md", "# Freight\n\nfreight rates for the harbour pilot\n"), ("New.md", "# New\n\nfreight\n")]);
+    f.rig.behave(json!({"fixed": Q}));
+    f.store("Chats/Sea.md", &f.model(), &[("t5", &Q)]);
+    f.store("Projects/Freight.md", &f.model(), &[("s1", &NEAR)]);
+    let qs = [json!({"set": "alpha", "query": "harbour pilot boards", "path": "Chats/Sea.md"}), json!({"set": "beta", "query": "freights", "path": "New.md"})];
+    let (vault_before, state_before) = (tree(f.vault.path()), tree(&f.rig.state));
+    let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
+    let lines = enigma_mcp::search_check::check(&v, &f.rig.state, &f.rig.settings, &common::FnEmb(common::keyword_vec), &qs).unwrap();
+    assert_eq!((tree(f.vault.path()), tree(&f.rig.state)), (vault_before, state_before), "nothing is written into the vault or the state");
+    assert!(!f.rig.server_running(), "the model server is stopped");
+    let own = format!("enigma-housekeeping-{}-search-", std::process::id());
+    assert!(std::fs::read_dir(std::env::temp_dir()).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(&own)), "the private copy is removed");
+    let counted: Vec<&String> = lines.iter().filter(|l| !l.starts_with("ms a query")).collect();
+    assert_eq!(
+        counted,
+        [
+            "set alpha: 1 questions | V5 top 10 1, first 1 | all lanes top 10 1, first 1 | router top 10 1, first 1 | router without the small model top 10 1, first 1",
+            "set alpha: against the router arm, without the small model the target left the top 10 for 0, lost first place for 0",
+            "set beta: 1 questions | V5 top 10 1, first 1 | all lanes top 10 1, first 1 | router top 10 1, first 0 | router without the small model top 10 0, first 0",
+            "set beta: against the router arm, without the small model the target left the top 10 for 1, lost first place for 0",
+            "router without the small model: 2 of 2 searches carry the notice that the small model was not used; the stand-in was asked 4 times, warm-up searches included; 0 searches failed",
+        ]
+    );
+    for l in &lines {
+        for word in ["Sea", "Freight", "New", "harbour", "freight", "Chats", "Projects"] {
+            assert!(!l.contains(word), "a line names {word}: {l}");
+        }
+        assert!(!l.contains('/') && !l.contains(".md"), "a line holds a path: {l}");
+    }
+    // a state with its own switch set is not used
+    std::fs::write(f.rig.state.join("switches.json"), "{}").unwrap();
+    assert!(enigma_mcp::search_check::check(&v, &f.rig.state, &f.rig.settings, &common::FnEmb(common::keyword_vec), &qs).is_err());
+}
