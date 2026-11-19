@@ -121,54 +121,73 @@ pub fn rank(corpus: &[(String, String)], query: &str, limit: usize) -> Vec<(Stri
     if corpus.is_empty() {
         return vec![];
     }
-    let docs: Vec<HashMap<String, usize>> = corpus.iter().map(|(rel, t)| token_counts(rel, t)).collect();
-    let lens: Vec<f64> = docs.iter().map(|d| d.values().sum::<usize>() as f64).collect();
-    let n = corpus.len() as f64;
-    let avgdl = lens.iter().sum::<f64>() / n;
-    let mut df: HashMap<&str, usize> = HashMap::new();
-    for d in &docs {
-        for t in d.keys() {
-            *df.entry(t.as_str()).or_insert(0) += 1;
+    let q = tokenize(query);
+    let (distinct, slots) = distinct(&q);
+    let mut counts = vec![0; distinct.len()];
+    let mut lens: Vec<f64> = Vec::with_capacity(corpus.len());
+    let mut tfs: Vec<usize> = Vec::with_capacity(corpus.len() * q.len());
+    for (rel, text) in corpus {
+        lens.push(count_tokens(rel, text, &distinct, &mut counts) as f64);
+        tfs.extend(slots.iter().map(|slot| counts[*slot]));
+    }
+    best(corpus, &lens, &tfs, q.len(), limit)
+}
+
+/// The query's different tokens in order, and for each query token its place among them.
+fn distinct(q: &[String]) -> (Vec<&str>, Vec<usize>) {
+    let mut distinct: Vec<&str> = Vec::new();
+    let mut slots = Vec::with_capacity(q.len());
+    for token in q {
+        let at = distinct.iter().position(|d| *d == token.as_str()).unwrap_or(distinct.len());
+        if at == distinct.len() {
+            distinct.push(token);
+        }
+        slots.push(at);
+    }
+    (distinct, slots)
+}
+
+/// One document's token count (04 §4 step 2: its text, and its title three more times) and, into `counts`, how
+/// often each of the query's tokens is among them. df is only asked for query tokens, so no other token is kept.
+fn count_tokens(rel: &str, text: &str, distinct: &[&str], counts: &mut [usize]) -> usize {
+    counts.fill(0);
+    let mut len = 0;
+    for (part, weight) in [(text, 1), (stem_of(rel), TITLE_WEIGHT)] {
+        for token in tokens(&part.to_lowercase()) {
+            len += weight;
+            if let Some(slot) = distinct.iter().position(|d| *d == token) {
+                counts[slot] += weight;
+            }
         }
     }
-    let q = tokenize(query);
+    len
+}
+
+/// Steps 3 to 7 of 04 §4 over each document's length and its count of each query token (`width` per document).
+fn best(corpus: &[(String, String)], lens: &[f64], tfs: &[usize], width: usize, limit: usize) -> Vec<(String, f64)> {
+    let n = corpus.len() as f64;
+    let avgdl = lens.iter().sum::<f64>() / n;
+    let df: Vec<usize> = (0..width).map(|j| tfs.iter().skip(j).step_by(width).filter(|tf| **tf > 0).count()).collect();
     let mut scored: Vec<(String, f64)> = corpus
         .iter()
-        .zip(docs.iter().zip(&lens))
-        .map(|((rel, _), (d, dl))| {
+        .zip(lens)
+        .enumerate()
+        .map(|(i, ((rel, _), dl))| {
             let mut score = 0.0;
-            for t in &q {
-                let tf = d.get(t).copied().unwrap_or(0) as f64;
-                let Some(&dft) = df.get(t.as_str()) else { continue };
+            for (j, dft) in df.iter().enumerate() {
+                let tf = tfs[i * width + j] as f64;
                 if tf == 0.0 {
                     continue;
                 }
-                score += term_score(n, dft, tf, *dl, avgdl);
+                let idf = (n + 1.0).ln() - (*dft as f64 + 0.5).ln();
+                let c = tf / (1.0 - B + B * dl / avgdl);
+                score += idf * (K1 + 1.0) * (c + DELTA) / (K1 + c + DELTA);
             }
             (rel.clone(), score)
         })
         .collect();
     scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     scored.into_iter().filter(|(_, s)| *s > 0.0).take(limit).collect()
-}
-
-/// A document's token counts (04 §4 step 2): its text, and its title three more times.
-fn token_counts(rel: &str, text: &str) -> HashMap<String, usize> {
-    let mut tf = HashMap::new();
-    for tok in tokenize(text) {
-        *tf.entry(tok).or_insert(0) += 1;
-    }
-    for tok in tokenize(stem_of(rel)) {
-        *tf.entry(tok).or_insert(0) += TITLE_WEIGHT;
-    }
-    tf
-}
-
-/// One query token's part of a document's score (04 §4 step 5).
-fn term_score(n: f64, df: usize, tf: f64, dl: f64, avgdl: f64) -> f64 {
-    let idf = (n + 1.0).ln() - (df as f64 + 0.5).ln();
-    let c = tf / (1.0 - B + B * dl / avgdl);
-    idf * (K1 + 1.0) * (c + DELTA) / (K1 + c + DELTA)
 }
 
 /// rank over a corpus of walked notes with the note cache (04 §9): the scores of rank, bit for bit.
@@ -178,6 +197,8 @@ pub fn rank_kept(root: &Path, corpus: &[(String, String)], query: &str, limit: u
     }
     let q = tokenize(query);
     let (held, ids) = crate::note_cache::counted(root, corpus, &q);
+    let (distinct, slots) = distinct(&q);
+    let mut counts = vec![0; distinct.len()];
     // per document its length, then each query token's count: from the kept note, else counted as rank does
     let mut lens: Vec<f64> = Vec::with_capacity(corpus.len());
     let mut tfs: Vec<usize> = Vec::with_capacity(corpus.len() * q.len());
@@ -188,33 +209,12 @@ pub fn rank_kept(root: &Path, corpus: &[(String, String)], query: &str, limit: u
                 tfs.extend(ids.iter().map(|id| id.map_or(0, |id| note.count(id))));
             }
             None => {
-                let d = token_counts(rel, text);
-                lens.push(d.values().sum::<usize>() as f64);
-                tfs.extend(q.iter().map(|t| d.get(t).copied().unwrap_or(0)));
+                lens.push(count_tokens(rel, text, &distinct, &mut counts) as f64);
+                tfs.extend(slots.iter().map(|slot| counts[*slot]));
             }
         }
     }
-    let n = corpus.len() as f64;
-    let avgdl = lens.iter().sum::<f64>() / n;
-    let df: Vec<usize> = (0..q.len()).map(|j| tfs.iter().skip(j).step_by(q.len()).filter(|tf| **tf > 0).count()).collect();
-    let mut scored: Vec<(String, f64)> = corpus
-        .iter()
-        .zip(&lens)
-        .enumerate()
-        .map(|(i, ((rel, _), dl))| {
-            let mut score = 0.0;
-            for (j, dft) in df.iter().enumerate() {
-                let tf = tfs[i * q.len() + j] as f64;
-                if tf == 0.0 {
-                    continue;
-                }
-                score += term_score(n, *dft, tf, *dl, avgdl);
-            }
-            (rel.clone(), score)
-        })
-        .collect();
-    scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-    scored.into_iter().filter(|(_, s)| *s > 0.0).take(limit).collect()
+    best(corpus, &lens, &tfs, q.len(), limit)
 }
 
 // ---------------------------------------------------------------- vectors
@@ -635,34 +635,39 @@ pub fn hybrid_with(
     if let Some(w) = window {
         corpus.retain(|(r, t)| dated(r, t, w));
     }
-    let raw = corpus.clone();
-    if !archived.is_empty() {
-        // 29 §1: the keyword lanes and excerpts read each note without its archived exchanges
-        corpus = corpus
-            .into_iter()
+    // 29 §1: the keyword lanes and excerpts read each note without its archived exchanges; `raw` is the notes whole.
+    // With nothing archived the two are one corpus, not a copy of every text.
+    let raw = corpus;
+    let listed: HashSet<&str> = archived.iter().map(|(path, _)| path.as_str()).collect();
+    let seen: Option<Vec<(String, String)>> = (!archived.is_empty()).then(|| {
+        raw.iter()
             .filter_map(|(r, t)| {
-                let seen = crate::archive::view(&r, &t, &archived);
-                let emptied = seen.len() != t.len() && crate::passages::turn_dates(&seen).is_empty() && !crate::passages::turn_dates(&t).is_empty();
-                (!emptied).then_some((r, seen))
+                if !listed.contains(r.as_str()) {
+                    return Some((r.clone(), t.clone())); // no exchange of this note is archived: its view is the note
+                }
+                let seen = crate::archive::view(r, t, &archived);
+                let emptied = seen.len() != t.len() && crate::passages::turn_dates(&seen).is_empty() && !crate::passages::turn_dates(t).is_empty();
+                (!emptied).then_some((r.clone(), seen))
             })
-            .collect();
-    }
+            .collect()
+    });
+    let corpus: &[(String, String)] = seen.as_deref().unwrap_or(&raw);
     if corpus.is_empty() {
         return Ok(vec![]);
     }
     let unfiltered = tags.is_none_or(|t| t.is_empty()) && folder.is_none_or(|f| f.is_empty()) && hints.scope.is_none() && window.is_none();
     if hints.scope.as_deref() == Some("media") {
-        let reason = match crate::lane::media(state_dir, query, &corpus, &raw, window, &archived) {
+        let reason = match crate::lane::media(state_dir, query, corpus, &raw, window, &archived) {
             Ok(hits) => return Ok(slice(hits, limit)),
             Err(reason) => reason,
         };
-        let mut hits = fused(v, state_dir, emb, query, &corpus, &raw, unfiltered, limit, window, false, &archived)?;
+        let mut hits = fused(v, state_dir, emb, query, corpus, &raw, unfiltered, limit, window, false, &archived)?;
         if let Some(first) = hits.first_mut() {
             first["notice"] = json!(format!("media search was not used: {reason}"));
         }
         return Ok(hits);
     }
-    let mut hits = fused(v, state_dir, emb, query, &corpus, &raw, unfiltered, limit, window, true, &archived)?;
+    let mut hits = fused(v, state_dir, emb, query, corpus, &raw, unfiltered, limit, window, true, &archived)?;
     if let Some(c) = code {
         for hit in &mut hits {
             if let Some(mentions) = hit["path"].as_str().and_then(|p| c.get(p)) {

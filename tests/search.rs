@@ -30,6 +30,74 @@ fn hy(d: &tempfile::TempDir, emb: &dyn Embedder, q: &str, tags: Option<&[String]
     hybrid(&open(d), state.path(), emb, q, tags, None, limit).unwrap()
 }
 
+/// 04 §4 read plainly: every token of every document counted in a map, then steps 3 to 7.
+fn rank_plainly(corpus: &[(String, String)], query: &str, limit: usize) -> Vec<(String, u64)> {
+    use std::collections::HashMap;
+    if corpus.is_empty() {
+        return vec![];
+    }
+    let docs: Vec<HashMap<String, usize>> = corpus
+        .iter()
+        .map(|(rel, text)| {
+            let mut tf = HashMap::new();
+            for t in tokenize(text) {
+                *tf.entry(t).or_insert(0) += 1;
+            }
+            for t in tokenize(Path::new(rel).file_name().unwrap().to_str().unwrap().strip_suffix(".md").unwrap()) {
+                *tf.entry(t).or_insert(0) += 3;
+            }
+            tf
+        })
+        .collect();
+    let lens: Vec<f64> = docs.iter().map(|d| d.values().sum::<usize>() as f64).collect();
+    let n = corpus.len() as f64;
+    let avgdl = lens.iter().sum::<f64>() / n;
+    let df = |t: &str| docs.iter().filter(|d| d.contains_key(t)).count();
+    let mut scored: Vec<(String, f64)> = vec![];
+    for ((rel, _), (d, dl)) in corpus.iter().zip(docs.iter().zip(&lens)) {
+        let mut score = 0.0;
+        for t in tokenize(query) {
+            let tf = d.get(&t).copied().unwrap_or(0) as f64;
+            if tf == 0.0 {
+                continue;
+            }
+            let idf = (n + 1.0).ln() - (df(&t) as f64 + 0.5).ln();
+            let c = tf / (1.0 - 0.75 + 0.75 * dl / avgdl);
+            score += idf * (1.5 + 1.0) * (c + 0.5) / (1.5 + c + 0.5);
+        }
+        scored.push((rel.clone(), score));
+    }
+    scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+    scored.into_iter().filter(|(_, s)| *s > 0.0).take(limit).map(|(rel, s)| (rel, s.to_bits())).collect()
+}
+
+#[test]
+fn search_bm_07() {
+    let long = format!("{} filler words about other things entirely", "varroa ".repeat(400));
+    let docs = corpus(&[
+        ("Chat Export.md", long.as_str()),
+        ("Bees/Varroa Mites.md", "How to COUNT and treat them in a hive; count twice."),
+        ("Bees/Queen.md", "the queen, the hive, the brood"),
+        ("Same A.md", "equal words about a hive"),
+        ("Same B.md", "equal words about a hive"),
+        ("Ünï.md", "CAFÉ hive İstanbul \u{212a}9 ΣΟΦΟΣ 日本語 hive_9 count"),
+        ("Empty.md", ""),
+    ]);
+    let queries = ["varroa mites", "hive", "the the hive", "count COUNT varroa", "queen brood hive export", "k9 i", "same", "", "nothing here", "caf 9 hive"];
+    let mut compared = 0;
+    for corpus in [&docs[..], &docs[1..4], &docs[6..]] {
+        for q in queries {
+            for limit in [50, 2] {
+                let plain = rank_plainly(corpus, q, limit);
+                let got: Vec<(String, u64)> = rank(corpus, q, limit).into_iter().map(|(rel, s)| (rel, s.to_bits())).collect();
+                assert_eq!(got, plain, "{q:?}");
+                compared += plain.len();
+            }
+        }
+    }
+    assert!(compared > 60, "{compared} scores compared");
+}
+
 #[test]
 fn search_bm_06() {
     // a long note that repeats a word many times does not beat the short note about that word
