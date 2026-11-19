@@ -158,11 +158,26 @@ fn lines(qs: &[Value], table: &[Arm], calls: usize) -> Vec<String> {
         out.push(format!("set {set}: against the router arm, without the small model the target left the top 10 for {left}, lost first place for {lost}"));
     }
     out.push(format!("ms a query: {}", table.iter().map(|a| format!("{} {:.0}", a.name, a.ms)).collect::<Vec<_>>().join(" | ")));
+    // a failed search counts as a miss in every arm above, so each arm's failures are shown
+    out.push(format!("searches failed: {}", table.iter().map(|a| format!("{} {}", a.name, a.errors)).collect::<Vec<_>>().join(" | ")));
     out.push(format!(
-        "{NO_SMALL}: {} of {} searches carry the notice that the small model was not used; the stand-in was asked {calls} times, warm-up searches included; {} searches failed",
+        "{NO_SMALL}: {} of {} searches carry the notice that the small model was not used; the stand-in was asked {calls} times, warm-up searches included",
         without.notices,
-        qs.len(),
-        without.errors
+        qs.len()
     ));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_arm_says_how_many_searches_failed() {
+        let qs = [json!({"set": "a", "query": "q", "path": "p"})];
+        let arm = |name, rank, errors| Arm { name, ranks: vec![rank], notices: 0, errors, ms: 0.0 };
+        let table = [arm("V5", Some(0), 0), arm("all lanes", Some(0), 0), arm("router", None, 1), arm(NO_SMALL, None, 0)];
+        let out = lines(&qs, &table, 0);
+        assert!(out.contains(&"searches failed: V5 0 | all lanes 0 | router 1 | router without the small model 0".to_string()), "{out:#?}");
+    }
 }

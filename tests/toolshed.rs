@@ -371,7 +371,8 @@ fn toolshed_ts_17() {
             "set alpha: against the router arm, without the small model the target left the top 10 for 0, lost first place for 0",
             "set beta: 1 questions | V5 top 10 1, first 1 | all lanes top 10 1, first 1 | router top 10 1, first 0 | router without the small model top 10 0, first 0",
             "set beta: against the router arm, without the small model the target left the top 10 for 1, lost first place for 0",
-            "router without the small model: 2 of 2 searches carry the notice that the small model was not used; the stand-in was asked 4 times, warm-up searches included; 0 searches failed",
+            "searches failed: V5 0 | all lanes 0 | router 0 | router without the small model 0",
+            "router without the small model: 2 of 2 searches carry the notice that the small model was not used; the stand-in was asked 4 times, warm-up searches included",
         ]
     );
     for l in &lines {
