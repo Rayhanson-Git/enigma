@@ -256,7 +256,8 @@ pub fn reuse(root: &Path, abs: &Path, rel: &str) -> Option<String> {
     if !crate::switches::call_on("search_cache") {
         return None;
     }
-    let kept = lock().take(root, rel, &stamp(abs)?)?;
+    let st = stamp(abs)?; // looked at before the lock is taken: no file is asked about while searches wait
+    let kept = lock().take(root, rel, &st)?;
     Some(kept.text.clone())
 }
 
