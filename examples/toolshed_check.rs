@@ -24,6 +24,9 @@ fn main() -> Res<()> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let (vault, state) = (Path::new(&a[0]), Path::new(&a[1]));
     let v = Vault::open(vault)?;
+    if state.join("switches.json").exists() {
+        return Err("the state already has a switches.json; run on a clone without one".into());
+    }
     let mut qs: Vec<Value> = vec![];
     for f in &a[2..] {
         for l in std::fs::read_to_string(f)?.lines().filter(|l| !l.trim().is_empty()) {

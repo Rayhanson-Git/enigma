@@ -29,6 +29,9 @@ fn main() -> Res<()> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let (vault, st, text_qs, out) = (Path::new(&a[0]), Path::new(&a[1]), Path::new(&a[2]), Path::new(&a[3]));
     let v = Vault::open(vault)?;
+    if st.join("switches.json").exists() {
+        return Err("the state already has a switches.json; run on a clone without one".into());
+    }
     let chats: Vec<(String, String)> = enigma_mcp::search::walk(&v, None)?
         .into_iter()
         .filter_map(|(abs, rel)| std::fs::read_to_string(abs).ok().map(|t| (rel, t)))

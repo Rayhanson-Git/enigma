@@ -652,10 +652,10 @@ pub fn lanes_line(state: &Path) -> String {
     let sw = crate::switches::Switches::load(state);
     let mut on = vec!["words", "meaning"];
     if sw.mode("search_lane") == "on" {
-        on.push("passages");
+        on.push(if sw.on("search_keys") { "passages with keys" } else { "passages" });
     }
-    if sw.on("search_keys") {
-        on.push("keys");
+    if sw.mode("router") == "all" {
+        on.push("phrase");
     }
     let code = if sw.on("code_memory") { ", code" } else { "" };
     format!("{}; router {}; scopes chats, media, archive{code}", on.join(", "), sw.mode("router"))

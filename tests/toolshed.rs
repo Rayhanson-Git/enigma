@@ -46,7 +46,10 @@ fn toolshed_ts_03() {
     set(&f, json!({"search_lane": "on", "router": "on"}));
     let hits = f.search("harbour pilot freight", None);
     assert!(whys(&hits).iter().all(|w| !w.contains(&"meaning".to_string())), "{hits:?}");
-    assert!(hits.iter().any(|h| h["path"] == "Freight.md"), "a note the night never read is still found: {hits:?}");
+    // "freights": no word of Freight.md, but its small-model vector matches; the night never read it
+    let hits = f.search("freights", None);
+    let note = hits.iter().find(|h| h["path"] == "Freight.md").expect("a note the night never read is still found");
+    assert_eq!(note["why"], json!(["passages"]), "its small-model place rides in the passage lane: {hits:?}");
     // without the passage lane the router keeps the small model
     set(&f, json!({"router": "on"}));
     let hits = f.search("freight", None);
@@ -237,6 +240,10 @@ fn toolshed_ts_12() {
     assert!(enigma_mcp::guards::status(state.path()).unwrap().get("lanes").is_none(), "router off: no lanes line");
     std::fs::write(state.path().join("switches.json"), json!({"search_lane": "on", "router": "on", "code_memory": "on"}).to_string()).unwrap();
     assert_eq!(enigma_mcp::guards::status(state.path()).unwrap()["lanes"], "words, meaning, passages; router on; scopes chats, media, archive, code");
+    std::fs::write(state.path().join("switches.json"), json!({"router": "all", "search_keys": "on"}).to_string()).unwrap();
+    assert_eq!(enigma_mcp::guards::status(state.path()).unwrap()["lanes"], "words, meaning, phrase; router all; scopes chats, media, archive", "keys only inside a passage lane that is on");
+    std::fs::write(state.path().join("switches.json"), json!({"router": "on", "search_lane": "on", "search_keys": "on"}).to_string()).unwrap();
+    assert_eq!(enigma_mcp::guards::status(state.path()).unwrap()["lanes"], "words, meaning, passages with keys; router on; scopes chats, media, archive");
 }
 
 #[test]

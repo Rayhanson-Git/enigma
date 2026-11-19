@@ -2,7 +2,7 @@
 cases:
   - {id: TS-01, given: "a chat in the passage store, router off", when: "a plain search", then: "no hit has why; the hits equal those of a store without the switch"}
   - {id: TS-02, given: "router shadow", then: "the hits and their order equal router off's; every hit has why naming the fused lanes that placed it"}
-  - {id: TS-03, given: "router on, the passage lane used", then: "why never names meaning; a note the night never read is still found (its small-model place rides in the passage lane)"}
+  - {id: TS-03, given: "router on, the passage lane used", then: "why never names meaning; a note the night never read that shares no word with the query is found with why [passages] (its small-model place rides in the passage lane)"}
   - {id: TS-04, given: "router all", then: "the phrase lane is fused even when the words lane found notes; some hit's why names phrase"}
   - {id: TS-05, given: "an exchange archived, router on", then: "no hit, anchor or excerpt from it under every mode"}
   - {id: TS-06, given: "every V6 switch on", then: "the tool list is exactly the 25 names of 1.3.1, in order"}
@@ -12,5 +12,5 @@ cases:
   - {id: TS-11, given: "TS-09 with the citing exchange archived", then: "no hit from it at read time; the night keeps it in the file, so a tick restores it with its first hash"}
   - {id: TS-14, given: "TS-09, then a night when git fails, a night with the session unreadable, and the cited file removed with git rm", then: "the first two keep every mention (the stage line names the failing repository); after git rm the lesson is stale with its first hash and the plain mention is stale"}
   - {id: TS-15, given: "TS-09 with the same citation and file repeated", then: "the hit's code holds no repeats, lessons before plain mentions"}
-  - {id: TS-12, given: "search_lane on, router on, code_memory on", when: "librarian_status", then: "lanes reads 'words, meaning, passages; router on; scopes chats, media, archive, code'; with the router off there is no lanes field"}
+  - {id: TS-12, given: "search_lane on, router on, code_memory on", when: "librarian_status", then: "lanes reads 'words, meaning, passages; router on; scopes chats, media, archive, code'; with the router off there is no lanes field; keys show as 'passages with keys' only with the passage lane on; 'phrase' is named under router all"}
   - {id: TS-13, given: "router on; a word held by six notes; a phrase held by one", then: "the word's search never fuses phrase; the phrase's search does, and its one note's why names phrase"}
