@@ -1,0 +1,90 @@
+//! acceptance/stages.yaml
+mod common;
+use common::{vault_with, write_file};
+use enigma_mcp::error::Result;
+use enigma_mcp::extractor::Extract;
+use enigma_mcp::graph::{Entity, Extraction};
+use enigma_mcp::vault::Vault;
+use serde_json::json;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, SystemTime};
+
+struct Inventor {
+    calls: AtomicUsize,
+    per_pack: usize,
+}
+
+impl Extract for Inventor {
+    fn extract(&self, _path: &str, _content: &str) -> Result<Extraction> {
+        let n = self.calls.fetch_add(1, Ordering::SeqCst);
+        let entities = (0..self.per_pack).map(|i| Entity { name: format!("Thing {n} {i}"), ty: "topic".into(), aliases: vec![], summary: String::new() }).collect();
+        Ok(Extraction { entities, relations: vec![] })
+    }
+}
+
+fn later() -> SystemTime {
+    SystemTime::now() + Duration::from_secs(60)
+}
+
+fn setup(snapshot: bool) -> (tempfile::TempDir, tempfile::TempDir, tempfile::TempDir) {
+    let d = vault_with(&[("A.md", "# A\n\nalpha\n"), ("B.md", "# B\n\nbeta\n")]);
+    let st = tempfile::tempdir().unwrap();
+    let snap = tempfile::tempdir().unwrap();
+    let mut sw = json!({"reread": "on"});
+    if snapshot {
+        sw["reread_snapshot"] = json!(snap.path());
+    }
+    std::fs::write(st.path().join("switches.json"), sw.to_string()).unwrap();
+    (d, st, snap)
+}
+
+#[test]
+fn stages_sg_01() {
+    let (d, st, _snap) = setup(false);
+    let ex = Inventor { calls: AtomicUsize::new(0), per_pack: 1 };
+    let e = enigma_mcp::stages::reread(&Vault::open(d.path()).unwrap(), st.path(), &ex, later(), &common::now()).unwrap_err();
+    assert!(e.msg.contains("reread_snapshot"), "{}", e.msg);
+    assert_eq!(ex.calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn stages_sg_02() {
+    let (d, st, _snap) = setup(true);
+    let v = Vault::open(d.path()).unwrap();
+    let ex = Inventor { calls: AtomicUsize::new(0), per_pack: 1 };
+    let line = enigma_mcp::stages::reread(&v, st.path(), &ex, later(), &common::now()).unwrap();
+    assert!(line.starts_with("re-read: 2 packs this run, 0 of 2 left"), "{line}");
+    assert_eq!(std::fs::read_dir(st.path().join("reread/replies")).unwrap().count(), 2);
+    assert!(d.path().join("Claude/Graph/Topics/Thing 0 0.md").is_file());
+    let line = enigma_mcp::stages::reread(&v, st.path(), &ex, later(), &common::now()).unwrap();
+    assert!(line.starts_with("re-read: 0 packs this run, 0 of 2 left"), "{line}");
+    assert_eq!(ex.calls.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn stages_sg_03() {
+    let (d, st, _snap) = setup(true);
+    for n in ["One", "Two"] {
+        write_file(d.path(), &format!("Claude/Graph/Topics/{n}.md"), &format!("---\nentity: topic\n---\n# {n}\n"));
+    }
+    let ex = Inventor { calls: AtomicUsize::new(0), per_pack: 5 };
+    let line = enigma_mcp::stages::reread(&Vault::open(d.path()).unwrap(), st.path(), &ex, later(), &common::now()).unwrap();
+    assert!(line.contains("re-read held: entities grew past 130%"), "{line}");
+    assert_eq!(ex.calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn stages_sg_04() {
+    let st = tempfile::tempdir().unwrap();
+    let line = enigma_mcp::stages::gate_lists(st.path(), &["files/a.png".into(), "files/b.jpg".into()]).unwrap();
+    assert!(line.starts_with("captions: 0 pictures cleared, 2 held (no text reader on this Mac)"), "{line}");
+    let skip = std::fs::read_to_string(st.path().join("gate/skip.txt")).unwrap();
+    assert_eq!(skip.lines().count(), 2);
+}
+
+#[test]
+fn stages_sg_05() {
+    let d = tempfile::tempdir().unwrap();
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_enigma-night")).args(["stages", d.path().to_str().unwrap()]).env_remove("ENIGMA_VAULT_PATH").output().unwrap();
+    assert_eq!(o.status.code(), Some(2));
+}

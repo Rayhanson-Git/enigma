@@ -1,0 +1,7 @@
+# Acceptance: the stage runner and the re-read (spec/27-powerhouse.md §6, §7). A stand-in extractor.
+cases:
+  - {id: SG-01, given: "no reread_snapshot", then: "the re-read refuses and changes nothing"}
+  - {id: SG-02, given: "a pinned snapshot folder and two notes", when: "the re-read runs twice", then: "first run: one call per pack, each reply stored whole in reread/replies, the graph gains the entities; second run: no call, 0 left"}
+  - {id: SG-03, given: "a graph of 2 entity notes and a stand-in that invents 5 new entities per pack", then: "the re-read applies until the graph passes 130% of its start, then reports 're-read held: entities grew past 130%'"}
+  - {id: SG-04, given: "captions on and no text reader", then: "gate/skip.txt lists every picture with 'no text reader on this Mac'; 0 cleared"}
+  - {id: SG-05, when: "enigma-night stages without --deadline or --attended", then: "exit 2"}

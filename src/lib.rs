@@ -43,6 +43,7 @@ pub mod search;
 pub mod server;
 pub mod shed;
 pub mod sheets;
+pub mod stages;
 pub mod store;
 pub mod switches;
 pub mod text;

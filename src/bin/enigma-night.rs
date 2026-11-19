@@ -40,6 +40,18 @@ enum Cmd {
         #[arg(long)]
         text_only: bool,
     },
+    /// The night's cloud stages: re-read, search keys, captions (27 §6)
+    Stages {
+        vault: PathBuf,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        deadline: Option<u64>,
+        #[arg(long)]
+        attended: bool,
+        #[arg(long)]
+        minutes: Option<u64>,
+    },
     /// Stop a leftover model server
     Stop {
         vault: PathBuf,
@@ -106,6 +118,50 @@ fn state_dir(vault: &Vault, given: Option<PathBuf>) -> Result<PathBuf> {
     Ok(dir)
 }
 
+/// enigma-night stages (27 §6): the switched-on cloud stages in order, leaving the EG2 slice its minutes.
+fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<i32> {
+    use enigma_mcp::switches::Switches;
+    let v = Vault::open(vault)?;
+    let state = state_dir(&v, state)?;
+    let lock_path = state.join("stages.lock");
+    let lock = std::fs::OpenOptions::new().create(true).append(true).open(&lock_path).map_err(|e| enigma_mcp::error::Error::io(&e, &lock_path))?;
+    if lock.try_lock().is_err() {
+        println!("stages: another night or manual run is working; nothing done");
+        return Ok(3);
+    }
+    let sw = Switches::load(&state);
+    let slice = sw.path("embed_minutes").and_then(|p| p.to_string_lossy().trim().parse::<u64>().ok()).unwrap_or(10);
+    let until = deadline.checked_sub(Duration::from_secs(60 * slice)).unwrap_or(deadline);
+    let now = enigma_mcp::text::now();
+    let mut lines = vec![];
+    if sw.on("reread") {
+        let line = enigma_mcp::lanes::extractor(None, &state).and_then(|ex| enigma_mcp::stages::reread(&v, &state, ex.as_ref(), until, &now));
+        lines.push(line.unwrap_or_else(|e| format!("re-read: {}", e.msg)));
+    }
+    if sw.on("keys_stage") {
+        let line = match helper::Settings::from_env() {
+            Err(f) => format!("keys: no model settings ({})", f.msg),
+            Ok(s) => {
+                let model = helper::model_id(&s);
+                match enigma_mcp::extractor::Cli::for_lane("claude", &state).and_then(|c| enigma_mcp::keys::stage(&v, &state, &model, &c, until)) {
+                    Ok(p) => format!("keys: {} calls, {} exchanges keyed, {} left{}", p.calls, p.keyed, p.left, p.stopped.map_or(String::new(), |s| format!(" ({s})"))),
+                    Err(e) => format!("keys: {}", e.msg),
+                }
+            }
+        };
+        lines.push(line);
+    }
+    if sw.on("captions") {
+        let store = enigma_mcp::store::Store::open(&state)?;
+        let pictures: Vec<String> = store.files()?.into_iter().map(|(p, _, _)| p).filter(|p| enigma_mcp::passages::kind(p, None) == enigma_mcp::passages::Kind::Media && !p.ends_with(".wav")).collect();
+        lines.push(enigma_mcp::stages::gate_lists(&state, &pictures).unwrap_or_else(|e| format!("captions: {}", e.msg)));
+    }
+    for l in &lines {
+        println!("{l}");
+    }
+    Ok(0)
+}
+
 /// macOS reports 4 when memory pressure is critical; other systems are not asked.
 fn pressure_critical() -> bool {
     let level = std::process::Command::new("sysctl").args(["-n", "kern.memorystatus_vm_pressure_level"]).output();
@@ -144,6 +200,17 @@ fn main() -> ExitCode {
                 }
             };
             embed(&vault, state_dir, deadline, text_only)
+        }
+        Cmd::Stages { vault, state_dir, deadline, attended, minutes } => {
+            let deadline = match (deadline, attended) {
+                (Some(epoch), _) => SystemTime::UNIX_EPOCH + Duration::from_secs(epoch),
+                (None, true) => SystemTime::now() + Duration::from_secs(60 * minutes.unwrap_or(ATTENDED_MINUTES)),
+                (None, false) => {
+                    eprintln!("enigma-night: stages run only for the scheduled night (--deadline) or by hand with --attended");
+                    return ExitCode::from(2);
+                }
+            };
+            stages(&vault, state_dir, deadline)
         }
         Cmd::Attachments { vault, export, catalog, state_dir, apply, undo } => attachments(&vault, &export, &catalog, state_dir, apply, undo),
         Cmd::Links { vault, list } => links(&vault, list),
