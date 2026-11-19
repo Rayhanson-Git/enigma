@@ -570,16 +570,20 @@ fn documents_dc_17() {
     assert_eq!(store(&rig).document_texts(LIST).unwrap(), pairs(&[("d1", "name,amount\nharbour,42")]));
     let read = night(&rig, &vault, Some(tools(&program)));
     assert_eq!((read.unreadable, store(&rig).document_texts(LIST).unwrap()), (0, pairs(&[("d1", "name,amount\nbuoy,7")])));
-    // a converter that outlasts the deadline: the first document is stopped there, the second waits for the next night
+    // a converter that outlasts the deadline: the first document is stopped there, the second waits for the next night.
+    // The deadline covers only the documents: the note is embedded first, and a model server is already up
     let (rig, vault) = (Rig::new(), tempfile::tempdir().unwrap());
     write_file(vault.path(), "Note.md", "# Note\n\nShip it.\n");
+    let slow = conv(rig.dir.path(), "sleep 30");
+    assert_eq!(night(&rig, &vault, Some(tools(&slow))).left, 0);
     for name in ["Docs/a.pdf", "Docs/b.pdf"] {
         write_file(vault.path(), name, name);
     }
-    let slow = conv(rig.dir.path(), "sleep 30");
+    enigma_mcp::helper::start(&rig.state, &rig.settings, enigma_mcp::helper::Load::Text, SystemTime::now() + Duration::from_secs(30)).unwrap();
     let cut_short = night_until(&rig, &vault, Some(tools(&slow)), SystemTime::now() + Duration::from_secs(6));
+    assert_eq!(rig.starts().len(), 2, "the run used the server that was up");
     let docs = cut_short.documents.clone().unwrap();
-    // a slow start of the model server may leave both unstarted; a started one is stopped by the deadline
+    // on a slow machine the deadline may pass before the first is started; a started one is stopped by the deadline
     assert_eq!((docs.failed + docs.waiting, docs.cover.done, cut_short.stopped.as_deref()), (2, 0, Some("the deadline has passed")));
     assert!(docs.waiting >= 1 && cut_short.left == docs.waiting, "{docs:?}, {} left", cut_short.left);
     let fast = conv(rig.dir.path(), "echo Some text.");
