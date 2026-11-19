@@ -1,4 +1,5 @@
 //! The night embedding pass (20): fills the passage store through the embedding helper.
+use crate::documents;
 use crate::error::{Error, Kind, Result};
 use crate::helper::{self, Fault, Helper, Load, Settings};
 use crate::media::{self, Tools, Type};
@@ -25,6 +26,7 @@ const PRESSURE_EVERY: usize = 25;
 const FAILURES_IN_A_ROW: usize = 3;
 const STALLED_RUNS: u32 = 3;
 const SAME: f32 = 0.999;
+const DOCUMENTS_STAMP: &str = "documents_stamp";
 const CHECK_TEXTS: [(&str, &str); 2] = [
     ("text:1", "Enigma self-check: the lighthouse keeper logs the tide at dawn."),
     ("text:2", "Enigma self-check: invoices are filed by month in the blue folder."),
@@ -60,6 +62,21 @@ pub struct Cover {
     pub windows: usize,
 }
 
+/// The documents of one run (32 §5).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Docs {
+    pub cover: Cover,
+    /// converted this run and without text
+    pub empty: usize,
+    pub failed: usize,
+    /// in the store, cut at the cap
+    pub cut: usize,
+    /// queued and not reached
+    pub waiting: usize,
+    /// converters that could not be started: (program, the system's message)
+    pub missing: Vec<(String, String)>,
+}
+
 #[derive(Debug, Default)]
 pub struct Report {
     pub text_done: usize,
@@ -68,6 +85,8 @@ pub struct Report {
     /// image, audio, video
     pub media: [Cover; 3],
     pub media_off: bool,
+    /// none while documents are switched off
+    pub documents: Option<Docs>,
     pub other: usize,
     pub unreadable: usize,
     pub failed: usize,
@@ -101,6 +120,20 @@ impl Report {
             let windows = if kind == Type::Image { String::new() } else { format!(", {} windows", c.windows) };
             out.push(format!("embed: coverage {} {} of {} files ({}%){windows}{off}", kind.name(), c.done, c.total, percent(c.done, c.total)));
         }
+        if let Some(d) = &self.documents {
+            let c = d.cover;
+            out.push(format!(
+                "embed: coverage documents {} of {} files ({}%), {} windows; {} without text, {} failed, {} cut",
+                c.done,
+                c.total,
+                percent(c.done, c.total),
+                c.windows,
+                d.empty,
+                d.failed,
+                d.cut
+            ));
+            out.extend(d.missing.iter().map(|(program, why)| format!("embed: documents: cannot run {program}: {why}")));
+        }
         out.push(format!("embed: not embedded: {} other files, {} unreadable, {} failed", self.other, self.unreadable, self.failed));
         let rate = if self.seconds > 0.0 { self.tokens as f64 / self.seconds } else { 0.0 };
         let stopped = self.stopped.as_ref().map(|why| format!("; stopped: {why}")).unwrap_or_default();
@@ -128,6 +161,8 @@ pub struct Options<'a> {
     /// Is memory pressure critical right now?
     pub critical: &'a dyn Fn() -> bool,
     pub tools: Tools,
+    /// The converters when `documents` is switched on (32); none: no document is converted.
+    pub documents: Option<documents::Tools>,
 }
 
 /// The note date (20 §2): never a file time.
@@ -220,6 +255,19 @@ struct MediaFile {
     hash: String,
 }
 
+struct DocFile {
+    known: bool,
+    rel: String,
+    abs: PathBuf,
+    kind: documents::Type,
+    hash: String,
+}
+
+/// Files of the walk that are not notes: (absolute, rel).
+type Files = [(PathBuf, String)];
+/// Text windows waiting for a vector: (window hash, what the model is given).
+type Windows = Vec<(String, String)>;
+
 struct Pass<'a> {
     helper: &'a Helper,
     store: &'a mut Store,
@@ -233,7 +281,7 @@ struct Pass<'a> {
 
 impl Pass<'_> {
     /// Steps 5 and 7 for notes: rows written, the windows that need a vector returned (known files first).
-    fn scan_notes(&mut self, v: &Vault, present: &mut HashSet<String>) -> Result<Vec<(String, String)>> {
+    fn scan_notes(&mut self, v: &Vault, present: &mut HashSet<String>) -> Result<Windows> {
         let model = self.helper.model.clone();
         let stamp = format!("{model}|{MAX_CHARS}|{}", passages::RULES);
         let same_rules = self.store.meta("stamp")?.as_deref() == Some(stamp.as_str());
@@ -280,9 +328,9 @@ impl Pass<'_> {
     }
 
     /// Step 6: the media files that still need work (known files first).
-    fn scan_media(&mut self, v: &Vault, present: &mut HashSet<String>) -> Result<Vec<MediaFile>> {
+    fn scan_media(&mut self, files: &Files, present: &mut HashSet<String>) -> Result<Vec<MediaFile>> {
         let mut queue = vec![];
-        for (abs, rel) in crate::search::walk_files(v, None, false)? {
+        for (abs, rel) in files.iter().cloned() {
             let Some(kind) = media::media_type(&rel) else { continue };
             present.insert(rel.clone());
             if self.o.text_only {
@@ -309,6 +357,97 @@ impl Pass<'_> {
         }
         queue.sort_by_key(|f| !f.known);
         Ok(queue)
+    }
+
+    /// 32 §5 steps 1 and 2: the windows of converted documents that still lack a vector, and the documents to
+    /// convert (known files first). With documents switched off a document only counts as present: its rows stay.
+    fn scan_documents(&mut self, files: &Files, present: &mut HashSet<String>) -> Result<(Windows, Vec<DocFile>)> {
+        let on = self.o.documents.is_some();
+        if on {
+            let stamp = format!("{}|{MAX_CHARS}|{}|{}", self.helper.model, documents::RULES, documents::CAP);
+            if self.store.meta(DOCUMENTS_STAMP)?.as_deref() != Some(stamp.as_str()) {
+                // units made under other rules or hashed for another model: every document is converted again in its turn
+                self.store.remove_documents()?;
+                self.store.set_meta(DOCUMENTS_STAMP, &stamp)?;
+            }
+        }
+        let (mut windows, mut queue, mut queued) = (vec![], vec![], HashSet::new());
+        for (abs, rel) in files {
+            let Some(kind) = documents::doc_type(rel) else { continue };
+            present.insert(rel.clone());
+            if !on {
+                continue;
+            }
+            // hashing a file that is not downloaded would fetch it (24 §2)
+            let hash = if crate::guards::dataless(abs) { None } else { file_sha256(abs).ok() };
+            let Some(hash) = hash else {
+                self.rep.unreadable += 1;
+                continue;
+            };
+            let known = self.store.note_hash(rel)?;
+            if known.as_deref() == Some(hash.as_str()) {
+                // converted already: only what the model still owes, from the stored text
+                let texts: HashMap<String, String> = self.store.document_texts(rel)?.into_iter().collect();
+                for row in self.store.missing(rel)? {
+                    if let Some(text) = texts.get(&row.anchor).filter(|_| queued.insert(row.hash.clone())) {
+                        windows.push((row.hash, helper::document(documents::title(rel), text)));
+                    }
+                }
+                continue;
+            }
+            if known.is_some() {
+                // changed: its stored text is no longer what the file says, whatever its conversion gives tonight
+                self.store.replace_document(rel, &hash, &[], &[], false)?;
+            }
+            queue.push(DocFile { known: known.is_some(), rel: rel.clone(), abs: abs.clone(), kind, hash });
+        }
+        queue.sort_by_key(|f| !f.known);
+        if let Some(docs) = &mut self.rep.documents {
+            docs.waiting = queue.len();
+        }
+        Ok((windows, queue))
+    }
+
+    /// A document when its turn comes (32 §5 step 4): converted, rows and texts written, windows embedded.
+    /// False when the pass has to stop.
+    fn document(&mut self, f: &DocFile, tools: &documents::Tools) -> Result<bool> {
+        let left = self.o.deadline.duration_since(SystemTime::now()).unwrap_or_default();
+        if left.is_zero() {
+            self.rep.stopped = Some("the deadline has passed".into());
+            return Ok(false);
+        }
+        let docs = self.rep.documents.get_or_insert_default();
+        docs.waiting = docs.waiting.saturating_sub(1);
+        let taken = match documents::text(&f.abs, f.kind, tools, documents::LIMIT.min(left)) {
+            Ok(taken) if taken.text.is_empty() => {
+                docs.empty += 1;
+                return Ok(true);
+            }
+            Ok(taken) => taken,
+            Err(failure) => {
+                docs.failed += 1;
+                if let documents::Failure::NoProgram(program, why) = failure
+                    && !docs.missing.iter().any(|(known, _)| *known == program)
+                {
+                    docs.missing.push((program, why));
+                }
+                return Ok(true);
+            }
+        };
+        let (mut rows, mut texts, mut inputs) = (vec![], vec![], vec![]);
+        for (anchor, unit) in documents::units(&taken.text, MAX_CHARS) {
+            let input = helper::document(documents::title(&f.rel), &unit);
+            rows.push(Row { anchor, kind: documents::KIND.into(), date: None, hash: window_hash(&self.helper.model, &input) });
+            texts.push(unit);
+            inputs.push(input);
+        }
+        self.store.replace_document(&f.rel, &f.hash, &rows, &texts, taken.cut)?;
+        for (row, input) in rows.iter().zip(inputs) {
+            if !self.store.has_vector(&row.hash)? && !self.window(&row.hash, &json!(input), TEXT_TIMEOUT)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// One window (step 8). False when the pass has to stop.
@@ -380,14 +519,23 @@ impl Pass<'_> {
         }
         let mut present = HashSet::new();
         let texts = self.scan_notes(v, &mut present)?;
-        let media = self.scan_media(v, &mut present)?;
+        let files = crate::search::walk_files(v, None, false)?;
+        let media = self.scan_media(&files, &mut present)?;
+        let (unit_texts, docs) = self.scan_documents(&files, &mut present)?;
         if !present.is_empty() {
             // only here, after the complete walk; a walk that found nothing at all is a vault that went away
             self.store.remove_missing(&present)?;
         }
-        for (hash, doc) in texts {
+        for (hash, doc) in texts.into_iter().chain(unit_texts) {
             if !self.window(&hash, &json!(doc), TEXT_TIMEOUT)? {
                 return Ok(());
+            }
+        }
+        if let Some(tools) = &self.o.documents {
+            for file in &docs {
+                if !self.document(file, tools)? {
+                    return Ok(());
+                }
             }
         }
         for file in &media {
@@ -431,20 +579,30 @@ fn cover(v: &Vault, store: &Store, rep: &mut Report) -> Result<()> {
             rep.text_done += rows - open;
         }
     }
+    let mut owed = 0; // document windows without a vector
     for (_, rel) in crate::search::walk_files(v, None, false)? {
-        let Some(kind) = media::media_type(&rel) else {
-            rep.other += 1;
-            continue;
+        let cover = match (media::media_type(&rel), &mut rep.documents) {
+            (Some(kind), _) => &mut rep.media[kind as usize],
+            (None, Some(docs)) if documents::doc_type(&rel).is_some() => &mut docs.cover,
+            _ => {
+                rep.other += 1;
+                continue;
+            }
         };
-        let cover = &mut rep.media[kind as usize];
         cover.total += 1;
         if let Some((rows, open)) = by_path.get(rel.as_str()) {
             cover.windows += rows;
             cover.done += usize::from(*open == 0);
+            owed += if documents::doc_type(&rel).is_some() { *open } else { 0 };
         }
     }
     let media_left: usize = if rep.media_off { 0 } else { rep.media.iter().map(|c| c.total - c.done).sum() };
     rep.left = rep.text_total - rep.text_done + media_left;
+    if let Some(docs) = &mut rep.documents {
+        // 32 §5: an empty, failed or unreadable document is not work left, so it can never make a night look stalled
+        rep.left += owed + docs.waiting;
+        docs.cut = store.documents_cut()?;
+    }
     Ok(())
 }
 
@@ -476,7 +634,7 @@ impl Drop for StopServer<'_> {
 pub fn run(v: &Vault, state: &Path, s: &Settings, o: &Options) -> Result<Report> {
     let _lock = hold_lock(state)?;
     let mut store = Store::open(state)?;
-    let mut rep = Report { media_off: o.text_only, ..Default::default() };
+    let mut rep = Report { media_off: o.text_only, documents: o.documents.as_ref().map(|_| Docs::default()), ..Default::default() };
     let clock = Instant::now();
     if SystemTime::now() >= o.deadline {
         rep.stopped = Some("the deadline has passed".into());

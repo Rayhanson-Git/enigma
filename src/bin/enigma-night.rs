@@ -231,7 +231,8 @@ fn embed(vault: &Path, state: Option<PathBuf>, deadline: SystemTime, text_only: 
     let v = Vault::open(vault)?;
     let state = state_dir(&v, state)?;
     helper::guard(&state, deadline);
-    let options = Options { deadline, text_only, critical: &pressure_critical, tools: Tools::from_env(&state) };
+    let documents = enigma_mcp::switches::Switches::load(&state).on("documents").then(enigma_mcp::documents::Tools::from_env);
+    let options = Options { deadline, text_only, critical: &pressure_critical, tools: Tools::from_env(&state), documents };
     let report = match Settings::from_env() {
         Ok(settings) => night_embed::run(&v, &state, &settings, &options)?,
         // a missing setting is a pin failure like any other: reported once, never a crash

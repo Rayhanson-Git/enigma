@@ -81,6 +81,8 @@ else a `YYYY-MM-DD` at the start of its file name, else null. Steps:
    the store already knows under another path of the same media type (a moved file) takes over those rows
    without being decoded.
    Anything else is queued for step 8, on a full load only.
+   Then the documents are scanned (32 §5): with `documents` on they are embedded in step 8 between the notes'
+   text and the media; with it off they only count as present, so their rows stay.
 7. **Forget what is gone.** Only now, after the complete walk: `remove_missing` for every path that is no
    longer an embedded note or a media file. A walk that found no file at all removes nothing: that is a vault
    that went away, not a vault that was emptied.
@@ -107,6 +109,9 @@ embed: not embedded: {n} other files, {n} unreadable, {n} failed
 embed: run: {n} windows embedded in {s} s ({t} tokens, {r} a second), {n} left; model server peak {m} MB
 ```
 
+With `documents` on there is one more coverage line, after the video line, and documents are no longer among
+the other files (32 §5).
+
 A media file is done when it has rows and every one has a vector; its windows are its rows. `{p}` has one
 decimal and is rounded down, so `100.0` means all. With media switched off the three media lines end in
 ` (media switched off)`. A run that stopped early adds `; stopped: {reason}` to the run line. A run that
@@ -121,7 +126,8 @@ divided by what this run embedded, rounded up). A health failure adds a line `em
 - It runs only for the scheduled night, which hands down `--deadline` (seconds since the epoch), or with an
   explicit `--attended` (deadline: N minutes from now, default 55). With neither it prints why and exits 2.
 - The guard of 19 §3.5 runs for the whole run.
-- `ENIGMA_EG2_*` (19 §3.1), `ENIGMA_FFMPEG` and `ENIGMA_FFPROBE` are read from the environment.
+- `ENIGMA_EG2_*` (19 §3.1), `ENIGMA_FFMPEG` and `ENIGMA_FFPROBE` are read from the environment; so are
+  `ENIGMA_PDFTOTEXT` and `ENIGMA_TEXTUTIL` (32 §1), used only while the switch `documents` is on.
 
 | Exit | Meaning |
 |---|---|

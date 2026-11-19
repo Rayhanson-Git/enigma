@@ -1,11 +1,18 @@
 //! acceptance/documents.yaml
 #![cfg(unix)]
 mod common;
-use common::fake_server::alive;
-use common::stub_program;
+use common::fake_server::{Rig, alive};
+use common::lane_rig::chat;
+use common::{stub_program, write_file};
 use enigma_mcp::documents::{self, CAP, Failure, Tools, Type, doc_type};
+use enigma_mcp::faults::{self, Fault};
+use enigma_mcp::night_embed::{self, Cover, Docs, Options, Report, conclude};
 use enigma_mcp::store::{Row, Store, window_hash};
+use enigma_mcp::vault::Vault;
+use serde_json::json;
 use std::collections::HashSet;
+use std::time::SystemTime;
+use tempfile::TempDir;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -215,4 +222,215 @@ fn documents_dc_08() {
     s.remove_documents().unwrap();
     assert!(s.rows("Docs/b.pdf").unwrap().is_empty() && s.document_texts("Docs/b.pdf").unwrap().is_empty());
     assert_eq!(s.rows("N.md").unwrap().len(), 1, "a note's rows stay");
+}
+
+// ------------------------------------------------------------------ the night
+
+const TWO_PARAGRAPHS: &str = "printf 'First paragraph.\\n\\nSecond paragraph about the windlass.\\n'";
+const REPORT: &str = "Docs/report.pdf";
+const LIST: &str = "Docs/list.csv";
+
+/// DV of the acceptance file.
+fn doc_vault() -> TempDir {
+    let d = tempfile::tempdir().unwrap();
+    write_file(d.path(), "Chats/c.md", &chat(&["What is a heap?", "A heap is a tree."]));
+    write_file(d.path(), "Notes/2026-03-04 Plan.md", "# Plan\n\nShip it.\n");
+    write_file(d.path(), REPORT, "%PDF one");
+    write_file(d.path(), LIST, "name,amount\nharbour,42\n");
+    write_file(d.path(), "Docs/data.zip", "zip bytes");
+    d
+}
+
+fn night_until(rig: &Rig, vault: &TempDir, documents: Option<Tools>, deadline: SystemTime) -> Report {
+    std::fs::create_dir_all(&rig.state).unwrap();
+    let media = enigma_mcp::media::Tools { ffmpeg: "/no/such/ffmpeg".into(), ffprobe: "/no/such/ffprobe".into(), scratch: rig.state.clone() };
+    let o = Options { deadline, text_only: false, critical: &|| false, tools: media, documents };
+    let rep = night_embed::run(&Vault::open(vault.path()).unwrap(), &rig.state, &rig.settings, &o).unwrap();
+    assert!(rep.health.is_none(), "{:?}", rep.health);
+    rep
+}
+
+fn night(rig: &Rig, vault: &TempDir, documents: Option<Tools>) -> Report {
+    night_until(rig, vault, documents, SystemTime::now() + Duration::from_secs(60))
+}
+
+fn store(rig: &Rig) -> Store {
+    Store::open(&rig.state).unwrap()
+}
+
+fn cover(rep: &Report) -> (usize, usize, usize) {
+    let c = rep.documents.as_ref().unwrap().cover;
+    (c.done, c.total, c.windows)
+}
+
+/// A rig, DV, CONV printing two paragraphs, and the first run with documents on.
+fn first_run() -> (Rig, TempDir, PathBuf, Report) {
+    let (rig, vault) = (Rig::new(), doc_vault());
+    let program = conv(rig.dir.path(), TWO_PARAGRAPHS);
+    let rep = night(&rig, &vault, Some(tools(&program)));
+    (rig, vault, program, rep)
+}
+
+#[test]
+fn documents_dc_10() {
+    let (rig, _vault, _, rep) = first_run();
+    let s = store(&rig);
+    for path in [REPORT, LIST] {
+        let rows = s.rows(path).unwrap();
+        assert_eq!((rows.len(), rows[0].anchor.as_str(), rows[0].kind.as_str(), rows[0].date.as_deref()), (1, "d1", "document", None), "{path}");
+    }
+    assert!(s.rows("Docs/data.zip").unwrap().is_empty());
+    assert_eq!(s.document_texts(REPORT).unwrap(), pairs(&[("d1", "First paragraph.\n\nSecond paragraph about the windlass.")]));
+    assert_eq!(s.document_texts(LIST).unwrap(), pairs(&[("d1", "name,amount\nharbour,42")]));
+    assert_eq!(rep.documents, Some(Docs { cover: Cover { done: 2, total: 2, windows: 2 }, ..Default::default() }));
+    assert_eq!((rep.other, rep.left, rep.unreadable, rep.failed), (1, 0, 0, 0));
+    let lines = rep.lines();
+    let at = lines.iter().position(|l| l.starts_with("embed: coverage video")).unwrap();
+    assert_eq!(lines[at + 1], "embed: coverage documents 2 of 2 files (100.0%), 2 windows; 0 without text, 0 failed, 0 cut");
+    assert!(lines[at + 2].starts_with("embed: not embedded: 1 other files"), "{}", lines[at + 2]);
+    assert!(!rig.starts()[0].contains(&"--mmproj".to_string()), "documents need the text load only");
+    let inputs = rig.inputs();
+    let place = |start: &str| inputs.iter().position(|i| i.starts_with(start)).unwrap_or_else(|| panic!("{start} not in {inputs:?}"));
+    let (note, list, report) = (place("\"title: 2026-03-04 Plan | text: "), place("\"title: list | text: name,amount"), place("\"title: report | text: First paragraph."));
+    assert!(note < list && list < report, "the notes' text, then the documents in walk order");
+}
+
+#[test]
+fn documents_dc_11() {
+    let (rig, vault, program, _) = first_run();
+    let rep = night(&rig, &vault, Some(tools(&program)));
+    assert_eq!((rep.embedded, rep.left, runs(rig.dir.path()).len()), (0, 0, 1), "an unchanged document is not converted twice");
+}
+
+#[test]
+fn documents_dc_12() {
+    let (rig, vault, _, _) = first_run();
+    write_file(vault.path(), REPORT, "%PDF two");
+    std::fs::remove_file(vault.path().join(LIST)).unwrap();
+    let program = conv(rig.dir.path(), "echo New text.");
+    let rep = night(&rig, &vault, Some(tools(&program)));
+    let s = store(&rig);
+    assert_eq!(runs(rig.dir.path()).len(), 2);
+    assert_eq!(s.document_texts(REPORT).unwrap(), pairs(&[("d1", "New text.")]));
+    assert!(s.rows(LIST).unwrap().is_empty() && s.document_texts(LIST).unwrap().is_empty());
+    assert_eq!((cover(&rep), rep.embedded, rep.left), ((1, 1, 1), 1, 0));
+}
+
+#[test]
+fn documents_dc_13() {
+    let (rig, vault, _, _) = first_run();
+    write_file(vault.path(), REPORT, "%PDF two");
+    let program = conv(rig.dir.path(), "exit 1");
+    let rep = night(&rig, &vault, Some(tools(&program)));
+    let s = store(&rig);
+    assert!(s.rows(REPORT).unwrap().is_empty() && s.document_texts(REPORT).unwrap().is_empty(), "never a text the file no longer says");
+    let docs = rep.documents.unwrap();
+    assert_eq!((docs.failed, docs.cover.done, docs.cover.total, rep.left), (1, 1, 2, 0));
+}
+
+#[test]
+fn documents_dc_14() {
+    let (rig, vault) = (Rig::new(), doc_vault());
+    write_file(vault.path(), "Docs/scan.txt", "   \n \n");
+    for run in 0..3 {
+        let rep = night(&rig, &vault, Some(no_tools()));
+        let docs = rep.documents.clone().unwrap();
+        assert_eq!((docs.failed, docs.empty, docs.cover.done, docs.cover.total, rep.left), (1, 1, 1, 3, 0), "run {run}");
+        let named: Vec<String> = rep.lines().into_iter().filter(|l| l.starts_with("embed: documents: cannot run /no/such/converter: ")).collect();
+        assert_eq!(named.len(), 1, "{:?}", rep.lines());
+        assert_eq!(conclude(&rig.state, &rep).0, 0, "run {run}: a scanned PDF or a missing converter never looks stalled");
+    }
+}
+
+#[test]
+fn documents_dc_15() {
+    let (rig, vault) = (Rig::new(), doc_vault());
+    let program = conv(rig.dir.path(), TWO_PARAGRAPHS);
+    let off = night(&rig, &vault, None);
+    assert!(store(&rig).rows(REPORT).unwrap().is_empty() && store(&rig).rows(LIST).unwrap().is_empty());
+    assert_eq!((off.other, &off.documents, off.left), (3, &None, 0));
+    let starts: Vec<String> = off.lines().iter().map(|l| l.split(' ').take(3).collect::<Vec<_>>().join(" ")).collect();
+    assert_eq!(starts, ["embed: coverage text", "embed: coverage image", "embed: coverage audio", "embed: coverage video", "embed: not embedded:", "embed: run: 3"]);
+    assert!(runs(rig.dir.path()).is_empty());
+    night(&rig, &vault, Some(tools(&program)));
+    write_file(vault.path(), "Docs/new.pdf", "%PDF new");
+    let again = night(&rig, &vault, None);
+    assert_eq!(store(&rig).document_texts(LIST).unwrap().len(), 1, "rows and texts of an earlier night stay");
+    assert_eq!(store(&rig).rows(REPORT).unwrap().len(), 1);
+    assert_eq!((again.other, runs(rig.dir.path()).len(), again.embedded), (4, 1, 0), "switched off: nothing is converted");
+}
+
+/// The enigma-night program on this rig, with CONV as its PDF converter.
+fn night_program(rig: &Rig, vault: &TempDir, program: &Path) -> String {
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_enigma-night"));
+    for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("ENIGMA_")) {
+        cmd.env_remove(name);
+    }
+    cmd.envs(rig.env()).env("ENIGMA_PDFTOTEXT", program).arg("embed").arg(vault.path()).arg("--attended").arg("--state-dir").arg(&rig.state);
+    String::from_utf8_lossy(&cmd.stdin(std::process::Stdio::null()).output().unwrap().stdout).into_owned()
+}
+
+#[test]
+fn documents_dc_15_program() {
+    let (rig, vault) = (Rig::new(), doc_vault());
+    let program = conv(rig.dir.path(), TWO_PARAGRAPHS);
+    std::fs::create_dir_all(&rig.state).unwrap();
+    let off = night_program(&rig, &vault, &program);
+    assert!(off.contains("embed: not embedded: 3 other files") && !off.contains("documents"), "{off}");
+    std::fs::write(rig.state.join("switches.json"), r#"{"documents": "on"}"#).unwrap();
+    let on = night_program(&rig, &vault, &program);
+    assert!(on.contains("embed: coverage documents 2 of 2 files (100.0%), 2 windows; 0 without text, 0 failed, 0 cut"), "{on}");
+    assert_eq!(runs(rig.dir.path()).len(), 1, "ENIGMA_PDFTOTEXT names the converter");
+}
+
+#[test]
+fn documents_dc_16() {
+    let rig = Rig::new();
+    let vault = tempfile::tempdir().unwrap();
+    write_file(vault.path(), "Note.md", "# Note\n\nShip it.\n");
+    write_file(vault.path(), "Docs/long.pdf", "%PDF long");
+    let para = |c: &str| c.repeat(990);
+    let program = conv(rig.dir.path(), &format!("printf '%s\\n\\nzebra %s\\n\\n%s\\n' {} {} {}", para("a"), para("b"), para("c")));
+    rig.behave(json!({"fail_on": "zebra"}));
+    let first = night(&rig, &vault, Some(tools(&program)));
+    assert_eq!((store(&rig).rows("Docs/long.pdf").unwrap().len(), store(&rig).document_texts("Docs/long.pdf").unwrap().len()), (3, 3));
+    assert_eq!((cover(&first), first.left), ((0, 1, 3), 1));
+    rig.behave(json!({}));
+    let second = night(&rig, &vault, Some(tools(&program)));
+    assert_eq!((second.embedded, cover(&second), second.left, runs(rig.dir.path()).len()), (1, (1, 1, 3), 0, 1), "from the stored text: no second conversion");
+    assert!(rig.inputs().last().unwrap().starts_with("\"title: long | text: zebra b"));
+}
+
+#[test]
+fn documents_dc_17() {
+    // another stamp: converted again, nothing embedded again
+    let (rig, vault, program, _) = first_run();
+    store(&rig).set_meta("documents_stamp", "other").unwrap();
+    let rep = night(&rig, &vault, Some(tools(&program)));
+    assert_eq!((rep.embedded, cover(&rep), runs(rig.dir.path()).len()), (0, (2, 2, 2), 2));
+    let model = enigma_mcp::helper::model_id(&rig.settings);
+    assert_eq!(store(&rig).meta("documents_stamp").unwrap().unwrap(), format!("{model}|1800|{}|{CAP}", documents::RULES));
+    // not downloaded: counted, not read, its rows kept (list.csv is the first document of the walk)
+    let before = store(&rig).note_hash(LIST).unwrap();
+    write_file(vault.path(), LIST, "name,amount\nbuoy,7\n");
+    faults::arm("dataless", Fault::Os(0), 1);
+    let waiting = night(&rig, &vault, Some(tools(&program)));
+    faults::reset();
+    assert_eq!((waiting.unreadable, waiting.left, store(&rig).note_hash(LIST).unwrap()), (1, 0, before));
+    assert_eq!(store(&rig).document_texts(LIST).unwrap(), pairs(&[("d1", "name,amount\nharbour,42")]));
+    let read = night(&rig, &vault, Some(tools(&program)));
+    assert_eq!((read.unreadable, store(&rig).document_texts(LIST).unwrap()), (0, pairs(&[("d1", "name,amount\nbuoy,7")])));
+    // a converter that outlasts the deadline: the first document is stopped there, the second waits for the next night
+    let (rig, vault) = (Rig::new(), tempfile::tempdir().unwrap());
+    write_file(vault.path(), "Note.md", "# Note\n\nShip it.\n");
+    for name in ["Docs/a.pdf", "Docs/b.pdf"] {
+        write_file(vault.path(), name, name);
+    }
+    let slow = conv(rig.dir.path(), "sleep 30");
+    let cut_short = night_until(&rig, &vault, Some(tools(&slow)), SystemTime::now() + Duration::from_secs(6));
+    let docs = cut_short.documents.clone().unwrap();
+    assert_eq!((docs.failed, docs.waiting, cut_short.left, cut_short.stopped.as_deref()), (1, 1, 1, Some("the deadline has passed")));
+    let fast = conv(rig.dir.path(), "echo Some text.");
+    let next = night(&rig, &vault, Some(tools(&fast)));
+    assert_eq!((cover(&next), next.left), ((2, 2, 2), 0));
 }
