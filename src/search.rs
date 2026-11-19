@@ -565,7 +565,7 @@ fn substring_lane(corpus: &[(String, String)], query: &str, depth: usize) -> Vec
         .collect()
 }
 
-/// substring_lane with the note cache (04 §9 rule 4): a kept note whose words rule the phrase out is not read line by line.
+/// substring_lane with the note cache (04 §9 rule 5): a kept note whose words rule the phrase out is not read line by line.
 fn substring_lane_kept(root: &Path, corpus: &[(String, String)], query: &str, depth: usize) -> Vec<String> {
     let ql = query.to_lowercase();
     let may = crate::note_cache::may_hold(root, corpus, &ql);

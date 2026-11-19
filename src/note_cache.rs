@@ -231,7 +231,12 @@ impl Cache {
 
 /// A walked note's text: the kept one while its file is the same, else `read` (the read of today: its error, its skip), then kept.
 pub fn read(root: &Path, abs: &Path, rel: &str, read: impl FnOnce(&Path) -> Result<Option<String>>) -> Result<Option<String>> {
-    let now = SystemTime::now();
+    read_at(SystemTime::now(), root, abs, rel, read)
+}
+
+/// read at a moment taken before the file is looked at. A note whose file changed is read as without the cache;
+/// what was kept for it stays, never given out, until a read finds the file settled and replaces it (rule 3).
+fn read_at(now: SystemTime, root: &Path, abs: &Path, rel: &str, read: impl FnOnce(&Path) -> Result<Option<String>>) -> Result<Option<String>> {
     let Some(st) = stamp(abs) else { return read(abs) };
     let kept = lock().take(root, rel, &st);
     if let Some(n) = kept {
@@ -457,6 +462,33 @@ mod tests {
         std::fs::write(&abs, "three").unwrap();
         assert!(walked().is_none() && reuse(root, &abs, "a.md").is_none() && lock().used.is_none());
         crate::switches::refresh_call(root); // no switch file there: off again
+        *lock() = Cache::default();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_changed_note_stays_kept_as_it_was_until_its_file_is_settled() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        *lock() = Cache { watched: true, ..Cache::default() }; // no watch is started here
+        let d = tempfile::tempdir().unwrap();
+        let (root, abs) = (d.path(), d.path().join("a.md"));
+        // the moment of each read is given, counted from the file's own times: no wait, and no clock is asked
+        let after = |secs: u64| {
+            let st = stamp(&abs).unwrap();
+            UNIX_EPOCH + Duration::from_nanos((st.0 as i128).max(st.2) as u64) + Duration::from_secs(secs)
+        };
+        let walked = |now| read_at(now, root, &abs, "a.md", |file| Ok(std::fs::read_to_string(file).ok())).unwrap().unwrap();
+        let given = |now| read_at(now, root, &abs, "a.md", |_| Ok(None)).unwrap();
+        let kept = || lock().roots.get(root).and_then(|notes| notes.get("a.md")).map(|n| n.text.clone());
+        std::fs::write(&abs, "one").unwrap();
+        assert_eq!((walked(after(1)), kept()), ("one".into(), None), "read a second after its change: not kept");
+        assert_eq!((walked(after(2)), kept()), ("one".into(), Some("one".into())), "left alone for 2 seconds: kept");
+        assert_eq!(given(after(0)).as_deref(), Some("one"), "and given out while its file is the same");
+        std::fs::write(&abs, "three").unwrap();
+        assert_eq!((walked(after(1)), kept()), ("three".into(), Some("one".into())), "changed a second ago: read as without the cache, the old text stays kept");
+        assert_eq!((given(after(1)), given(after(9))), (None, None), "and is never given out");
+        assert_eq!((walked(after(2)), kept(), lock().bytes), ("three".into(), Some("three".into()), 5), "settled: what is kept is replaced");
+        assert_eq!(given(after(0)).as_deref(), Some("three"));
         *lock() = Cache::default();
     }
 

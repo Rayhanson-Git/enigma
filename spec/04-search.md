@@ -286,12 +286,14 @@ whose file changed.
    in nanoseconds and its size and, where the system has them, its change
    time, device and inode. The kept text is given out only while all of these
    are the same; otherwise the note is read again exactly as without the
-   cache and what is kept is replaced. A note is kept only when both its
-   modified time and its change time lie at least 2 seconds before the
-   moment it was read: a file clock may tick only once a second or two, and
-   a change of the same size in the tick of the last one would leave every
-   one of these the same. A note changed more recently, or dated ahead of
-   the clock, is read on each search until it has been left alone that long.
+   cache. A note is kept only when both its modified time and its change
+   time lie at least 2 seconds before the moment it was read: a file clock
+   may tick only once a second or two, and a change of the same size in the
+   tick of the last one would leave every one of these the same. A note
+   changed more recently, or dated ahead of the clock, is read on each
+   search until it has been left alone that long; the read that finds it so
+   replaces what was kept for it. Until then the text kept before the change
+   stays in memory, counted in the 64 MB of rule 6, and is never given out.
    A note whose bytes are not on this
    machine (24 §2) is never answered from the cache: it goes through the read
    of 24 §2 with its skip and its count, or without the guards through the
