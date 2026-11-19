@@ -280,6 +280,8 @@ pub struct Outcome {
     /// the pictures whose text counts in this search, best first (33 §5)
     pub pictures: Vec<PictureHit>,
     pub reason: Option<String>,
+    /// the query's model and vector from the model server, when it gave them (read by the toolshed check only)
+    pub query: Option<(String, Vec<f32>)>,
 }
 
 impl Outcome {
@@ -321,7 +323,8 @@ pub fn day_settings(sw: &Switches) -> Option<helper::Settings> {
 }
 
 /// run(...) (22 §2): None when the lane is off; otherwise the lane, or the reason it was not used.
-/// `small` gives the small-model lane and is asked only when a candidate takes a place of it (30 §2).
+/// `small` gives the small-model lane and is asked only when a candidate takes a place of it (30 §2); it is handed
+/// the query's model and vector, which search itself ignores.
 /// `documents` is given when this search may return documents (32 §6); it says whether a path passes the folder filter.
 /// `pictures` is given when it may use picture text (33 §5): the lowest score that counts, and the model it was measured on.
 #[allow(clippy::too_many_arguments)]
@@ -331,7 +334,7 @@ pub fn run<'s>(
     sw: &Switches,
     query: &str,
     corpus: &HashSet<&str>,
-    small: &dyn Fn() -> &'s [String],
+    small: &dyn Fn(&str, &[f32]) -> &'s [String],
     window: Option<(&str, &str)>,
     archived: &HashSet<(String, String)>,
     documents: Option<&dyn Fn(&str) -> bool>,
@@ -346,8 +349,10 @@ pub fn run<'s>(
     let settings = if sw.on("query_server") { day_settings(sw) } else { None };
     let clock = Instant::now();
     let waited = std::cell::Cell::new(Duration::ZERO); // the small model's time is not the lane's own (22 §2 step 8)
+    let asked: std::cell::RefCell<Option<(String, Vec<f32>)>> = Default::default();
     let result = (|| -> Result<Ranked, String> {
         let (model, q) = helper::query_or_start(state, settings.as_ref(), query, BUDGET)?;
+        *asked.borrow_mut() = Some((model.clone(), q.clone()));
         let rows = snapshot(state)?;
         let keys = sw.on("search_keys");
         // 33 §6: a threshold holds for the model it was measured on, and for no other
@@ -414,7 +419,7 @@ pub fn run<'s>(
             &[][..]
         } else {
             let asked = Instant::now();
-            let lane = small();
+            let lane = small(&model, &q);
             waited.set(asked.elapsed());
             lane
         };
@@ -424,11 +429,11 @@ pub fn run<'s>(
     Some(match result {
         Ok((lane, anchors, documents, passage, pictures)) => {
             log(state, &mode, true, None, ms, lane.iter().filter(|p| !documents.contains(*p)).count()); // 22 §2 step 8: the notes
-            Outcome { mode, lane: Some(lane), anchors, documents, passage, pictures, reason: None }
+            Outcome { mode, lane: Some(lane), anchors, documents, passage, pictures, reason: None, query: asked.into_inner() }
         }
         Err(reason) => {
             log(state, &mode, false, Some(&reason), ms, 0);
-            Outcome { mode, lane: None, anchors: HashMap::new(), documents: HashSet::new(), passage: vec![], pictures: vec![], reason: Some(reason) }
+            Outcome { mode, lane: None, anchors: HashMap::new(), documents: HashSet::new(), passage: vec![], pictures: vec![], reason: Some(reason), query: asked.into_inner() }
         }
     })
 }

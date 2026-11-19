@@ -2,6 +2,8 @@
 #![cfg(unix)]
 mod common;
 use common::lane_rig::*;
+use enigma_mcp::search_check::Shape;
+use std::collections::HashSet;
 use serde_json::{Value, json};
 
 fn set(f: &Fix, sw: Value) {
@@ -348,8 +350,12 @@ fn tree(dir: &std::path::Path) -> Vec<(String, u64, std::time::SystemTime)> {
     out
 }
 
+/// The checks run one at a time: each looks for its own private copy by this process's id.
+static CHECKS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn toolshed_ts_17() {
+    let _one = CHECKS.lock().unwrap_or_else(|e| e.into_inner());
     // a chat the night read, and a note it never read that only its small-model place finds
     let f = Fix::new(&[("Chats/Sea.md", &three_chat()), ("Projects/Freight.md", "# Freight\n\nfreight rates for the harbour pilot\n"), ("New.md", "# New\n\nfreight\n")]);
     f.rig.behave(json!({"fixed": Q}));
@@ -363,7 +369,7 @@ fn toolshed_ts_17() {
     assert!(!f.rig.server_running(), "the model server is stopped");
     let own = format!("enigma-housekeeping-{}-search-", std::process::id());
     assert!(std::fs::read_dir(std::env::temp_dir()).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(&own)), "the private copy is removed");
-    let counted: Vec<&String> = lines.iter().filter(|l| !l.starts_with("ms a query")).collect();
+    let counted: Vec<&String> = lines.iter().filter(|l| !l.contains("ms a query")).collect();
     assert_eq!(
         counted,
         [
@@ -373,6 +379,13 @@ fn toolshed_ts_17() {
             "set beta: against the router arm, without the small model the target left the top 10 for 1, lost first place for 0",
             "searches failed: V5 0 | all lanes 0 | router 0 | router without the small model 0",
             "router without the small model: 2 of 2 searches carry the notice that the small model was not used; the stand-in was asked 4 times, warm-up searches included",
+            "set alpha: router with a note lane from the store | best passage top 10 1, first 1 | first passage top 10 1, first 1 | mean of passages top 10 1, first 1",
+            "set alpha: against the router arm, with a note lane from the store the target left the top 10 for best passage 0, first passage 0, mean of passages 0; lost first place for best passage 0, first passage 0, mean of passages 0",
+            "set beta: router with a note lane from the store | best passage top 10 0, first 0 | first passage top 10 0, first 0 | mean of passages top 10 0, first 0",
+            "set beta: against the router arm, with a note lane from the store the target left the top 10 for best passage 1, first passage 1, mean of passages 1; lost first place for best passage 0, first passage 0, mean of passages 0",
+            "router with a note lane from the store, searches failed: best passage 0 | first passage 0 | mean of passages 0",
+            "router with a note lane from the store: searches carrying the notice that the small model was not used: best passage 0 | first passage 0 | mean of passages 0 (of 2 each); the stand-in was asked 0 times",
+            "router with a note lane from the store: candidate notes given no place for want of a usable stored row: best passage 1 | first passage 1 | mean of passages 1; searches whose lane had no query vector, warm-up searches included: best passage 0 | first passage 0 | mean of passages 0",
         ]
     );
     for l in &lines {
@@ -384,4 +397,99 @@ fn toolshed_ts_17() {
     // a state with its own switch set is not used
     std::fs::write(f.rig.state.join("switches.json"), "{}").unwrap();
     assert!(enigma_mcp::search_check::check(&v, &f.rig.state, &f.rig.settings, &common::FnEmb(common::keyword_vec), &qs).is_err());
+}
+
+/// Rows for a note's present split, one vector per passage in order.
+fn store_seq(f: &Fix, rel: &str, model: &str, vectors: &[[f32; 4]]) {
+    let text = std::fs::read_to_string(f.vault.path().join(rel)).unwrap();
+    let anchors: Vec<String> = enigma_mcp::passages::split(rel, &text, enigma_mcp::night_embed::MAX_CHARS).into_iter().map(|p| p.anchor).collect();
+    assert_eq!(anchors.len(), vectors.len(), "{anchors:?}");
+    let pairs: Vec<(&str, &[f32])> = anchors.iter().map(String::as_str).zip(vectors.iter().map(|v| &v[..])).collect();
+    f.store(rel, model, &pairs);
+}
+
+const HALF: [f32; 4] = [0.5, 0.866, 0.0, 0.0];
+const LOW: [f32; 4] = [0.4, 0.9165, 0.0, 0.0];
+
+#[test]
+fn toolshed_ts_18_store_lane_shapes() {
+    let turns = chat(&["one", "two", "three"]);
+    let mut f = Fix::new(&[("Chats/a.md", &turns), ("Chats/b.md", &turns), ("Chats/stale.md", &turns), ("Chats/other.md", &turns), ("Plain.md", "# Plain\n\nplain\n")]);
+    f.serve();
+    let model = f.model();
+    store_seq(&f, "Chats/a.md", &model, &[AWAY, Q, AWAY]);
+    store_seq(&f, "Chats/b.md", &model, &[NEAR, NEAR, NEAR]);
+    store_seq(&f, "Chats/stale.md", &model, &[Q, Q, Q]);
+    store_seq(&f, "Chats/other.md", "another-model", &[Q, Q, Q]);
+    std::fs::write(f.vault.path().join("Chats/stale.md"), chat(&["one", "two", "changed"])).unwrap();
+    let corpus: HashSet<&str> = ["Chats/a.md", "Chats/b.md", "Chats/stale.md", "Chats/other.md", "Plain.md"].into();
+    let lane = |shape| enigma_mcp::search_check::store_lane(f.vault.path(), &f.rig.state, &HashSet::new(), &model, &Q, &corpus, shape);
+    let without = vec!["Chats/other.md".to_string(), "Chats/stale.md".into(), "Plain.md".into()];
+    assert_eq!(lane(Shape::Best), (vec!["Chats/a.md".to_string(), "Chats/b.md".into()], without.clone()), "best: one passage at the query");
+    assert_eq!(lane(Shape::First), (vec!["Chats/b.md".to_string()], without.clone()), "first: a's first passage scores nothing and takes no place");
+    assert_eq!(lane(Shape::Mean), (vec!["Chats/b.md".to_string(), "Chats/a.md".into()], without), "mean");
+    // an archived exchange never scores (the passages are head, t1 and t3)
+    let archived: HashSet<(String, String)> = [("Chats/a.md".to_string(), "t1".to_string())].into();
+    let only = enigma_mcp::search_check::store_lane(f.vault.path(), &f.rig.state, &archived, &model, &Q, &corpus, Shape::Best);
+    assert_eq!(only.0, ["Chats/b.md"], "{only:?}");
+
+    // the seam: with no lane given, search is what it was; a lane given gets the passage lane's query vector
+    set(&f, json!({"search_lane": "on", "router": "on"}));
+    let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
+    let emb = common::FnEmb(common::keyword_vec);
+    let plain = enigma_mcp::search::hybrid(&v, &f.rig.state, &emb, "two", None, None, 20).unwrap();
+    assert_eq!(enigma_mcp::search::hybrid_meaning(&v, &f.rig.state, &emb, "two", None, None, 20, None).unwrap(), plain);
+    let got = std::cell::RefCell::new(vec![]);
+    let given = |q: Option<(&str, &[f32])>, _: &HashSet<&str>| {
+        got.borrow_mut().push(q.map(|(m, q)| (m.to_string(), q.to_vec())));
+        vec![]
+    };
+    enigma_mcp::search::hybrid_meaning(&v, &f.rig.state, &emb, "two", None, None, 20, Some(&given)).unwrap();
+    assert_eq!(*got.borrow(), [Some((model.clone(), Q.to_vec()))], "asked once, with the vector the lane had");
+}
+
+#[test]
+fn toolshed_ts_18_store_arms_beyond_the_fifty() {
+    let _one = CHECKS.lock().unwrap_or_else(|e| e.into_inner());
+    // 52 chats whose best passage beats the target's, and a target whose first passage is the best first passage
+    let turns = chat(&["tide one", "tide two", "tide three"]);
+    let names: Vec<String> = (0..52).map(|i| format!("Chats/c{i:02}.md")).collect();
+    let mut notes: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), turns.as_str())).collect();
+    notes.extend([("Chats/target.md", turns.as_str()), ("Chats/stale.md", turns.as_str()), ("Unread.md", "# Unread\n\ntide\n")]);
+    let f = Fix::new(&notes);
+    f.rig.behave(json!({"fixed": Q}));
+    let model = f.model();
+    for n in &names {
+        store_seq(&f, n, &model, &[AWAY, HALF, HALF]);
+    }
+    store_seq(&f, "Chats/target.md", &model, &[LOW, AWAY, AWAY]);
+    store_seq(&f, "Chats/stale.md", &model, &[AWAY, AWAY, AWAY]);
+    std::fs::write(f.vault.path().join("Chats/stale.md"), chat(&["tide one", "tide two", "changed"])).unwrap();
+    let qs = [json!({"set": "deep", "query": "zzz", "path": "Chats/target.md"}), json!({"set": "near", "query": "zzz qqq", "path": "Chats/c00.md"})];
+    let (vault_before, state_before) = (tree(f.vault.path()), tree(&f.rig.state));
+    let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
+    let lines = enigma_mcp::search_check::check(&v, &f.rig.state, &f.rig.settings, &common::FnEmb(common::keyword_vec), &qs).unwrap();
+    assert_eq!((tree(f.vault.path()), tree(&f.rig.state)), (vault_before, state_before), "nothing is written into the vault or the state");
+    assert!(!f.rig.server_running(), "the model server is stopped");
+    let counted: Vec<&String> = lines.iter().filter(|l| !l.contains("ms a query")).collect();
+    assert_eq!(counted, [
+            "set deep: 1 questions | V5 top 10 0, first 0 | all lanes top 10 0, first 0 | router top 10 0, first 0 | router without the small model top 10 0, first 0",
+            "set deep: against the router arm, without the small model the target left the top 10 for 0, lost first place for 0",
+            "set near: 1 questions | V5 top 10 1, first 1 | all lanes top 10 1, first 1 | router top 10 1, first 1 | router without the small model top 10 1, first 1",
+            "set near: against the router arm, without the small model the target left the top 10 for 0, lost first place for 0",
+            "searches failed: V5 0 | all lanes 0 | router 0 | router without the small model 0",
+            "router without the small model: 2 of 2 searches carry the notice that the small model was not used; the stand-in was asked 4 times, warm-up searches included",
+            // only the first-passage shape places the target, beyond the passage lane's 50, at the second place
+            "set deep: router with a note lane from the store | best passage top 10 0, first 0 | first passage top 10 1, first 0 | mean of passages top 10 0, first 0",
+            "set deep: against the router arm, with a note lane from the store the target left the top 10 for best passage 0, first passage 0, mean of passages 0; lost first place for best passage 0, first passage 0, mean of passages 0",
+            "set near: router with a note lane from the store | best passage top 10 1, first 1 | first passage top 10 1, first 1 | mean of passages top 10 1, first 1",
+            "set near: against the router arm, with a note lane from the store the target left the top 10 for best passage 0, first passage 0, mean of passages 0; lost first place for best passage 0, first passage 0, mean of passages 0",
+            "router with a note lane from the store, searches failed: best passage 0 | first passage 0 | mean of passages 0",
+            "router with a note lane from the store: searches carrying the notice that the small model was not used: best passage 0 | first passage 0 | mean of passages 0 (of 2 each); the stand-in was asked 0 times",
+            // the changed chat and the note the night never read
+            "router with a note lane from the store: candidate notes given no place for want of a usable stored row: best passage 2 | first passage 2 | mean of passages 2; searches whose lane had no query vector, warm-up searches included: best passage 0 | first passage 0 | mean of passages 0",
+        ]);
+    for l in &lines {
+        assert!(!l.contains('/') && !l.contains(".md") && !l.contains("tide") && !l.contains("Unread") && !l.contains("c00"), "a line holds a path or a word: {l}");
+    }
 }

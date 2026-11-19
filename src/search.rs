@@ -730,7 +730,26 @@ pub fn hybrid(
     folder: Option<&str>,
     limit: i64,
 ) -> Result<Vec<Value>> {
-    searched(v, state_dir, emb, query, tags, folder, limit, &Hints::default(), false).map(|(hits, _)| hits)
+    hybrid_meaning(v, state_dir, emb, query, tags, folder, limit, None)
+}
+
+/// A note lane put where search asks the small model, for measuring only (the toolshed check): it is handed the
+/// query's model and vector from the passage lane, when that lane got them, and the candidate notes.
+pub type Meaning<'a> = &'a dyn Fn(Option<(&str, &[f32])>, &HashSet<&str>) -> Vec<String>;
+
+/// hybrid, with `meaning` in place of the small model; with None it is hybrid.
+#[allow(clippy::too_many_arguments)]
+pub fn hybrid_meaning(
+    v: &Vault,
+    state_dir: &Path,
+    emb: &dyn Embedder,
+    query: &str,
+    tags: Option<&[String]>,
+    folder: Option<&str>,
+    limit: i64,
+    meaning: Option<Meaning>,
+) -> Result<Vec<Value>> {
+    searched(v, state_dir, emb, query, tags, folder, limit, &Hints::default(), false, meaning).map(|(hits, _)| hits)
 }
 
 /// hybrid with the hints of 22 §5: `search_brain`, the one search that may return documents (32 §6).
@@ -760,7 +779,7 @@ pub fn hybrid_placed(
     limit: i64,
     hints: &Hints,
 ) -> Result<(Vec<Value>, HashSet<String>)> {
-    searched(v, state_dir, emb, query, tags, folder, limit, hints, true)
+    searched(v, state_dir, emb, query, tags, folder, limit, hints, true, None)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -774,6 +793,7 @@ fn searched(
     limit: i64,
     hints: &Hints,
     documents: bool,
+    meaning: Option<Meaning>,
 ) -> Result<(Vec<Value>, HashSet<String>)> {
     let sw = crate::switches::Switches::load(state_dir);
     hints.check(sw.on("code_memory"))?;
@@ -830,7 +850,7 @@ fn searched(
             Ok(hits) => return Ok((slice(hits, limit), HashSet::new())),
             Err(reason) => reason,
         };
-        let (mut hits, placed) = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, false, &archived, None, None)?;
+        let (mut hits, placed) = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, false, &archived, None, None, meaning)?;
         if let Some(first) = hits.first_mut() {
             first["notice"] = json!(format!("media search was not used: {reason}"));
         }
@@ -845,7 +865,7 @@ fn searched(
     let may = documents && sw.on("documents") && hints.scope.is_none() && window.is_none() && tags.is_none_or(|t| t.is_empty());
     // 33 §5: picture text in search_brain's plain search only, and only with its threshold recorded
     let pictures = if documents && hints.scope.is_none() && window.is_none() { crate::picture_text::threshold(&sw) } else { None };
-    let (mut hits, placed) = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, true, &archived, may.then_some(&in_folder), pictures.as_ref())?;
+    let (mut hits, placed) = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, true, &archived, may.then_some(&in_folder), pictures.as_ref(), meaning)?;
     if let Some(c) = code {
         for hit in &mut hits {
             if let Some(mentions) = hit["path"].as_str().and_then(|p| c.get(p)) {
@@ -873,6 +893,7 @@ fn fused(
     archived: &HashSet<(String, String)>,
     documents: Option<&dyn Fn(&str) -> bool>,
     pictures: Option<&(f32, String)>,
+    meaning: Option<Meaning>,
 ) -> Result<(Vec<Value>, HashSet<String>)> {
     let kept = sw.on("search_cache"); // 04 §9
     let ranked = if kept { rank_kept(&v.root, corpus, query, LANE_DEPTH) } else { rank(corpus, query, LANE_DEPTH) };
@@ -889,8 +910,17 @@ fn fused(
     };
     // 30 §2: worked out once, and only when a lane uses a place of it; never asked, it reports nothing
     let asked: std::cell::OnceCell<std::result::Result<Vec<String>, String>> = Default::default();
-    let sem = || asked.get_or_init(|| small().map_err(|e| format!("meaning search with the small model was not used: {}", e.msg))).as_deref().unwrap_or_default();
-    let passage = if with_lane { crate::lane::run(&v.root, state_dir, sw, query, &in_corpus, &sem, window, archived, documents, pictures) } else { None };
+    let sem = |q: Option<(&str, &[f32])>| {
+        asked
+            .get_or_init(|| match meaning {
+                Some(lane) => Ok(lane(q, &in_corpus)),
+                None => small().map_err(|e| format!("meaning search with the small model was not used: {}", e.msg)),
+            })
+            .as_deref()
+            .unwrap_or_default()
+    };
+    let in_lane = |model: &str, q: &[f32]| sem(Some((model, q)));
+    let passage = if with_lane { crate::lane::run(&v.root, state_dir, sw, query, &in_corpus, &in_lane, window, archived, documents, pictures) } else { None };
     let used = passage.as_ref().filter(|o| o.mode == "on" && o.lane.is_some());
     // 30 §2: the router opens a lane only where it applies; `all` opens every lane for the gate's comparison
     let router = sw.mode("router").to_string();
@@ -902,7 +932,7 @@ fn fused(
     let words_empty = keyword.is_empty();
     let mut lanes: Vec<(&str, Vec<String>)> = vec![("words", keyword)];
     if !(router == "on" && passages.is_some()) {
-        lanes.push(("meaning", sem().to_vec()));
+        lanes.push(("meaning", sem(passage.as_ref().and_then(|o| o.query.as_ref()).map(|(m, q)| (m.as_str(), q.as_slice()))).to_vec()));
     }
     if let Some(lane) = passages {
         lanes.push(("passages", lane));

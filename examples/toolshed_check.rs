@@ -1,6 +1,7 @@
 //! V6 exit test 2 and bar 3 (30 §1): the same questions through plain search under several switch sets, in one
-//! warm process, and an arm with no small model at all (`search_check`). Prints counts and times only; runs on a
-//! private copy of STATE. Usage: toolshed_check VAULT STATE QUESTIONS... (ENIGMA_EG2_* set).
+//! warm process, an arm with no small model at all, and three with a note lane from the passage store in its place
+//! (`search_check`). Prints counts and times only; runs on a private copy of STATE.
+//! Usage: toolshed_check VAULT STATE QUESTIONS... (ENIGMA_EG2_* set).
 use enigma_mcp::embed::Bge;
 use enigma_mcp::helper::Settings;
 use enigma_mcp::vault::Vault;

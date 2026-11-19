@@ -838,7 +838,7 @@ fn documents_dc_27() {
     // (the lane, each hit's anchors, the documents among them, whether the small model was asked)
     let lane = |candidates: &[String], documents: bool| {
         let asked = std::cell::Cell::new(false);
-        let ask = || {
+        let ask = |_: &str, _: &[f32]| {
             asked.set(true);
             &small[..]
         };
