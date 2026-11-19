@@ -44,7 +44,8 @@ impl Hook {
             .env("ENIGMA_STATE_DIR", self.state.path())
             .env_remove("ENIGMA_CHILD")
             .env("CLAUDE_CODE_ENTRYPOINT", "cli");
-        for (k, _) in std::env::vars().filter(|(k, _)| k.starts_with("OPENCLAW")) {
+        // the test may itself run inside an agent session: none of its markers may leak into the hook
+        for (k, _) in std::env::vars().filter(|(k, _)| k.starts_with("OPENCLAW") || (k.starts_with("CLAUDE_CODE_") && k != "CLAUDE_CODE_ENTRYPOINT")) {
             c.env_remove(k);
         }
         c
@@ -202,4 +203,26 @@ fn pulse_pu_09() {
     assert!(out.starts_with("Enigma health: "), "{}", &out[..80]);
     assert!(out.contains(&text) && out.trim_end().ends_with(END));
     assert!(out.chars().count() <= 9500, "{}", out.chars().count());
+}
+
+#[test]
+fn pulse_pu_10() {
+    let h = personal();
+    h.switches(json!({"personal": "on", "personal_entrypoints": ["cli"], "personal_require": ["CLAUDE_CODE_SESSION_ATTENDED=1"]}));
+    assert!(!h.hook().contains(END));
+    assert!(h.hook_with("startup", &[("CLAUDE_CODE_SESSION_ATTENDED", "1")]).contains(END));
+    assert!(!h.hook_with("startup", &[("CLAUDE_CODE_SESSION_ATTENDED", "0")]).contains(END));
+    h.switches(json!({"personal": "on", "personal_entrypoints": ["cli"], "personal_deny": ["CLAUDE_CODE_CHILD_SESSION"]}));
+    assert!(h.hook().contains(END));
+    assert!(!h.hook_with("startup", &[("CLAUDE_CODE_CHILD_SESSION", "1")]).contains(END));
+    // the hook's parent here is the bash of a stand-in program
+    let dir = tempfile::tempdir().unwrap();
+    let parent = dir.path().join("launcher");
+    std::fs::write(&parent, format!("#!/bin/bash\n\"{}\" hook session-start\n", bin())).unwrap();
+    common::make_executable(&parent);
+    let payload = json!({"cwd": "/work/Lighthouse", "source": "startup"}).to_string();
+    h.switches(json!({"personal": "on", "personal_entrypoints": ["cli"], "personal_deny_ancestors": ["launcher"]}));
+    assert!(!h.run(h.cmd(&parent, &[]), &payload).1.contains(END));
+    h.switches(json!({"personal": "on", "personal_entrypoints": ["cli"]}));
+    assert!(h.run(h.cmd(&parent, &[]), &payload).1.contains(END));
 }

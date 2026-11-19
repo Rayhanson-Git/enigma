@@ -110,10 +110,26 @@ pub fn allowed(sw: &Switches, source: Option<&str>, var: &dyn Fn(&str) -> Option
     if entry.is_empty() || !sw.list("personal_entrypoints").contains(&entry) {
         return Err("entrypoint not allowed");
     }
-    match ancestors {
+    let ancestors = match ancestors {
         None => return Err("cannot tell whether the run is headless"),
         Some(a) if a.iter().any(|a| headless_claude(a)) => return Err("a headless run"),
-        Some(_) => {}
+        Some(a) => a,
+    };
+    // 23 §2.1 rule 7: the owner's rules from the canary
+    let holds = |item: &str| match item.split_once('=') {
+        Some((name, value)) => var(name).as_deref() == Some(value),
+        None => var(item).is_some(),
+    };
+    if !sw.list("personal_require").iter().all(|i| holds(i)) {
+        return Err("a required variable is missing");
+    }
+    if sw.list("personal_deny").iter().any(|i| holds(i)) {
+        return Err("a denied variable is set");
+    }
+    let denied = sw.list("personal_deny_ancestors");
+    let named = |line: &str, name: &str| line.split_whitespace().take(2).any(|w| w == name || w.ends_with(&format!("/{name}")));
+    if ancestors.iter().any(|a| denied.iter().any(|d| named(a, d))) {
+        return Err("a denied parent program");
     }
     Ok(())
 }

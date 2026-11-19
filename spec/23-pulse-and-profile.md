@@ -58,6 +58,12 @@ gets the health line only.
    line is `claude` or ends in `/claude`) started with `-p` or `--print`. A headless run started inside an
    interactive session inherits its entrypoint, so rule 5 alone cannot tell.
 
+7. **Rules from the canary.** The switches `personal_require` and `personal_deny` hold items `NAME` or
+   `NAME=VALUE`: every `require` item must hold (the variable is set, or set to that value) and no `deny` item
+   may. The switch `personal_deny_ancestors` holds program names: an ancestor whose first word is that name or
+   ends in `/{name}` says no. They let the owner act on what the canaries show (26 §2), for example a Desktop
+   session started by a scheduled task, without another binary swap. All three are empty by default.
+
 The block is the profile text followed by the line `[enigma: end of personal profile]`.
 
 ## 3. Budget and order

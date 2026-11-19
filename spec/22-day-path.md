@@ -22,6 +22,7 @@ cached between calls.
 | `pulse` | `off`, `on` | `off` | the health line at session start (23 §1) |
 | `personal` | `off`, `on` | `off` | the personal profile at session start (23 §2) |
 | `personal_entrypoints` | list of strings | empty | the entrypoints that may get the personal profile (23 §2) |
+| `personal_require`, `personal_deny`, `personal_deny_ancestors` | list of strings | empty | more rules of who gets the personal profile (23 §2.1 rule 7) |
 | `seal` | `off`, `on` | `off` | the sealed cloud command (24 §1) |
 | `guards` | `off`, `on` | `off` | the unreadable-note guards (24 §2) |
 | `drawers` | `off`, `on` | `off` | the kind function in the scan and in search weighting (24 §4) |
