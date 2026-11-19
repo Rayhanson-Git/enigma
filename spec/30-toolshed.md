@@ -98,14 +98,21 @@ Memory about code lives in Enigma's state, never in the vault or a repository.
 
 - **Links.** The night (`enigma-night stages`) writes `code/links.json` in the state folder. For each listed
   repository it reads the tracked files (`git ls-files`, read only). A note of kind `chat`, `session` or `note`
-  mentions a file when the note names the repository (its folder name or its absolute path) and holds the
-  file's repository path; a mention in an archived exchange is left out. Each mention records the repository,
-  the file, the note, the anchor of the unit that holds it (22 §4; `head` for a note without units).
+  mentions a file when the note names the repository (its folder name as a whole word, any case) and holds the
+  file's repository path, bare, after the repository's absolute path, or after `{name}/`. Each mention records
+  the repository, the file, the note, the anchor of the unit that holds it (22 §4; `head` for a note without
+  units). Mentions in archived exchanges stay in the file and are left out at read time, so a tick restores
+  them whole.
 - **Lessons.** A mention followed by `:{a}` or `:{a}-{b}` cites lines. The first night that sees the citation
   records the SHA-256 of those lines; a later night that finds other lines there marks the lesson `stale`. A
-  lesson whose file is gone is `stale` too. The recorded hash is kept while the citation stays in the note.
+  mention whose file was linked before and is no longer tracked (deleted or renamed) stays, marked `stale`, with
+  its first hash. The recorded hash is kept while the citation stays in the note.
+- **Nothing is lost to a bad night.** A repository whose `git ls-files` fails (or that is missing) keeps its
+  earlier mentions unchanged, and the stage line names it. A note that cannot be read tonight (unreadable or not
+  downloaded) keeps its earlier mentions and never stops the stage.
 - **`scope=code`.** With `code_memory` on, the candidates are the notes with mentions, searched like
-  `scope=chats`; each hit has `code`: its mentions, at most 5, as `{repo, file, lines?, stale?}`. With the
+  `scope=chats`; each hit has `code`: its mentions without repeats, stale lessons first, then lessons, then plain mentions,
+  at most 5, as `{repo, file, lines?, stale?}`. With the
   switch off, `scope=code` is an error exactly like any other scope that is not allowed.
 
 ## 6. The lanes line

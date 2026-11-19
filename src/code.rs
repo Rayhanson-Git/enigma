@@ -31,13 +31,32 @@ pub struct Mention {
     pub stale: bool,
 }
 
+/// A citation's key across nights: repository, file, note, lines.
+type Cited = (String, String, String, Option<[usize; 2]>);
+
+fn cited(m: &Mention) -> Cited {
+    (m.repo.clone(), m.file.clone(), m.note.clone(), m.lines)
+}
+
+/// A listed repository this night: its folder, its name as a whole word, what git tracks, and every file known.
+struct Repo {
+    root: PathBuf,
+    id: String,
+    named: Regex,
+    tracked: HashSet<String>,
+    known: HashSet<String>,
+}
+
 fn name(repo: &Path) -> String {
     repo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-fn tracked(repo: &Path) -> HashSet<String> {
-    let out = std::process::Command::new("git").arg("-C").arg(repo).args(["ls-files", "-z"]).output();
-    out.map(|o| o.stdout.split(|b| *b == 0).filter(|f| !f.is_empty()).map(|f| String::from_utf8_lossy(f).into_owned()).collect()).unwrap_or_default()
+fn tracked(repo: &Path) -> std::result::Result<HashSet<String>, String> {
+    let o = std::process::Command::new("git").arg("-C").arg(repo).args(["ls-files", "-z"]).output().map_err(|e| e.to_string())?;
+    if !o.status.success() {
+        return Err(format!("git ls-files failed ({})", String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or("").trim()));
+    }
+    Ok(o.stdout.split(|b| *b == 0).filter(|f| !f.is_empty()).map(|f| String::from_utf8_lossy(f).into_owned()).collect())
 }
 
 /// The SHA-256 of lines a..=b (1-based) of a file now; None when the file or the lines are gone.
@@ -52,27 +71,24 @@ pub fn load(state: &Path) -> Vec<Mention> {
 }
 
 /// The mentions of one note in one repository, in text order.
-fn mentions(rel: &str, text: &str, repo: &Path, files: &HashSet<String>, archived: &HashSet<(String, String)>) -> Vec<Mention> {
-    let (abs, short) = (format!("{}/", repo.display()), format!("{}/", name(repo)));
-    if !text.contains(&name(repo)) {
+fn mentions(rel: &str, text: &str, repo: &Repo) -> Vec<Mention> {
+    if !repo.named.is_match(text) {
         return vec![];
     }
+    let n = name(&repo.root);
+    let (abs, short, inner) = (format!("{}/", repo.id.trim_end_matches('/')), format!("{n}/"), format!("/{n}/"));
     let units = raw_units(rel, text, crate::night_embed::MAX_CHARS);
     let mut out: Vec<Mention> = vec![];
     for c in PATHLIKE.captures_iter(text) {
         let whole = c.get(0).expect("group 0 always matches");
         let word = whole.as_str().split(':').next().unwrap_or_default();
-        let file = word.strip_prefix(abs.as_str()).or_else(|| word.strip_prefix(short.as_str())).unwrap_or(word).trim_start_matches("./");
-        if !files.contains(file) {
-            continue;
-        }
+        let after_inner = word.rfind(&inner).map(|i| &word[i + inner.len()..]);
+        let tries = [word.strip_prefix(abs.as_str()), after_inner, word.strip_prefix(short.as_str()), Some(word)];
+        let Some(file) = tries.into_iter().flatten().map(|f| f.trim_start_matches("./")).find(|f| repo.known.contains(*f)) else { continue };
         let anchor = units.iter().rev().find(|u| u.1 <= whole.start()).map_or_else(|| "head".to_string(), |u| u.0.clone());
-        if archived.contains(&(rel.to_string(), anchor.clone())) {
-            continue; // 29 §1: an archived exchange is never searched
-        }
         let num = |i: usize| c.get(i).and_then(|m| m.as_str().parse::<usize>().ok());
         let lines = num(1).map(|a| [a, num(2).unwrap_or(a)]);
-        let m = Mention { repo: repo.display().to_string(), file: file.to_string(), note: rel.to_string(), anchor, lines, hash: None, stale: false };
+        let m = Mention { repo: repo.id.clone(), file: file.to_string(), note: rel.to_string(), anchor, lines, hash: None, stale: false };
         if !out.contains(&m) {
             out.push(m);
         }
@@ -80,40 +96,62 @@ fn mentions(rel: &str, text: &str, repo: &Path, files: &HashSet<String>, archive
     out
 }
 
-/// A citation's key across nights: repository, file, note, lines.
-type Cited = (String, String, String, Option<[usize; 2]>);
-
-/// build(vault, state) (30 §5): writes `code/links.json` → how many mentions. Off unless `code_memory` is on.
-pub fn build(v: &Vault, state: &Path) -> crate::error::Result<usize> {
+/// build(vault, state) (30 §5): writes `code/links.json` → (how many mentions, problems for the stage line).
+/// Off unless `code_memory` is on.
+pub fn build(v: &Vault, state: &Path) -> crate::error::Result<(usize, Vec<String>)> {
     let sw = Switches::load(state);
     if !sw.on("code_memory") {
-        return Ok(0);
+        return Ok((0, vec![]));
     }
-    let repos: Vec<(PathBuf, HashSet<String>)> = sw.list("repos").into_iter().map(PathBuf::from).filter(|r| r.is_dir()).map(|r| (r.clone(), tracked(&r))).collect();
-    let before: HashMap<Cited, Option<String>> = load(state).into_iter().map(|m| ((m.repo, m.file, m.note, m.lines), m.hash)).collect();
-    let archived = crate::archive::archived(v);
+    let previous = load(state);
+    let first: HashMap<Cited, Option<String>> = previous.iter().map(|m| (cited(m), m.hash.clone())).collect();
+    let (mut repos, mut problems, mut kept): (Vec<Repo>, Vec<String>, Vec<Mention>) = Default::default();
+    for root in sw.list("repos").into_iter().map(PathBuf::from) {
+        let id = root.display().to_string();
+        let earlier = previous.iter().filter(|m| m.repo == id);
+        match tracked(&root) {
+            Ok(files) => {
+                let known = files.iter().cloned().chain(earlier.map(|m| m.file.clone())).collect();
+                let named = Regex::new(&format!(r"(?i)(?:^|[^A-Za-z0-9_.-]){}(?:$|[^A-Za-z0-9_-])", regex::escape(&name(&root)))).expect("escaped name");
+                repos.push(Repo { root, id, named, tracked: files, known });
+            }
+            Err(e) => {
+                problems.push(format!("{id}: {e}; its earlier links are kept"));
+                kept.extend(earlier.cloned()); // a bad night loses nothing
+            }
+        }
+    }
     let mut all: Vec<Mention> = vec![];
     for (abs, rel) in crate::search::walk(v, None)? {
-        let Some(text) = crate::guards::read(&abs)? else { continue };
+        let Ok(Some(text)) = crate::guards::read(&abs) else {
+            // unreadable or not downloaded tonight: its earlier mentions stay, and the stage goes on
+            kept.extend(previous.iter().filter(|m| m.note == rel && repos.iter().any(|r| r.id == m.repo)).cloned());
+            continue;
+        };
         if !matches!(kind(&rel, Some(&text)), Kind::Chat | Kind::Session | Kind::Note) {
             continue;
         }
-        for (repo, files) in &repos {
-            for mut m in mentions(&rel, &text, repo, files, &archived) {
-                if let Some(lines) = m.lines {
-                    let now = lines_hash(&repo.join(&m.file), lines);
-                    // the first night that sees a citation records its lines; a later night compares
-                    let first = before.get(&(m.repo.clone(), m.file.clone(), m.note.clone(), m.lines)).cloned().flatten();
-                    m.stale = match &first {
-                        Some(h) => now.as_ref() != Some(h),
-                        None => now.is_none(),
-                    };
-                    m.hash = first.or(now);
+        for repo in &repos {
+            for mut m in mentions(&rel, &text, repo) {
+                let gone = !repo.tracked.contains(&m.file);
+                match m.lines {
+                    Some(lines) => {
+                        let now = if gone { None } else { lines_hash(&repo.root.join(&m.file), lines) };
+                        // the first night that sees a citation records its lines; a later night compares
+                        let f = first.get(&cited(&m)).cloned().flatten();
+                        m.stale = match &f {
+                            Some(h) => now.as_ref() != Some(h),
+                            None => now.is_none(),
+                        };
+                        m.hash = f.or(now);
+                    }
+                    None => m.stale = gone,
                 }
                 all.push(m);
             }
         }
     }
+    all.extend(kept);
     let file = state.join(FILE);
     let dir = file.parent().unwrap_or(state);
     std::fs::create_dir_all(dir).map_err(|e| crate::error::Error::io(&e, dir))?;
@@ -125,14 +163,20 @@ pub fn build(v: &Vault, state: &Path) -> crate::error::Result<usize> {
         let _ = std::fs::remove_file(&tmp);
         return Err(crate::error::Error::io(&e, &file));
     }
-    Ok(all.len())
+    Ok((all.len(), problems))
 }
 
-/// The mentions of each note, archived exchanges left out at read time too (an exchange archived since the night).
+/// The mentions of each note without repeats, stale lessons first, then lessons, then plain mentions; archived
+/// exchanges left out at read time (29 §1).
 pub fn by_note(state: &Path, archived: &HashSet<(String, String)>) -> HashMap<String, Vec<Mention>> {
     let mut out: HashMap<String, Vec<Mention>> = HashMap::new();
     for m in load(state).into_iter().filter(|m| !archived.contains(&(m.note.clone(), m.anchor.clone()))) {
         out.entry(m.note.clone()).or_default().push(m);
+    }
+    for list in out.values_mut() {
+        let mut seen = HashSet::new();
+        list.retain(|m| seen.insert((m.repo.clone(), m.file.clone(), m.lines)));
+        list.sort_by_key(|m| (!m.stale, m.lines.is_none()));
     }
     out
 }

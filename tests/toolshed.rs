@@ -112,12 +112,20 @@ fn code_fix() -> (Fix, tempfile::TempDir) {
     git(&repo, &["init", "-q"]);
     git(&repo, &["add", "."]);
     let session = "# Hull fix\n\nIn shipyard the hull check lives at src/lib.rs:2-3 and the keel test in src/lib.rs.\n";
-    let f = Fix::new(&[("Claude/Sessions/2026-11-18 Hull.md", session), ("Other.md", "# Other\n\nsee src/lib.rs for the hull\n")]);
+    let f = Fix::new(&[
+        ("Claude/Sessions/2026-11-18 Hull.md", session),
+        ("Other.md", "# Other\n\nsee src/lib.rs for the hull\n"),
+        ("Longer.md", "# Longer\n\nthe shipyards keep src/lib.rs\n"),
+    ]);
     set(&f, json!({"code_memory": "on", "repos": [repo.display().to_string()]}));
     (f, parent)
 }
 
 fn build(f: &Fix) -> usize {
+    build_with(f).0
+}
+
+fn build_with(f: &Fix) -> (usize, Vec<String>) {
     let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
     enigma_mcp::code::build(&v, &f.rig.state).unwrap()
 }
@@ -139,7 +147,7 @@ fn toolshed_ts_09_and_10() {
     let (f, parent) = code_fix();
     let repo = parent.path().join("shipyard");
     let before = std::fs::read(f.vault.path().join("Other.md")).unwrap();
-    assert_eq!(build(&f), 2, "two mentions in the session, none in the other note");
+    assert_eq!(build(&f), 2, "two mentions in the session, none in the other notes");
     let links = enigma_mcp::code::load(&f.rig.state);
     assert!(links.iter().all(|m| m.note == "Claude/Sessions/2026-11-18 Hull.md" && m.file == "src/lib.rs"), "{links:?}");
     let lesson = links.iter().find(|m| m.lines == Some([2, 3])).expect("the cited lines");
@@ -173,11 +181,54 @@ fn toolshed_ts_11() {
     let f = Fix::new(&[("Chats/Yard.md", &text)]);
     set(&f, json!({"code_memory": "on", "repos": [repo.display().to_string()]}));
     assert_eq!(build(&f), 1);
+    let first = enigma_mcp::code::load(&f.rig.state)[0].hash.clone();
     // archived after the night: left out at read time
     common::write_file(f.vault.path(), "Claude/Archive.md", "- [ ] [[Chats/Yard#t1]] 2026-11-18\n");
     assert!(f.search_with("hull", &code_hint()).unwrap().is_empty());
-    // and at the next night
-    assert_eq!(build(&f), 0);
+    // the next night keeps it in the file (hidden), so a tick restores it with its first hash
+    assert_eq!(build(&f), 1);
+    assert!(f.search_with("hull", &code_hint()).unwrap().is_empty());
+    common::write_file(f.vault.path(), "Claude/Archive.md", "- [x] [[Chats/Yard#t1]] 2026-11-18\n");
+    assert_eq!(enigma_mcp::code::load(&f.rig.state)[0].hash, first);
+    assert_eq!(f.search_with("shipyard", &code_hint()).unwrap().len(), 1);
+}
+
+#[test]
+fn toolshed_ts_14() {
+    let (f, parent) = code_fix();
+    let repo = parent.path().join("shipyard");
+    build(&f);
+    let first = enigma_mcp::code::load(&f.rig.state).into_iter().find(|m| m.lines == Some([2, 3])).unwrap().hash;
+    // a night when git fails: earlier links kept, the stage line names the repository
+    std::fs::rename(repo.join(".git"), repo.join("git-away")).unwrap();
+    let (n, problems) = build_with(&f);
+    assert_eq!((n, problems.len()), (2, 1), "{problems:?}");
+    std::fs::rename(repo.join("git-away"), repo.join(".git")).unwrap();
+    // an unreadable note keeps its mentions and never stops the stage
+    let note = f.vault.path().join("Claude/Sessions/2026-11-18 Hull.md");
+    std::fs::set_permissions(&note, std::os::unix::fs::PermissionsExt::from_mode(0o000)).unwrap();
+    assert_eq!(build(&f), 2);
+    std::fs::set_permissions(&note, std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
+    // the cited file deleted through git: the lesson stays, stale, with its first hash
+    git(&repo, &["rm", "-q", "-f", "src/lib.rs"]);
+    assert_eq!(build(&f), 2);
+    let links = enigma_mcp::code::load(&f.rig.state);
+    let lesson = links.iter().find(|m| m.lines == Some([2, 3])).unwrap();
+    assert!(lesson.stale && lesson.hash == first, "{lesson:?}");
+    assert!(links.iter().all(|m| m.stale), "a plain mention of a gone file is stale too: {links:?}");
+}
+
+#[test]
+fn toolshed_ts_15() {
+    let (f, _parent) = code_fix();
+    let path = f.vault.path().join("Claude/Sessions/2026-11-18 Hull.md");
+    let text = std::fs::read_to_string(&path).unwrap() + "Again src/lib.rs:2-3 and shipyard/src/lib.rs.\n";
+    std::fs::write(&path, text).unwrap();
+    build(&f);
+    let hits = f.search_with("hull check", &code_hint()).unwrap();
+    let code = hits[0]["code"].as_array().unwrap();
+    assert_eq!(code.len(), 2, "no repeats: {code:?}");
+    assert_eq!(code[0]["lines"], json!([2, 3]), "lessons before plain mentions: {code:?}");
 }
 
 #[test]

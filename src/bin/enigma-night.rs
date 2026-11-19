@@ -180,7 +180,7 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
     }
     if sw.on("code_memory") {
         lines.push(match enigma_mcp::code::build(&v, &state) {
-            Ok(n) => format!("code memory: {n} mention(s)"),
+            Ok((n, problems)) => format!("code memory: {n} mention(s){}", problems.iter().map(|p| format!("; {p}")).collect::<String>()),
             Err(e) => format!("code memory: {}", e.msg),
         });
     }
