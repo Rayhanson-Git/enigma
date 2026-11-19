@@ -73,6 +73,11 @@
   and hash in memory while its file is unchanged, with the same answers bit for bit; what is kept is bounded,
   follows edits, deletions and renames, and is dropped after 15 minutes without use. On Windows the
   switch keeps nothing, since a file there has no change time to tell a quiet rewrite by.
+- **A routed search asks the small model only when it uses it** (spec 30 §2). With `router` on and the passage
+  lane used, the small model's lane is not fused; it still places the notes the night has not read as they are
+  now. It is now worked out only when such a place is taken: a search whose every candidate is a fresh note
+  among the passage lane's first 50 hashes no note for it, embeds no query with it and does not load it.
+  Results are unchanged; any larger search still asks it.
 
 ## 1.3.1
 

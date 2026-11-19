@@ -56,6 +56,77 @@ fn toolshed_ts_03() {
     assert!(whys(&hits).iter().any(|w| w.contains(&"meaning".to_string())), "{hits:?}");
 }
 
+/// A keyword embedder that counts its calls; `fail` makes every call an error, as a missing model does.
+#[derive(Default)]
+struct Asked {
+    calls: std::sync::atomic::AtomicUsize,
+    fail: bool,
+}
+
+impl enigma_mcp::embed::Embedder for Asked {
+    fn embed(&self, texts: &[&str]) -> enigma_mcp::error::Result<Vec<Vec<f64>>> {
+        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if self.fail {
+            return Err(enigma_mcp::error::Error::new(enigma_mcp::error::Kind::Internal, "no model"));
+        }
+        Ok(texts.iter().map(|t| common::keyword_vec(t)).collect())
+    }
+}
+
+/// One search with its own embedder: the hits and how often the embedder was called.
+fn asked(f: &Fix, query: &str, folder: Option<&str>, fail: bool) -> (Vec<Value>, usize) {
+    let emb = Asked { fail, ..Default::default() };
+    let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
+    let hits = enigma_mcp::search::hybrid(&v, &f.rig.state, &emb, query, None, folder, 20).unwrap();
+    (hits, emb.calls.into_inner())
+}
+
+#[test]
+fn toolshed_ts_16() {
+    for cache in ["off", "on"] {
+        let sw = |router: &str| json!({"search_lane": "on", "router": router, "search_cache": cache});
+        // every note is in the passage store as it is now
+        let mut f = Fix::new(&[("Chats/Sea.md", &three_chat()), ("Projects/Freight.md", "# Freight\n\nfreight rates for the harbour pilot\n")]);
+        f.serve();
+        f.store("Chats/Sea.md", &f.model(), &[("t5", &Q)]);
+        f.store("Projects/Freight.md", &f.model(), &[("s1", &NEAR)]);
+        if cache == "on" {
+            std::thread::sleep(enigma_mcp::note_cache::SETTLED + std::time::Duration::from_millis(100)); // 04 §9 rule 3: now a note is kept
+        }
+        let vectors = f.rig.state.join("fallback_embeddings.json");
+        set(&f, sw("on"));
+        for round in ["first", "second"] {
+            let (hits, calls) = asked(&f, "harbour pilot boards", None, false);
+            let shown: Vec<Value> = hits.iter().map(|h| json!([h["path"], h["why"], h["anchors"]])).collect();
+            let sea = json!(["Chats/Sea.md", ["words", "passages"], ["t5", "head", "t1"]]);
+            assert_eq!(shown, [sea, json!(["Projects/Freight.md", ["words", "passages"], ["s1"]])], "{cache}, {round}: {hits:?}");
+            assert_eq!(asked(&f, "harbour pilot boards", None, true).0, hits, "{cache}, {round}: the same hits and no notice without the small model");
+            let (folder, in_folder) = asked(&f, "harbour pilot boards", Some("Chats"), false);
+            assert_eq!(folder.iter().map(|h| &h["path"]).collect::<Vec<_>>(), ["Chats/Sea.md"], "{cache}, {round}");
+            assert_eq!((calls, in_folder), (0, 0), "{cache}, {round}: every candidate is fresh, so the small model is never asked");
+            assert!(!vectors.exists(), "{cache}, {round}: no vector cache is written");
+        }
+        // a note the night never read takes its small-model place, so the small model is asked
+        common::write_file(f.vault.path(), "New.md", "# New\n\nfreight\n");
+        let (hits, calls) = asked(&f, "freights", None, false);
+        assert!(calls > 0, "{cache}: {hits:?}");
+        assert_eq!(hits.iter().find(|h| h["path"] == "New.md").expect("found by its small-model place")["why"], json!(["passages"]), "{cache}");
+        let (hits, calls) = asked(&f, "harbour pilot boards", None, true);
+        assert!(calls > 0 && hits[0]["notice"].as_str().unwrap().starts_with("meaning search with the small model was not used: "), "{cache}: {hits:?}");
+        std::fs::remove_file(f.vault.path().join("New.md")).unwrap();
+        // every other mode, and a passage lane that was not used, ask as before
+        for router in ["off", "shadow", "all"] {
+            set(&f, sw(router));
+            assert!(asked(&f, "harbour pilot boards", None, false).1 > 0, "{cache}, router {router}");
+        }
+        set(&f, sw("on"));
+        assert_eq!(asked(&f, "harbour pilot boards", None, false).1, 0, "{cache}: fresh again");
+        f.helper.take().unwrap().stop();
+        let (hits, calls) = asked(&f, "harbour pilot boards", None, false);
+        assert!(calls > 0 && hits[0]["notice"].as_str().unwrap().starts_with("meaning search over passages was not used: "), "{cache}: {hits:?}");
+    }
+}
+
 #[test]
 fn toolshed_ts_04() {
     let f = fix();

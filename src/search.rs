@@ -750,10 +750,9 @@ fn fused(
         sem.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
         Ok(sem.into_iter().filter(|(_, s)| *s > 0.0).take(LANE_DEPTH).map(|(r, _)| r).collect())
     };
-    let (sem, small_notice) = match small() {
-        Ok(lane) => (lane, None),
-        Err(e) => (vec![], Some(format!("meaning search with the small model was not used: {}", e.msg))),
-    };
+    // 30 §2: worked out once, and only when a lane uses a place of it; never asked, it reports nothing
+    let asked: std::cell::OnceCell<std::result::Result<Vec<String>, String>> = Default::default();
+    let sem = || asked.get_or_init(|| small().map_err(|e| format!("meaning search with the small model was not used: {}", e.msg))).as_deref().unwrap_or_default();
     let passage = if with_lane { crate::lane::run(&v.root, state_dir, sw, query, &in_corpus, &sem, window, archived) } else { None };
     let used = passage.as_ref().filter(|o| o.mode == "on" && o.lane.is_some());
     // 30 §2: the router opens a lane only where it applies; `all` opens every lane for the gate's comparison
@@ -762,7 +761,7 @@ fn fused(
     let words_empty = keyword.is_empty();
     let mut lanes: Vec<(&str, Vec<String>)> = vec![("words", keyword)];
     if !(router == "on" && passages.is_some()) {
-        lanes.push(("meaning", sem));
+        lanes.push(("meaning", sem().to_vec()));
     }
     if let Some(lane) = passages {
         lanes.push(("passages", lane));
@@ -807,6 +806,7 @@ fn fused(
         }
     }
     let lane_notice = passage.filter(|o| o.mode == "on").and_then(|o| o.reason).map(|r| format!("meaning search over passages was not used: {r}"));
+    let small_notice = asked.get().and_then(|lane| lane.as_ref().err().cloned());
     let notices: Vec<String> = [small_notice, lane_notice].into_iter().flatten().collect();
     if let (false, Some(first)) = (notices.is_empty(), hits.first_mut()) {
         first["notice"] = json!(notices.join("; "));

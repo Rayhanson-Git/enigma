@@ -320,7 +320,8 @@ whose file changed.
    - After a walk of the whole vault, the kept notes that were not walked are
      dropped. A walk of one folder drops nothing; a search narrowed to a
      folder still walks the whole vault for its vectors (§7), and that walk
-     drops them.
+     drops them. A search that asks for no vectors (30 §2) walks its folder
+     only and drops nothing.
    - At most 64 MB of note text is kept; a note that does not fit is read
      each time, as without the cache.
    - The list of words is counted each time it has doubled (never below

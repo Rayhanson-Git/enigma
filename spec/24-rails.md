@@ -78,6 +78,7 @@ tool disappeared from every agent. Now:
 3. A model that cannot be loaded leaves the server running. `search_brain` and `context_bundle` answer from the
    keyword lane (and the passage lane when it is on) and the first hit has `notice`:
    `meaning search with the small model was not used: {reason}`. The loading is tried again on a later call.
+   A search that never asked the small model (30 §2) has no such notice.
 
 ## 4. Drawers: the kind function in the scan and in search
 

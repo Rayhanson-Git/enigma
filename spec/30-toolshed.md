@@ -59,6 +59,21 @@ With no `scope`, search fuses lanes (04 §7, 22 §2). The lanes, by name:
 - **`all`.** Every lane open, `phrase` included: the second arm of the comparison in §1, never a release setting.
 - **Why.** With any mode but `off`, each hit has `why`: the names of the fused lanes that placed it, in the order
   of the table. With `shadow` the hits and their order are exactly `off`'s.
+- **The small model is asked only where a place of its lane is used.** Under `on` with the passage lane used,
+  `meaning` is not fused, so the small-model lane is worked out only when the passage lane takes a place from
+  it (22 §2 step 4): when some candidate of the search is not a fresh note among the passage lane's first 50.
+  When every candidate is one, the search does no small-model work at all: no note vectors (04 §5: no hash of
+  every note, no walk of the whole vault for a narrowed search, no write of `fallback_embeddings.json`), no
+  query embedding, and the model is not loaded for it. So a search over more than 50 candidates, or over one
+  note the night has not read as it is now, still asks the small model. Every hit, its place, `why`, excerpt,
+  anchors and facts are what they were when it was always asked. In every other case (`off`, `shadow`, `all`;
+  `on` with the passage lane not used) the small model is asked as before.
+- **A lane that was not asked reports nothing.** The notice `meaning search with the small model was not used:
+  {reason}` (24 §3) is given only by a search that asked the small model and got no answer: under `on`, a
+  search whose passage lane needed no place from it has no such notice, whatever state the model is in.
+- **Nobody waits for a search to fill the vector cache.** The organizer (09 §3) and the index step (06) work
+  out the note vectors they need themselves and write the cache; `stale_embeddings` (08 §4) only counts, and
+  consolidation keeps its own cache of entity vectors (07 §2.2).
 
 **Results** (vault copy, `examples/toolshed_check.rs`; numbers in `eval/results-v6-router-*.txt`):
 

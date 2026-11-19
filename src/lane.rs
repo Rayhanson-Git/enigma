@@ -223,14 +223,16 @@ pub fn day_settings(sw: &Switches) -> Option<helper::Settings> {
 }
 
 /// run(...) (22 §2): None when the lane is off; otherwise the lane, or the reason it was not used.
+/// `small` gives the small-model lane and is asked only when a candidate takes a place of it (30 §2).
 #[allow(clippy::too_many_arguments)]
-pub fn run(root: &Path, state: &Path, sw: &Switches, query: &str, corpus: &HashSet<&str>, small: &[String], window: Option<(&str, &str)>, archived: &HashSet<(String, String)>) -> Option<Outcome> {
+pub fn run<'s>(root: &Path, state: &Path, sw: &Switches, query: &str, corpus: &HashSet<&str>, small: &dyn Fn() -> &'s [String], window: Option<(&str, &str)>, archived: &HashSet<(String, String)>) -> Option<Outcome> {
     let mode = sw.mode("search_lane").to_string();
     if mode == "off" {
         return None;
     }
     let settings = if sw.on("query_server") { day_settings(sw) } else { None };
     let clock = Instant::now();
+    let waited = std::cell::Cell::new(Duration::ZERO); // the small model's time is not the lane's own (22 §2 step 8)
     let result = (|| -> Result<Ranked, String> {
         let (model, q) = helper::query_or_start(state, settings.as_ref(), query, BUDGET)?;
         let rows = snapshot(state)?;
@@ -258,9 +260,18 @@ pub fn run(root: &Path, state: &Path, sw: &Switches, query: &str, corpus: &HashS
             }
             passage.push(h.path);
         }
+        // 30 §2: with every candidate fresh no place of the small-model lane is taken, so it is not asked for
+        let small = if corpus.iter().all(|c| fresh.contains(*c)) {
+            &[][..]
+        } else {
+            let asked = Instant::now();
+            let lane = small();
+            waited.set(asked.elapsed());
+            lane
+        };
         Ok((merge(&passage, small, |p| fresh.contains(p)), anchors))
     })();
-    let ms = clock.elapsed().as_millis();
+    let ms = clock.elapsed().saturating_sub(waited.get()).as_millis();
     Some(match result {
         Ok((lane, anchors)) => {
             log(state, &mode, true, None, ms, lane.len());
