@@ -1,0 +1,214 @@
+//! The passage lane of search (22 §2): notes ranked by their best EmbeddingGemma 2 passage.
+use crate::helper;
+use crate::store;
+use crate::switches::Switches;
+use rusqlite::{Connection, OpenFlags};
+use serde_json::json;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant, UNIX_EPOCH};
+
+pub const DEPTH: usize = 50;
+pub const ANCHORS: usize = 3;
+/// A first query slower than this answers without the lane (22 §3).
+pub const BUDGET: Duration = Duration::from_secs(4);
+pub const LOG: &str = "search_lane.jsonl";
+const MEDIA: [&str; 3] = ["image", "audio", "video"];
+
+/// One row of the store with its vector.
+pub struct Vec32 {
+    pub path: String,
+    pub anchor: String,
+    pub kind: String,
+    pub date: Option<String>,
+    pub note_hash: String,
+    pub model: String,
+    pub vector: Vec<f32>,
+}
+
+struct Cached {
+    file: PathBuf,
+    db: Connection,
+    version: i64,
+    rows: Arc<Vec<Vec32>>,
+}
+
+// one held connection: PRAGMA data_version tells it when another connection (the night) committed
+static SNAPSHOT: LazyLock<Mutex<Option<Cached>>> = LazyLock::new(Default::default);
+
+fn version(db: &Connection) -> rusqlite::Result<i64> {
+    db.query_row("PRAGMA data_version", [], |r| r.get(0))
+}
+
+fn read_rows(db: &Connection) -> rusqlite::Result<Vec<Vec32>> {
+    let mut st = db.prepare(
+        "SELECT p.path, p.anchor, p.kind, p.date, p.note_hash, v.model, v.vector FROM passages p JOIN vectors v ON v.hash = p.hash ORDER BY p.path, p.seq",
+    )?;
+    let rows = st.query_map([], |r| {
+        let blob: Vec<u8> = r.get(6)?;
+        let vector = blob.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
+        Ok(Vec32 { path: r.get(0)?, anchor: r.get(1)?, kind: r.get(2)?, date: r.get(3)?, note_hash: r.get(4)?, model: r.get(5)?, vector })
+    })?;
+    rows.collect()
+}
+
+/// Every row of the store with its vector, read again only when the store changed.
+pub fn snapshot(state: &Path) -> Result<Arc<Vec<Vec32>>, String> {
+    let file = state.join(store::FILE);
+    crate::config::refuse_live(&file).map_err(|e| e.msg)?;
+    if !file.is_file() {
+        return Err("there is no passage store yet".into());
+    }
+    let mut cache = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(c) = cache.as_ref().filter(|c| c.file == file)
+        && version(&c.db).ok() == Some(c.version)
+    {
+        return Ok(c.rows.clone());
+    }
+    let bad = |e: rusqlite::Error| format!("the passage store cannot be read: {e}");
+    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let db = Connection::open_with_flags(&file, flags).map_err(bad)?;
+    db.busy_timeout(Duration::from_secs(2)).map_err(bad)?;
+    let v = version(&db).map_err(bad)?;
+    let rows = Arc::new(read_rows(&db).map_err(bad)?);
+    *cache = Some(Cached { file, db, version: v, rows: rows.clone() });
+    Ok(rows)
+}
+
+pub fn is_media(kind: &str) -> bool {
+    MEDIA.contains(&kind)
+}
+
+/// A note of the lane: its best score and its anchors, best first.
+#[derive(Debug, Clone)]
+pub struct NoteHit {
+    pub path: String,
+    pub score: f32,
+    pub anchors: Vec<String>,
+    pub note_hash: String,
+}
+
+fn unit(v: &[f32]) -> Vec<f32> {
+    let n = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+    if n == 0.0 { v.to_vec() } else { v.iter().map(|x| x / n).collect() }
+}
+
+/// Per note: its rows' (score, anchor) pairs and its note hash.
+type Scored<'a> = HashMap<&'a str, (Vec<(f32, &'a str)>, &'a str)>;
+/// The lane's notes and the anchors of its fresh ones.
+type Ranked = (Vec<String>, HashMap<String, Vec<String>>);
+
+/// rank(rows, model, query, keep) (22 §2 steps 2-3); `keep` picks the rows that may score.
+pub fn rank(rows: &[Vec32], model: &str, q: &[f32], keep: impl Fn(&Vec32) -> bool) -> Result<Vec<NoteHit>, String> {
+    let q = unit(q);
+    let mut by_note: Scored = HashMap::new();
+    for r in rows.iter().filter(|r| keep(r)) {
+        if r.model != model || r.vector.len() != q.len() {
+            continue; // refused: another model or another length never scores
+        }
+        let score: f32 = r.vector.iter().zip(&q).map(|(a, b)| a * b).sum();
+        by_note.entry(&r.path).or_insert_with(|| (Vec::new(), &r.note_hash)).0.push((score, &r.anchor));
+    }
+    if by_note.is_empty() {
+        return Err(format!("the passage store holds no vectors of model {model} with {} values", q.len()));
+    }
+    let mut out: Vec<NoteHit> = by_note
+        .into_iter()
+        .map(|(path, (mut scored, note_hash))| {
+            scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+            let anchors = scored.iter().take(ANCHORS).map(|(_, a)| a.to_string()).collect();
+            NoteHit { path: path.into(), score: scored[0].0, anchors, note_hash: note_hash.into() }
+        })
+        .collect();
+    out.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.path.cmp(&b.path)));
+    Ok(out)
+}
+
+/// merge(passage, small, fresh) (22 §2 step 4): fresh notes by their passage place, the others by their small-model place.
+pub fn merge(passage: &[String], small: &[String], fresh: impl Fn(&str) -> bool) -> Vec<String> {
+    let mut placed: Vec<(usize, u8, &String)> = passage.iter().enumerate().filter(|(_, p)| fresh(p)).map(|(i, p)| (i, 0, p)).collect();
+    placed.extend(small.iter().enumerate().filter(|(_, p)| !fresh(p)).map(|(i, p)| (i, 1, p)));
+    placed.sort_by_key(|(i, tie, _)| (*i, *tie));
+    let mut seen = HashSet::new();
+    placed.into_iter().filter(|(_, _, p)| seen.insert(p.as_str())).take(DEPTH).map(|(_, _, p)| p.clone()).collect()
+}
+
+type Stamp = (u128, u64);
+static HASHES: LazyLock<Mutex<HashMap<PathBuf, (Stamp, String)>>> = LazyLock::new(Default::default);
+
+/// The SHA-256 of a file's bytes, remembered while its time and size stay the same.
+pub fn file_hash(abs: &Path) -> Option<String> {
+    let m = std::fs::metadata(abs).ok()?;
+    let stamp = (m.modified().ok()?.duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0), m.len());
+    let mut memo = HASHES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((s, h)) = memo.get(abs)
+        && *s == stamp
+    {
+        return Some(h.clone());
+    }
+    let h = store::sha256_hex(&std::fs::read(abs).ok()?);
+    memo.insert(abs.to_path_buf(), (stamp, h.clone()));
+    Some(h)
+}
+
+/// What the lane did for one search.
+pub struct Outcome {
+    pub mode: String,
+    pub lane: Option<Vec<String>>,
+    pub anchors: HashMap<String, Vec<String>>,
+    pub reason: Option<String>,
+}
+
+fn log(state: &Path, mode: &str, used: bool, reason: Option<&str>, ms: u128, hits: usize) {
+    use std::io::Write;
+    let file = state.join(LOG);
+    let fresh = !file.exists();
+    let at = crate::text::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let line = json!({"at": at, "mode": mode, "used": used, "reason": reason, "ms": ms as u64, "hits": hits});
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&file) {
+        if fresh {
+            let _ = crate::config::owner_only(&file, 0o600);
+        }
+        let _ = writeln!(f, "{line}");
+    }
+}
+
+/// run(...) (22 §2): None when the lane is off; otherwise the lane, or the reason it was not used.
+pub fn run(root: &Path, state: &Path, query: &str, corpus: &HashSet<&str>, small: &[String]) -> Option<Outcome> {
+    let mode = Switches::load(state).mode("search_lane").to_string();
+    if mode == "off" {
+        return None;
+    }
+    let clock = Instant::now();
+    let result = (|| -> Result<Ranked, String> {
+        let (model, q) = helper::query_embedding(state, query, BUDGET)?;
+        let rows = snapshot(state)?;
+        let hits = rank(&rows, &model, &q, |r| !is_media(&r.kind))?;
+        let mut fresh: HashSet<String> = HashSet::new();
+        let mut anchors = HashMap::new();
+        let mut passage = Vec::new();
+        for h in hits.into_iter().filter(|h| corpus.contains(h.path.as_str())) {
+            if passage.len() >= DEPTH {
+                break;
+            }
+            if file_hash(&root.join(&h.path)).as_deref() == Some(h.note_hash.as_str()) {
+                fresh.insert(h.path.clone());
+                anchors.insert(h.path.clone(), h.anchors);
+            }
+            passage.push(h.path);
+        }
+        Ok((merge(&passage, small, |p| fresh.contains(p)), anchors))
+    })();
+    let ms = clock.elapsed().as_millis();
+    Some(match result {
+        Ok((lane, anchors)) => {
+            log(state, &mode, true, None, ms, lane.len());
+            Outcome { mode, lane: Some(lane), anchors, reason: None }
+        }
+        Err(reason) => {
+            log(state, &mode, false, Some(&reason), ms, 0);
+            Outcome { mode, lane: None, anchors: HashMap::new(), reason: Some(reason) }
+        }
+    })
+}

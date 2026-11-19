@@ -447,18 +447,43 @@ pub fn hybrid(
         vectors.into_iter().filter(|(r, _)| in_corpus.contains(r.as_str())).map(|(r, vec)| (r, cosine(&vec, &q))).collect();
     sem.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     let sem: Vec<String> = sem.into_iter().filter(|(_, s)| *s > 0.0).take(LANE_DEPTH).map(|(r, _)| r).collect();
+    let passage = crate::lane::run(&v.root, state_dir, query, &in_corpus, &sem);
+    let used = passage.as_ref().filter(|o| o.mode == "on" && o.lane.is_some());
     let mut lanes = vec![keyword, sem];
+    if let Some(lane) = used.and_then(|o| o.lane.clone()) {
+        lanes.push(lane);
+    }
     if lanes[0].is_empty() {
         lanes.push(substring_lane(&corpus, query));
     }
     let texts: HashMap<&str, &str> = corpus.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
-    Ok(slice(rrf_weighted(&lanes, hit_weight), limit)
+    let mut hits: Vec<Value> = slice(rrf_weighted(&lanes, hit_weight), limit)
         .into_iter()
         .map(|rel| {
-            let ex = excerpt(texts.get(rel.as_str()).copied().unwrap_or(""), &rel, query);
-            json!({"path": rel, "excerpt": ex})
+            let text = texts.get(rel.as_str()).copied().unwrap_or("");
+            match used.and_then(|o| o.anchors.get(&rel)).filter(|a| !a.is_empty()) {
+                Some(anchors) => json!({"path": rel, "excerpt": passage_excerpt(text, &rel, &anchors[0], query), "anchors": anchors}),
+                None => json!({"path": rel, "excerpt": excerpt(text, &rel, query)}),
+            }
         })
-        .collect())
+        .collect();
+    if let Some(o) = passage.filter(|o| o.mode == "on")
+        && let (Some(reason), Some(first)) = (o.reason, hits.first_mut())
+    {
+        first["notice"] = json!(format!("meaning search over passages was not used: {reason}"));
+    }
+    Ok(hits)
+}
+
+/// The excerpt of a hit with anchors (22 §2 step 6): from its best passage, what was said only.
+fn passage_excerpt(text: &str, rel: &str, anchor: &str, query: &str) -> String {
+    let passages = crate::passages::split(rel, text, crate::night_embed::MAX_CHARS);
+    let Some(p) = passages.iter().find(|p| p.anchor == anchor) else { return excerpt(text, rel, query) };
+    let ql = query.to_lowercase();
+    match split_lines(&p.text).into_iter().find(|l| !ql.is_empty() && l.to_lowercase().contains(&ql)) {
+        Some(l) => strip(l).to_string(),
+        None => p.text.chars().take(200).collect(),
+    }
 }
 
 // ------------------------------------------------------------- scan tools

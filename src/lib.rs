@@ -14,6 +14,7 @@ pub mod helper;
 pub mod hooks;
 pub mod indexer;
 pub mod json;
+pub mod lane;
 pub mod librarian;
 pub mod lock;
 pub mod mcp_sync;

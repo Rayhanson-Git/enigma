@@ -64,6 +64,8 @@ class Handler(BaseHTTPRequestHandler):
         if b.get("fail") or any(b.get("fail_on") and b["fail_on"] in json.dumps(i) for i in inputs):
             return self.reply(500, {"error": {"message": "fake failure"}})
         data = []
+        if b.get("fixed") is not None:
+            return self.reply(200, {"data": [{"embedding": b["fixed"]} for _ in inputs], "usage": {"prompt_tokens": 7 * len(inputs)}})
         for item in inputs:
             digest = hashlib.sha256((b.get("salt", "") + json.dumps(item, sort_keys=True)).encode()).digest()
             data.append({"embedding": [(x + 1) / 256 for x in digest[:4]]})

@@ -157,8 +157,8 @@ loaded server behind, whichever of the script, the helper's owner or the server 
 request; it never starts a server, never fails and never takes longer than the budget. No lock, a pid that is
 not the recorded server (the query text is sent to that server or to nobody), a refused connection, a slow or
 bad reply: nothing. The caller then answers the way it does today and says that
-meaning search was not used. Nothing in the server calls it yet (that is the next release), so search answers
-exactly as before whether or not a helper exists.
+meaning search was not used. Search calls it only when the passage lane is switched on (22 §2); with the lane
+off, search answers exactly as before whether or not a helper exists.
 
 ## 4. Hook output budget
 

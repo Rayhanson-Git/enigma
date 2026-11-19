@@ -44,3 +44,38 @@ comma-separated items, an empty VALUE is the empty list; `unset` removes a path 
 with every other key exactly as it was: a temporary file in the same folder, mode 600, then a rename. It
 prints the new effective switches. An unknown NAME or a VALUE that is not allowed → a message on stderr, exit
 2, and the file is unchanged.
+
+## 2. Passage lane
+
+**Normative.** Acceptance: `acceptance/lane.yaml` (PL cases). Code: `src/lane.rs`, `src/search.rs`.
+
+With `search_lane` off, `search_brain` and `context_bundle` are exactly 04 §7. With `shadow` or `on`, one more
+lane is computed beside today's keyword and note lanes, from the passage store the night fills (19 §1, 20):
+
+1. **Query vector.** The query is embedded by the model server (§3) within 4 seconds. No vector → the lane is
+   not used, with the reason.
+2. **Rows.** Every row of `passages.db` in the state folder whose kind is not `image`, `audio` or `video`,
+   with its vector. A row whose vector was made by another model than the one that embedded the query, or
+   whose length differs from the query vector's, is refused: it never scores. No store, an unreadable store,
+   or no usable row → the lane is not used, with the reason.
+3. **Scores.** A row scores the dot product of its vector and the query vector scaled to unit length. A note
+   scores its best row; its **anchors** are the anchors of its best rows, at most 3, best first. Notes are
+   ranked by score, then by path.
+4. **Live check.** Only the notes among this search's candidates (04 §3: they exist now and pass the tag and
+   folder filters) are kept: a note deleted since the night is never returned. A candidate is **fresh** when
+   the SHA-256 of its bytes now equals its rows' `note_hash`. A candidate that is not fresh (changed since the
+   night, or new) takes in this lane the place it has in this search's small-model lane, so a note written
+   today is never pushed down; a fresh note takes the place of its passage score. The two are merged by
+   place, a passage place first when both give the same place. Only fresh notes keep anchors. The lane keeps
+   its first 50 notes.
+5. **Fusion.** `on`: the lanes are fused as in 04 §7 (keyword, small model, passages, and the substring lane
+   when the keyword lane is empty), with the same weights. `shadow`: the lane is computed and logged, and the
+   result is exactly today's.
+6. **Result.** Each hit stays `{path, excerpt}`. A hit with anchors also has `anchors`, and its excerpt is
+   taken from its best anchor's passage (18 §4: what the user and the assistant said, nothing else): the first
+   line of the passage that holds the query, ignoring case, else the passage's first 200 characters.
+7. **Fallback.** `on` and the lane was not used: the result is today's, and the first hit also has
+   `notice`: `meaning search over passages was not used: {reason}`.
+8. **Log.** Each search with the lane `shadow` or `on` appends one JSON line to `search_lane.jsonl` in the
+   state folder: `{at, mode, used, reason, ms, hits}` (`hits`: how many notes the lane kept; `ms`: the lane's
+   own time). The query text is never logged. This is the record of how many searches the lane answered.

@@ -349,12 +349,21 @@ pub fn guard(state: &Path, deadline: SystemTime) {
 
 /// query_vector(state, text, budget) (19 §3.6): the query's vector, or nothing; never an error, never a start.
 pub fn query_vector(state: &Path, text: &str, budget: Duration) -> Option<Vec<f32>> {
-    let lock = read_lock(state)?;
+    query_embedding(state, text, budget).ok().map(|(_, v)| v)
+}
+
+/// The same with the model id that made the vector, or the reason there is none (22 §2).
+pub fn query_embedding(state: &Path, text: &str, budget: Duration) -> std::result::Result<(String, Vec<f32>), String> {
+    let lock = read_lock(state).ok_or("no model server is running")?;
     if !is_server(&lock) {
-        return None; // the query text goes to the recorded server or to nobody
+        return Err("the recorded model server is gone".into()); // the query text goes to the recorded server or to nobody
     }
     let helper = Helper { pid: lock.pid, port: lock.port, model: lock.model, state: state.to_path_buf() };
-    helper.embed(&[json!(query(text))], SystemTime::now() + budget).ok()?.0.into_iter().next()
+    match helper.embed(&[json!(query(text))], SystemTime::now() + budget) {
+        Ok((vectors, _)) => vectors.into_iter().next().map(|v| (helper.model, v)).ok_or_else(|| "the model server sent no vector".into()),
+        Err(f) if f.fault == Fault::Deadline => Err(format!("the model server did not answer within {} seconds", budget.as_secs_f32())),
+        Err(f) => Err(format!("the model server failed: {}", f.msg)),
+    }
 }
 
 pub fn document(title: &str, text: &str) -> String {
