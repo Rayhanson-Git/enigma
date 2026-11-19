@@ -95,3 +95,27 @@ fn archive_ar_06() {
     assert!(onboard(&[("ENIGMA_AGENT_NAME", "claude"), ("ENIGMA_CHILD", "1")]).get("personal_profile").is_none());
     assert!(onboard(&[("ENIGMA_AGENT_NAME", "hermes")]).get("personal_profile").is_none());
 }
+
+#[test]
+fn archive_ar_07() {
+    let (d, st) = setup();
+    let old = "# Archive\n\nOwner's note: keep these.\n\n- [ ] [[Chats/Long#t3]] 2026-10-01\n- [x] [[Chats/Long#t7]] 2026-10-02";
+    write_file(d.path(), "Claude/Archive.md", old);
+    std::fs::write(st.path().join("archive-approved.txt"), "Chats/Long.md#t5\n").unwrap();
+    let lines = archive::propose(&Vault::open(d.path()).unwrap(), st.path(), true, "2026-11-19").unwrap();
+    assert_eq!(lines, ["- [ ] [[Chats/Long#t5]] 2026-11-19"]);
+    let list = std::fs::read_to_string(d.path().join("Claude/Archive.md")).unwrap();
+    assert_eq!(list, format!("{old}\n- [ ] [[Chats/Long#t5]] 2026-11-19\n"));
+}
+
+#[test]
+fn archive_ar_08() {
+    let (d, st) = setup();
+    let bad = [&[0xff, 0xfe][..], b"- [x] [[Chats/Long#t3]] 2026-10-01\n"].concat();
+    std::fs::create_dir_all(d.path().join("Claude")).unwrap();
+    std::fs::write(d.path().join("Claude/Archive.md"), &bad).unwrap();
+    std::fs::write(st.path().join("archive-approved.txt"), "Chats/Long.md#t5\n").unwrap();
+    let e = archive::propose(&Vault::open(d.path()).unwrap(), st.path(), true, "2026-11-19").unwrap_err();
+    assert!(e.msg.contains("cannot be read"), "{}", e.msg);
+    assert_eq!(std::fs::read(d.path().join("Claude/Archive.md")).unwrap(), bad);
+}

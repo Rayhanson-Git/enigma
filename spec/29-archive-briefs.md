@@ -12,7 +12,10 @@ normal search, at read time.
   {YYYY-MM-DD}`. No word of the exchange is written there. A ticked line (`- [x]`) restores the exchange. The
   list is derived (18 §1 rule 2; passage rules version 3) and a caretaker note: never extracted, never embedded.
 - **Ticks** are read from the list and from any conflict copy beside it (a file in `Claude/` whose name starts
-  with `Archive` and ends `.md`): a tick in any copy restores. Regenerating keeps every existing line and tick.
+  with `Archive` and ends `.md`): a tick in any copy restores. Regenerating keeps every existing line and tick:
+  the list's text stays word for word, each line with its own date, and the new lines are appended to it in one
+  atomic write (03 §5.2). A line or tick that stands only in a conflict copy keeps counting from there. A list
+  file that exists but cannot be read refuses the run and nothing changes.
 - **Who is listed** (`enigma-mcp archive VAULT [--apply]`): a chat exchange whose first-family value (27 §5) and
   second-family value (28 §3) are both 2 or lower, or that the owner approved in `archive-approved.txt` in the
   state folder (one `path#anchor` a line: the path without the Codex lane). Never: an exchange of a profile
