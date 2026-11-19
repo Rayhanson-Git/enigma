@@ -129,8 +129,17 @@ fn unit(v: &[f32]) -> Vec<f32> {
 
 /// Per note: its rows' (score, anchor) pairs and its note hash.
 type Scored<'a> = HashMap<&'a str, (Vec<(f32, &'a str)>, &'a str)>;
-/// The lane's notes, the anchors of its fresh ones, and which of them are documents.
-type Ranked = (Vec<String>, HashMap<String, Vec<String>>, HashSet<String>);
+/// A picture whose text counts in a search (33 §5): how many candidate notes score above it, its path, its score.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PictureHit {
+    pub before: usize,
+    pub path: String,
+    pub score: f32,
+}
+
+/// The lane's notes, the anchors of its fresh ones, which of them are documents, the candidate notes in the order
+/// of the passage ranking, and the pictures whose text counts.
+type Ranked = (Vec<String>, HashMap<String, Vec<String>>, HashSet<String>, Vec<String>, Vec<PictureHit>);
 
 /// rank(rows, model, query, keep) (22 §2 steps 2-3); `keep` picks the rows that may score.
 pub fn rank(rows: &[Vec32], model: &str, q: &[f32], keep: impl Fn(&Vec32) -> bool) -> Result<Vec<NoteHit>, String> {
@@ -199,9 +208,19 @@ pub fn file_hash(abs: &Path) -> Option<String> {
 /// Is a document as the night read it (32 §6 step 2)? Still a document by its path, in the vault, downloaded,
 /// its bytes those of its rows.
 pub fn document_live(root: &Path, path: &str, note_hash: &str) -> bool {
+    crate::documents::doc_type(path).is_some() && live(root, path, note_hash)
+}
+
+/// Is a picture as the night read it (33 §5 step 2)? Still a picture by its path, and its file as below.
+pub fn picture_live(root: &Path, path: &str, note_hash: &str) -> bool {
+    crate::media::media_type(path) == Some(crate::media::Type::Image) && live(root, path, note_hash)
+}
+
+/// In the vault, downloaded, its bytes those of its rows.
+fn live(root: &Path, path: &str, note_hash: &str) -> bool {
     let abs = crate::vault::resolve_path(&root.join(path));
-    // a document may be large and is never held whole; hashing one that is not downloaded would fetch it
-    crate::documents::doc_type(path).is_some() && crate::vault::within(&abs, root) && abs.is_file() && !crate::guards::dataless(&abs) && hashed(&abs, |file| store::file_sha256(file).ok()).as_deref() == Some(note_hash)
+    // such a file may be large and is never held whole; hashing one that is not downloaded would fetch it
+    crate::vault::within(&abs, root) && abs.is_file() && !crate::guards::dataless(&abs) && hashed(&abs, |file| store::file_sha256(file).ok()).as_deref() == Some(note_hash)
 }
 
 /// A document unit's stored text and the hash its file had that night (32 §4). Nothing when there is no store,
@@ -256,6 +275,10 @@ pub struct Outcome {
     pub anchors: HashMap<String, Vec<String>>,
     /// the lane's hits that are documents (32 §6)
     pub documents: HashSet<String>,
+    /// the candidate notes in the order of the passage ranking, at most 50 (33 §5 step 3)
+    pub passage: Vec<String>,
+    /// the pictures whose text counts in this search, best first (33 §5)
+    pub pictures: Vec<PictureHit>,
     pub reason: Option<String>,
 }
 
@@ -300,6 +323,7 @@ pub fn day_settings(sw: &Switches) -> Option<helper::Settings> {
 /// run(...) (22 §2): None when the lane is off; otherwise the lane, or the reason it was not used.
 /// `small` gives the small-model lane and is asked only when a candidate takes a place of it (30 §2).
 /// `documents` is given when this search may return documents (32 §6); it says whether a path passes the folder filter.
+/// `pictures` is given when it may use picture text (33 §5): the lowest score that counts, and the model it was measured on.
 #[allow(clippy::too_many_arguments)]
 pub fn run<'s>(
     root: &Path,
@@ -311,12 +335,14 @@ pub fn run<'s>(
     window: Option<(&str, &str)>,
     archived: &HashSet<(String, String)>,
     documents: Option<&dyn Fn(&str) -> bool>,
+    pictures: Option<&(f32, String)>,
 ) -> Option<Outcome> {
     let mode = sw.mode("search_lane").to_string();
     if mode == "off" {
         return None;
     }
     let documents = documents.filter(|_| mode == "on" && window.is_none());
+    let pictures = pictures.filter(|_| mode == "on" && window.is_none());
     let settings = if sw.on("query_server") { day_settings(sw) } else { None };
     let clock = Instant::now();
     let waited = std::cell::Cell::new(Duration::ZERO); // the small model's time is not the lane's own (22 §2 step 8)
@@ -324,12 +350,14 @@ pub fn run<'s>(
         let (model, q) = helper::query_or_start(state, settings.as_ref(), query, BUDGET)?;
         let rows = snapshot(state)?;
         let keys = sw.on("search_keys");
+        // 33 §6: a threshold holds for the model it was measured on, and for no other
+        let min = pictures.filter(|(_, measured)| *measured == model).map(|(min, _)| *min);
         let hits = rank(&rows, &model, &q, |r| {
             if r.kind == crate::documents::KIND {
                 return documents.is_some(); // 32 §6: a document row scores only where a document may be returned
             }
             if r.kind == crate::picture_text::KIND {
-                return false; // 33 §3: a picture's text is no note's row
+                return min.is_some(); // 33 §5: a picture's text scores only where its threshold is in effect
             }
             // 29 §1: an archived exchange never scores, its passage rows and keys alike (no key is built when nothing is archived)
             if !archived.is_empty() && archived.contains(&(r.path.clone(), r.anchor.split('.').next().unwrap_or(&r.anchor).to_string())) {
@@ -341,17 +369,27 @@ pub fn run<'s>(
             !is_media(&r.kind) && crate::search::in_window(r.date.as_deref(), window)
         })?;
         let stored: HashSet<&str> = if documents.is_some() { rows.iter().filter(|r| r.kind == crate::documents::KIND).map(|r| r.path.as_str()).collect() } else { HashSet::new() };
-        // 32 §6 step 3: the notes' rows alone decide whether the lane is used, as in a search without documents
-        if hits.iter().all(|h| stored.contains(h.path.as_str())) {
+        let pictured: HashSet<&str> = if min.is_some() { rows.iter().filter(|r| r.kind == crate::picture_text::KIND).map(|r| r.path.as_str()).collect() } else { HashSet::new() };
+        // 32 §6 step 3, 33 §5 step 1: the notes' rows alone decide whether the lane is used, as in a search without documents or pictures
+        if hits.iter().all(|h| stored.contains(h.path.as_str()) || pictured.contains(h.path.as_str())) {
             return Err(NONE_MAY.into());
         }
         let mut fresh: HashSet<String> = HashSet::new();
         let mut anchors = HashMap::new();
         let mut passage = Vec::new();
         let mut found: Vec<(usize, String)> = Vec::new();
+        let mut seen: Vec<PictureHit> = Vec::new();
         for h in hits {
             if passage.len() >= DEPTH {
                 break;
+            }
+            if pictured.contains(h.path.as_str()) {
+                // 33 §5 steps 1 and 2: it counts at its threshold and as the night read it; like a document it is no
+                // candidate, is never fresh and takes no place
+                if seen.len() < DEPTH && min.is_some_and(|min| h.score >= min) && picture_live(root, &h.path, &h.note_hash) {
+                    seen.push(PictureHit { before: passage.len(), path: h.path, score: h.score });
+                }
+                continue;
             }
             if stored.contains(h.path.as_str()) {
                 // 32 §6 steps 2 and 3: kept only as the night read it, beside the notes: it is no candidate, is never
@@ -380,19 +418,24 @@ pub fn run<'s>(
             waited.set(asked.elapsed());
             lane
         };
-        Ok((merge_with(&passage, small, |p| fresh.contains(p), &found), anchors, found.into_iter().map(|(_, path)| path).collect()))
+        Ok((merge_with(&passage, small, |p| fresh.contains(p), &found), anchors, found.into_iter().map(|(_, path)| path).collect(), passage, seen))
     })();
     let ms = clock.elapsed().saturating_sub(waited.get()).as_millis();
     Some(match result {
-        Ok((lane, anchors, documents)) => {
+        Ok((lane, anchors, documents, passage, pictures)) => {
             log(state, &mode, true, None, ms, lane.iter().filter(|p| !documents.contains(*p)).count()); // 22 §2 step 8: the notes
-            Outcome { mode, lane: Some(lane), anchors, documents, reason: None }
+            Outcome { mode, lane: Some(lane), anchors, documents, passage, pictures, reason: None }
         }
         Err(reason) => {
             log(state, &mode, false, Some(&reason), ms, 0);
-            Outcome { mode, lane: None, anchors: HashMap::new(), documents: HashSet::new(), reason: Some(reason) }
+            Outcome { mode, lane: None, anchors: HashMap::new(), documents: HashSet::new(), passage: vec![], pictures: vec![], reason: Some(reason) }
         }
     })
+}
+
+/// An excerpt with every link target left out (22 §5 step 3): a media file's path is never returned.
+pub fn without_targets(excerpt: &str) -> String {
+    TARGET.replace_all(excerpt, "]").into_owned()
 }
 
 /// Does a chat's unit lie in the window (22 §5 step 2)? Its date is that of its first turn heading; the head has none.
@@ -443,7 +486,7 @@ pub fn media(
                 .take(DEPTH)
                 .map(|h| {
                     let ex = crate::search::passage_excerpt(texts.get(h.parent.0.as_str()).copied().unwrap_or(""), &h.parent.0, &h.parent.1, query);
-                    crate::media_map::render(state, h, TARGET.replace_all(&ex, "]").into_owned())
+                    crate::media_map::render(state, h, without_targets(&ex))
                 })
                 .collect());
         }
@@ -485,7 +528,7 @@ pub fn media(
             .into_iter()
             .map(|chat| {
                 let (anchors, kind) = &per[&chat];
-                let excerpt = TARGET.replace_all(&crate::search::passage_excerpt(texts[chat.as_str()], &chat, &anchors[0], query), "]").into_owned();
+                let excerpt = without_targets(&crate::search::passage_excerpt(texts[chat.as_str()], &chat, &anchors[0], query));
                 json!({"path": chat, "excerpt": excerpt, "anchors": anchors, "media": kind})
             })
             .collect())

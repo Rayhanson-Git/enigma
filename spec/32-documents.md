@@ -55,7 +55,8 @@ this code does not control, so it is run as narrowly as `ffmpeg` is (20 §1):
    cannot be started is also named in the report, once.
 5. **The text.** Bytes that are not UTF-8 are dropped, line ends are normalised (00 §3.1) and every form feed
    (a page break of `pdftotext`) becomes a blank line. A text that is empty once stripped is an **empty**
-   file: a scanned PDF without a text layer.
+   file: a scanned PDF without a text layer. The reader of 33 reads pictures, not PDFs: such a file stays
+   without text.
 
 6. **It never outlives its night.** A converter leads a process group of its own, so it and whatever it
    started are ended together. The group is ended:

@@ -103,6 +103,10 @@ So no `pictures` lane is built and no `media_threshold` switch exists: a plain q
 pictures, and pictures are found on purpose with `scope=media` (22 §5, 27 §4). The roadmap's route to finding a
 picture by what it shows is captions (27 §7), which wait for the owner's yeses.
 
+**Another route, not this one again:** 33 reads the words inside each picture on the Mac and compares a plain
+question with that text. Neither arm above is rebuilt there, bar 1 stands as written (33 §6 repeats it as P1),
+and until its bars are met a plain question still brings back no picture.
+
 ## 4. Keyword ranking by passage
 
 **Measured, not kept** (vault copy, `examples/toolshed_check.rs`, with the router of §2 on; numbers in
@@ -142,7 +146,9 @@ Memory about code lives in Enigma's state, never in the vault or a repository.
 
 While the router is not `off`, `librarian_status` gains `lanes`: one line naming the search lanes that are on
 (names of §2's table; keys count inside `passages`, shown as `passages with keys`, and so do documents, shown
-as `passages with documents` or `passages with keys and documents` (32 §6); `phrase` is named under `all`,
+as `passages with documents` or `passages with keys and documents` (32 §6), and picture text once its
+threshold is recorded, shown as `passages with picture text` or after the others, `passages with keys, documents
+and picture text` (33 §5); `phrase` is named under `all`,
 where it is always open), the router's mode and the scopes, for example `words, meaning, passages; router on; scopes chats, media,
 archive, code`. Nothing is added to the session-start hook.
 

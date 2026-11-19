@@ -844,7 +844,7 @@ fn documents_dc_27() {
         };
         let corpus: HashSet<&str> = candidates.iter().map(String::as_str).collect();
         let any: &dyn Fn(&str) -> bool = &|_| true;
-        let out = enigma_mcp::lane::run(&root, &f.rig.state, &sw, "q", &corpus, &ask, None, &HashSet::new(), documents.then_some(any)).unwrap();
+        let out = enigma_mcp::lane::run(&root, &f.rig.state, &sw, "q", &corpus, &ask, None, &HashSet::new(), documents.then_some(any), None).unwrap();
         (out.lane.unwrap_or_else(|| panic!("{:?}", out.reason)), out.anchors, out.documents, asked.get())
     };
     let is_note = |p: &String| notes.contains(p);

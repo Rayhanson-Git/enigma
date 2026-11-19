@@ -1,7 +1,8 @@
 # 33 — Picture text: pictures found by the words inside them
 
 Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance: `acceptance/picture_text.yaml` (PT cases).
-Code: `src/picture_text.rs`, `src/documents.rs` (the runner), `src/switches.rs`, `src/store.rs`, `src/night_embed.rs`.
+Code: `src/picture_text.rs`, `src/documents.rs` (the runner), `src/switches.rs`, `src/store.rs`, `src/night_embed.rs`,
+`src/lane.rs`, `src/search.rs`.
 Switch: `picture_text` (`off`, `on`; default `off`, 22 §1), with the settings `picture_text_min` and
 `picture_text_model` (§6).
 
@@ -135,6 +136,76 @@ exchange in any chat (27 §4 step 1): search can never return them (§5). The se
 reader could not be started. Work left (`{n} left`) counts a picture that was queued and not reached, and a
 unit without a vector; not a failed, an unreadable or a textless picture.
 
+## 5. In search
+
+Only `search_brain` uses picture text: `context_bundle`, the similar notes of a write (31 §6) and the eval
+harness (13) search notes as before. A picture's text counts in a search when all of these hold; otherwise no
+picture text row scores and the result is exactly the result with the switch off:
+
+- `picture_text` is on, a threshold is recorded (§6) and the query was embedded by the model it was measured
+  on;
+- `search_lane` is `on` and the passage lane was used (22 §2);
+- the search has no `scope` and no date window. A tag or a folder filter narrows the candidates as always: a
+  conversation that is not a candidate is not returned.
+
+Then:
+
+1. **One ranking.** Picture text rows are scored with the notes' rows (22 §2 step 3); a picture scores its
+   best unit. A picture **counts** when its score is at least `picture_text_min` and it scores above the 50th
+   candidate note of the passage ranking; at most 50 pictures count. As for documents (32 §6 step 3), the
+   notes' rows alone decide whether the lane is used, and the lane's notes, their places, their anchors, which
+   of them are fresh, whether the small model is asked and the lane's log line are those of a search without
+   picture text.
+2. **Live check.** A picture counts only when its path is a picture's (§1), its file is in the vault now, its
+   bytes are on this machine and their SHA-256 equals its text rows' `note_hash`: a picture that changed since
+   the night is not found by a text it may no longer hold.
+3. **The conversation, never the picture.** Each picture that counts is replaced by its parent exchange
+   (27 §4 step 1), read from the whole chats among the candidates. A picture is left out when it has no
+   parent, when its parent's conversation is not a candidate of this search, and when its parent exchange is
+   archived (29 §1). A conversation takes its best picture, the one that scores highest. Its **picture place**
+   p is the number of candidate notes that score above that picture in the passage ranking, not counting the
+   conversation itself nor any other conversation found through a picture.
+4. **Its place in the result.** Take the list of the same search without picture text: the fused notes with
+   the documents put in (32 §6 step 3), before the cut. A found conversation's **own place** is the number of
+   notes that stand before it in that list, counting neither documents nor other found conversations; a
+   conversation that is not in the list has none.
+   - **It keeps its place** when it is in the list and its own place is at most p. Nothing about the list
+     changes; its hit gains `media`.
+   - **Otherwise it is placed:** it is taken out of the list, if it was there, and put back directly after the
+     p-th of the other notes: at the very start when p is 0, at the end of the list when the list holds fewer
+     other notes. So exactly p other notes stand before it, and whatever else stood after that note (a
+     document, a conversation that kept its place) stands after it. Placed conversations with the same p stand
+     by their picture's score, best first, then by path.
+   - **No other hit is moved.** The list with the found conversations taken out is the same sequence, hit for
+     hit and field for field, with picture text and without. A found conversation never has more other notes
+     before it than without picture text.
+   - **Why not the documents' rule.** A document stands where a note at its place of the passage lane and in
+     no other lane would stand: it scores 1 / (60 + p + 1), at best 1/61. A note that two lanes found
+     scores more than that wherever it stands in them (at the 50th place of both, 2/110). The words inside a
+     picture are in no other lane: the keyword lane and the small model never saw them. Under the documents'
+     rule a perfect match would therefore stand below every note that two lanes found, and bar P2 would measure
+     the fusion, not the reading. So the passage ranking, the one judge that saw the picture's words, places
+     the conversation by itself, and the threshold is the gate that keeps a weak match from counting at all.
+     This is more forward than the documents' rule on purpose; the bars of §6 decide whether it ships.
+5. **The cut.** The limit (04 §7 step 8) is applied after that, a negative limit too. A placed conversation
+   inside the limit takes a slot, as a document does: the note the limit would have kept last is left out.
+6. **The hit.** A conversation that was in the list keeps its hit exactly (path, excerpt, anchors, `why`,
+   facts) and gains `media: "image"`. A conversation that was not in the list is
+   `{path, excerpt, anchors, media: "image"}`: its anchors are those of the exchanges that hold its best
+   pictures, at most 3, best first; its excerpt is that of 22 §5 step 3, from its first anchor's exchange with
+   every link target left out; with the router on its `why` is `[passages]`. No hit has `file`, whatever the
+   gate cleared (27 §4 step 3 holds for `scope=media` only): **a picture's own path is never returned, and no
+   word of a picture's text is.** `read_note` of a picture's path, with an anchor `x{n}` or without, is what
+   it was.
+7. **Notices.** A notice (22 §2 step 7, 24 §2, 24 §3) goes on the first hit that is neither a document nor a
+   placed conversation: the note that has it without picture text. A list that holds nothing else has it on
+   its first hit.
+8. **Known limit: meaning only.** A picture's words are not in the keyword lane (the reason of 32 §6 step 5),
+   so an exact word or number in a picture is found only as far as the model places it.
+
+The lanes line (30 §6) names picture text inside the passage lane while the switch is on and a threshold is
+recorded: `passages with picture text`, `passages with keys, documents and picture text`.
+
 ## 6. Bars, and what ships
 
 **Written before anything was measured.** Nothing in this file was measured on a real vault when it was
@@ -179,6 +250,8 @@ Turning `picture_text` on lets no picture and no picture's text leave the Mac.
 - The reader and the model server are local programs. The reader is given a file path and nothing else.
 - The text is kept in the state folder only, owner-only (§3), and is removed when the switch is off (§4).
 - The gate and the captions stage are unchanged (§2).
+- A search result holds the conversation, its exchange and `media`: never the picture's path and never a
+  word of its text (§5 step 6). The text is compared with the question on this Mac and stays there.
 - The self-test (31 §7), which decides what the keys stage is asked again, leaves picture text rows out of
   its ranking, so a picture's text can never cause a cloud call (PT-17).
 
@@ -191,3 +264,6 @@ Turning `picture_text` on lets no picture and no picture's text leave the Mac.
 | PT-08 | §3, 19 §1 |
 | PT-09…PT-16 | §4, 20 §2–§4 |
 | PT-17 | §3, 22 §2 step 2, 31 §7 |
+| PT-18…PT-22 | §5 |
+| PT-23, PT-24 | §5 steps 4 to 7 |
+| PT-25 | §2, §8, 27 §7 |

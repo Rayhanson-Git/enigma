@@ -31,6 +31,14 @@ impl Reader {
     }
 }
 
+/// The threshold of a plain search (33 §6): the lowest score that counts and the model id it was measured on.
+/// None while the switch is off or either setting is missing: picture text is then not opened in a plain search.
+pub fn threshold(sw: &crate::switches::Switches) -> Option<(f32, String)> {
+    let min: f32 = sw.path("picture_text_min")?.to_str()?.trim().parse().ok().filter(|min: &f32| min.is_finite())?;
+    let model = sw.path("picture_text_model")?.to_str()?.to_string();
+    sw.on("picture_text").then_some((min, model))
+}
+
 /// The words of a text (33 §1): runs between white space that hold a letter or a digit.
 pub fn words(text: &str) -> Vec<&str> {
     text.split_whitespace().filter(|run| run.chars().any(char::is_alphanumeric)).collect()

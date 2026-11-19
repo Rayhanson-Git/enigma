@@ -8,7 +8,7 @@ use enigma_mcp::documents::Failure;
 use enigma_mcp::faults::{self, Fault};
 use enigma_mcp::night_embed::{self, Cover, Health, Options, Pictures, Report, conclude};
 use enigma_mcp::picture_text::{self, CAP, Reader};
-use enigma_mcp::search::Hints;
+use enigma_mcp::search::{Hints, Pictured, with_pictures};
 use enigma_mcp::store::{Row, Store, sha256_hex, window_hash};
 use enigma_mcp::switches::Switches;
 use enigma_mcp::vault::Vault;
@@ -614,4 +614,555 @@ fn picture_text_pt_17() {
     let v = Vault::open(f.vault.path()).unwrap();
     let line = enigma_mcp::selftest::run(&v, &f.rig.state, f.helper.as_ref().unwrap(), SystemTime::now() + Duration::from_secs(60), "2026-11-19").unwrap();
     assert!(line.starts_with("self-test: 1 probe(s), 0 missed"), "{line}");
+}
+
+const CARD: &str = "Pics/card.png";
+const NEW: &str = "Chats/new.md";
+/// A word that only a picture's text holds.
+const PICMARK: &str = "ZEPHYRMARK";
+/// Nearer the query than a note's NEAR, farther than Q.
+const NEARER: [f32; 4] = [0.95, 0.05, 0.0, 0.0];
+
+/// PT-18: the album with the chat's own rows away from the query, and a chat the night has not embedded.
+fn gallery() -> Fix {
+    let f = album();
+    f.store_or(TRIP, &f.model(), &[], &AWAY);
+    write_file(f.vault.path(), NEW, &chat(&["Look at this card [card](../Pics/card.png)", "Nice card."]));
+    write_file(f.vault.path(), CARD, "png card");
+    store_picture(&f, PASS, &[(&format!("{PICMARK} gate 4 boarding at nine tonight"), &Q)]);
+    store_picture(&f, CARD, &[(&format!("{PICMARK} happy birthday from all of us"), &NEARER)]);
+    f
+}
+
+/// The switches that open picture text in a plain search, with this lowest score.
+fn opened(f: &Fix, min: &str) -> Value {
+    json!({"search_lane": "on", "picture_text": "on", "picture_text_min": min, "picture_text_model": f.model()})
+}
+
+fn paths(hits: &[Value]) -> Vec<&str> {
+    hits.iter().map(|h| h["path"].as_str().unwrap()).collect()
+}
+
+fn has_media(hit: &Value) -> bool {
+    hit.get("media").is_some()
+}
+
+/// A hit without its `media`.
+fn bare(hit: &Value) -> Value {
+    let mut hit = hit.clone();
+    hit.as_object_mut().unwrap().remove("media");
+    hit
+}
+
+/// No hit names a picture, has a file, or holds a word that only a picture's text holds.
+fn nothing_of_a_picture(hits: &[Value]) {
+    assert!(hits.iter().all(|h| h.get("file").is_none() && !h["path"].as_str().unwrap().starts_with("Pics/")), "{hits:?}");
+    assert!(!serde_json::to_string(hits).unwrap().contains(PICMARK), "{hits:?}");
+}
+
+#[test]
+fn picture_text_pt_18() {
+    let f = gallery();
+    switches(&f, json!({"search_lane": "on"}));
+    let off = plain(&f, "windlass");
+    assert!(paths(&off).iter().position(|p| *p == TRIP).unwrap() > 0 && !paths(&off).contains(&NEW) && !off.iter().any(has_media), "{off:?}");
+    switches(&f, opened(&f, "0.5"));
+    let on = plain(&f, "windlass");
+    assert_eq!((bare(&on[0]), &on[0]["media"]), (off.iter().find(|h| h["path"] == TRIP).unwrap().clone(), &json!("image")), "{on:?}");
+    assert_eq!(on[1], json!({"path": NEW, "excerpt": "User: Look at this card [card]\n\nAssistant: Nice card.", "anchors": ["t1"], "media": "image"}));
+    assert_eq!(on[2..], off.iter().filter(|h| h["path"] != TRIP).cloned().collect::<Vec<_>>()[..], "the other hits are not moved");
+    nothing_of_a_picture(&on);
+    std::fs::create_dir_all(f.rig.state.join("gate")).unwrap();
+    std::fs::write(f.rig.state.join("gate/cleared.txt"), format!("{PASS}\n{CARD}\n")).unwrap();
+    assert_eq!(plain(&f, "windlass"), on, "a cleared picture's path is not returned by a plain search either");
+    let mut routed = opened(&f, "0.5");
+    routed["router"] = json!("on");
+    switches(&f, json!({"search_lane": "on", "router": "on"}));
+    let why = plain(&f, "windlass").into_iter().find(|h| h["path"] == TRIP).unwrap()["why"].clone();
+    switches(&f, routed);
+    let on = plain(&f, "windlass");
+    assert_eq!((&on[0]["why"], &on[1]["why"], &on[1]["media"]), (&why, &json!(["passages"]), &json!("image")), "{on:?}");
+    let v = Vault::open(f.vault.path()).unwrap();
+    // the test's picture is a few bytes of text, so reading it gives those; a unit of its text is never what is read
+    let before = enigma_mcp::reader::read(&v, PASS, Some("x1"), None).map_err(|e| e.msg);
+    let now = enigma_mcp::reader::read_in(&v, Some(&f.rig.state), PASS, Some("x1"), None).map_err(|e| e.msg);
+    assert!(now == before && !format!("{now:?}").contains(PICMARK), "a picture's text is not read by anchor: {now:?}");
+}
+
+#[test]
+fn picture_text_pt_19() {
+    let f = gallery();
+    let chats = Hints { scope: Some("chats".into()), ..Default::default() };
+    let later = Hints { after: Some("2026-01-01".into()), ..Default::default() };
+    let asked = |f: &Fix, sw: Value| {
+        switches(f, sw);
+        (plain(f, "windlass"), plain(f, "boarding at nine"), brain(f, "windlass", &chats), brain(f, "windlass", &later), f.search("windlass", None))
+    };
+    let off = asked(&f, json!({"search_lane": "on"}));
+    assert!(asked(&f, opened(&f, "0.5")).0.iter().any(has_media), "the fixture does find the picture when it is opened");
+    let full = opened(&f, "0.5");
+    let without = |key: &str| {
+        let mut sw = full.clone();
+        sw.as_object_mut().unwrap().remove(key);
+        sw
+    };
+    let with = |key: &str, value: &str| {
+        let mut sw = full.clone();
+        sw[key] = json!(value);
+        sw
+    };
+    for (case, sw) in [
+        ("no lowest score", without("picture_text_min")),
+        ("a lowest score that is not a number", with("picture_text_min", "high")),
+        ("no model", without("picture_text_model")),
+        ("another model", with("picture_text_model", "other:0123456789abcdef")),
+        ("a lowest score above every score", with("picture_text_min", "1.01")),
+        ("the switch off, its settings left", with("picture_text", "off")),
+    ] {
+        assert_eq!(asked(&f, sw), off, "{case}");
+    }
+    // only the plain search of search_brain: a scope, a date and hybrid() are what they were
+    let on = asked(&f, full.clone());
+    assert_eq!((&on.2, &on.3, &on.4), (&off.2, &off.3, &off.4));
+    let shadow = asked(&f, json!({"search_lane": "shadow"}));
+    assert_eq!(asked(&f, with("search_lane", "shadow")), shadow, "shadow");
+    // no model server: the lane is not used, with picture text or without
+    let mut f = Fix::new(&[("Notes/boat.md", "# Boat\n\nThe windlass is on the foredeck.\n"), (TRIP, &chat(&["My pass [pass](../Pics/pass.png)", "Fine."])), (PASS, "png pass")]);
+    f.store("Notes/boat.md", &f.model(), &[("s1", &NEAR)]);
+    store_picture(&f, PASS, &[("gate 4 boarding at nine", &Q)]);
+    let off = asked(&f, json!({"search_lane": "on"}));
+    assert_eq!(asked(&f, opened(&f, "0.5")), off);
+    assert!(off.0[0]["notice"].as_str().unwrap().contains("meaning search over passages was not used"), "{:?}", off.0);
+    f.serve();
+    assert!(asked(&f, opened(&f, "0.5")).0.iter().any(has_media), "with the server it is found");
+}
+
+/// search_brain's search with a tag or a folder filter.
+fn filtered(f: &Fix, query: &str, tags: Option<&[String]>, folder: Option<&str>) -> Vec<Value> {
+    let v = Vault::open(f.vault.path()).unwrap();
+    enigma_mcp::search::hybrid_with(&v, &f.rig.state, &common::FnEmb(common::keyword_vec), query, tags, folder, 20, &Hints::default()).unwrap()
+}
+
+#[test]
+fn picture_text_pt_20() {
+    let f = gallery();
+    write_file(f.vault.path(), "Notes/tagged.md", "---\ntags: [boat]\n---\n# Tagged\n\nThe windlass again.\n");
+    switches(&f, opened(&f, "0.5"));
+    let found = |f: &Fix| plain(f, "windlass").iter().any(|h| h["path"] == TRIP && has_media(h));
+    assert!(found(&f));
+    faults::arm("dataless", Fault::Os(0), 10_000);
+    let waiting = found(&f);
+    faults::reset();
+    assert!(!waiting, "not downloaded: not found by its text");
+    assert!(found(&f));
+    write_file(f.vault.path(), "Claude/Archive.md", "- [ ] [[Chats/trip#t1]] 2026-11-19\n");
+    assert!(!found(&f), "its parent exchange is archived");
+    std::fs::remove_file(f.vault.path().join("Claude/Archive.md")).unwrap();
+    assert!(found(&f));
+    let media = |hits: Vec<Value>| hits.iter().filter(|h| has_media(h)).map(|h| h["path"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert!(media(filtered(&f, "windlass", Some(&["boat".to_string()]), None)).is_empty(), "the conversation is no candidate of a tag search");
+    assert!(media(filtered(&f, "windlass", None, Some("Notes"))).is_empty());
+    // there the listed chat keeps the first place it has, and the new one is put before the first other note
+    assert_eq!(media(filtered(&f, "windlass", None, Some("Chats"))), [NEW, TRIP]);
+    // a picture no chat links
+    let before = plain(&f, "windlass");
+    write_file(f.vault.path(), "Pics/orphan.png", "png orphan");
+    store_picture(&f, "Pics/orphan.png", &[("nobody linked this one at all", &Q)]);
+    assert_eq!(plain(&f, "windlass"), before);
+    write_file(f.vault.path(), PASS, "png pass, edited since the night");
+    assert!(!found(&f), "changed since the night: its stored text may be wrong");
+    std::fs::remove_file(f.vault.path().join(PASS)).unwrap();
+    assert!(!found(&f), "deleted");
+}
+
+#[test]
+fn picture_text_pt_21() {
+    let f = gallery();
+    store_picture(&f, PASS, &[("gate 4 boarding at nine tonight", &[0.9, 0.2, 0.0, 0.0])]); // scores 0.976
+    let found = |f: &Fix, min: &str| {
+        switches(f, opened(f, min));
+        plain(f, "windlass").iter().any(|h| h["path"] == TRIP && has_media(h))
+    };
+    assert!(found(&f, "0.97") && !found(&f, "0.98"));
+    // only a picture that scores above the 50th candidate note counts
+    for (notes, counts) in [(49, true), (50, false)] {
+        let mut f = Fix::new(&[(TRIP, &chat(&["My pass [pass](../Pics/pass.png)", "Fine."])), (PASS, "png pass")]);
+        for i in 0..notes {
+            write_file(f.vault.path(), &format!("Notes/n{i:02}.md"), &format!("# Note {i}\n\nA note.\n"));
+        }
+        f.serve();
+        for i in 0..notes {
+            f.store_or(&format!("Notes/n{i:02}.md"), &f.model(), &[], &Q);
+        }
+        store_picture(&f, PASS, &[("gate 4 boarding at nine tonight", &NEARER)]);
+        switches(&f, opened(&f, "0.5"));
+        let v = Vault::open(f.vault.path()).unwrap();
+        let hits = enigma_mcp::search::hybrid_with(&v, &f.rig.state, &common::FnEmb(common::keyword_vec), "anything", None, None, 500, &Hints::default()).unwrap();
+        assert_eq!(hits.iter().any(has_media), counts, "{notes} notes above it");
+    }
+}
+
+#[test]
+fn picture_text_pt_22() {
+    let state = tempfile::tempdir().unwrap();
+    let lanes = |v: Value| {
+        std::fs::write(state.path().join("switches.json"), v.to_string()).unwrap();
+        enigma_mcp::guards::status(state.path()).unwrap()["lanes"].clone()
+    };
+    let full = json!({"search_lane": "on", "router": "on", "picture_text": "on", "picture_text_min": "0.6", "picture_text_model": "m:abc"});
+    assert_eq!(lanes(full.clone()), "words, meaning, passages with picture text; router on; scopes chats, media, archive");
+    let mut all = full.clone();
+    (all["search_keys"], all["documents"]) = (json!("on"), json!("on"));
+    assert_eq!(lanes(all), "words, meaning, passages with keys, documents and picture text; router on; scopes chats, media, archive");
+    assert_eq!(lanes(json!({"search_lane": "on", "router": "on", "picture_text": "on"})), "words, meaning, passages; router on; scopes chats, media, archive", "no threshold: not opened, not named");
+    let mut lane_off = full;
+    lane_off["search_lane"] = json!("off");
+    assert_eq!(lanes(lane_off), "words, meaning; router on; scopes chats, media, archive");
+}
+
+// ------------------------------------------------------------------ a picture moves no other hit (PT-23)
+
+const WORDS: [&str; 10] = ["harbour", "ledger", "copper", "orchard", "signal", "ferry", "granite", "lantern", "tariff", "meadow"];
+const WHOLE: i64 = 500;
+
+/// The small model's stand-in: which of WORDS a text holds, and one part every text has, so every note has a place in its lane.
+fn word_vec(t: &str) -> Vec<f64> {
+    WORDS.iter().map(|w| f64::from(u8::from(t.contains(w)))).chain([0.2 + (t.len() % 7) as f64 / 10.0]).collect()
+}
+
+/// A small model that cannot be used (24 §3): the search says so in a notice.
+struct NoEmb;
+
+impl enigma_mcp::embed::Embedder for NoEmb {
+    fn embed(&self, _: &[&str]) -> enigma_mcp::error::Result<Vec<Vec<f64>>> {
+        Err(enigma_mcp::error::Error::vault("no small model"))
+    }
+}
+
+/// A number in [0, 1) from a seed: the fixture is generated, and the same in every run.
+fn noise(seed: u64) -> f32 {
+    ((seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 33) % 10_000) as f32 / 10_000.0
+}
+
+/// A document's row, unit text and vector as the night would have written them.
+fn store_doc(f: &Fix, rel: &str, text: &str, vector: &[f32]) {
+    let (model, bytes) = (f.model(), std::fs::read(f.vault.path().join(rel)).unwrap());
+    let rows = [row("d1", "document", &window_hash(&model, &format!("{rel}#{text}")))];
+    let mut s = Store::open(&f.rig.state).unwrap();
+    s.replace_document(rel, &sha256_hex(&bytes), &rows, &strings(&[text]), false).unwrap();
+    s.put_vector(&rows[0].hash, &model, vector).unwrap();
+}
+
+/// The vault of PT-23 with its store, FAKE giving each query a vector of its own, and a fact for every third note.
+fn shelves() -> Fix {
+    let mut f = Fix::new(&[]);
+    f.serve();
+    f.rig.behave(json!({}));
+    let (model, mut facts) = (f.model(), vec![]);
+    let word = |n: u64, k: u64| WORDS[((n * (k + 2) + k * k) % 10) as usize];
+    let scattered = |n: u64| -> Vec<f32> { (0..4).map(|k| noise(n * 4 + k) * 1.3 - 0.3).collect() };
+    // FAKE's vectors have only positive parts, so a vector whose parts are alike lies near every query
+    let alike = |n: u64| -> Vec<f32> { (0..4).map(|k| 0.5 + 0.3 * noise(1000 + n * 4 + k)).collect() };
+    for n in 0..56u64 {
+        let rel = format!("Notes/n{n:02}.md");
+        write_file(f.vault.path(), &rel, &format!("# Note {n}\n\nAbout the {} and the {}.\n\n## More\n\nAlso the {}.\n", word(n, 0), word(n, 1), word(n, 2)));
+        if n >= 48 {
+            continue; // the night never read these
+        }
+        f.store_or(&rel, &model, &[], &scattered(n));
+        if n < 8 {
+            write_file(f.vault.path(), &rel, &format!("# Note {n}\n\nRewritten about the {}.\n", word(n, 1)));
+        }
+        if n % 3 == 0 {
+            facts.push(json!({"id": format!("f{n}"), "fact": format!("Note {n} was checked"), "sources": [{"path": rel, "anchor": "s1", "first_seen": "2026-01-01"}]}));
+        }
+    }
+    for n in 0..16u64 {
+        let rel = format!("Chats/c{n:02}.md");
+        // every chat links a picture in its first exchange; the last two link a second one in their second
+        let second = if n >= 14 { format!(" [more](../Pics/q{n:02}.png)") } else { String::new() };
+        let text = chat(&[&format!("My picture [pic](../Pics/p{n:02}.png) of the {}", word(n + 60, 0)), &format!("It shows the {}.", word(n + 60, 1)), &format!("And the {}?{second}", word(n + 60, 2)), "Yes."]);
+        write_file(f.vault.path(), &rel, &text);
+        if n % 4 != 3 {
+            f.store_or(&rel, &model, &[], &scattered(n + 60)); // every fourth chat was never embedded
+        }
+        if n % 5 == 0 {
+            facts.push(json!({"id": format!("c{n}"), "fact": format!("Chat {n} was checked"), "sources": [{"path": rel, "anchor": "t1", "first_seen": "2026-01-01"}]}));
+        }
+    }
+    let picture = |f: &Fix, rel: &str, n: u64| {
+        write_file(f.vault.path(), rel, &format!("picture {n}"));
+        // two in three lie near every query; the third lies anywhere, often below the lowest score that counts
+        let vector = if n % 3 == 2 { scattered(n + 200) } else { alike(n) };
+        store_picture(f, rel, &[(&format!("{PICMARK} words of picture {n} about the {}", word(n, 3)), &vector)]);
+    };
+    for n in 0..16u64 {
+        picture(&f, &format!("Pics/p{n:02}.png"), n);
+    }
+    for n in [14u64, 15, 30, 31] {
+        picture(&f, &format!("Pics/q{n:02}.png"), n + 40); // q30 and q31 have no parent
+    }
+    for k in 0..4u64 {
+        let rel = format!("Notes/d{k}.txt");
+        write_file(f.vault.path(), &rel, &format!("document {k}"));
+        store_doc(&f, &rel, &format!("A unit about the {}.", WORDS[k as usize]), &alike(k + 90));
+    }
+    write_file(&f.rig.state, enigma_mcp::facts::FILE, &Value::Array(facts).to_string());
+    f
+}
+
+fn asked(f: &Fix, emb: &dyn enigma_mcp::embed::Embedder, query: &str, folder: Option<&str>, limit: i64) -> Vec<Value> {
+    let v = Vault::open(f.vault.path()).unwrap();
+    enigma_mcp::search::hybrid_with(&v, &f.rig.state, emb, query, None, folder, limit, &Hints::default()).unwrap()
+}
+
+fn is_document(hit: &Value) -> bool {
+    hit["kind"] == "document"
+}
+
+/// The same switches with one more.
+fn and(sw: &Value, key: &str, value: &str) -> Value {
+    let mut sw = sw.clone();
+    sw[key] = json!(value);
+    sw
+}
+
+/// How many other notes stand before this path: no document, no hit of `found`.
+fn others_before(hits: &[Value], path: &str, found: &HashSet<String>) -> usize {
+    let at = hits.iter().position(|h| h["path"] == path).unwrap();
+    hits[..at].iter().filter(|h| !is_document(h) && !found.contains(h["path"].as_str().unwrap())).count()
+}
+
+#[test]
+fn picture_text_pt_23() {
+    let f = shelves();
+    let queries = [
+        "harbour", "ledger", "copper", "signal", "ferry", "meadow", "orchard granite", "lantern tariff", "harbour ferry signal", "About the", "Also the copper",
+        "Rewritten", "zzz", "quarterly plan", "My picture", "what did we decide", "xylophone", "It shows", "checked", "tide tables",
+    ];
+    let lane = json!({"search_lane": "on"});
+    let (small, none) = (common::FnEmb(word_vec), NoEmb);
+    let mut settings: Vec<(Value, &dyn enigma_mcp::embed::Embedder)> = vec![];
+    for router in ["off", "shadow", "on", "all"] {
+        for cache in ["off", "on"] {
+            settings.push((and(&and(&lane, "router", router), "search_cache", cache), &small));
+        }
+    }
+    settings.push((and(&lane, "facts", "on"), &small));
+    settings.push((and(&and(&lane, "facts", "on"), "router", "on"), &small));
+    settings.push((and(&lane, "documents", "on"), &small));
+    settings.push((and(&and(&lane, "documents", "on"), "router", "on"), &small));
+    settings.push((lane.clone(), &none));
+    settings.push((and(&lane, "router", "on"), &none));
+    let limits = [1, 3, 10, 20, -3];
+    let (mut turn, mut moved, mut new, mut stayed, mut pushed, mut led, mut beside) = (0, 0, 0, 0, 0, 0, 0);
+    for (sw, emb) in &settings {
+        let open = and(&and(&and(sw, "picture_text", "on"), "picture_text_min", "0.9"), "picture_text_model", &f.model());
+        let routed = sw.get("router").is_some_and(|r| r != "off");
+        // (picture text off, picture text on) of one search, and the lane's log line of each
+        let both = |query: &str, folder: Option<&str>, limit: i64| {
+            let _ = std::fs::remove_file(f.rig.state.join(enigma_mcp::lane::LOG));
+            switches(&f, sw.clone());
+            let off = asked(&f, *emb, query, folder, limit);
+            switches(&f, open.clone());
+            (off, asked(&f, *emb, query, folder, limit), f.log())
+        };
+        for query in queries {
+            for folder in [None, Some("Notes"), Some("Chats")] {
+                let case = format!("{sw} {query:?} in {folder:?}");
+                let (off, on, lines) = both(query, folder, WHOLE);
+                assert!(!off.iter().any(has_media), "{case}");
+                nothing_of_a_picture(&on);
+                let found: HashSet<String> = on.iter().filter(|h| has_media(h)).map(|h| h["path"].as_str().unwrap().to_string()).collect();
+                let rest = |hits: &[Value]| hits.iter().filter(|h| !found.contains(h["path"].as_str().unwrap())).cloned().collect::<Vec<_>>();
+                assert_eq!(rest(&on), rest(&off), "{case}: with the hits that have media taken out, the result is the one without picture text");
+                let line = |line: &Value| json!([line["mode"], line["used"], line["reason"], line["hits"]]);
+                assert_eq!((line(&lines[0]), lines[0]["used"] == true), (line(&lines[1]), true), "{case}: the lane is used both ways and its log counts the same notes");
+                for hit in on.iter().filter(|h| has_media(h)) {
+                    let path = hit["path"].as_str().unwrap();
+                    assert!(path.starts_with("Chats/") && hit["media"] == "image", "{case}: {hit}");
+                    match off.iter().find(|h| h["path"] == path) {
+                        Some(listed) => {
+                            assert_eq!(&bare(hit), listed, "{case}: a listed conversation gains media and nothing else");
+                            let (before, now) = (others_before(&off, path, &found), others_before(&on, path, &found));
+                            assert!(now <= before, "{case}: {path} had {before} other notes before it and has {now}");
+                            moved += usize::from(now < before);
+                            stayed += usize::from(now == before);
+                        }
+                        None => {
+                            let keys: Vec<&String> = hit.as_object().unwrap().keys().filter(|k| *k != "facts").collect();
+                            let wanted = if routed { vec!["path", "excerpt", "anchors", "media", "why"] } else { vec!["path", "excerpt", "anchors", "media"] };
+                            assert_eq!(keys, wanted, "{case}: {hit}");
+                            assert!(hit["anchors"].as_array().is_some_and(|a| !a.is_empty() && a.len() <= 3) && (!routed || hit["why"] == json!(["passages"])), "{case}: {hit}");
+                            new += 1;
+                        }
+                    }
+                }
+                assert!(folder != Some("Notes") || found.is_empty(), "{case}: no conversation is a candidate there");
+                beside += usize::from(!found.is_empty() && on.iter().any(is_document));
+                turn += 1;
+                let limit = limits[turn % limits.len()];
+                let (cut_off, cut_on, _) = both(query, folder, limit);
+                assert_eq!(paths(&cut_on), enigma_mcp::search::slice(paths(&on), limit), "{case} limit {limit}: the cut comes after the conversations are placed");
+                // the notice aside (33 §5 step 7), the other hits of one cut are the first of the other's
+                let plain = |hits: &[Value]| {
+                    let mut hits = rest(hits);
+                    hits.iter_mut().for_each(|h| drop(h.as_object_mut().unwrap().remove("notice")));
+                    hits
+                };
+                let (a, b) = (plain(&cut_on), plain(&cut_off));
+                let shared = a.len().min(b.len());
+                assert_eq!(a[..shared], b[..shared], "{case} limit {limit}");
+                if let Some(noticed) = cut_off.iter().find(|h| h.get("notice").is_some())
+                    && let Some(same) = cut_on.iter().find(|h| h["path"] == noticed["path"])
+                {
+                    assert_eq!(same.get("notice"), noticed.get("notice"), "{case} limit {limit}: the notice stays on its note");
+                }
+                assert!(cut_on.iter().filter(|h| h.get("notice").is_some()).count() <= 1, "{case} limit {limit}");
+                pushed += usize::from(limit > 0 && a.len() < b.len());
+                led += usize::from(cut_on.len() > 1 && has_media(&cut_on[0]) && cut_on[0].get("notice").is_none() && cut_on.iter().any(|h| h.get("notice").is_some()));
+            }
+        }
+    }
+    assert!(moved > 0 && new > 0 && stayed > 0, "{moved} listed conversations moved up, {new} were new to their list, {stayed} kept their place");
+    assert!(pushed > 0 && led > 0 && beside > 0, "in {pushed} a placed conversation left a note out, in {led} it stood before the noticed note, {beside} held a document too");
+}
+
+#[test]
+fn picture_text_pt_24() {
+    let list = |items: &[&str]| strings(items);
+    let found = |items: &[(&str, usize, f32)]| items.iter().map(|(chat, place, score)| Pictured { chat: chat.to_string(), place: *place, score: *score, anchors: vec!["t1".into()] }).collect::<Vec<_>>();
+    let docs: HashSet<String> = strings(&["d1", "d2"]).into_iter().collect();
+    let put = |items: &[&str], found: &[Pictured]| {
+        let (out, placed) = with_pictures(list(items), &docs, found);
+        let mut placed: Vec<String> = placed.into_iter().collect();
+        placed.sort();
+        (out, placed)
+    };
+    assert_eq!(put(&["n1", "n2", "C", "n3"], &found(&[("C", 0, 0.9)])), (list(&["C", "n1", "n2", "n3"]), list(&["C"])));
+    for place in [2, 5] {
+        assert_eq!(put(&["n1", "n2", "C", "n3"], &found(&[("C", place, 0.9)])), (list(&["n1", "n2", "C", "n3"]), vec![]), "its own place is as good: it keeps it");
+    }
+    assert_eq!(put(&["n1", "n2", "n3"], &found(&[("C", 1, 0.9)])).0, list(&["n1", "C", "n2", "n3"]));
+    assert_eq!(put(&["n1", "n2", "n3"], &found(&[("C", 9, 0.9)])).0, list(&["n1", "n2", "n3", "C"]), "fewer other notes than its place: the end");
+    assert_eq!(put(&["d1", "n1", "d2", "n2"], &found(&[("C", 1, 0.9)])).0, list(&["d1", "n1", "C", "d2", "n2"]), "directly after the note of its place, before a document there");
+    assert_eq!(put(&["d1", "n1", "d2", "n2"], &found(&[("C", 0, 0.9)])).0, list(&["C", "d1", "n1", "d2", "n2"]));
+    assert_eq!(put(&["A", "n1", "B"], &found(&[("A", 0, 0.5), ("B", 0, 0.9)])), (list(&["B", "A", "n1"]), list(&["B"])), "a found conversation is no other note");
+    assert_eq!(put(&["n1"], &found(&[("X", 1, 0.5), ("Z", 1, 0.9), ("Y", 1, 0.9)])).0, list(&["n1", "Y", "Z", "X"]), "the same place: by score, then by path");
+    assert_eq!(put(&["n1", "d1", "C", "d2", "n2"], &found(&[("C", 1, 0.9)])), (list(&["n1", "d1", "C", "d2", "n2"]), vec![]));
+    assert_eq!(put(&["n1", "n2"], &[]), (list(&["n1", "n2"]), vec![]));
+    // the reason for the rule: twelve notes that two lanes found, and a conversation in no lane with a perfect match
+    let mut f = Fix::new(&[("Chats/quiet.md", &chat(&["See [pass](../Pics/pass.png)", "Fine."])), (PASS, "png pass")]);
+    for i in 0..12 {
+        write_file(f.vault.path(), &format!("Notes/n{i:02}.md"), &format!("# Note {i}\n\nThe windlass, part {i}.\n"));
+    }
+    f.serve();
+    for i in 0..12 {
+        f.store_or(&format!("Notes/n{i:02}.md"), &f.model(), &[], &NEAR);
+    }
+    store_picture(&f, PASS, &[("the windlass winds the anchor chain", &Q)]);
+    switches(&f, json!({"search_lane": "on", "router": "on"}));
+    let off = plain(&f, "windlass");
+    assert!(off.len() == 12 && off.iter().all(|h| h["why"] == json!(["words", "passages"])), "{off:?}");
+    let mut open = opened(&f, "0.5");
+    open["router"] = json!("on");
+    switches(&f, open);
+    let on = plain(&f, "windlass");
+    assert_eq!((on[0]["path"].as_str(), &on[0]["media"], &on[1..]), (Some("Chats/quiet.md"), &json!("image"), &off[..]), "{on:?}");
+}
+
+// ------------------------------------------------------------------ nothing leaves this machine
+
+const NOTEMARK: &str = "NOTEMARK-7731";
+const BYTEMARK: &str = "BYTEMARK-5521";
+const CLAUDE_REPLY: &str = r#"{"type":"result","is_error":false,"result":"{\"entities\": [], \"relations\": [], \"exchanges\": [], \"focus\": []}","modelUsage":{"m":{}}}"#;
+
+/// A command with no ENIGMA_ variable of this process.
+fn clean(program: &str) -> std::process::Command {
+    let mut cmd = std::process::Command::new(program);
+    for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("ENIGMA_")) {
+        cmd.env_remove(name);
+    }
+    cmd.stdin(std::process::Stdio::null());
+    cmd
+}
+
+/// What a cloud run was given and said.
+struct Cloud {
+    /// every prompt and argument the stand-in claude was given, the folders' names replaced
+    given: String,
+    /// what the stages printed
+    said: String,
+    fix: Fix,
+    _stand: TempDir,
+}
+
+/// The vault of PT-25, a night run, then the cloud stages and the index with a claude that records what it is given.
+fn cloud(picture_text: bool, captions: bool) -> Cloud {
+    let f = Fix::new(&[
+        ("Chats/sea.md", &chat(&[&format!("{NOTEMARK} here is my boarding pass [pass](../Pics/pass.png)"), "Have a good flight."])),
+        ("Claude/Sessions/2026-11-18 log.md", &format!("# Log\n\n{NOTEMARK} we fixed the windlass.\n")),
+        ("Notes/plan.md", &format!("# Plan\n\n{NOTEMARK} ship it.\n")),
+        (PASS, &format!("png {BYTEMARK} the bytes of the picture")),
+    ]);
+    let stand = tempfile::tempdir().unwrap();
+    let dir = stand.path().canonicalize().unwrap();
+    let program = reader_program(&dir, &format!("echo '{PICMARK} gate four boards at nine tonight'"));
+    let rep = night(&f.rig, &f.vault, picture_text.then(|| reader(&program)));
+    assert_eq!(rep.left, 0);
+    let stored = Store::open(&f.rig.state).unwrap().document_texts(PASS).unwrap();
+    assert_eq!(stored.iter().any(|(_, text)| text.contains(PICMARK)), picture_text, "the night stores the picture's text only with the switch on");
+    // a claude that records every argument and prompt it is given
+    let log = dir.join("prompts.log");
+    let script = format!("#!/bin/bash\n{{ printf '%s\\n' \"$@\"; cat; echo; }} >> \"{}\"\nprintf '%s' '{CLAUDE_REPLY}'\n", log.display());
+    let claude = stub_program(&dir, "claude", &script, "");
+    enigma_mcp::profile::publish(&f.rig.state, "# Profile\n\n## Current focus\n- Boats.\n").unwrap();
+    let snapshot = dir.join("snapshot");
+    std::fs::create_dir(&snapshot).unwrap();
+    let mut sw = json!({"seal": "on", "claude_bin": claude, "extractor_lane": "claude", "reread_snapshot": snapshot, "search_lane": "on"});
+    for stage in ["reread", "keys_stage", "search_keys", "profile_refresh", "facts", "second_rating", "repo_briefs", "code_memory", "self_test"] {
+        sw[stage] = json!("on");
+    }
+    if picture_text {
+        (sw["picture_text"], sw["picture_text_min"], sw["picture_text_model"]) = (json!("on"), json!("0.5"), json!(f.model()));
+    }
+    if captions {
+        sw["captions"] = json!("on");
+    }
+    switches(&f, sw);
+    let (vault, state) = (f.vault.path().to_str().unwrap(), f.rig.state.to_str().unwrap());
+    let stages = clean(env!("CARGO_BIN_EXE_enigma-night")).args(["stages", vault, "--state-dir", state, "--attended", "--minutes", "30"]).envs(f.rig.env()).output().unwrap();
+    let said = format!("{}{}", String::from_utf8_lossy(&stages.stdout), String::from_utf8_lossy(&stages.stderr));
+    assert!(stages.status.success() && said.contains("self-test: "), "{said}");
+    let packs: usize = said.split("re-read: ").nth(1).and_then(|rest| rest.split(' ').next()).and_then(|n| n.parse().ok()).unwrap_or(0);
+    assert!(packs >= 1, "the re-read read its packs: {said}");
+    let index = clean(common::bin()).args(["index", vault]).env("ENIGMA_VAULT_PATH", vault).env("ENIGMA_STATE_DIR", state).env("ENIGMA_EXTRACTOR", "claude").output().unwrap();
+    assert!(index.status.success(), "{}{}", String::from_utf8_lossy(&index.stdout), String::from_utf8_lossy(&index.stderr));
+    let indexed: Value = serde_json::from_slice(&index.stdout).unwrap_or_default();
+    assert_eq!(indexed["processed"], 3, "the index read the three notes and nothing else: {indexed}");
+    let mut given = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(given.contains(NOTEMARK) && given.contains("--- the profile ---") && given.contains("--- exchange t1 ---"), "the stages called the stand-in: {said}\n{given}");
+    for (folder, name) in [(dir.as_path(), "STAND"), (f.vault.path(), "VAULT"), (f.rig.dir.path(), "RIG")] {
+        for path in [folder.to_path_buf(), folder.canonicalize().unwrap()] {
+            given = given.replace(path.to_str().unwrap(), name);
+        }
+    }
+    Cloud { given, said, fix: f, _stand: stand }
+}
+
+#[test]
+fn picture_text_pt_25() {
+    let (off, on) = (cloud(false, false), cloud(true, false));
+    for run in [&off, &on] {
+        assert!(!run.given.contains(PICMARK) && !run.given.contains(BYTEMARK), "no picture and no picture's text in any prompt or argument");
+        assert!(!run.said.contains(PICMARK) && !run.said.contains("captions"), "{}", run.said);
+        assert!(!run.fix.rig.state.join("gate").exists(), "with captions off the gate is not even asked");
+    }
+    assert_eq!(on.given, off.given, "the stand-in is given exactly what it is given with picture_text off");
+    // the reader's presence clears nothing: with captions on, the stage still only writes its lists
+    let both = cloud(true, true);
+    assert!(both.said.contains("captions: 0 pictures cleared, 1 held (no text reader on this Mac)"), "{}", both.said);
+    let gate = both.fix.rig.state.join("gate");
+    assert!(std::fs::read_to_string(gate.join("skip.txt")).unwrap().starts_with(&format!("{PASS}\t")) && !gate.join("cleared.txt").exists());
+    assert_eq!(both.given, on.given, "and the stand-in is given nothing more");
 }

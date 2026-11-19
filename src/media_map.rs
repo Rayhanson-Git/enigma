@@ -13,7 +13,7 @@ const MIN_ID: usize = 8;
 pub type Parent = (String, String);
 
 /// Parents of the given media files among the chats: an asset pointer first, else the first markdown link.
-pub fn parents(chats: &[(String, String)], files: &HashSet<String>) -> HashMap<String, Parent> {
+pub fn parents<'c>(chats: impl IntoIterator<Item = &'c (String, String)>, files: &HashSet<String>) -> HashMap<String, Parent> {
     let names: Vec<(&str, &String)> = files.iter().map(|f| (f.rsplit('/').next().unwrap_or(f), f)).collect();
     let (mut by_pointer, mut by_link): (HashMap<String, Parent>, HashMap<String, Parent>) = Default::default();
     for (rel, text) in chats {

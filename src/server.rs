@@ -353,7 +353,8 @@ impl Server {
             "search_brain" => {
                 let tags = a.list("tags");
                 let hints = search::Hints { scope: a.os("scope").map(String::from), after: a.os("after").map(String::from), before: a.os("before").map(String::from) };
-                Ret::List(crate::guards::with_notice(search::hybrid_with(&v, &state()?, self.emb.as_ref(), a.s("query"), tags.as_deref(), a.os("folder"), a.i("limit"), &hints)?))
+                let (hits, placed) = search::hybrid_placed(&v, &state()?, self.emb.as_ref(), a.s("query"), tags.as_deref(), a.os("folder"), a.i("limit"), &hints)?;
+                Ret::List(crate::guards::with_notice_placed(hits, &placed))
             }
             "read_note" => Ret::Str(reader::read_in(&v, state().ok().as_deref(), a.s("path"), a.os("anchor"), a.0.get("offset").and_then(Value::as_i64))?),
             "log_session" => {

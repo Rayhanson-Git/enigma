@@ -67,7 +67,7 @@ lane is computed beside today's keyword and note lanes, from the passage store t
 1. **Query vector.** The query is embedded by the model server (§3) within 4 seconds. No vector → the lane is
    not used, with the reason.
 2. **Rows.** Every row of `passages.db` in the state folder whose kind is not `image`, `audio` or `video`,
-   with its vector. A row of kind `document` scores only in a search that may return documents (32 §6). It never makes the lane used: that is decided by the other rows, as if the store held no document. A row of kind `picture_text` (33 §3) is no note's row: it never scores as one and never makes the lane used. A row whose vector was made by another model than the one that embedded the query, or
+   with its vector. A row of kind `document` scores only in a search that may return documents (32 §6). It never makes the lane used: that is decided by the other rows, as if the store held no document. A row of kind `picture_text` (33 §3) is no note's row: it never makes the lane used, and it scores only in a search that may use picture text (33 §5), where it gives its picture's conversation a place and takes none of the lane's. A row whose vector was made by another model than the one that embedded the query, or
    whose length differs from the query vector's, is refused: it never scores. No store, an unreadable store,
    or no usable row → the lane is not used, with the reason. The reason names the model only when the store
    holds no row of the query's model and length; when such rows exist but none may score in this search (the
@@ -172,6 +172,7 @@ query vector and a night vector are comparable. Its settings for the day path ar
    file; its excerpt is that of §2 step 6 with every link target left out. A file no chat links is left out.
    **A media file's own path is never returned**: until a later
    release has checked what an image shows, a file may hold something that must not travel, and the
-   conversation is what an agent can read.
+   conversation is what an agent can read. A plain search that finds a picture by the words inside it (33 §5)
+   follows the same rule: the conversation, `media`, never the file.
 4. **Media without the lane.** `scope=media` with the lane off, in shadow or not usable → the result of
    `scope=chats`, and its first hit has `notice`: `media search was not used: {reason}`.

@@ -541,11 +541,80 @@ fn with_documents(notes: Vec<(String, f64)>, placed: &[(usize, String)], weight:
     out
 }
 
-/// The hit a notice goes on: the first note, so a document above it changes no note's fields (32 §6 step 3); the
-/// first hit of a list that holds documents only.
-pub fn notice_hit(hits: &mut [Value]) -> Option<&mut Value> {
-    let at = hits.iter().position(|h| h["kind"] != crate::documents::KIND).unwrap_or(0);
+/// The hit a notice goes on: the first note, so a document above it changes no note's fields (32 §6 step 3), nor
+/// does a conversation a picture `placed` above it (33 §5 step 7); the first hit of a list that holds nothing else.
+pub fn notice_hit<'h>(hits: &'h mut [Value], placed: &HashSet<String>) -> Option<&'h mut Value> {
+    let at = hits.iter().position(|h| h["kind"] != crate::documents::KIND && !h["path"].as_str().is_some_and(|path| placed.contains(path))).unwrap_or(0);
     hits.get_mut(at)
+}
+
+/// A conversation found through a picture (33 §5 step 3): its picture place, its best picture's score, and the
+/// exchanges that hold its best pictures.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pictured {
+    pub chat: String,
+    pub place: usize,
+    pub score: f32,
+    pub anchors: Vec<String>,
+}
+
+/// 33 §5 step 3: each picture that counts replaced by its parent exchange among the candidate chats, best first.
+/// `texts` are the candidates as this search reads them; `raw` the same notes whole (29 §1).
+fn pictured(o: &crate::lane::Outcome, texts: &HashMap<&str, &str>, raw: &[(String, String)], archived: &HashSet<(String, String)>) -> Vec<Pictured> {
+    if o.pictures.is_empty() {
+        return vec![]; // no chat is read again for a search in which no picture counts
+    }
+    let files: HashSet<String> = o.pictures.iter().map(|p| p.path.clone()).collect();
+    let chats = raw.iter().filter(|(rel, text)| crate::passages::kind(rel, Some(text)) == crate::passages::Kind::Chat);
+    let parents = crate::media_map::parents(chats, &files);
+    let mut out: Vec<Pictured> = vec![];
+    for hit in &o.pictures {
+        // no parent, a parent this search left out, an archived exchange: the picture is not found
+        let Some((chat, anchor)) = parents.get(&hit.path).filter(|p| texts.contains_key(p.0.as_str()) && !archived.contains(*p)) else { continue };
+        match out.iter_mut().find(|found| found.chat == *chat) {
+            Some(found) if found.anchors.len() < crate::lane::ANCHORS && !found.anchors.contains(anchor) => found.anchors.push(anchor.clone()),
+            Some(_) => {}
+            None => out.push(Pictured { chat: chat.clone(), place: hit.before, score: hit.score, anchors: vec![anchor.clone()] }),
+        }
+    }
+    // the picture place counts the other notes: not the conversation itself, not another found through a picture
+    let found: HashSet<String> = out.iter().map(|f| f.chat.clone()).collect();
+    for f in &mut out {
+        f.place = o.passage.iter().take(f.place).filter(|note| !found.contains(*note)).count();
+    }
+    out
+}
+
+/// The conversations found through a picture put into the result (33 §5 step 4) → the list, and those that were
+/// placed. One whose own place is at least as good keeps it. A placed one stands directly after the `place`-th of
+/// the other notes; `documents` are not notes. No other hit is moved.
+pub fn with_pictures(list: Vec<String>, documents: &HashSet<String>, found: &[Pictured]) -> (Vec<String>, HashSet<String>) {
+    if found.is_empty() {
+        return (list, HashSet::new());
+    }
+    let chats: HashSet<&str> = found.iter().map(|f| f.chat.as_str()).collect();
+    let other = |hit: &str| !chats.contains(hit) && !documents.contains(hit);
+    let (mut own, mut notes): (HashMap<&str, usize>, usize) = (HashMap::new(), 0);
+    for hit in &list {
+        if chats.contains(hit.as_str()) {
+            own.insert(hit, notes);
+        }
+        notes += usize::from(other(hit));
+    }
+    let mut placed: Vec<&Pictured> = found.iter().filter(|f| own.get(f.chat.as_str()).is_none_or(|own| f.place < *own)).collect();
+    placed.sort_by(|a, b| a.place.cmp(&b.place).then_with(|| b.score.total_cmp(&a.score)).then_with(|| a.chat.cmp(&b.chat)));
+    let moved: HashSet<String> = placed.iter().map(|f| f.chat.clone()).collect();
+    let (mut out, mut notes, mut placed) = (Vec::with_capacity(list.len() + placed.len()), 0, placed.into_iter().peekable());
+    out.extend(std::iter::from_fn(|| placed.next_if(|f| f.place == 0)).map(|f| f.chat.clone()));
+    for hit in list.iter().filter(|hit| !moved.contains(*hit)) {
+        out.push(hit.clone());
+        if other(hit) {
+            notes += 1;
+            out.extend(std::iter::from_fn(|| placed.next_if(|f| f.place <= notes)).map(|f| f.chat.clone()));
+        }
+    }
+    out.extend(placed.map(|f| f.chat.clone())); // fewer other notes than its place: the end of the list
+    (out, moved)
 }
 
 pub(crate) fn stem_of(rel: &str) -> &str {
@@ -661,7 +730,7 @@ pub fn hybrid(
     folder: Option<&str>,
     limit: i64,
 ) -> Result<Vec<Value>> {
-    searched(v, state_dir, emb, query, tags, folder, limit, &Hints::default(), false)
+    searched(v, state_dir, emb, query, tags, folder, limit, &Hints::default(), false).map(|(hits, _)| hits)
 }
 
 /// hybrid with the hints of 22 §5: `search_brain`, the one search that may return documents (32 §6).
@@ -676,6 +745,21 @@ pub fn hybrid_with(
     limit: i64,
     hints: &Hints,
 ) -> Result<Vec<Value>> {
+    hybrid_placed(v, state_dir, emb, query, tags, folder, limit, hints).map(|(hits, _)| hits)
+}
+
+/// hybrid_with, and the conversations a picture placed in the result (33 §5 step 7): a later notice goes on none of them.
+#[allow(clippy::too_many_arguments)]
+pub fn hybrid_placed(
+    v: &Vault,
+    state_dir: &Path,
+    emb: &dyn Embedder,
+    query: &str,
+    tags: Option<&[String]>,
+    folder: Option<&str>,
+    limit: i64,
+    hints: &Hints,
+) -> Result<(Vec<Value>, HashSet<String>)> {
     searched(v, state_dir, emb, query, tags, folder, limit, hints, true)
 }
 
@@ -690,7 +774,7 @@ fn searched(
     limit: i64,
     hints: &Hints,
     documents: bool,
-) -> Result<Vec<Value>> {
+) -> Result<(Vec<Value>, HashSet<String>)> {
     let sw = crate::switches::Switches::load(state_dir);
     hints.check(sw.on("code_memory"))?;
     let archived = crate::archive::archived(v);
@@ -698,14 +782,15 @@ fn searched(
         // 29 §1: archived exchanges on purpose, by their words
         let units = crate::archive::units(v, &archived);
         let texts: HashMap<&str, &str> = units.iter().map(|(id, t)| (id.as_str(), t.as_str())).collect();
-        return Ok(slice(rank(&units, query, LANE_DEPTH), limit)
+        let hits = slice(rank(&units, query, LANE_DEPTH), limit)
             .into_iter()
             .filter_map(|(id, _)| {
                 let (path, anchor) = id.rsplit_once('#')?;
                 let ex: String = texts.get(id.as_str()).map(|t| excerpt(t, path, query)).unwrap_or_default();
                 Some(json!({"path": path, "anchors": [anchor], "excerpt": ex, "archived": true}))
             })
-            .collect());
+            .collect();
+        return Ok((hits, HashSet::new()));
     }
     let mut corpus = if sw.on("search_cache") { candidates_kept(v, tags, folder)? } else { candidates(v, tags, folder)? };
     let window = hints.window();
@@ -737,19 +822,19 @@ fn searched(
     });
     let corpus: &[(String, String)] = seen.as_deref().unwrap_or(&raw);
     if corpus.is_empty() {
-        return Ok(vec![]);
+        return Ok(Default::default());
     }
     let unfiltered = tags.is_none_or(|t| t.is_empty()) && folder.is_none_or(|f| f.is_empty()) && hints.scope.is_none() && window.is_none();
     if hints.scope.as_deref() == Some("media") {
         let reason = match crate::lane::media(state_dir, &sw, query, corpus, &raw, window, &archived) {
-            Ok(hits) => return Ok(slice(hits, limit)),
+            Ok(hits) => return Ok((slice(hits, limit), HashSet::new())),
             Err(reason) => reason,
         };
-        let mut hits = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, false, &archived, None)?;
+        let (mut hits, placed) = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, false, &archived, None, None)?;
         if let Some(first) = hits.first_mut() {
             first["notice"] = json!(format!("media search was not used: {reason}"));
         }
-        return Ok(hits);
+        return Ok((hits, placed));
     }
     // 32 §6: a document has no kind for a scope, no date and no tags; a folder keeps the documents below it
     let below = match folder.filter(|f| !f.is_empty()) {
@@ -758,7 +843,9 @@ fn searched(
     };
     let in_folder = |rel: &str| below.as_deref().is_none_or(|prefix| rel.starts_with(prefix));
     let may = documents && sw.on("documents") && hints.scope.is_none() && window.is_none() && tags.is_none_or(|t| t.is_empty());
-    let mut hits = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, true, &archived, may.then_some(&in_folder))?;
+    // 33 §5: picture text in search_brain's plain search only, and only with its threshold recorded
+    let pictures = if documents && hints.scope.is_none() && window.is_none() { crate::picture_text::threshold(&sw) } else { None };
+    let (mut hits, placed) = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, true, &archived, may.then_some(&in_folder), pictures.as_ref())?;
     if let Some(c) = code {
         for hit in &mut hits {
             if let Some(mentions) = hit["path"].as_str().and_then(|p| c.get(p)) {
@@ -766,10 +853,10 @@ fn searched(
             }
         }
     }
-    Ok(hits)
+    Ok((hits, placed))
 }
 
-/// The lanes of 04 §7 and 22 §2 over one corpus, fused; `sw` is the search's one read of the switch file.
+/// The lanes of 04 §7 and 22 §2 over one corpus, fused → the hits, and the conversations a picture placed (33 §5); `sw` is the search's one read of the switch file.
 #[allow(clippy::too_many_arguments)]
 fn fused(
     v: &Vault,
@@ -785,7 +872,8 @@ fn fused(
     with_lane: bool,
     archived: &HashSet<(String, String)>,
     documents: Option<&dyn Fn(&str) -> bool>,
-) -> Result<Vec<Value>> {
+    pictures: Option<&(f32, String)>,
+) -> Result<(Vec<Value>, HashSet<String>)> {
     let kept = sw.on("search_cache"); // 04 §9
     let ranked = if kept { rank_kept(&v.root, corpus, query, LANE_DEPTH) } else { rank(corpus, query, LANE_DEPTH) };
     let keyword: Vec<String> = ranked.into_iter().map(|(r, _)| r).collect();
@@ -802,7 +890,7 @@ fn fused(
     // 30 §2: worked out once, and only when a lane uses a place of it; never asked, it reports nothing
     let asked: std::cell::OnceCell<std::result::Result<Vec<String>, String>> = Default::default();
     let sem = || asked.get_or_init(|| small().map_err(|e| format!("meaning search with the small model was not used: {}", e.msg))).as_deref().unwrap_or_default();
-    let passage = if with_lane { crate::lane::run(&v.root, state_dir, sw, query, &in_corpus, &sem, window, archived, documents) } else { None };
+    let passage = if with_lane { crate::lane::run(&v.root, state_dir, sw, query, &in_corpus, &sem, window, archived, documents, pictures) } else { None };
     let used = passage.as_ref().filter(|o| o.mode == "on" && o.lane.is_some());
     // 30 §2: the router opens a lane only where it applies; `all` opens every lane for the gate's comparison
     let router = sw.mode("router").to_string();
@@ -833,10 +921,25 @@ fn fused(
     }
     let fusion: Vec<Vec<String>> = lanes.iter().map(|(_, l)| l.clone()).collect();
     let texts: HashMap<&str, &str> = corpus.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
-    let mut hits: Vec<Value> = slice(with_documents(rrf_scored(&fusion, hit_weight), &placed, hit_weight), limit)
+    let listed = with_documents(rrf_scored(&fusion, hit_weight), &placed, hit_weight);
+    // 33 §5: the conversations found through a picture; one the list does not hold is new to it
+    let found = used.map_or(vec![], |o| pictured(o, &texts, raw, archived));
+    let new: HashSet<&str> = found.iter().map(|f| f.chat.as_str()).filter(|chat| !listed.iter().any(|hit| hit == chat)).collect();
+    let (listed, put) = with_pictures(listed, used.map_or(&HashSet::new(), |o| &o.documents), &found);
+    let mut hits: Vec<Value> = slice(listed, limit)
         .into_iter()
         .map(|rel| {
             let text = texts.get(rel.as_str()).copied().unwrap_or("");
+            let picture = found.iter().find(|f| f.chat == rel);
+            if let Some(f) = picture.filter(|_| new.contains(rel.as_str())) {
+                // 33 §5 step 6: the conversation and the exchange that holds the picture; never its path, never its words
+                let excerpt = crate::lane::without_targets(&passage_excerpt(text, &rel, &f.anchors[0], query));
+                let mut hit = json!({"path": rel, "excerpt": excerpt, "anchors": f.anchors, "media": "image"});
+                if router != "off" {
+                    hit["why"] = json!(["passages"]);
+                }
+                return hit;
+            }
             let document = used.is_some_and(|o| o.documents.contains(&rel));
             let mut hit = match used.and_then(|o| o.anchors.get(&rel)).filter(|a| !a.is_empty()) {
                 // 32 §6 step 4: a document's excerpt comes from what the night stored, never from a converter
@@ -850,6 +953,9 @@ fn fused(
             if router != "off" {
                 // a document stands in no fused lane: the passage lane placed it
                 hit["why"] = if document { json!(["passages"]) } else { json!(lanes.iter().filter(|(_, l)| l.contains(&rel)).map(|(name, _)| *name).collect::<Vec<_>>()) };
+            }
+            if picture.is_some() {
+                hit["media"] = json!("image"); // it keeps everything else it had
             }
             hit
         })
@@ -868,27 +974,28 @@ fn fused(
     let lane_notice = passage.filter(|o| o.mode == "on").and_then(|o| o.reason).map(|r| format!("meaning search over passages was not used: {r}"));
     let small_notice = asked.get().and_then(|lane| lane.as_ref().err().cloned());
     let notices: Vec<String> = [small_notice, lane_notice].into_iter().flatten().collect();
-    if let (false, Some(first)) = (notices.is_empty(), notice_hit(&mut hits)) {
+    if let (false, Some(first)) = (notices.is_empty(), notice_hit(&mut hits, &put)) {
         first["notice"] = json!(notices.join("; "));
     }
-    Ok(hits)
+    Ok((hits, put))
 }
 
 /// The lanes line of librarian_status (30 §6): the search lanes that are on, the router's mode, the scopes.
 pub fn lanes_line(state: &Path) -> String {
     let sw = crate::switches::Switches::load(state);
-    let mut on = vec!["words", "meaning"];
+    let mut on: Vec<String> = vec!["words".into(), "meaning".into()];
     if sw.mode("search_lane") == "on" {
-        // 32 §6: documents are found inside the passage lane
-        on.push(match (sw.on("search_keys"), sw.on("documents")) {
-            (true, true) => "passages with keys and documents",
-            (true, false) => "passages with keys",
-            (false, true) => "passages with documents",
-            (false, false) => "passages",
+        // 32 §6, 33 §5: documents and picture text are found inside the passage lane
+        let inside = [("keys", sw.on("search_keys")), ("documents", sw.on("documents")), ("picture text", crate::picture_text::threshold(&sw).is_some())];
+        let inside: Vec<&str> = inside.into_iter().filter(|(_, on)| *on).map(|(name, _)| name).collect();
+        on.push(match inside.split_last() {
+            None => "passages".into(),
+            Some((one, [])) => format!("passages with {one}"),
+            Some((last, others)) => format!("passages with {} and {last}", others.join(", ")),
         });
     }
     if sw.mode("router") == "all" {
-        on.push("phrase");
+        on.push("phrase".into());
     }
     let code = if sw.on("code_memory") { ", code" } else { "" };
     format!("{}; router {}; scopes chats, media, archive{code}", on.join(", "), sw.mode("router"))
