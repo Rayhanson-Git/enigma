@@ -134,12 +134,20 @@ type Ranked = (Vec<String>, HashMap<String, Vec<String>>);
 pub fn rank(rows: &[Vec32], model: &str, q: &[f32], keep: impl Fn(&Vec32) -> bool) -> Result<Vec<NoteHit>, String> {
     let q = unit(q);
     let mut by_note: Scored = HashMap::new();
-    for r in rows.iter().filter(|r| keep(r)) {
+    let mut usable = false;
+    for r in rows {
         if r.model != model || r.vector.len() != q.len() {
             continue; // refused: another model or another length never scores
         }
+        usable = true;
+        if !keep(r) {
+            continue;
+        }
         let score: f32 = r.vector.iter().zip(&q).map(|(a, b)| a * b).sum();
         by_note.entry(&r.path).or_insert_with(|| (Vec::new(), &r.note_hash)).0.push((score, &r.anchor));
+    }
+    if by_note.is_empty() && usable {
+        return Err("no row of the passage store may score in this search (its date window, scope or archived exchanges)".into());
     }
     if by_note.is_empty() {
         return Err(format!("the passage store holds no vectors of model {model} with {} values", q.len()));

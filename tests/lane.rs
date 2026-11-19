@@ -173,3 +173,23 @@ fn lane_pl_13() {
     f.store("Chats/Sea.md", &f.model(), &[("t1", &Q)]);
     assert_eq!(f.search("zebra", None)[0]["anchors"][0], "t1");
 }
+
+#[test]
+fn lane_pl_14() {
+    let turns = ["zebra one", "answer one", "zebra two", "answer two", "zebra three", "answer three"];
+    let today = [&turns[..], &["zebra four", "answer four"]].concat();
+    let window = enigma_mcp::search::Hints { after: Some("2026-01-04".into()), ..Default::default() };
+    for other in [false, true] {
+        let mut f = Fix::new(&[("Chats/C.md", &chat(&turns))]);
+        f.serve();
+        f.store_or("Chats/C.md", &if other { "other:0000000000000000".into() } else { f.model() }, &[], &Q);
+        write_file(f.vault.path(), "Chats/C.md", &chat(&today)); // the turn of 2026-01-04 is not embedded yet
+        f.switch("on");
+        let hits = f.search_with("zebra", &window).unwrap();
+        let notice = hits[0]["notice"].as_str().expect("a notice");
+        let reason = f.log().last().unwrap()["reason"].as_str().unwrap().to_string();
+        assert!(notice.ends_with(&reason), "{notice} / {reason}");
+        assert_eq!(reason.contains("model"), other, "{reason}");
+        assert_eq!(reason.contains("date window"), !other, "{reason}");
+    }
+}

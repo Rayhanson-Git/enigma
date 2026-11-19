@@ -65,7 +65,9 @@ lane is computed beside today's keyword and note lanes, from the passage store t
 2. **Rows.** Every row of `passages.db` in the state folder whose kind is not `image`, `audio` or `video`,
    with its vector. A row whose vector was made by another model than the one that embedded the query, or
    whose length differs from the query vector's, is refused: it never scores. No store, an unreadable store,
-   or no usable row → the lane is not used, with the reason.
+   or no usable row → the lane is not used, with the reason. The reason names the model only when the store
+   holds no row of the query's model and length; when such rows exist but none may score in this search (the
+   date window, the scope or archived exchanges leave none), the reason says that instead.
 3. **Scores.** A row scores the dot product of its vector and the query vector scaled to unit length. A note
    scores its best row; its **anchors** are the anchors of its best rows, at most 3, best first. Notes are
    ranked by score, then by path.

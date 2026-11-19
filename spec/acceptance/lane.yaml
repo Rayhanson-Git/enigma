@@ -16,3 +16,4 @@ cases:
   - {id: PL-11, given: "search_lane on and folder=Projects", then: "no note outside Projects is a hit, whatever its rows score"}
   - {id: PL-12, given: "search_lane on, query_server on, the fake server's settings in eg2_server, eg2_model and eg2_model_sha256, no server running", then: "the search starts the server and the chat is a hit with anchors; one start"}
   - {id: PL-13, given: "a search with the lane on, then passages.db deleted and rebuilt at the same path with other rows", then: "the next search reads the new rows"}
+  - {id: PL-14, given: "search_lane on; a chat whose rows are dated 2026-01-01 to 2026-01-03, which has since gained a turn dated 2026-01-04", when: "after=2026-01-04", then: "the first hit's notice and the log line's reason say no row may score in this search and do not name the model; with every row under another model id, they name the model"}
