@@ -29,8 +29,68 @@ pub fn project_of(stdin: &str) -> Option<String> {
     Some(project).filter(|p| !p.is_empty())
 }
 
-/// hook session-start (15 §3) → (stdout, stderr).
+/// hook session-start (15 §3, 23) → (stdout, stderr).
 pub fn session_start(stdin: &str) -> (String, String) {
+    let (recall, err) = recall_part(stdin);
+    let Some(state) = hook_state() else { return (recall, err) };
+    let sw = crate::switches::Switches::load(&state);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let health = crate::pulse::health_line(&sw, 0, now);
+    let source = payload(stdin).and_then(|p| p.get("source").and_then(Value::as_str).map(String::from));
+    let names: Vec<String> = std::env::vars_os().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
+    let profile = if sw.on("personal") {
+        let ancestors = crate::profile::ancestors();
+        crate::profile::allowed(&sw, source.as_deref(), &crate::config::var, &names, ancestors.as_deref())
+            .ok()
+            .and_then(|()| crate::profile::published(&state))
+    } else {
+        None
+    };
+    if health.is_none() && profile.is_none() {
+        return (recall, err); // exactly 15 §3
+    }
+    (assemble(health, &recall, profile), err)
+}
+
+/// The state folder the hook reads switches from, without creating it.
+fn hook_state() -> Option<PathBuf> {
+    if let Some(d) = crate::config::var("ENIGMA_STATE_DIR") {
+        return Some(PathBuf::from(d));
+    }
+    let vault = crate::config::var("ENIGMA_VAULT_PATH")?;
+    crate::config::derived_state_dir(Path::new(&vault)).ok()
+}
+
+/// Every hook block together stays within this many characters (23 §3).
+pub const HOOK_BUDGET: usize = 9500;
+const RECALL_CUT: &str = "[enigma: recall cut to fit]";
+const RECALL_MIN: usize = 200;
+
+/// The health line, the recall block and the personal profile within the budget (23 §3).
+pub fn assemble(health: Option<String>, recall: &str, profile: Option<String>) -> String {
+    let chars = |s: &str| s.chars().count();
+    let profile = profile.map(|p| format!("{}\n{}", p.trim_end(), crate::profile::END));
+    let mut used = health.as_deref().map_or(0, chars) + profile.as_deref().map_or(0, |p| chars(p) + 2);
+    let recall = recall.trim_end();
+    let left = HOOK_BUDGET.saturating_sub(used + 2 + 1);
+    let recall = if recall.is_empty() || left < RECALL_MIN {
+        None
+    } else if chars(recall) <= left {
+        Some(recall.to_string())
+    } else {
+        let room = left - chars(RECALL_CUT) - 1;
+        let head: String = recall.chars().take(room).collect();
+        let kept = head.rfind('\n').map_or(head.as_str(), |i| &head[..i]);
+        Some(format!("{kept}\n{RECALL_CUT}"))
+    };
+    used += recall.as_deref().map_or(0, chars);
+    debug_assert!(used <= HOOK_BUDGET);
+    let parts: Vec<String> = [health, recall, profile].into_iter().flatten().collect();
+    format!("{}\n", parts.join("\n\n"))
+}
+
+/// The recall part of the hook: exactly 15 §3.
+fn recall_part(stdin: &str) -> (String, String) {
     let Some(project) = project_of(stdin) else { return Default::default() };
     let vault = std::env::var("ENIGMA_VAULT_PATH").unwrap_or_default();
     if vault.is_empty() {

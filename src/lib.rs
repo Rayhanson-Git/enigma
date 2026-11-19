@@ -25,6 +25,8 @@ pub mod nightly;
 pub mod notes;
 pub mod organizer;
 pub mod passages;
+pub mod profile;
+pub mod pulse;
 pub mod provision;
 pub mod reader;
 pub mod recall;

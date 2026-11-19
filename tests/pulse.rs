@@ -1,0 +1,205 @@
+//! acceptance/pulse.yaml
+#![cfg(unix)]
+mod common;
+use common::{bin, mini_vault};
+use serde_json::{Value, json};
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const END: &str = "[enigma: end of personal profile]";
+
+struct Hook {
+    vault: tempfile::TempDir,
+    state: tempfile::TempDir,
+    night: tempfile::TempDir,
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()
+}
+
+impl Hook {
+    fn new() -> Hook {
+        Hook { vault: mini_vault(), state: tempfile::tempdir().unwrap(), night: tempfile::tempdir().unwrap() }
+    }
+    fn switches(&self, v: Value) {
+        let mut v = v;
+        if v.get("night_home").is_none() {
+            v["night_home"] = json!(self.night.path());
+        }
+        std::fs::write(self.state.path().join("switches.json"), v.to_string()).unwrap();
+    }
+    fn finished(&self, ago: u64, exit: i32) {
+        std::fs::write(self.night.path().join("night-finished.stamp"), json!({"finished": now() - ago, "exit": exit}).to_string()).unwrap();
+    }
+    fn started(&self, ago: u64) {
+        std::fs::write(self.night.path().join("night-started.stamp"), (now() - ago).to_string()).unwrap();
+    }
+    fn cmd(&self, program: &Path, args: &[&str]) -> Command {
+        let mut c = Command::new(program);
+        c.args(args)
+            .env("ENIGMA_VAULT_PATH", self.vault.path())
+            .env("ENIGMA_STATE_DIR", self.state.path())
+            .env_remove("ENIGMA_CHILD")
+            .env("CLAUDE_CODE_ENTRYPOINT", "cli");
+        for (k, _) in std::env::vars().filter(|(k, _)| k.starts_with("OPENCLAW")) {
+            c.env_remove(k);
+        }
+        c
+    }
+    fn run(&self, mut c: Command, stdin: &str) -> (i32, String) {
+        let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+        let o = child.wait_with_output().unwrap();
+        (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned())
+    }
+    fn hook_with(&self, source: &str, env: &[(&str, &str)]) -> String {
+        let mut c = self.cmd(Path::new(bin()), &["hook", "session-start"]);
+        for (k, v) in env {
+            c.env(k, v);
+        }
+        let payload = json!({"cwd": "/work/Lighthouse", "source": source, "hook_event_name": "SessionStart"});
+        self.run(c, &payload.to_string()).1
+    }
+    fn hook(&self) -> String {
+        self.hook_with("startup", &[])
+    }
+    fn profile(&self, args: &[&str], stdin: &str) -> (i32, String) {
+        let mut a = vec!["profile"];
+        a.extend_from_slice(args);
+        self.run(self.cmd(Path::new(bin()), &a), stdin)
+    }
+    fn publish(&self, text: &str) -> i32 {
+        let f = self.night.path().join("draft.md");
+        std::fs::write(&f, text).unwrap();
+        self.profile(&["publish", f.to_str().unwrap()], "publish\n").0
+    }
+}
+
+#[test]
+fn pulse_pu_01() {
+    let h = Hook::new();
+    let before = h.hook();
+    assert_eq!(h.publish("I am the owner."), 0);
+    h.finished(40 * 3600, 3);
+    h.switches(json!({"pulse": "off", "personal": "off", "personal_entrypoints": ["cli"]}));
+    assert_eq!(h.hook(), before);
+}
+
+#[test]
+fn pulse_pu_02() {
+    let h = Hook::new();
+    h.switches(json!({"pulse": "on"}));
+    h.started(4 * 3600);
+    h.finished(3 * 3600, 0);
+    assert!(!h.hook().contains("Enigma health"));
+}
+
+#[test]
+fn pulse_pu_03() {
+    let h = Hook::new();
+    h.switches(json!({"pulse": "on"}));
+    let starts = |s: &str, what: &str| assert!(s.starts_with("Enigma health: the nightly memory run ") && s.contains(what), "{s}");
+    starts(&h.hook(), "has no record of a finished night");
+    h.finished(6 * 3600, 0);
+    h.started(3 * 3600);
+    starts(&h.hook(), "did not finish");
+    std::fs::remove_file(h.night.path().join("night-started.stamp")).unwrap();
+    h.finished(30 * 3600, 0);
+    starts(&h.hook(), "has not finished since");
+    h.finished(3600, 5);
+    starts(&h.hook(), "ended with a problem");
+}
+
+#[test]
+fn pulse_pu_04() {
+    let h = Hook::new();
+    std::fs::write(h.state.path().join("switches.json"), json!({"pulse": "on"}).to_string()).unwrap();
+    assert!(!h.hook().contains("Enigma health"));
+}
+
+#[test]
+fn pulse_pu_05() {
+    let h = Hook::new();
+    let p = h.state.path().join("profile");
+    assert_eq!(h.publish("first"), 0);
+    assert_eq!(std::fs::read_to_string(p.join("personal.md")).unwrap(), "first");
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(p.join("personal.md")).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    assert_eq!(h.publish("second"), 0);
+    assert_eq!(std::fs::read_to_string(p.join("personal.md")).unwrap(), "second");
+    let replaced: Vec<_> = std::fs::read_dir(p.join("replaced")).unwrap().flatten().collect();
+    assert_eq!(std::fs::read_to_string(replaced[0].path()).unwrap(), "first");
+    assert_eq!(h.profile(&["withdraw"], "").0, 0);
+    assert!(!p.join("personal.md").exists());
+    assert_eq!(std::fs::read_dir(p.join("withdrawn")).unwrap().count(), 1);
+    let (_, out) = h.profile(&["show"], "");
+    assert_eq!(serde_json::from_str::<Value>(&out).unwrap()["published"], false);
+}
+
+#[test]
+fn pulse_pu_06() {
+    let h = Hook::new();
+    assert_eq!(h.publish(&"é".repeat(8501)), 2);
+    let f = h.night.path().join("ok.md");
+    std::fs::write(&f, "fine").unwrap();
+    assert_eq!(h.profile(&["publish", f.to_str().unwrap()], "yes\n").0, 1);
+    assert!(!h.state.path().join("profile/personal.md").exists());
+}
+
+fn personal() -> Hook {
+    let h = Hook::new();
+    assert_eq!(h.publish("The owner likes short answers."), 0);
+    h.switches(json!({"personal": "on", "personal_entrypoints": ["cli"]}));
+    h
+}
+
+#[test]
+fn pulse_pu_07() {
+    let h = personal();
+    let out = h.hook();
+    assert!(out.trim_end().ends_with(END), "{out}");
+    assert!(out.contains("The owner likes short answers."));
+}
+
+#[test]
+fn pulse_pu_08() {
+    let h = personal();
+    for env in [[("ENIGMA_CHILD", "1")], [("OPENCLAW_SESSION", "x")], [("CLAUDE_CODE_ENTRYPOINT", "sdk-cli")]] {
+        assert!(!h.hook_with("startup", &env).contains(END), "{env:?}");
+    }
+    assert!(!h.hook_with("resume", &[]).contains(END));
+    h.switches(json!({"personal": "on", "personal_entrypoints": []}));
+    assert!(!h.hook().contains(END));
+    h.switches(json!({"personal": "on", "personal_entrypoints": ["cli"]}));
+    // a headless parent: a program named claude started with -p runs the hook
+    let dir = tempfile::tempdir().unwrap();
+    let claude = dir.path().join("claude");
+    std::fs::write(&claude, format!("#!/bin/bash\n\"{}\" hook session-start\n", bin())).unwrap();
+    common::make_executable(&claude);
+    let payload = json!({"cwd": "/work/Lighthouse", "source": "startup"}).to_string();
+    let (_, out) = h.run(h.cmd(&claude, &["-p", "hello"]), &payload);
+    assert!(!out.contains(END), "{out}");
+    let (_, out) = h.run(h.cmd(&claude, &["hello"]), &payload);
+    assert!(out.contains(END), "the same parent without -p is interactive: {out}");
+}
+
+#[test]
+fn pulse_pu_09() {
+    let h = Hook::new();
+    let text = "日本語のテキスト。".repeat(944); // 8,496 characters, 25,000 bytes
+    assert_eq!(h.publish(&text), 0);
+    h.switches(json!({"pulse": "on", "personal": "on", "personal_entrypoints": ["cli"]}));
+    let sessions = h.vault.path().join("Claude/Sessions");
+    for i in 0..12 {
+        std::fs::write(sessions.join(format!("2026-07-0{} Lighthouse {i}.md", i % 9 + 1)), format!("---\nproject: Lighthouse\n---\n\n{}\n", "ä".repeat(400))).unwrap();
+    }
+    let out = h.hook();
+    assert!(out.starts_with("Enigma health: "), "{}", &out[..80]);
+    assert!(out.contains(&text) && out.trim_end().ends_with(END));
+    assert!(out.chars().count() <= 9500, "{}", out.chars().count());
+}

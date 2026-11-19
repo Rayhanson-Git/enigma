@@ -115,7 +115,7 @@ fn sanity_sn_07() {
         commands,
         [
             "index", "consolidate", "organize", "librarian", "cleanup", "sheets", "recall", "evals", "index-nightly",
-            "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "schedule", "provision", "switch"
+            "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "schedule", "provision", "profile", "switch"
         ]
     );
 }

@@ -163,6 +163,11 @@ without `--force`).
 missing vault → `error: Vault root does not exist: {vault}`, exit 2; `--check`
 never checks the vault and reports every plugin missing.
 
+### profile
+
+`enigma-mcp profile (publish FILE|withdraw|show)` — 23 §2. Exit 0; 1 when publish was not confirmed; 2 for a
+file that is too long or not UTF-8, or publish without FILE.
+
 ### switch
 
 `enigma-mcp switch [--vault V] [NAME VALUE]` — 22 §1. Exit 0; 2 for an unknown

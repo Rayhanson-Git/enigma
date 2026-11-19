@@ -36,7 +36,7 @@ cases:
 
   - id: SN-07 help
     when: "enigma-mcp --help"
-    then: "exit 0; stdout names the binary and lists exactly the subcommands of 14 §2, no more and no fewer: index, consolidate, organize, librarian, cleanup, sheets, recall, evals, index-nightly, install-conventions, mcp-sync, skill-sync, hook-sync, hook, schedule, provision, switch"
+    then: "exit 0; stdout names the binary and lists exactly the subcommands of 14 §2, no more and no fewer: index, consolidate, organize, librarian, cleanup, sheets, recall, evals, index-nightly, install-conventions, mcp-sync, skill-sync, hook-sync, hook, schedule, provision, profile, switch"
 
   - id: SN-08 unknown subcommand
     when: "enigma-mcp no-such-command"

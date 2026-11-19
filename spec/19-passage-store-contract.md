@@ -167,6 +167,8 @@ off, search answers exactly as before whether or not a helper exists.
 
 ## 4. Hook output budget
 
+**Normative** from release V2 as 23 §3 sets it out.
+
 | Block | Cap | Where |
 |---|---|---|
 | open profile | 4,000 characters | plain text every session and subagent already loads |

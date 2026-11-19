@@ -162,6 +162,12 @@ enum Cmd {
         #[arg(long)]
         check: bool,
     },
+    /// Publish, withdraw or show the personal profile (23 §2)
+    Profile {
+        #[arg(value_parser = ["publish", "withdraw", "show"])]
+        action: String,
+        file: Option<PathBuf>,
+    },
     /// Show the switches, or set one (22 §1)
     Switch {
         #[arg(long)]
@@ -171,9 +177,9 @@ enum Cmd {
     },
 }
 
-const SUBCOMMANDS: [&str; 17] = [
+const SUBCOMMANDS: [&str; 18] = [
     "index", "consolidate", "organize", "librarian", "cleanup", "sheets", "recall", "evals", "index-nightly",
-    "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "schedule", "provision", "switch",
+    "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "schedule", "provision", "switch", "profile",
 ];
 
 fn usage_error(e: clap::Error) -> ExitCode {
@@ -308,6 +314,62 @@ fn serve() -> ExitCode {
         Err(e) => {
             eprintln!("error: Internal: {e}");
             ExitCode::from(1)
+        }
+    }
+}
+
+/// enigma-mcp profile (23 §2).
+fn profile(action: &str, file: Option<PathBuf>) -> ExitCode {
+    let state = match config::state_dir(None) {
+        Ok(s) => s,
+        Err(e) => return fail(e, 1),
+    };
+    match action {
+        "show" => {
+            let text = std::fs::read_to_string(enigma_mcp::profile::file(&state)).ok();
+            let shown = serde_json::json!({"published": text.is_some(), "characters": text.as_deref().map_or(0, |t| t.chars().count()), "path": enigma_mcp::profile::file(&state)});
+            println!("{}", json::indented(&shown));
+            ExitCode::SUCCESS
+        }
+        "withdraw" => match enigma_mcp::profile::withdraw(&state) {
+            Ok(Some(to)) => {
+                println!("withdrawn: the personal profile is no longer shown; kept at {}", to.display());
+                ExitCode::SUCCESS
+            }
+            Ok(None) => {
+                println!("no personal profile is published");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(Error::io(&e, &state), 1),
+        },
+        _ => {
+            let Some(draft) = file else { return usage_fail("profile", "publish needs the profile file") };
+            let text = match enigma_mcp::profile::check(&draft) {
+                Ok(t) => t,
+                Err(msg) => {
+                    eprintln!("enigma-mcp profile: {msg}");
+                    return ExitCode::from(2);
+                }
+            };
+            println!(
+                "{} characters (at most {}). Once published, interactive sessions allowed by the switches start with it; group chats, scheduled jobs, headless runs and Enigma's own night calls never get it.",
+                text.chars().count(),
+                enigma_mcp::profile::CAP
+            );
+            println!("Type publish to confirm:");
+            let mut line = String::new();
+            let _ = std::io::stdin().read_line(&mut line);
+            if line.trim() != "publish" {
+                println!("not published");
+                return ExitCode::from(1);
+            }
+            match enigma_mcp::profile::publish(&state, &text) {
+                Ok(at) => {
+                    println!("published: {}", at.display());
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(Error::io(&e, &state), 1),
+            }
         }
     }
 }
@@ -486,6 +548,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some(Cmd::Switch { vault, name, value }) => switch(vault, name, value),
+        Some(Cmd::Profile { action, file }) => profile(&action, file),
         Some(Cmd::Schedule { action, job, vault, force, dry_run }) => {
             let exe = hooks::exe();
             let j = schedule::Job { name: &job, force, dry_run: dry_run || action == "print", exe: &exe };

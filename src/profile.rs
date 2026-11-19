@@ -1,0 +1,119 @@
+//! The personal profile (23 §2): published by typed confirmation, withdrawn by one command, shown only where it is safe.
+use crate::switches::Switches;
+use std::path::{Path, PathBuf};
+
+pub const CAP: usize = 8500;
+pub const END: &str = "[enigma: end of personal profile]";
+const ANCESTORS: usize = 8;
+
+pub fn file(state: &Path) -> PathBuf {
+    state.join("profile").join("personal.md")
+}
+
+fn stamp() -> String {
+    crate::text::now().format("%Y%m%d-%H%M%S").to_string()
+}
+
+/// Moves the published profile into `profile/{folder}/` (nothing is deleted) → where it went.
+fn set_aside(state: &Path, folder: &str) -> std::io::Result<Option<PathBuf>> {
+    let current = file(state);
+    if !current.exists() {
+        return Ok(None);
+    }
+    let dir = state.join("profile").join(folder);
+    std::fs::create_dir_all(&dir)?;
+    let mut to = dir.join(format!("personal-{}.md", stamp()));
+    for n in 2.. {
+        if !to.exists() {
+            break;
+        }
+        to = dir.join(format!("personal-{}-{n}.md", stamp()));
+    }
+    std::fs::rename(&current, &to)?;
+    Ok(Some(to))
+}
+
+/// Checks a draft (23 §2): UTF-8 and at most CAP characters → its text.
+pub fn check(draft: &Path) -> Result<String, String> {
+    let bytes = std::fs::read(draft).map_err(|e| format!("{e}: {}", draft.display()))?;
+    let text = String::from_utf8(bytes).map_err(|_| format!("{} is not UTF-8 text", draft.display()))?;
+    let n = text.chars().count();
+    if n > CAP {
+        return Err(format!("{} has {n} characters; the personal profile may have at most {CAP}", draft.display()));
+    }
+    Ok(text)
+}
+
+/// publish(state, text) once the owner typed the confirmation.
+pub fn publish(state: &Path, text: &str) -> std::io::Result<PathBuf> {
+    let target = file(state);
+    std::fs::create_dir_all(target.parent().expect("has a parent"))?;
+    crate::config::owner_only(&state.join("profile"), 0o700)?;
+    set_aside(state, "replaced")?;
+    let tmp = target.with_extension("md.tmp");
+    std::fs::write(&tmp, text).and_then(|_| crate::config::owner_only(&tmp, 0o600)).and_then(|_| std::fs::rename(&tmp, &target))?;
+    Ok(target)
+}
+
+pub fn withdraw(state: &Path) -> std::io::Result<Option<PathBuf>> {
+    set_aside(state, "withdrawn")
+}
+
+/// The published text when it may be used: present, UTF-8 and within the cap.
+pub fn published(state: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(file(state)).ok()?;
+    (text.chars().count() <= CAP).then_some(text)
+}
+
+/// Is a command line that of a `claude` program run headless (23 §2.1 rule 6)?
+pub fn headless_claude(args: &str) -> bool {
+    let words: Vec<&str> = args.split_whitespace().collect();
+    words.iter().any(|w| *w == "claude" || w.ends_with("/claude")) && words.iter().any(|w| *w == "-p" || *w == "--print")
+}
+
+/// The command lines of this process's ancestors, nearest first, at most 8; None where they cannot be read.
+#[cfg(not(unix))]
+pub fn ancestors() -> Option<Vec<String>> {
+    None
+}
+
+/// The command lines of this process's ancestors, nearest first, at most 8; None where they cannot be read.
+#[cfg(unix)]
+pub fn ancestors() -> Option<Vec<String>> {
+    let mut out = vec![];
+    let mut pid = std::os::unix::process::parent_id();
+    while out.len() < ANCESTORS && pid > 1 {
+        let Ok(o) = std::process::Command::new("/bin/ps").args(["-o", "ppid=,args=", "-p", &pid.to_string()]).output() else { break };
+        let line = String::from_utf8_lossy(&o.stdout).trim().to_string();
+        let Some((ppid, args)) = line.split_once(' ') else { break };
+        out.push(args.trim().to_string());
+        pid = ppid.trim().parse().unwrap_or(0);
+    }
+    Some(out)
+}
+
+/// May this session get the personal profile (23 §2.1)? Err names the first rule that says no.
+pub fn allowed(sw: &Switches, source: Option<&str>, var: &dyn Fn(&str) -> Option<String>, names: &[String], ancestors: Option<&[String]>) -> Result<(), &'static str> {
+    if !sw.on("personal") {
+        return Err("switched off");
+    }
+    if var("ENIGMA_CHILD").is_some_and(|v| !v.is_empty()) {
+        return Err("an Enigma child process");
+    }
+    if names.iter().any(|n| n.starts_with("OPENCLAW")) {
+        return Err("launched by OpenClaw");
+    }
+    if !matches!(source, Some("startup" | "clear" | "compact")) {
+        return Err("not a fresh context");
+    }
+    let entry = var("CLAUDE_CODE_ENTRYPOINT").unwrap_or_default();
+    if entry.is_empty() || !sw.list("personal_entrypoints").contains(&entry) {
+        return Err("entrypoint not allowed");
+    }
+    match ancestors {
+        None => return Err("cannot tell whether the run is headless"),
+        Some(a) if a.iter().any(|a| headless_claude(a)) => return Err("a headless run"),
+        Some(_) => {}
+    }
+    Ok(())
+}
