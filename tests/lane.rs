@@ -159,3 +159,17 @@ fn lane_pl_12() {
     assert_eq!(f.rig.starts().len(), 1);
     helper::stop_leftover(&f.rig.state);
 }
+
+#[test]
+fn lane_pl_13() {
+    let mut f = Fix::new(&[("Chats/Sea.md", &three_chat()), ("Other.md", "# Other\n\nnothing\n")]);
+    f.serve();
+    f.store("Chats/Sea.md", &f.model(), &[("t5", &Q)]);
+    f.switch("on");
+    assert_eq!(f.search("zebra", None)[0]["anchors"][0], "t5");
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(f.rig.state.join(format!("passages.db{suffix}")));
+    }
+    f.store("Chats/Sea.md", &f.model(), &[("t1", &Q)]);
+    assert_eq!(f.search("zebra", None)[0]["anchors"][0], "t1");
+}

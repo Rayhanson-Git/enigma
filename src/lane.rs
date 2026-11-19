@@ -31,6 +31,7 @@ pub struct Vec32 {
 
 struct Cached {
     file: PathBuf,
+    id: (u64, u64),
     db: Connection,
     version: i64,
     rows: Arc<Vec<Vec32>>,
@@ -62,8 +63,10 @@ pub fn snapshot(state: &Path) -> Result<Arc<Vec<Vec32>>, String> {
     if !file.is_file() {
         return Err("there is no passage store yet".into());
     }
+    let id = identity(&file);
     let mut cache = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(c) = cache.as_ref().filter(|c| c.file == file)
+    // a store deleted and rebuilt at the same path is another file: its device and inode differ
+    if let Some(c) = cache.as_ref().filter(|c| c.file == file && c.id == id)
         && version(&c.db).ok() == Some(c.version)
     {
         return Ok(c.rows.clone());
@@ -74,8 +77,22 @@ pub fn snapshot(state: &Path) -> Result<Arc<Vec<Vec32>>, String> {
     db.busy_timeout(Duration::from_secs(2)).map_err(bad)?;
     let v = version(&db).map_err(bad)?;
     let rows = Arc::new(read_rows(&db).map_err(bad)?);
-    *cache = Some(Cached { file, db, version: v, rows: rows.clone() });
+    *cache = Some(Cached { file, id, db, version: v, rows: rows.clone() });
     Ok(rows)
+}
+
+/// The device and inode of a file, where the system has them.
+fn identity(file: &Path) -> (u64, u64) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(file).map(|m| (m.dev(), m.ino())).unwrap_or_default()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = file;
+        (0, 0)
+    }
 }
 
 pub fn is_media(kind: &str) -> bool {
