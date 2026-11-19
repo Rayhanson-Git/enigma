@@ -360,7 +360,7 @@ fn search_cache_sc_06() {
 #[test]
 fn search_cache_sc_07_08_09() {
     let one = turn();
-    let d = common::vault_with(&[("A.md", "# A\n\nzebra one\n"), ("Dir/B.md", "# B\n\nzebra two\n")]);
+    let d = common::vault_with(&[("A.md", "# A\n\nzebra one\n"), ("C.md", "# C\n\nzebra six\n"), ("Dir/B.md", "# B\n\nzebra two\n")]);
     let _one = settle(one);
     let st = tempfile::tempdir().unwrap();
     let (root, state) = (d.path(), st.path());
@@ -371,9 +371,16 @@ fn search_cache_sc_07_08_09() {
     set(state, json!({}), true);
     ask(root, state, plain("zebra"));
     let (notes, text, words, counts) = note_cache::size();
-    assert_eq!((notes, text), (2, 30));
-    assert!(words >= 4 && counts >= 6, "{words} words, {counts} counts");
+    assert_eq!((notes, text), (3, 45));
+    assert!(words >= 5 && counts >= 9, "{words} words, {counts} counts");
     assert!(note_cache::holds(&v.root, "A.md"));
+    // a search narrowed to a folder that no note is left of walks that folder only; one with notes left walks the vault
+    std::fs::remove_file(root.join("C.md")).unwrap();
+    let nope: &[&str] = &["nope"];
+    assert_eq!(ask(root, state, ("zebra", Some(nope), Some("Dir"), 20, None, None, None)), "[]");
+    assert!(note_cache::holds(&v.root, "C.md") && note_cache::size().0 == 3, "a walk of one folder drops nothing");
+    assert!(ask(root, state, ("zebra", None, Some("Dir"), 20, None, None, None)).contains("Dir/B.md"));
+    assert!(!note_cache::holds(&v.root, "C.md") && note_cache::holds(&v.root, "A.md") && note_cache::holds(&v.root, "Dir/B.md"), "a folder search's walk of the whole vault drops the note that left");
     std::fs::remove_file(root.join("A.md")).unwrap();
     ask(root, state, plain("zebra"));
     assert!(!note_cache::holds(&v.root, "A.md") && note_cache::holds(&v.root, "Dir/B.md"), "a walk of the whole vault drops the note that left");
