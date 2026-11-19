@@ -352,12 +352,19 @@ fn self_test(f: &Fix) -> String {
 
 /// Ten one-exchange chats whose rows match the fake server's every query, and Z with three exchanges that match none.
 fn probe_fix() -> Fix {
+    let mut f = probe_notes();
+    f.serve();
+    f
+}
+
+/// probe_fix's chats and switch, with no model server started.
+fn probe_notes() -> Fix {
     let decoys: Vec<(String, String)> = (0..10).map(|i| (format!("Chats/D{i}.md"), chat(&[&format!("decoy question {i} about tides"), "answer"]))).collect();
     let mut notes: Vec<(&str, &str)> = decoys.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
     let z = three_chat();
     notes.push(("Chats/Z.md", &z));
-    let mut f = Fix::new(&notes);
-    f.serve();
+    let f = Fix::new(&notes);
+    f.rig.behave(json!({"fixed": Q}));
     for (p, _) in &decoys {
         f.store_or(p, &f.model(), &[], &Q);
     }
@@ -642,4 +649,29 @@ fn slow_brain_sb_25() {
     drop(s);
     let rows = enigma_mcp::lane::snapshot(&f.rig.state).unwrap();
     assert_eq!(rows.iter().filter(|r| r.kind == enigma_mcp::lane::KEY).count(), 1, "only the question scores");
+}
+
+#[test]
+fn slow_brain_sb_26() {
+    // 31 §7: a stage that ran up to the stages' stop still leaves the self-test its model server
+    let f = probe_notes();
+    let bin = tempfile::tempdir().unwrap();
+    let calls = bin.path().join("calls.log");
+    for name in ["claude", "codex"] {
+        let p = bin.path().join(name);
+        std::fs::write(&p, format!("#!/bin/sh\necho {name} >> '{}'\n", calls.display())).unwrap();
+        std::fs::set_permissions(&p, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    }
+    let path = format!("{}:{}", bin.path().display(), std::env::var("PATH").unwrap_or_default());
+    // one minute to the deadline and the default 10-minute EG2 slice: the stages' stop has already passed
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_enigma-night"))
+        .args(["stages", f.vault.path().to_str().unwrap(), "--state-dir", f.rig.state.to_str().unwrap(), "--attended", "--minutes", "1"])
+        .envs(f.rig.env())
+        .env("PATH", path)
+        .env_remove("ENIGMA_VAULT_PATH")
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(out.contains("self-test: 13 probe(s), 3 missed"), "{out} {}", String::from_utf8_lossy(&o.stderr));
+    assert!(!calls.exists(), "no cloud call");
 }

@@ -11,8 +11,9 @@ use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
 
 const ATTENDED_MINUTES: u64 = 55;
-/// The time the new keys' vectors get from the EG2 slice when the cloud stages ran up to their stop (27 §6).
-const KEYS_EMBED: Duration = Duration::from_secs(120);
+/// The time the new keys' vectors and the self-test share from the EG2 slice when the cloud stages ran up to
+/// their stop (27 §6, 31 §7).
+const PAST_STOP: Duration = Duration::from_secs(120);
 
 /// Enigma's night program: local embedding of the vault, and the attended attachment sort.
 #[derive(Parser)]
@@ -161,28 +162,31 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
             }
         };
         lines.push(line);
-        // 27 §5: the new keys get their vectors now, with the night's model server; past the stop, from the EG2 slice
-        if let Ok(s) = helper::Settings::from_env() {
-            let by = until.max(SystemTime::now() + KEYS_EMBED).min(deadline);
-            let embedded = helper::start(&state, &s, helper::Load::Text, by).map_err(|f| f.to_string()).and_then(|h| {
-                let n = enigma_mcp::keys::embed_missing(&state, &h, by).map_err(|e| e.msg);
-                h.stop();
-                n
-            });
-            lines.push(match embedded {
-                Ok(n) => format!("keys embedded: {n}"),
-                Err(why) => format!("keys not embedded: {why}"),
-            });
-        }
+    }
+    // the model server's work after the cloud stages: by their stop or, past it, from the EG2 slice (27 §6, 31 §7)
+    let by = until.max(SystemTime::now() + PAST_STOP).min(deadline);
+    if sw.on("keys_stage")
+        && let Ok(s) = helper::Settings::from_env()
+    {
+        // 27 §5: the new keys get their vectors now, with the night's model server
+        let embedded = helper::start(&state, &s, helper::Load::Text, by).map_err(|f| f.to_string()).and_then(|h| {
+            let n = enigma_mcp::keys::embed_missing(&state, &h, by).map_err(|e| e.msg);
+            h.stop();
+            n
+        });
+        lines.push(match embedded {
+            Ok(n) => format!("keys embedded: {n}"),
+            Err(why) => format!("keys not embedded: {why}"),
+        });
     }
     if sw.on("self_test") {
         // 31 §7: probes from changed chats, with the night's model server; it only queues
         lines.push(match helper::Settings::from_env() {
             Err(f) => format!("self-test: no model settings ({})", f.msg),
-            Ok(s) => match helper::start(&state, &s, helper::Load::Text, until) {
+            Ok(s) => match helper::start(&state, &s, helper::Load::Text, by) {
                 Err(f) => format!("self-test: no model server ({f})"),
                 Ok(h) => {
-                    let line = enigma_mcp::selftest::run(&v, &state, &h, until, &now.date().to_string()).unwrap_or_else(|e| format!("self-test: {}", e.msg));
+                    let line = enigma_mcp::selftest::run(&v, &state, &h, by, &now.date().to_string()).unwrap_or_else(|e| format!("self-test: {}", e.msg));
                     h.stop();
                     line
                 }

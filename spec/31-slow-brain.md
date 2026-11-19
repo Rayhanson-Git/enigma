@@ -112,7 +112,9 @@ never depend on it. With the switch off the reply is byte-identical to today's.
 
 Inside `enigma-night stages` and its one deadline, after the keys are embedded: at most **20** probes a night
 and at most **5** per note, from chat exchanges of notes whose passages changed since the last self-test (by
-note hash). A note keeps its place: the next night goes on from its next unprobed exchange, and the note counts
+note hash). Its model server works until the stages' stop or, when that has passed (a stage ran up to it), until
+the same end as the new keys' vectors: at most 2 minutes taken from the EG2 slice (27 §6), never past the
+deadline. A note keeps its place: the next night goes on from its next unprobed exchange, and the note counts
 as tested once its last exchange is probed. An error from the model server stops the night's probes; what was
 found so far is still written. A probe is the
 exchange's first key `question` when it has one, else the first 12 words the user said there. It is searched
