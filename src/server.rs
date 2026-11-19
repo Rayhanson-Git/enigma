@@ -6,7 +6,7 @@ use crate::json::{mcp_text, structured};
 use crate::vault::Vault;
 use crate::extractor::Cli;
 use crate::graph::{self, Graph};
-use crate::{consolidate, indexer, librarian, lock, mover, notes, organizer, recall, search, sheets, text};
+use crate::{consolidate, indexer, librarian, lock, mover, notes, organizer, reader, recall, search, sheets, text};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, ListToolsResult,
     PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
@@ -83,7 +83,8 @@ fn tool_defs() -> Vec<ToolDef> {
           vec![opt("sheet", Str)], Obj, true),
         t("undo_move", "Put a note the organizer moved back where it was. Pass the note's present path inside the vault; the latest move of that note is reversed, including the links that were rewritten and the note's indexing record.",
           vec![req("path", Str)], Obj, false),
-        t("read_note", "Return the text of one note. path is relative to the vault root, for example 'Claude/Index.md'.", vec![req("path", Str)], Text, true),
+        t("read_note", "Return the text of one note. path is relative to the vault root, for example 'Claude/Index.md'. Pass a search hit's anchor to get only that part, at most about 8,000 characters; a reply that ends with a 'next offset' line continues when you pass that offset.",
+          vec![req("path", Str), opt("anchor", Str), opt("offset", Int)], Text, true),
         t("log_session", "Save a session log as a new note in Claude/Sessions/ and list it in Claude/Index.md. Call it when a meaningful piece of work ends, and say what happened, what was learned and what was decided.",
           vec![req("title", Str), req("content", Str), req("project", Str), opt("tags", StrArray)], Text, false),
         t("capture", "Add one timestamped line to today's note in Claude/Inbox/, for thoughts worth keeping that do not need a note of their own yet.", vec![req("content", Str)], Text, false),
@@ -135,7 +136,7 @@ pub fn instructions(p: Profile) -> String {
 const CHEAT_SHEET: [&str; 15] = [
     "search_brain(query, tags?, folder?, limit?) \u{2014} find notes by words and by meaning",
     "query_notes(project?, tags?, folder?) \u{2014} select notes by frontmatter",
-    "read_note(path) / write_note(path, content) \u{2014} writes stay inside Claude/ unless confirmed",
+    "read_note(path, anchor?, offset?) / write_note(path, content) \u{2014} anchors open one part; writes stay inside Claude/ unless confirmed",
     "log_session(title, content, project, tags) \u{2014} file a work log when work ends",
     "capture(content) \u{2014} one line into today's Inbox note",
     "upsert_concept(name, content) \u{2014} lasting topic notes; search before calling",
@@ -317,7 +318,7 @@ impl Server {
                 let tags = a.list("tags");
                 Ret::List(search::hybrid(&v, &state()?, self.emb.as_ref(), a.s("query"), tags.as_deref(), a.os("folder"), a.i("limit"))?)
             }
-            "read_note" => Ret::Str(v.read(a.s("path"))?),
+            "read_note" => Ret::Str(reader::read(&v, a.s("path"), a.os("anchor"), a.0.get("offset").and_then(Value::as_i64))?),
             "log_session" => {
                 let tags = a.list("tags").unwrap_or_default();
                 Ret::Str(notes::log_session(&v, a.s("title"), a.s("content"), a.s("project"), &tags, &now, &config::agent_name())?)

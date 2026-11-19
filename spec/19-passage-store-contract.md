@@ -61,6 +61,8 @@ is created owner-only (mode 600); it holds vectors of private notes. It has thre
 
 ## 2. Anchors
 
+**Normative** from release V2; the reading rules are 22 §4.
+
 An anchor names a passage inside a note: `head`, `t{n}` (a chat exchange, n = the turn number written in the
 note), `s{n}` (a section), each optionally followed by `.{k}` for the k-th window. A reference is
 `{path}#{anchor}`.

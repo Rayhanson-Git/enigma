@@ -226,6 +226,78 @@ fn cut(text: &str, max: usize, separators: &[&str]) -> Vec<String> {
     out
 }
 
+/// The raw text of every passage's unit (22 §4): (anchor without a window suffix, byte start, byte end) in the note.
+pub fn raw_units(path: &str, text: &str, max_chars: usize) -> Vec<(String, usize, usize)> {
+    let k = kind(path, Some(text));
+    if !embedded(k) || k == Kind::Media {
+        return vec![];
+    }
+    let body = crate::vault::body(text);
+    let base = body.as_ptr() as usize - text.as_ptr() as usize;
+    let mut units: Vec<(String, usize, usize)> = vec![];
+    if k == Kind::Chat {
+        let turns: Vec<regex::Captures> = TURN.captures_iter(text).collect();
+        let first = turns.first().and_then(|c| c.get(0)).map_or(text.len(), |m| m.start());
+        if base < first && !strip(&text[base..first]).is_empty() {
+            units.push(("head".into(), base, first));
+        }
+        for (i, turn) in turns.iter().enumerate() {
+            let role = turn[2].split(" (").next().unwrap_or_default();
+            let start = turn.get(0).expect("group 0 always matches").start();
+            if role == "User" || i == 0 {
+                if let Some(last) = units.last_mut().filter(|u| u.0 != "head") {
+                    last.2 = start;
+                }
+                units.push((format!("t{}", &turn[1]), start, text.len()));
+            }
+        }
+        if let Some(last) = units.last_mut().filter(|u| u.0 != "head") {
+            last.2 = text.len();
+        }
+    } else {
+        let max = max_chars.max(1);
+        let mut sections: Vec<(usize, usize)> = vec![];
+        let (mut fence, mut at, mut open) = (None::<&str>, 0usize, 0usize);
+        for line in body.split_inclusive('\n') {
+            match fence {
+                Some(mark) if line.starts_with(mark) => fence = None,
+                Some(_) => {}
+                None => fence = FENCES.into_iter().find(|mark| line.starts_with(mark)),
+            }
+            let hashes = line.bytes().take_while(|b| *b == b'#').count();
+            if fence.is_none() && (1..=6).contains(&hashes) && line[hashes..].starts_with(' ') && at > open {
+                sections.push((open, at));
+                open = at;
+            }
+            at += line.len();
+        }
+        sections.push((open, body.len()));
+        let mut size = 0;
+        for (i, (a, b)) in sections.into_iter().filter(|(a, b)| !strip(&body[*a..*b]).is_empty()).enumerate() {
+            let n = chars(strip(&body[a..b]));
+            match units.last_mut() {
+                Some(last) if size + 2 + n <= max => {
+                    last.2 = base + b;
+                    size += 2 + n;
+                }
+                _ => {
+                    units.push((format!("s{}", i + 1), base + a, base + b));
+                    size = n;
+                }
+            }
+        }
+    }
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for u in &mut units {
+        let times = seen.entry(u.0.clone()).or_default();
+        *times += 1;
+        if *times > 1 {
+            u.0 = format!("{}~{times}", u.0);
+        }
+    }
+    units
+}
+
 /// split(path, text, max_chars) (18 §4).
 pub fn split(path: &str, text: &str, max_chars: usize) -> Vec<Passage> {
     let k = kind(path, Some(text));

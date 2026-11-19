@@ -26,6 +26,7 @@ pub mod notes;
 pub mod organizer;
 pub mod passages;
 pub mod provision;
+pub mod reader;
 pub mod recall;
 pub mod schedule;
 pub mod search;

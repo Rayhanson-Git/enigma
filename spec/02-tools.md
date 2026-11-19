@@ -442,13 +442,16 @@ marks the journal entry undone, appends to `Claude/Organizer.md` (09).
 
 ### 5.10 read_note
 
-Description: `Return the text of one note. path is relative to the vault root, for example 'Claude/Index.md'.`
+Description: `Return the text of one note. path is relative to the vault root, for example 'Claude/Index.md'. Pass a search hit's anchor to get only that part, at most about 8,000 characters; a reply that ends with a 'next offset' line continues when you pass that offset.`
 
 | Parameter | Type | Default |
 |---|---|---|
 | path | string | required |
+| anchor | string or null | null |
+| offset | integer or null | null |
 
-Returns the note text (strict read, 03 §4) as a string. Errors: escape,
+Returns the note text (strict read, 03 §4) as a string. With `anchor` or `offset` the reply is bounded as
+22 §4; without them it is the whole note. Errors: escape,
 `'{path}' is a directory, not a note.`, `Note not found: {path}`,
 DecodeError.
 

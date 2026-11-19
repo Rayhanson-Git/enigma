@@ -108,3 +108,25 @@ query vector and a night vector are comparable. Its settings for the day path ar
 7. **Load.** The server runs one request at a time (`-np 1`); others wait in its queue within their budgets, so
    at most one request runs and a search never waits longer than its budget. The model unloads after the idle
    seconds (19 §3.1); the server stays, and the next night's start replaces it.
+
+## 4. Bounded reads
+
+**Normative.** Acceptance: `acceptance/bounded_read.yaml` (BR cases). Code: `src/reader.rs`, `src/passages.rs`.
+
+`read_note` gains two optional arguments, `anchor` and `offset`; no tool is added.
+
+- **No anchor, no offset:** the whole note, exactly as 02 §5.10. A long note read by path is never cut.
+- **A reference.** A `path` that names no file but holds `#` is read as `{path}#{anchor}` (19 §2), split at the
+  last `#`, when no `anchor` is given.
+- **The unit of an anchor** is the raw text of the note that the anchor's passage came from (18 §4), every line
+  of it, tool turns and records included: for `head` the body before the first turn heading; for `t{n}` the
+  exchange from its first turn heading up to the next exchange; for `s{n}` the sections packed into that
+  passage. A window suffix `.{k}` names the same unit. A repeated anchor `t{n}~{m}` names its own exchange.
+- **A missing anchor** resolves to the nearest earlier unit of the same letter (the largest number below the
+  one asked for), else to the first unit, and the reply starts with the line
+  `[anchor {asked} is not in this note; showing {shown}]`.
+- **Bounds.** With an anchor or an offset the reply is at most 8,000 characters of text, counted in Unicode
+  characters from `offset` (default 0) into the unit, or into the whole note when there is no anchor. When more
+  follows, the text is cut at its last line end when that keeps at least half of it, else at 8,000, and the
+  reply ends with the line `[truncated: {n} more characters; next offset {k}]`, where k is the offset to pass
+  next. An offset at or past the end gives an empty text and no such line.
