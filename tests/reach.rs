@@ -187,6 +187,25 @@ fn reach_re_07() {
     r.write("hermes/config.yaml", "model: x\n");
     assert_eq!(r.check(true).0, 0);
     assert!(r.read("hermes/SOUL.md").contains("Owner facts."));
+    r.write("hermes/cron/daily-brief.json", "{}");
+    assert_eq!(r.check(true).0, 0);
+    assert!(!r.read("hermes/SOUL.md").contains("Owner facts."), "a scheduled job withdraws the personal part");
+}
+
+#[test]
+fn reach_re_10() {
+    let r = Rig::new();
+    r.write("codex/hooks.json", "{\"hooks\": {}}");
+    let entry = json!({"name": "codex-hook", "file": r.p("codex/hooks.json"), "marker": "hook session-start --codex"});
+    std::fs::write(r.state.path().join("reach.json"), json!({"blocks": [], "entries": [entry]}).to_string()).unwrap();
+    let (c1, o1) = r.check(true);
+    assert_eq!(c1, 0, "{o1}");
+    assert!(o1.contains("the Enigma hook entry codex-hook is missing"), "{o1}");
+    assert_eq!(r.read("codex/hooks.json"), "{\"hooks\": {}}", "never written");
+    let (c2, o2) = r.check(true);
+    assert_eq!(c2, 3, "{o2}");
+    r.write("codex/hooks.json", "{\"command\": \"enigma-mcp hook session-start --codex\"}");
+    assert_eq!(r.check(true).0, 0);
 }
 
 #[test]

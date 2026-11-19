@@ -22,8 +22,10 @@ writes a trust value.
 
 ## 2. Channels file
 
-`reach.json` in the state folder lists the harness blocks: `{"blocks": [{name, file, master, start, end,
-personal}], "openclaw": {gate, allow_files}, "hermes": {config, cron_dir}}`. `file` is the harness file,
+`reach.json` in the state folder lists the harness blocks and hook entries: `{"blocks": [{name, file, master,
+start, end, personal, quiet_hermes}], "entries": [{name, file, marker}], "openclaw": {gate, agent, allow_files},
+"hermes": {config, cron_dir}}`. An entry is a hook line Enigma added to a harness's settings (the Codex
+session-start entry, the OpenClaw hook folder's `HOOK.md`); its `marker` is a text the entry holds. `file` is the harness file,
 `master` the text the block must hold, `start`/`end` its marker lines, `personal` true for a block that carries
 the personal profile. Paths are absolute. A missing or unreadable `reach.json` → the delivery check reports
 `no channels file` and changes nothing.
@@ -43,7 +45,11 @@ the personal profile. Paths are absolute. A missing or unreadable `reach.json` �
 4. **Personal blocks** are put back only while `personal` is on and a profile is published; with `personal`
    off or the profile withdrawn they are taken out (with the same dated backup). Hermes' personal block is
    also taken out while Hermes has a messaging platform or a scheduled job (§5).
-5. **Versions.** The report records the version line of each harness program it can run (`claude --version`,
+5. **Hook entries** are checked, never written: a missing entry (its file lacks the marker) is reported as
+   `the Enigma hook entry {name} is missing from {file}` and counted like a failed put-back (rule 3), because a
+   settings file may hold trust values that only the owner may set. Whether Codex trusts the entry is not
+   checked: Codex's trust record could not be read on this Mac (V2 status).
+6. **Versions.** The report records the version line of each harness program it can run (`claude --version`,
    `codex --version`, `openclaw --version`, `hermes --version`) under `versions`.
 
 ## 4. OpenClaw

@@ -171,6 +171,23 @@ pub fn check(state: &Path, apply: bool) -> Result<(Value, i32)> {
         }
         rows.push(json!({"name": b.name, "present": present.is_some(), "wanted": wanted, "action": action}));
     }
+    for e in channels.get("entries").and_then(Value::as_array).into_iter().flatten() {
+        let (Some(name), Some(file), Some(marker)) = (e["name"].as_str(), e["file"].as_str(), e["marker"].as_str()) else { continue };
+        let present = std::fs::read_to_string(file).is_ok_and(|t| t.contains(marker));
+        rows.push(json!({"name": name, "present": present, "wanted": true, "action": if present { "none" } else { "missing" }}));
+        if present {
+            failures.remove(name);
+            continue;
+        }
+        lines.push(format!("the Enigma hook entry {name} is missing from {file}"));
+        if apply {
+            let n = failures.get(name).and_then(Value::as_u64).unwrap_or(0) + 1;
+            failures.insert(name.into(), json!(n));
+            if n >= ALERT_AFTER {
+                alerts.push(format!("alert: the Enigma hook entry {name} has been missing for two nights"));
+            }
+        }
+    }
     if let Some(oc) = channels.get("openclaw") {
         openclaw_gate(state, oc, personal, apply, &mut lines);
     }
