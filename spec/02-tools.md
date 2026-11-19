@@ -181,7 +181,7 @@ none). `string?` means string or null.
 
 ### 5.1 search_brain
 
-Description: `Find notes by exact words and by meaning at once: a keyword ranking and an embedding ranking are merged into one list. Narrow it with frontmatter tags or a folder, scope='chats' or scope='media' (pictures, voice clips and video, given as the conversation that holds them), and after/before dates (YYYY-MM-DD). Each result is a note path with a short excerpt, most relevant first; a hit with anchors can be opened at one with read_note.`
+Description: `Find notes by exact words and by meaning at once: a keyword ranking and an embedding ranking are merged into one list. Narrow it with frontmatter tags or a folder, scope='chats' or scope='media' (pictures, voice clips and video, given as the conversation that holds them), scope='archive' or scope='code' (set-aside exchanges, notes about listed repositories) on purpose, and after/before dates (YYYY-MM-DD). Each result is a note path with a short excerpt, most relevant first; a hit with anchors can be opened at one with read_note.`
 
 | Parameter | Type | Default |
 |---|---|---|

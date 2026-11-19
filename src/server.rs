@@ -65,7 +65,7 @@ fn tool_defs() -> Vec<ToolDef> {
     use Ty::*;
     let t = |name, desc, params, out, read_only| ToolDef { name, desc, params, out, read_only };
     vec![
-        t("search_brain", "Find notes by exact words and by meaning at once: a keyword ranking and an embedding ranking are merged into one list. Narrow it with frontmatter tags or a folder, scope='chats' or scope='media' (pictures, voice clips and video, given as the conversation that holds them), and after/before dates (YYYY-MM-DD). Each result is a note path with a short excerpt, most relevant first; a hit with anchors can be opened at one with read_note.",
+        t("search_brain", "Find notes by exact words and by meaning at once: a keyword ranking and an embedding ranking are merged into one list. Narrow it with frontmatter tags or a folder, scope='chats' or scope='media' (pictures, voice clips and video, given as the conversation that holds them), scope='archive' or scope='code' (set-aside exchanges, notes about listed repositories) on purpose, and after/before dates (YYYY-MM-DD). Each result is a note path with a short excerpt, most relevant first; a hit with anchors can be opened at one with read_note.",
           vec![req("query", Str), opt("tags", StrArray), opt("folder", Str), def("limit", Int, json!(20)), opt("scope", Str), opt("after", Str), opt("before", Str)], ObjList, true),
         t("context_bundle", "Search plus graph context in a single call. Returns the best-matching notes for the query, the entities those notes mention, and other notes reachable from those entities in up to hops steps.",
           vec![req("query", Str), def("hops", Int, json!(2)), def("limit", Int, json!(10))], Obj, true),
