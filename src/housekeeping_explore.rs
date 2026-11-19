@@ -8,7 +8,8 @@
 //!   entity stems in sorted order joined by a line break. Only the judged items are split: the neighbours of a vote
 //!   and the graph a rule blocks are always the whole common set.
 //! - Organizer methods: a note shape, K, raw or centred scores, folders plain or weighted by the inverse of their size.
-//!   `multi` scores a filed note by its best passage pair with the candidate (one score per note, as every shape).
+//!   `multi`: each passage of the candidate votes as a candidate would, every filed note scored by its best passage
+//!   against that passage; the tallies are summed and the neighbours are the distinct filed notes that voted.
 //!   Centred subtracts the candidate's mean score over every other filed note; today's `> 0` filter then applies.
 //!   A folder's size leaves the candidate out. Ties keep filed-note order, as `organizer::classify` sorts.
 //! - Merge rules: each entity's top k of its type (k ≤ `K_NEIGHBORS`), with or without a minimum cosine (0.50 to
@@ -98,37 +99,42 @@ impl Method {
     }
 }
 
-/// The vote of one candidate from its scores against the filed notes, in filed-note order (09 §2 with the options).
-/// `own` is the candidate's folder; `sizes` the filed notes per folder; `folder_of` each filed note's folder.
-pub fn vote(scores: &[(usize, f64)], folder_of: &[&str], sizes: &HashMap<&str, usize>, own: &str, m: Method) -> Cast {
-    if scores.is_empty() {
-        return (None, 0.0, 0);
-    }
-    let shift = if m.centred { scores.iter().map(|(_, s)| s).sum::<f64>() / scores.len() as f64 } else { 0.0 };
-    let mut kept: Vec<(usize, f64)> = scores.iter().map(|&(i, s)| (i, s - shift)).filter(|(_, s)| *s > 0.0).collect();
-    if kept.is_empty() {
-        return (None, 0.0, 0);
-    }
-    kept.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-    kept.truncate(m.k);
+/// The vote of one candidate (09 §2 with the options). `lists` holds its scores against the filed notes, in
+/// filed-note order: one list for a single note vector, one per candidate passage for `multi`, each voting as one
+/// candidate would and the tallies summed. `own` is the candidate's folder; `sizes` the filed notes per folder;
+/// `folder_of` each filed note's folder. The neighbours are the distinct filed notes that voted.
+pub fn vote(lists: &[Vec<(usize, f64)>], folder_of: &[&str], sizes: &HashMap<&str, usize>, own: &str, m: Method) -> Cast {
     let mut tally: Vec<(&str, f64)> = vec![];
-    for &(i, s) in &kept {
-        let folder = folder_of[i];
-        let weight = if m.weighted {
-            let size = sizes.get(folder).copied().unwrap_or(1) - usize::from(folder == own);
-            1.0 / size.max(1) as f64
-        } else {
-            1.0
-        };
-        match tally.iter_mut().find(|(f, _)| *f == folder) {
-            Some(t) => t.1 += s * weight,
-            None => tally.push((folder, s * weight)),
+    let mut voters: Vec<usize> = vec![];
+    for scores in lists.iter().filter(|l| !l.is_empty()) {
+        let shift = if m.centred { scores.iter().map(|(_, s)| s).sum::<f64>() / scores.len() as f64 } else { 0.0 };
+        let mut kept: Vec<(usize, f64)> = scores.iter().map(|&(i, s)| (i, s - shift)).filter(|(_, s)| *s > 0.0).collect();
+        kept.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        kept.truncate(m.k);
+        for &(i, s) in &kept {
+            let folder = folder_of[i];
+            let weight = if m.weighted {
+                let size = sizes.get(folder).copied().unwrap_or(1) - usize::from(folder == own);
+                1.0 / size.max(1) as f64
+            } else {
+                1.0
+            };
+            match tally.iter_mut().find(|(f, _)| *f == folder) {
+                Some(t) => t.1 += s * weight,
+                None => tally.push((folder, s * weight)),
+            }
+            if !voters.contains(&i) {
+                voters.push(i);
+            }
         }
+    }
+    if tally.is_empty() {
+        return (None, 0.0, 0);
     }
     let total: f64 = tally.iter().map(|(_, s)| s).sum();
     let best = tally.iter().map(|(_, s)| *s).fold(f64::MIN, f64::max);
     let winner = tally.iter().find(|(_, s)| *s == best).map(|(f, _)| *f);
-    (winner.map(|w| w == own), best / total, kept.len())
+    (winner.map(|w| w == own), best / total, voters.len())
 }
 
 /// The row a method is judged on at one threshold (bar 5): the plain row, or the row with the minimum of 3
@@ -202,20 +208,26 @@ struct Space<'a> {
 }
 
 impl Space<'_> {
-    /// The candidate's score against every other filed note, in filed-note order.
-    fn scores(&self, me: usize, mine: &[Vec<f32>]) -> Vec<(usize, f64)> {
+    /// The candidate's scores against every other filed note, in filed-note order: one list, or for `multi` one
+    /// list per candidate passage, each filed note scored by its best passage against that passage.
+    fn scores(&self, me: usize, mine: &[Vec<f32>]) -> Vec<Vec<(usize, f64)>> {
         if self.multi {
-            let mut best = vec![f64::NEG_INFINITY; self.labelled.len()];
-            for p in mine.iter().map(|p| unit(p)) {
-                for (owner, q) in &self.passages {
-                    let dot: f64 = p.iter().zip(q).map(|(a, b)| f64::from(*a) * f64::from(*b)).sum();
-                    best[*owner] = best[*owner].max(dot);
-                }
-            }
-            return best.into_iter().enumerate().filter(|(i, s)| *i != me && s.is_finite()).collect();
+            return mine
+                .iter()
+                .map(|p| {
+                    let p = unit(p);
+                    let mut best = vec![f64::NEG_INFINITY; self.labelled.len()];
+                    for (owner, q) in &self.passages {
+                        let dot: f64 = p.iter().zip(q).map(|(a, b)| f64::from(*a) * f64::from(*b)).sum();
+                        best[*owner] = best[*owner].max(dot);
+                    }
+                    best.into_iter().enumerate().filter(|(i, s)| *i != me && s.is_finite()).collect()
+                })
+                .collect();
         }
         let (mv, mn) = &self.single[me];
-        self.single
+        vec![self
+            .single
             .iter()
             .enumerate()
             .filter(|(i, _)| *i != me)
@@ -224,7 +236,7 @@ impl Space<'_> {
                 let dot: f64 = mv.iter().zip(v).map(|(x, y)| x * y).sum();
                 (i, if *mn == 0.0 || *n == 0.0 { 0.0 } else { dot / (mn * n) })
             })
-            .collect()
+            .collect()]
     }
 }
 
@@ -350,6 +362,9 @@ pub fn explore_notes(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<String>
         out.push("no method to judge".into());
         return out;
     };
+    if old_rows[0].judged < MIN_JUDGED {
+        out.push(format!("calibration half: fewer than {MIN_JUDGED} candidates judged; the organizer bars are not measured"));
+    }
     let label = grid[best.method].label();
     out.push(if best.meets {
         format!("calibration half: best {}; it meets every organizer bar", at_label(&label, best.at, best.min3))
@@ -531,6 +546,9 @@ pub fn explore_entities(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<Stri
         out.push("no rule to judge".into());
         return out;
     };
+    if halves[0].len() < MIN_POSITIVES {
+        out.push(format!("calibration half: fewer than {MIN_POSITIVES} positive pairs; the entity bars are not measured"));
+    }
     let label = grid[best.rule].label();
     out.push(if best.meets { format!("calibration half: best {label}; it meets every entity bar") } else { format!("no rule meets the bars on the calibration half; best {label}") });
     let (b, pairs, reach) = &rows[best.rule];

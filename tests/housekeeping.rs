@@ -615,9 +615,28 @@ fn housekeeping_hm_14_today() {
     let at = grid.iter().position(|m| *m == today).unwrap();
     let casts = hx::cast_grid(&labelled, &labelled, &rows, &new.vectors, &grid);
     assert_eq!(casts[at], cast(&labelled, &labelled, &new.vectors));
-    // the multi shape scores a note by its best passage pair: a note whose first passage misleads still agrees
-    let multi = grid.iter().position(|m| *m == Method { shape: NoteShape::Multi, ..today }).unwrap();
-    assert!(casts[multi].iter().all(|c| c.0.is_some()));
+}
+
+#[test]
+fn housekeeping_hm_14_multi() {
+    // each passage of the candidate votes with the filed notes' best passage against it; the tallies are summed
+    let labelled: Vec<String> = ["A/a", "A/c", "B/b"].iter().map(|p| p.to_string()).collect();
+    let rows: enigma_mcp::housekeeping::Rows =
+        [("A/a", vec![vec![0.8, 0.6]]), ("A/c", vec![vec![1.0, 0.0], vec![0.6, 0.8]]), ("B/b", vec![vec![0.0, 1.0], vec![1.0, 0.1]])].into_iter().map(|(p, r)| (p.to_string(), r)).collect();
+    let means: std::collections::HashMap<String, Vec<f64>> = labelled.iter().map(|p| (p.clone(), vec![1.0, 0.0])).collect();
+    let grid = Method::grid();
+    let casts = hx::cast_grid(&labelled[1..2], &labelled, &rows, &means, &grid);
+    let at = |centred| grid.iter().position(|m| *m == Method { shape: NoteShape::Multi, k: 10, centred, weighted: false }).unwrap();
+    // passage 1: a 0.8, b 0.995 (its second passage); passage 2: a 0.96, b 0.8 (its first)
+    let b2 = 1.0 / 1.01f64.sqrt();
+    let raw = casts[at(false)][0];
+    assert_eq!((raw.0, raw.2), (Some(false), 2), "B has 0.995 + 0.8 against A's 0.8 + 0.96");
+    assert!((raw.1 - (b2 + 0.8) / (b2 + 0.8 + 0.8 + 0.96)).abs() < 1e-6, "{raw:?}");
+    // centred per passage: passage 1 keeps only b, passage 2 only a
+    let centred = casts[at(true)][0];
+    let (pb, pa) = (b2 - (0.8 + b2) / 2.0, 0.96 - (0.96 + 0.8) / 2.0);
+    assert_eq!((centred.0, centred.2), (Some(false), 2));
+    assert!((centred.1 - pb / (pb + pa)).abs() < 1e-6, "{centred:?}");
 }
 
 #[test]
@@ -627,10 +646,10 @@ fn housekeeping_hm_14_vote_and_pick() {
     let sizes: std::collections::HashMap<&str, usize> = [("A", 2), ("B", 2)].into();
     let m = |k, centred, weighted| Method { shape: NoteShape::Mean, k, centred, weighted };
     let close = |got: Cast, want: (Option<bool>, f64, usize)| got.0 == want.0 && (got.1 - want.1).abs() < 1e-9 && got.2 == want.2;
-    assert!(close(hx::vote(&scores, &folder_of, &sizes, "A", m(10, false, false)), (Some(false), 1.5 / 2.5, 4)), "today's sum per folder");
-    assert!(close(hx::vote(&scores, &folder_of, &sizes, "A", m(10, true, false)), (Some(true), 0.275 / 0.525, 3)), "centred on the mean 0.625; the last falls under 0");
-    assert!(close(hx::vote(&scores, &folder_of, &sizes, "A", m(10, false, true)), (Some(true), 1.0 / 1.75, 4)), "B weighs a half; A, without the candidate, 1");
-    assert!(close(hx::vote(&scores, &folder_of, &sizes, "A", m(2, false, false)), (Some(true), 0.9 / 1.7, 2)), "K 2");
+    assert!(close(hx::vote(&[scores.to_vec()], &folder_of, &sizes, "A", m(10, false, false)), (Some(false), 1.5 / 2.5, 4)), "today's sum per folder");
+    assert!(close(hx::vote(&[scores.to_vec()], &folder_of, &sizes, "A", m(10, true, false)), (Some(true), 0.275 / 0.525, 3)), "centred on the mean 0.625; the last falls under 0");
+    assert!(close(hx::vote(&[scores.to_vec()], &folder_of, &sizes, "A", m(10, false, true)), (Some(true), 1.0 / 1.75, 4)), "B weighs a half; A, without the candidate, 1");
+    assert!(close(hx::vote(&[scores.to_vec()], &folder_of, &sizes, "A", m(2, false, false)), (Some(true), 0.9 / 1.7, 2)), "K 2");
     let row = |agree, right, wrong| Votes { judged: 30, agree, right, wrong, ..Votes::default() };
     let old = row(8, 6, 2);
     let rows = vec![
