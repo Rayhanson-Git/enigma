@@ -15,6 +15,8 @@ pub const ANCHORS: usize = 3;
 pub const BUDGET: Duration = Duration::from_secs(4);
 pub const LOG: &str = "search_lane.jsonl";
 const MEDIA: [&str; 3] = ["image", "audio", "video"];
+/// The kind of a search-key row in a snapshot (27 §5).
+pub const KEY: &str = "key";
 /// A markdown link target, dropped from a media hit's excerpt (22 §5 step 3).
 static TARGET: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\]\([^)\n]*\)").expect("valid pattern"));
 
@@ -53,7 +55,17 @@ fn read_rows(db: &Connection) -> rusqlite::Result<Vec<Vec32>> {
         let vector = blob.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
         Ok(Vec32 { path: r.get(0)?, anchor: r.get(1)?, kind: r.get(2)?, date: r.get(3)?, note_hash: r.get(4)?, model: r.get(5)?, vector })
     })?;
-    rows.collect()
+    let mut out: Vec<Vec32> = rows.collect::<rusqlite::Result<_>>()?;
+    // 27 §5: key rows score for their passage; a store older than the keys table has none
+    if let Ok(mut st) = db.prepare("SELECT k.path, k.anchor, p.note_hash, v.model, v.vector FROM keys k JOIN vectors v ON v.hash = k.hash JOIN passages p ON p.path = k.path AND p.anchor = k.anchor WHERE k.field != 'value'") {
+        let keys = st.query_map([], |r| {
+            let blob: Vec<u8> = r.get(4)?;
+            let vector = blob.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
+            Ok(Vec32 { path: r.get(0)?, anchor: r.get(1)?, kind: KEY.into(), date: None, note_hash: r.get(2)?, model: r.get(3)?, vector })
+        })?;
+        out.extend(keys.collect::<rusqlite::Result<Vec<_>>>()?);
+    }
+    Ok(out)
 }
 
 /// Every row of the store with its vector, read again only when the store changed.
@@ -214,7 +226,13 @@ pub fn run(root: &Path, state: &Path, query: &str, corpus: &HashSet<&str>, small
     let result = (|| -> Result<Ranked, String> {
         let (model, q) = helper::query_or_start(state, settings.as_ref(), query, BUDGET)?;
         let rows = snapshot(state)?;
-        let hits = rank(&rows, &model, &q, |r| !is_media(&r.kind) && crate::search::in_window(r.date.as_deref(), window))?;
+        let keys = sw.on("search_keys");
+        let hits = rank(&rows, &model, &q, |r| {
+            if r.kind == KEY {
+                return keys && window.is_none();
+            }
+            !is_media(&r.kind) && crate::search::in_window(r.date.as_deref(), window)
+        })?;
         let mut fresh: HashSet<String> = HashSet::new();
         let mut anchors = HashMap::new();
         let mut passage = Vec::new();

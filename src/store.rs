@@ -48,7 +48,9 @@ CREATE TABLE IF NOT EXISTS passages (path TEXT NOT NULL, anchor TEXT NOT NULL, s
   date TEXT, note_hash TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (path, anchor));
 CREATE INDEX IF NOT EXISTS passages_hash ON passages (hash);
 CREATE TABLE IF NOT EXISTS vectors (hash TEXT PRIMARY KEY, model TEXT NOT NULL, dim INTEGER NOT NULL, vector BLOB NOT NULL);
-CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);";
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS keys (path TEXT NOT NULL, anchor TEXT NOT NULL, field TEXT NOT NULL, seq INTEGER NOT NULL, text TEXT NOT NULL,
+  hash TEXT NOT NULL, PRIMARY KEY (path, anchor, field, seq));";
 
 impl Store {
     pub fn open(state_dir: &Path) -> Result<Store> {
@@ -152,11 +154,39 @@ impl Store {
             let tx = self.db.transaction()?;
             for p in &gone {
                 tx.execute("DELETE FROM passages WHERE path = ?1", [p])?;
+                tx.execute("DELETE FROM keys WHERE path = ?1", [p])?; // 27 §5: keys leave with their path
             }
             tx.commit()
         })();
         done.map_err(|e| self.fault(&e))?;
         Ok(gone.len())
+    }
+
+    /// put_keys(path, anchor, keys) (27 §5): the exchange's keys as a set, `(field, text, hash)` each.
+    pub fn put_keys(&mut self, path: &str, anchor: &str, keys: &[(String, String, String)]) -> Result<()> {
+        let done = (|| {
+            let tx = self.db.transaction()?;
+            tx.execute("DELETE FROM keys WHERE path = ?1 AND anchor = ?2", [path, anchor])?;
+            for (seq, (field, text, hash)) in keys.iter().enumerate() {
+                tx.execute("INSERT INTO keys (path, anchor, field, seq, text, hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", params![path, anchor, field, seq as i64, text, hash])?;
+            }
+            tx.commit()
+        })();
+        done.map_err(|e| self.fault(&e))
+    }
+
+    /// The (path, anchor) pairs that have keys.
+    pub fn keyed(&self) -> Result<HashSet<(String, String)>> {
+        self.run(|db| db.prepare("SELECT DISTINCT path, anchor FROM keys")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+    }
+
+    /// Keys whose hash has no vector yet: (hash, text); value ratings are never embedded.
+    pub fn keys_missing(&self) -> Result<Vec<(String, String)>> {
+        self.run(|db| {
+            db.prepare("SELECT DISTINCT k.hash, k.text FROM keys k LEFT JOIN vectors v ON v.hash = k.hash WHERE v.hash IS NULL AND k.field != 'value'")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+        })
     }
 
     /// files() (19 §1): (path, rows, rows without a vector), ordered by path.
