@@ -11,7 +11,8 @@ section is normative once it says so and names its acceptance file; the others a
 
 One SQLite file, `passages.db`, in the state folder (16 §1), never inside the vault or a synced folder. It is
 derived data: deleting it loses nothing, and it is rebuilt from the notes with no cloud call. On POSIX the file
-is created owner-only (mode 600); it holds vectors of private notes and the text of documents (32 §4). SQLite
+is created owner-only (mode 600); it holds vectors of private notes, the text of documents (32 §4) and the text read
+inside pictures (33 §3). SQLite
 keeps two files beside it while it is open, `passages.db-wal` and `passages.db-shm`, and gives them the mode
 the store file has at that moment: so the file exists with mode 600 before SQLite first writes, and a `-wal`
 or `-shm` file found with another mode is set to 600 at every open. It has these tables (and `keys`, 27 §5).
