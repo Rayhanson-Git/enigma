@@ -11,9 +11,11 @@ enum Shape {
 }
 
 const ON_OFF: &[&str] = &["off", "on"];
+/// A housekeeping job on the Google model (34 §1); nothing reads it before its job is wired.
+const HOUSEKEEPING: &[&str] = &["off", "propose", "on"];
 
 /// Every key, in the order of 22 §1; the first value of a mode is its default.
-const KEYS: [(&str, Shape); 54] = [
+const KEYS: [(&str, Shape); 61] = [
     ("search_lane", Shape::Mode(&["off", "shadow", "on"])),
     ("query_server", Shape::Mode(ON_OFF)),
     ("pulse", Shape::Mode(ON_OFF)),
@@ -68,6 +70,13 @@ const KEYS: [(&str, Shape); 54] = [
     ("picture_text", Shape::Mode(ON_OFF)),
     ("picture_text_min", Shape::Path),
     ("picture_text_model", Shape::Path),
+    ("organizer_model", Shape::Mode(HOUSEKEEPING)),
+    ("organizer_model_min", Shape::Path),
+    ("organizer_model_id", Shape::Path),
+    ("merge_model", Shape::Mode(HOUSEKEEPING)),
+    ("merge_model_min", Shape::Path),
+    ("merge_model_shape", Shape::Path),
+    ("merge_model_id", Shape::Path),
 ];
 
 fn shape(name: &str) -> Option<&'static Shape> {
