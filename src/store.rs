@@ -58,7 +58,9 @@ CREATE INDEX IF NOT EXISTS passages_hash ON passages (hash);
 CREATE TABLE IF NOT EXISTS vectors (hash TEXT PRIMARY KEY, model TEXT NOT NULL, dim INTEGER NOT NULL, vector BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS keys (path TEXT NOT NULL, anchor TEXT NOT NULL, field TEXT NOT NULL, seq INTEGER NOT NULL, text TEXT NOT NULL,
-  hash TEXT NOT NULL, PRIMARY KEY (path, anchor, field, seq));";
+  hash TEXT NOT NULL, PRIMARY KEY (path, anchor, field, seq));
+CREATE TABLE IF NOT EXISTS document_text (path TEXT NOT NULL, anchor TEXT NOT NULL, text TEXT NOT NULL, cut INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (path, anchor));";
 
 impl Store {
     pub fn open(state_dir: &Path) -> Result<Store> {
@@ -115,15 +117,48 @@ impl Store {
 
     /// replace(path, note_hash, rows) (19 §1): the file's rows as a set, in one transaction.
     pub fn replace(&mut self, path: &str, note_hash: &str, rows: &[Row]) -> Result<()> {
+        self.replace_document(path, note_hash, rows, &[], false)
+    }
+
+    /// replace_document(path, note_hash, rows, texts, cut) (19 §1): a document's rows and unit texts as one set.
+    pub fn replace_document(&mut self, path: &str, note_hash: &str, rows: &[Row], texts: &[String], cut: bool) -> Result<()> {
         let done = (|| {
             let tx = self.db.transaction()?;
             tx.execute("DELETE FROM passages WHERE path = ?1", [path])?;
+            tx.execute("DELETE FROM document_text WHERE path = ?1", [path])?;
             for (seq, r) in rows.iter().enumerate() {
                 tx.execute(
                     "INSERT INTO passages (path, anchor, seq, kind, date, note_hash, hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                     params![path, r.anchor, seq as i64, r.kind, r.date, note_hash, r.hash],
                 )?;
             }
+            for (r, text) in rows.iter().zip(texts) {
+                tx.execute("INSERT INTO document_text (path, anchor, text, cut) VALUES (?1, ?2, ?3, ?4)", params![path, r.anchor, text, cut])?;
+            }
+            tx.commit()
+        })();
+        done.map_err(|e| self.fault(&e))
+    }
+
+    /// A document's stored unit texts in order: (anchor, text) (32 §4).
+    pub fn document_texts(&self, path: &str) -> Result<Vec<(String, String)>> {
+        self.run(|db| {
+            let mut q = db.prepare_cached("SELECT t.anchor, t.text FROM document_text t JOIN passages p ON p.path = t.path AND p.anchor = t.anchor WHERE t.path = ?1 ORDER BY p.seq")?;
+            q.query_map([path], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
+        })
+    }
+
+    /// How many documents were cut at the cap (32 §2).
+    pub fn documents_cut(&self) -> Result<usize> {
+        self.run(|db| db.query_row("SELECT COUNT(DISTINCT path) FROM document_text WHERE cut <> 0", [], |r| r.get::<_, i64>(0))).map(|n| n as usize)
+    }
+
+    /// remove_documents() (19 §1): the rows and texts of every document; vectors stay.
+    pub fn remove_documents(&mut self) -> Result<()> {
+        let done = (|| {
+            let tx = self.db.transaction()?;
+            tx.execute("DELETE FROM passages WHERE kind = ?1", [crate::documents::KIND])?;
+            tx.execute("DELETE FROM document_text", [])?;
             tx.commit()
         })();
         done.map_err(|e| self.fault(&e))
@@ -163,6 +198,7 @@ impl Store {
             for p in &gone {
                 tx.execute("DELETE FROM passages WHERE path = ?1", [p])?;
                 tx.execute("DELETE FROM keys WHERE path = ?1", [p])?; // 27 §5: keys leave with their path
+                tx.execute("DELETE FROM document_text WHERE path = ?1", [p])?; // 32 §4: so does a document's text
             }
             tx.commit()
         })();

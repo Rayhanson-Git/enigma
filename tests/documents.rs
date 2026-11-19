@@ -4,6 +4,8 @@ mod common;
 use common::fake_server::alive;
 use common::stub_program;
 use enigma_mcp::documents::{self, CAP, Failure, Tools, Type, doc_type};
+use enigma_mcp::store::{Row, Store, window_hash};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -176,4 +178,41 @@ fn documents_dc_07() {
     assert_eq!(documents::text(&rtf, Type::Rich, &real, LIMIT).unwrap().text, "The harbour pilot boards at dawn.");
     let html = file(d.path(), "buoys.html", b"<html><body><p>Buoys mark the channel.</p></body></html>");
     assert_eq!(documents::text(&html, Type::Rich, &real, LIMIT).unwrap().text, "Buoys mark the channel.");
+}
+
+fn doc_rows(anchors: &[&str]) -> Vec<Row> {
+    anchors.iter().map(|a| Row { anchor: a.to_string(), kind: documents::KIND.into(), date: None, hash: window_hash("m", a) }).collect()
+}
+
+fn strings(items: &[&str]) -> Vec<String> {
+    items.iter().map(|s| s.to_string()).collect()
+}
+
+fn pairs(items: &[(&str, &str)]) -> Vec<(String, String)> {
+    items.iter().map(|(a, t)| (a.to_string(), t.to_string())).collect()
+}
+
+#[test]
+fn documents_dc_08() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = Store::open(d.path()).unwrap();
+    s.replace("N.md", "hn", &[Row { anchor: "s1".into(), kind: "note".into(), date: None, hash: "x".into() }]).unwrap();
+    s.replace_document("Docs/a.pdf", "h1", &doc_rows(&["d1", "d2"]), &strings(&["T1", "T2"]), true).unwrap();
+    assert_eq!(s.rows("Docs/a.pdf").unwrap(), doc_rows(&["d1", "d2"]));
+    assert_eq!(s.document_texts("Docs/a.pdf").unwrap(), pairs(&[("d1", "T1"), ("d2", "T2")]));
+    assert_eq!(s.documents_cut().unwrap(), 1);
+    s.replace_document("Docs/a.pdf", "h2", &doc_rows(&["d1"]), &strings(&["T3"]), false).unwrap();
+    assert_eq!((s.rows("Docs/a.pdf").unwrap().len(), s.document_texts("Docs/a.pdf").unwrap(), s.documents_cut().unwrap()), (1, pairs(&[("d1", "T3")]), 0));
+    s.replace_document("Docs/a.pdf", "h3", &[], &[], false).unwrap();
+    assert!(s.rows("Docs/a.pdf").unwrap().is_empty() && s.document_texts("Docs/a.pdf").unwrap().is_empty());
+    for path in ["Docs/a.pdf", "Docs/b.pdf"] {
+        s.replace_document(path, "h", &doc_rows(&["d1"]), &strings(&["T"]), false).unwrap();
+    }
+    let present: HashSet<String> = ["Docs/b.pdf".to_string(), "N.md".to_string()].into();
+    assert_eq!(s.remove_missing(&present).unwrap(), 1);
+    assert!(s.rows("Docs/a.pdf").unwrap().is_empty() && s.document_texts("Docs/a.pdf").unwrap().is_empty(), "the text left with the rows");
+    assert_eq!(s.document_texts("Docs/b.pdf").unwrap(), pairs(&[("d1", "T")]));
+    s.remove_documents().unwrap();
+    assert!(s.rows("Docs/b.pdf").unwrap().is_empty() && s.document_texts("Docs/b.pdf").unwrap().is_empty());
+    assert_eq!(s.rows("N.md").unwrap().len(), 1, "a note's rows stay");
 }
