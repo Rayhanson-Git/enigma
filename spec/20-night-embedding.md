@@ -82,7 +82,8 @@ else a `YYYY-MM-DD` at the start of its file name, else null. Steps:
    without being decoded.
    Anything else is queued for step 8, on a full load only.
    Then the documents are scanned (32 §5): with `documents` on they are embedded in step 8 between the notes'
-   text and the media; with it off they only count as present, so their rows stay.
+   text and the media; with it off they are other files, and what an earlier night stored for them was removed
+   when the run began.
 7. **Forget what is gone.** Only now, after the complete walk: `remove_missing` for every path that is no
    longer an embedded note or a media file. A walk that found no file at all removes nothing: that is a vault
    that went away, not a vault that was emptied.

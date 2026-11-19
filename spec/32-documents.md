@@ -7,7 +7,8 @@ Switch: `documents` (`off`, `on`; default `off`, 22 §1).
 The night embeds notes, chats, pictures, sound and video (20). Any other file was counted and not embedded, so a
 PDF or a spreadsheet export in the vault could not be found. With `documents` on, the text of such a file is
 taken out at night, cut into units, embedded by the same local model and found by a plain search. With the
-switch off, and with no switch file, the night and every answer are exactly what they were.
+switch off, and with no switch file, the night and every answer are exactly what they were, and no document's
+text is kept (§5).
 
 ---
 
@@ -73,15 +74,24 @@ media part is needed.
 converter cannot be run for every hit, so an excerpt and a read come from what the night embedded.
 
 - The rows and the texts of one document are written in one transaction and leave together: a document that
-  left the vault (`remove_missing`), or whose bytes changed, has neither.
+  left the vault (`remove_missing`), or whose bytes changed, has neither. Nor has any document once a night
+  has run with the switch off (§5).
 - The text is kept in the state folder only, owner-only like the rest of `passages.db`: the store file and
   the two files SQLite keeps beside it (19 §1) have mode 600 from before the first unit is written, and a
   state folder that `enigma-night` makes for `--state-dir` has mode 700, as the one of 01 §4 has.
 
 ## 5. In the night
 
-Added to the pass of 20 §2 when `documents` is on. With it off, a document is one of the other files, nothing
-is converted, and rows an earlier night wrote stay (as media rows do when media is switched off).
+Added to the pass of 20 §2 when `documents` is on. With it off, a document is one of the other files and
+nothing is converted.
+
+**Switched off, nothing is kept.** A run with the switch off first removes the rows and the stored text of
+every document (`remove_documents`, 19 §1), before its deadline, the memory pressure or the model server can
+end it: switching `documents` off is how the owner says that no document's text is to be kept, and a text
+left behind would also go stale as its file changes. Media rows stay when media is switched off; they hold no
+text. Vectors stay too (19 §1), so a later run with the switch on converts every document once more and
+embeds only what is new. A switch file that cannot be read counts as off (22 §1) and so costs that one
+conversion, nothing else.
 
 1. **Stamp.** `{model id}|{MAX_CHARS}|{document rules version}|{cap}` is kept in `meta` as `documents_stamp`.
    When it differs, every document row and text is removed and the new stamp stored: each document is then
@@ -92,8 +102,9 @@ is converted, and rows an earlier night wrote stay (as media rows do when media 
    - either way, windows of its kept rows that lack a vector are queued with their stored text: the file is
      not needed for them;
    - anything else (new, changed, or without rows) → its old rows and text are removed now, and it is queued.
-3. **Forget what is gone** (20 §2 step 7) counts a document as present, also with the switch off. With it off
-   the question whether the walk found any file at all is asked before documents are counted, as before.
+3. **Forget what is gone** (20 §2 step 7) counts a document as present. With the switch off it is not
+   counted, so whether the walk found any file at all is the question it was: a vault left with only its
+   documents is then a vault that went away, and no note's row is removed.
 4. **Embed**, between the notes' text and the media: first the queued windows of documents already converted,
    then each queued document, files the store knew before the new ones, each in walk order. A document is
    converted when its turn comes, its rows and texts are written, then its windows are embedded as text

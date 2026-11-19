@@ -360,24 +360,21 @@ impl Pass<'_> {
     }
 
     /// 32 §5 steps 1 and 2: the windows of converted documents that still lack a vector, and the documents to
-    /// convert (known files first). With documents switched off a document only counts as present: its rows stay.
+    /// convert (known files first). With documents switched off a document is one of the other files.
     fn scan_documents(&mut self, files: &Files, present: &mut HashSet<String>) -> Result<(Windows, Vec<DocFile>)> {
-        let on = self.o.documents.is_some();
-        if on {
-            let stamp = format!("{}|{MAX_CHARS}|{}|{}", self.helper.model, documents::RULES, documents::CAP);
-            if self.store.meta(DOCUMENTS_STAMP)?.as_deref() != Some(stamp.as_str()) {
-                // units made under other rules or hashed for another model: every document is converted again in its turn
-                self.store.remove_documents()?;
-                self.store.set_meta(DOCUMENTS_STAMP, &stamp)?;
-            }
+        if self.o.documents.is_none() {
+            return Ok(Default::default());
+        }
+        let stamp = format!("{}|{MAX_CHARS}|{}|{}", self.helper.model, documents::RULES, documents::CAP);
+        if self.store.meta(DOCUMENTS_STAMP)?.as_deref() != Some(stamp.as_str()) {
+            // units made under other rules or hashed for another model: every document is converted again in its turn
+            self.store.remove_documents()?;
+            self.store.set_meta(DOCUMENTS_STAMP, &stamp)?;
         }
         let (mut windows, mut queue, mut queued) = (vec![], vec![], HashSet::new());
         for (abs, rel) in files {
             let Some(kind) = documents::doc_type(rel) else { continue };
             present.insert(rel.clone());
-            if !on {
-                continue;
-            }
             let known = self.store.note_hash(rel)?;
             // hashing a file that is not downloaded would fetch it (24 §2)
             let hash = if crate::guards::dataless(abs) { None } else { file_sha256(abs).ok() };
@@ -521,10 +518,9 @@ impl Pass<'_> {
         let texts = self.scan_notes(v, &mut present)?;
         let files = crate::search::walk_files(v, None, false)?;
         let media = self.scan_media(&files, &mut present)?;
-        // with documents switched off a vault left with only documents is still a vault that went away, as before
-        let walked = !present.is_empty();
+        // with documents switched off none is counted: a vault left with only documents is a vault that went away, as before
         let (unit_texts, docs) = self.scan_documents(&files, &mut present)?;
-        if walked || (self.o.documents.is_some() && !present.is_empty()) {
+        if !present.is_empty() {
             // only here, after the complete walk; a walk that found nothing at all is a vault that went away
             self.store.remove_missing(&present)?;
         }
@@ -636,6 +632,10 @@ impl Drop for StopServer<'_> {
 pub fn run(v: &Vault, state: &Path, s: &Settings, o: &Options) -> Result<Report> {
     let _lock = hold_lock(state)?;
     let mut store = Store::open(state)?;
+    if o.documents.is_none() {
+        // 32 §5: switched off, no document's text is kept, whatever ends this run; vectors stay
+        store.remove_documents()?;
+    }
     let mut rep = Report { media_off: o.text_only, documents: o.documents.as_ref().map(|_| Docs::default()), ..Default::default() };
     let clock = Instant::now();
     if SystemTime::now() >= o.deadline {

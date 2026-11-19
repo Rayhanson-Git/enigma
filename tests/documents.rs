@@ -369,16 +369,26 @@ fn documents_dc_15() {
     assert!(runs(rig.dir.path()).is_empty());
     night(&rig, &vault, Some(tools(&program)));
     write_file(vault.path(), "Docs/new.pdf", "%PDF new");
+    // switched off: no document's text is kept, whatever ends the run
+    let late = night_until(&rig, &vault, None, SystemTime::now() - Duration::from_secs(1));
+    assert_eq!(late.stopped.as_deref(), Some("the deadline has passed"));
+    for path in [REPORT, LIST] {
+        assert!(store(&rig).rows(path).unwrap().is_empty() && store(&rig).document_texts(path).unwrap().is_empty(), "{path}");
+    }
+    assert!(!store(&rig).rows("Chats/c.md").unwrap().is_empty(), "the notes' rows stay");
     let again = night(&rig, &vault, None);
-    assert_eq!(store(&rig).document_texts(LIST).unwrap().len(), 1, "rows and texts of an earlier night stay");
-    assert_eq!(store(&rig).rows(REPORT).unwrap().len(), 1);
     assert_eq!((again.other, runs(rig.dir.path()).len(), again.embedded), (4, 1, 0), "switched off: nothing is converted");
+    let back = night(&rig, &vault, Some(tools(&program)));
+    assert_eq!((cover(&back), back.embedded, runs(rig.dir.path()).len()), ((3, 3, 3), 1, 3), "on again: converted once more, only the new one embedded");
     // only the documents are left: with the switch off that is a vault that went away, as before
     for folder in ["Chats", "Notes"] {
         std::fs::remove_dir_all(vault.path().join(folder)).unwrap();
     }
     night(&rig, &vault, None);
-    assert!(!store(&rig).rows("Chats/c.md").unwrap().is_empty() && !store(&rig).rows(REPORT).unwrap().is_empty(), "no row is removed");
+    assert!(!store(&rig).rows("Chats/c.md").unwrap().is_empty() && store(&rig).rows(REPORT).unwrap().is_empty(), "no note's row is removed");
+    // with the switch on it is a vault whose notes were deleted
+    night(&rig, &vault, Some(tools(&program)));
+    assert!(store(&rig).rows("Chats/c.md").unwrap().is_empty() && !store(&rig).rows(REPORT).unwrap().is_empty());
 }
 
 /// The enigma-night program on this rig, with CONV as its PDF converter.

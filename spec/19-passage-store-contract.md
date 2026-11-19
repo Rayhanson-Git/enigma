@@ -59,7 +59,8 @@ or `-shm` file found with another mode is set to 600 at every open. It has these
 - **replace_document(path, note_hash, rows, texts, cut)** does the same for a document and writes, in the same
   transaction, one `document_text` row per row: afterwards the document has exactly these rows and these texts.
   With no rows it has neither. `replace` and `remove_missing` remove a path's texts with its rows, and
-  **remove_documents()** removes the rows and texts of every document (32 §5 step 1).
+  **remove_documents()** removes the rows and texts of every document (32 §5: a changed stamp, or the switch
+  off).
 - **put_vector(hash, model, vector)** scales the vector to unit length and stores it. An empty vector, a
   vector holding a value that is not finite, and a vector of length zero are refused (`InvalidData`); nothing
   is written. Storing a hash again replaces its vector.
