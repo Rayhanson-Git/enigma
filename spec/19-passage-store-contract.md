@@ -153,6 +153,9 @@ loaded server behind, whichever of the script, the helper's owner or the server 
 
 ### 3.6 Queries: absent or slow
 
+With the switch `query_server` on, the day path may also start a text-load server; that is 22 §3. This
+section is the attach-only rule both build on.
+
 `query_vector(state, text, budget)` gives the query's vector or nothing. It reads the lock and makes one
 request; it never starts a server, never fails and never takes longer than the budget. No lock, a pid that is
 not the recorded server (the query text is sent to that server or to nobody), a refused connection, a slow or

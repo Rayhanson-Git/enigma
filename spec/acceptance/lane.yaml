@@ -14,3 +14,4 @@ cases:
   - {id: PL-09, given: "no model server", when: "search_lane on, then shadow", then: "on: today's result, the first hit's notice says no model server; shadow: today's result exactly, no notice; one log line each with used false"}
   - {id: PL-10, given: "search_lane shadow and a running server", then: "today's result exactly; the log line has used true, hits ≥ 1, and does not hold the query text"}
   - {id: PL-11, given: "search_lane on and folder=Projects", then: "no note outside Projects is a hit, whatever its rows score"}
+  - {id: PL-12, given: "search_lane on, query_server on, the fake server's settings in eg2_server, eg2_model and eg2_model_sha256, no server running", then: "the search starts the server and the chat is a hit with anchors; one start"}

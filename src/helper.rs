@@ -94,8 +94,24 @@ pub fn model_id(s: &Settings) -> String {
     format!("{stem}:{}", s.model_sha256.to_lowercase().chars().take(16).collect::<String>())
 }
 
+type PinKey = (PathBuf, u128, u64);
+// a file whose time and size did not change keeps its hash: the text model is half a gigabyte (22 §3 step 6)
+static PINS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<PinKey, String>>> = std::sync::LazyLock::new(Default::default);
+
+fn hash_of(file: &Path) -> std::io::Result<String> {
+    let m = std::fs::metadata(file)?;
+    let at = m.modified()?.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let key = (file.to_path_buf(), at, m.len());
+    if let Some(h) = PINS.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return Ok(h.clone());
+    }
+    let h = file_sha256(file)?;
+    PINS.lock().unwrap_or_else(|e| e.into_inner()).insert(key, h.clone());
+    Ok(h)
+}
+
 fn check_pin(file: &Path, pin: &str) -> Res<()> {
-    match file_sha256(file) {
+    match hash_of(file) {
         Ok(found) if found.eq_ignore_ascii_case(pin.trim()) => Ok(()),
         Ok(_) => fail(Fault::Pin, format!("{} does not match its pinned SHA-256", file.display())),
         Err(e) => fail(Fault::Pin, format!("{e}: {}", file.display())),
@@ -405,4 +421,82 @@ pub fn audio(wav: &[u8]) -> Value {
 
 pub fn video(bytes: &[u8]) -> Value {
     json!({"content": [{"type": "input_video", "input_video": {"data": base64(bytes)}}]})
+}
+
+// ------------------------------------------------------------------ day path (22 §3)
+
+pub const START_LOCK: &str = "helper.start.lock";
+const NIGHT_LOCK: &str = "embed.lock";
+const RETRY_AFTER: Duration = Duration::from_secs(600);
+
+type FailKey = (PathBuf, PathBuf, String);
+static FAILED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<FailKey, (std::time::Instant, String)>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn fail_key(state: &Path, s: &Settings) -> FailKey {
+    (state.to_path_buf(), s.model.clone(), s.model_sha256.clone())
+}
+
+fn recent_failure(state: &Path, s: &Settings) -> Option<String> {
+    let failed = FAILED.lock().unwrap_or_else(|e| e.into_inner());
+    failed.get(&fail_key(state, s)).filter(|(at, _)| at.elapsed() < RETRY_AFTER).map(|(_, why)| why.clone())
+}
+
+/// Is a live server recorded, whatever its health?
+fn recorded_alive(state: &Path) -> bool {
+    read_lock(state).is_some_and(|l| is_server(&l))
+}
+
+/// Is the night's embedding run holding its lock (20 §2 step 1)?
+pub fn night_busy(state: &Path) -> bool {
+    let Ok(f) = std::fs::File::open(state.join(NIGHT_LOCK)) else { return false };
+    matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock))
+}
+
+/// One background start under helper.start.lock, never waited for (22 §3 step 3).
+fn start_in_background(state: &Path, s: &Settings) {
+    let (state, s) = (state.to_path_buf(), s.clone());
+    std::thread::spawn(move || {
+        let _ = std::fs::create_dir_all(&state);
+        let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(state.join(START_LOCK)) else { return };
+        if f.try_lock().is_err() || recorded_alive(&state) || night_busy(&state) {
+            return;
+        }
+        if let Err(e) = start(&state, &s, Load::Text, SystemTime::now() + READY_WITHIN) {
+            FAILED.lock().unwrap_or_else(|e| e.into_inner()).insert(fail_key(&state, &s), (std::time::Instant::now(), e.to_string()));
+        }
+    });
+}
+
+/// query_or_start(state, settings, text, budget) (22 §3): attach, or start a text server when allowed and wait within the budget.
+pub fn query_or_start(state: &Path, s: Option<&Settings>, text: &str, budget: Duration) -> std::result::Result<(String, Vec<f32>), String> {
+    let clock = std::time::Instant::now();
+    let first = query_embedding(state, text, budget);
+    let Some(s) = s else { return first };
+    if first.is_ok() || recorded_alive(state) {
+        return first; // a live server is never replaced by a query, only waited for
+    }
+    if let Some(why) = recent_failure(state, s) {
+        return Err(format!("the model server could not start: {why}"));
+    }
+    if night_busy(state) {
+        return Err("the night is using the model".into());
+    }
+    start_in_background(state, s);
+    loop {
+        let left = budget.saturating_sub(clock.elapsed());
+        if let Some(why) = recent_failure(state, s) {
+            return Err(format!("the model server could not start: {why}"));
+        }
+        if let Some(lock) = read_lock(state)
+            && is_server(&lock)
+            && healthy(lock.port, left.min(Duration::from_millis(300)))
+        {
+            return query_embedding(state, text, budget.saturating_sub(clock.elapsed()));
+        }
+        if left.is_zero() {
+            return Err("the model server is starting".into());
+        }
+        std::thread::sleep(Duration::from_millis(100).min(left));
+    }
 }

@@ -27,14 +27,15 @@ cached between calls.
 | `drawers` | `off`, `on` | `off` | the kind function in the scan and in search weighting (24 §4) |
 | `delegation` | `off`, `on` | `off` | server maintenance tools run the night program (24 §5) |
 | `codex` | `off`, `on` | `off` | the Codex form of the session-start hook (25 §1) |
+| `eg2_server`, `eg2_model`, `eg2_model_sha256` | a non-empty string | unset | the model server, text model and pin the day path starts (§3) |
 | `night_home` | a path | unset | the folder that holds the night's stamps (17 §3) |
 | `night_bin` | a path | unset | the installed `enigma-night` (24 §5) |
 
 - No file: every key has its default.
 - A file that cannot be read, is not JSON, or is not a JSON object: every key has its default, and the problem
   is one line in `problems`.
-- A key whose value is not one of its values (a list must hold strings only; a path must be a non-empty
-  string): that key has its default, the others keep theirs, and the problem is one line in `problems`.
+- A key whose value is not one of its values (a list must hold strings only; a path or string must be
+  non-empty): that key has its default, the others keep theirs, and the problem is one line in `problems`.
 - A key this build does not know is kept in the file and otherwise ignored: a newer build may have added it.
 
 **`enigma-mcp switch [--vault V] [NAME VALUE]`.** The state folder is found as in 01 §4 (`ENIGMA_STATE_DIR`,
@@ -79,3 +80,31 @@ lane is computed beside today's keyword and note lanes, from the passage store t
 8. **Log.** Each search with the lane `shadow` or `on` appends one JSON line to `search_lane.jsonl` in the
    state folder: `{at, mode, used, reason, ms, hits}` (`hits`: how many notes the lane kept; `ms`: the lane's
    own time). The query text is never logged. This is the record of how many searches the lane answered.
+
+## 3. Shared query server
+
+**Normative.** Acceptance: `acceptance/query_server.yaml` (QS cases). Code: `src/helper.rs` (`query_or_start`).
+
+Queries are embedded by the same `llama-server` (19 §3) the night uses, with the same text model file, so a
+query vector and a night vector are comparable. Its settings for the day path are the switches `eg2_server`,
+`eg2_model` and `eg2_model_sha256`, else the variables of 19 §3.1; neither → the day path never starts one.
+
+1. **Off.** With `query_server` off a query only attaches to a recorded server (19 §3.6).
+2. **Attach first.** With it on, a query first attaches. When no live server is recorded (no `helper.lock`, or
+   its process is not the recorded server), the query starts a text-load server (19 §3.2) in the background
+   and waits for it within its own budget (4 seconds, §2 step 1). Not ready in time → the lane is not used
+   (`the model server is starting`); the start goes on, so a later search attaches.
+3. **Never two starts.** A start holds `helper.start.lock` in the state folder (an OS lock, never waited for) and
+   checks again, inside the lock, that no live server is recorded. A query that cannot take the lock waits for
+   the recorded server like any other.
+4. **The night first.** While the night's `embed.lock` is held (20 §2 step 1), no query starts a server (`the
+   night is using the model`).
+5. **A query never stops a server.** A recorded server that is alive but loading, busy or slow is waited for
+   until the budget ends, then the lane is not used. Only the night's own start (19 §3.2), which may need the
+   full load, replaces a running text server; so two copies of the model are never loaded together.
+6. **A failed start is not repeated at once.** After a start fails (a `pin` or `start` fault), queries of the
+   same process do not start again for 10 minutes and give the fault as the reason. A pin is computed once per
+   process while the file's time and size stay the same: the text model is half a gigabyte.
+7. **Load.** The server runs one request at a time (`-np 1`); others wait in its queue within their budgets, so
+   at most one request runs and a search never waits longer than its budget. The model unloads after the idle
+   seconds (19 §3.1); the server stays, and the next night's start replaces it.

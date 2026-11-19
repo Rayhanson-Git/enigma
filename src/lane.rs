@@ -174,15 +174,26 @@ fn log(state: &Path, mode: &str, used: bool, reason: Option<&str>, ms: u128, hit
     }
 }
 
+/// The model server the day path may start (22 §3): the switches, else the variables of 19 §3.1.
+pub fn day_settings(sw: &Switches) -> Option<helper::Settings> {
+    let from_switches = |name: &str| {
+        let key = name.trim_start_matches("ENIGMA_").to_ascii_lowercase();
+        sw.path(&key).map(|p| p.to_string_lossy().into_owned()).or_else(|| crate::config::var(name))
+    };
+    helper::Settings::from(from_switches).ok()
+}
+
 /// run(...) (22 §2): None when the lane is off; otherwise the lane, or the reason it was not used.
 pub fn run(root: &Path, state: &Path, query: &str, corpus: &HashSet<&str>, small: &[String]) -> Option<Outcome> {
-    let mode = Switches::load(state).mode("search_lane").to_string();
+    let sw = Switches::load(state);
+    let mode = sw.mode("search_lane").to_string();
     if mode == "off" {
         return None;
     }
+    let settings = if sw.on("query_server") { day_settings(&sw) } else { None };
     let clock = Instant::now();
     let result = (|| -> Result<Ranked, String> {
-        let (model, q) = helper::query_embedding(state, query, BUDGET)?;
+        let (model, q) = helper::query_or_start(state, settings.as_ref(), query, BUDGET)?;
         let rows = snapshot(state)?;
         let hits = rank(&rows, &model, &q, |r| !is_media(&r.kind))?;
         let mut fresh: HashSet<String> = HashSet::new();

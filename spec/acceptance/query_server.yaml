@@ -1,0 +1,10 @@
+# Acceptance: the shared query server (spec/22-day-path.md §3). The fake model server of helper.yaml; its
+# settings are given to query_or_start as the day path would read them from the switches.
+cases:
+  - {id: QS-01, given: "no server, settings given, starting not allowed (query_server off)", then: "no vector, the reason says no model server is running, and nothing was started"}
+  - {id: QS-02, given: "no server, starting allowed", then: "the first query starts one text-load server, waits for it and returns a vector; helper.lock names it with load text; one start"}
+  - {id: QS-03, given: "no server, starting allowed", when: "four queries at once from four threads", then: "exactly one start"}
+  - {id: QS-04, given: "embed.lock held by the night", then: "no start; the reason says the night is using the model"}
+  - {id: QS-05, given: "a live recorded server that answers slower than the budget", then: "no vector after about the budget; the server is still running; no new start"}
+  - {id: QS-06, given: "a wrong pin", then: "no start; the reason names the pin fault; a second query within 10 minutes starts nothing and gives the same reason"}
+  - {id: QS-07, given: "a server that is never ready", then: "the query gives up within its budget with 'the model server is starting'; one start"}

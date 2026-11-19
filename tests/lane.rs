@@ -229,3 +229,17 @@ fn lane_pl_11() {
     assert_eq!(paths(&hits), ["Projects/Plan.md"]);
     let _ = Path::new("");
 }
+
+#[test]
+fn lane_pl_12() {
+    let f = Fix::new(&[("Chats/Sea.md", &three_chat()), ("Other.md", "# Other\n\nnothing\n")]);
+    f.rig.behave(json!({"fixed": Q}));
+    f.store("Chats/Sea.md", &f.model(), &[("t5", &Q)]);
+    let s = &f.rig.settings;
+    let sw = json!({"search_lane": "on", "query_server": "on", "eg2_server": s.server, "eg2_model": s.model, "eg2_model_sha256": s.model_sha256});
+    std::fs::write(f.rig.state.join("switches.json"), sw.to_string()).unwrap();
+    let hits = f.search("zebra", None);
+    assert_eq!(hits[0]["anchors"][0], "t5", "{hits:?}");
+    assert_eq!(f.rig.starts().len(), 1);
+    helper::stop_leftover(&f.rig.state);
+}
