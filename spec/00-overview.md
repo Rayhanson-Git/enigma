@@ -37,6 +37,7 @@ purpose. "See 00 §X" in another file means a section of this file.
 | 21-attachment-sort.md | Attended sort of an export's files into one folder per conversation, with undo |
 | 22-day-path.md | Release V2's day path: the switch file, passage search, the shared query server, bounded reads, hints |
 | 23-pulse-and-profile.md | Session start: the health line after a bad night and the gated personal profile |
+| 24-rails.md | Release V2's rails: read guards, the lazy small model, the sealed cloud command, drawers, delegation |
 | acceptance/*.yaml | Normative behavioural cases |
 
 Normative words: MUST, MUST NOT, SHOULD, MAY. Acceptance cases are normative

@@ -98,9 +98,22 @@ pub fn scan_notes(v: &Vault) -> Result<IndexMap<String, String>> {
         if rel.starts_with("Claude/Graph/") || CARETAKER_NOTES.contains(&rel.as_str()) || DEFAULT_IGNORE.contains(&first) {
             continue;
         }
-        // unreadable: the empty hash keeps it pending, so run records the read error per note
-        let hash = std::fs::read(&abs).map(|bytes| Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect()).unwrap_or_default();
+        if crate::guards::active() && crate::guards::dataless(&abs) {
+            out.insert(rel, crate::guards::SKIPPED_HASH.into());
+            continue;
+        }
+        // unreadable: the empty hash keeps it pending, so run records the read error per note (24 §2: '-' with the guards)
+        let hash = match std::fs::read(&abs) {
+            Ok(bytes) => Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect(),
+            Err(_) if crate::guards::active() => crate::guards::SKIPPED_HASH.into(),
+            Err(_) => String::new(),
+        };
         out.insert(rel, hash);
+    }
+    if crate::guards::active() {
+        for note in crate::guards::blind_spots(v).1 {
+            out.entry(note).or_insert_with(|| crate::guards::SKIPPED_HASH.into());
+        }
     }
     Ok(out)
 }
@@ -109,6 +122,9 @@ pub fn scan_notes(v: &Vault) -> Result<IndexMap<String, String>> {
 pub fn pending_notes(m: &Manifest, scan: &IndexMap<String, String>) -> (Vec<String>, i64) {
     let (mut pending, mut benched) = (Vec::new(), 0);
     for (path, hash) in scan {
+        if hash == crate::guards::SKIPPED_HASH {
+            continue; // 24 §2 rule 2: a skipped note is never pending
+        }
         match m.failures.get(path) {
             Some(f) if f.attempts >= MAX_ATTEMPTS => benched += 1,
             Some(_) => pending.push(path.clone()),

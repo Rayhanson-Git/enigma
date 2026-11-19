@@ -35,7 +35,8 @@ pub fn session_start(stdin: &str) -> (String, String) {
     let Some(state) = hook_state() else { return (recall, err) };
     let sw = crate::switches::Switches::load(&state);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let health = crate::pulse::health_line(&sw, 0, now);
+    let skipped = if sw.on("guards") { unreadable_in_reads() } else { 0 };
+    let health = crate::pulse::health_line(&sw, skipped, now);
     let source = payload(stdin).and_then(|p| p.get("source").and_then(Value::as_str).map(String::from));
     let names: Vec<String> = std::env::vars_os().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
     let profile = if sw.on("personal") {
@@ -50,6 +51,15 @@ pub fn session_start(stdin: &str) -> (String, String) {
         return (recall, err); // exactly 15 §3
     }
     (assemble(health, &recall, profile), err)
+}
+
+/// The unreadable notes among the places the recall block reads (11 §4, 24 §2 rule 4).
+fn unreadable_in_reads() -> usize {
+    let Some(vault) = crate::config::var("ENIGMA_VAULT_PATH") else { return 0 };
+    let Ok(v) = crate::vault::Vault::open(Path::new(&vault)) else { return 0 };
+    let mut files: Vec<PathBuf> = crate::search::walk(&v, Some("Claude/Sessions")).unwrap_or_default().into_iter().map(|(abs, _)| abs).collect();
+    files.extend(["Claude/Decisions.md", "Claude/Tasks.md"].iter().map(|r| v.root.join(r)).filter(|p| p.exists()));
+    files.iter().filter(|f| crate::guards::unreadable(f)).count()
 }
 
 /// The state folder the hook reads switches from, without creating it.

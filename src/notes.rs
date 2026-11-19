@@ -1,7 +1,7 @@
 //! Agent notes (03 §7) and tasks (03 §8).
 use crate::error::{Error, Kind, Result};
 use crate::text::{casefold, clock, collapse_ws, day, minute_stamp, quote_str, split_lines, strip};
-use crate::vault::{Vault, read_lenient};
+use crate::vault::Vault;
 use crate::yaml::{Y, dump_block};
 use chrono::{NaiveDate, NaiveDateTime};
 use regex::Regex;
@@ -130,7 +130,8 @@ static TASK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\s\x1c-\x1f]*[-*]
 pub fn list_tasks(v: &Vault, include_done: bool, folder: Option<&str>) -> Result<Vec<Value>> {
     let mut out = Vec::new();
     for (abs, rel) in crate::search::walk(v, folder)? {
-        out.extend(tasks_of(&rel, &read_lenient(&abs)?, include_done));
+        let Some(text) = crate::guards::read(&abs)? else { continue };
+        out.extend(tasks_of(&rel, &text, include_done));
     }
     Ok(out)
 }

@@ -26,6 +26,9 @@ fn tracked(m: &Manifest) -> BTreeSet<String> {
 /// deleted_notes (12 §2) → (sorted deleted paths, tracked count).
 pub fn deleted_notes(v: &Vault, state_dir: &Path) -> Result<(Vec<String>, usize)> {
     let t = tracked(&Manifest::load(state_dir)?);
+    if crate::guards::active() {
+        crate::guards::refuse_blind(&crate::guards::blind_spots(v).0)?;
+    }
     let scan = scan_notes(v)?;
     Ok((t.iter().filter(|p| !scan.contains_key(*p)).cloned().collect(), t.len()))
 }

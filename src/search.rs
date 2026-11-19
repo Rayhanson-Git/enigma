@@ -71,7 +71,7 @@ fn tags_match(meta: &[(Y, Y)], tags: &[String]) -> bool {
 pub fn candidates(v: &Vault, tags: Option<&[String]>, folder: Option<&str>) -> Result<Vec<(String, String)>> {
     let mut out = Vec::new();
     for (abs, rel) in walk(v, folder)? {
-        let text = read_lenient(&abs)?;
+        let Some(text) = crate::guards::read(&abs)? else { continue };
         if let Some(t) = tags.filter(|t| !t.is_empty())
             && !tags_match(&parse(&text)?, t)
         {

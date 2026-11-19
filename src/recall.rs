@@ -2,7 +2,7 @@
 use crate::error::{Error, Result};
 use crate::graph::{Graph, truthy};
 use crate::text::{casefold, collapse_ws, display, minute_stamp, split_lines};
-use crate::vault::{Vault, body, get, parse, read_lenient};
+use crate::vault::{Vault, body, get, parse};
 use chrono::{Duration, Local, NaiveDate, NaiveDateTime};
 use regex::Regex;
 use serde_json::{Map, Value, json};
@@ -103,7 +103,7 @@ fn bundle(v: &Vault, state_dir: &Path, project: &str, limit: usize, light: bool)
             let mut found: Vec<(String, Value)> = Vec::new();
             if v.resolve("Claude/Sessions")?.is_dir() {
                 for (abs, rel) in crate::search::walk(v, Some("Claude/Sessions"))? {
-                    let text = read_lenient(&abs)?;
+                    let Some(text) = crate::guards::read(&abs)? else { continue };
                     let meta = parse(&text)?;
                     let proj = get(&meta, "project").map(display).unwrap_or_default();
                     if !casefold(&format!("{proj} {}", crate::graph::stem(&rel))).contains(&q) {

@@ -6,7 +6,7 @@ use crate::json::{mcp_text, structured};
 use crate::vault::Vault;
 use crate::extractor::Cli;
 use crate::graph::{self, Graph};
-use crate::{consolidate, indexer, librarian, lock, mover, notes, organizer, reader, recall, search, sheets, text};
+use crate::{consolidate, indexer, lock, mover, notes, organizer, reader, recall, search, sheets, text};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, ListToolsResult,
     PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
@@ -312,12 +312,15 @@ impl Server {
     fn run(&self, name: &str, a: &Args) -> Result<Ret> {
         let v = Vault::from_env()?;
         let state = || config::state_dir(Some(&v.root));
+        if let Ok(st) = state() {
+            crate::guards::refresh(&st);
+        }
         let now = text::now();
         Ok(match name {
             "search_brain" => {
                 let tags = a.list("tags");
                 let hints = search::Hints { scope: a.os("scope").map(String::from), after: a.os("after").map(String::from), before: a.os("before").map(String::from) };
-                Ret::List(search::hybrid_with(&v, &state()?, self.emb.as_ref(), a.s("query"), tags.as_deref(), a.os("folder"), a.i("limit"), &hints)?)
+                Ret::List(crate::guards::with_notice(search::hybrid_with(&v, &state()?, self.emb.as_ref(), a.s("query"), tags.as_deref(), a.os("folder"), a.i("limit"), &hints)?))
             }
             "read_note" => Ret::Str(reader::read(&v, a.s("path"), a.os("anchor"), a.0.get("offset").and_then(Value::as_i64))?),
             "log_session" => {
@@ -331,7 +334,7 @@ impl Server {
                 Ret::Str(a.s("path").to_string())
             }
             "add_task" => Ret::Str(notes::add_task(&v, a.s("content"), a.os("due"))?),
-            "list_tasks" => Ret::List(notes::list_tasks(&v, a.b("include_done"), a.os("folder"))?),
+            "list_tasks" => Ret::List(crate::guards::with_notice_item(notes::list_tasks(&v, a.b("include_done"), a.os("folder"))?)),
             "query_notes" => {
                 let tags = a.list("tags");
                 Ret::List(search::query_notes(&v, a.os("project"), tags.as_deref(), a.os("folder"), a.i("limit"))?)
@@ -393,15 +396,21 @@ impl Server {
                 let _lock = lock::acquire(&st)?;
                 Ret::Obj(mover::undo_move(&v, &st, a.s("path"), &now)?)
             }
-            "librarian_status" => Ret::Obj(librarian::status(&state()?)?),
-            "recall_bundle" => match a.s("mode") {
-                "digest" => Ret::Obj(recall::digest(&v, &state()?, a.os("since"), &now)?),
-                "resume" => match a.os("project").filter(|p| !p.is_empty()) {
-                    Some(p) => Ret::Obj(recall::resume(&v, &state()?, p, 10)),
-                    None => return Err(Error::vault("mode='resume' requires project")),
-                },
-                other => return Err(Error::vault(format!("mode must be 'digest' or 'resume', got {}", text::quote_str(other)))),
-            },
+            "librarian_status" => Ret::Obj(crate::guards::status(&state()?)?),
+            "recall_bundle" => {
+                let mut bundle = match a.s("mode") {
+                    "digest" => recall::digest(&v, &state()?, a.os("since"), &now)?,
+                    "resume" => match a.os("project").filter(|p| !p.is_empty()) {
+                        Some(p) => recall::resume(&v, &state()?, p, 10),
+                        None => return Err(Error::vault("mode='resume' requires project")),
+                    },
+                    other => return Err(Error::vault(format!("mode must be 'digest' or 'resume', got {}", text::quote_str(other)))),
+                };
+                if let Some(n) = crate::guards::notice() {
+                    bundle["health"] = json!(n);
+                }
+                Ret::Obj(bundle)
+            }
             _ => return not_implemented(name),
         })
     }

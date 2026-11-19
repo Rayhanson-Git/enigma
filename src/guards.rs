@@ -1,0 +1,150 @@
+//! Read guards (24 §2): an unreadable or not-downloaded note is skipped and counted, never failed on or deleted.
+use crate::error::{Error, Result};
+use crate::switches::Switches;
+use crate::vault::{Vault, read_lenient};
+use serde_json::{Map, Value, json};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+// shortcut: one count per process, so two tool calls at the same moment may share a notice; per-call counts if that confuses an agent
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+static SKIPPED: AtomicUsize = AtomicUsize::new(0);
+/// The scan hash of a skipped note: never pending, never deleted (24 §2 rule 2).
+pub const SKIPPED_HASH: &str = "-";
+const PLACEHOLDER: &str = ".icloud";
+const STATUS_MAX: usize = 2048;
+const SKIPPED_DIRS: [&str; 3] = [".obsidian", ".trash", ".git"];
+
+/// Reads the switch for this call and starts a fresh count.
+pub fn refresh(state: &Path) {
+    ACTIVE.store(Switches::load(state).on("guards"), Ordering::SeqCst);
+    SKIPPED.store(0, Ordering::SeqCst);
+}
+
+pub fn active() -> bool {
+    ACTIVE.load(Ordering::SeqCst)
+}
+
+pub fn skipped() -> usize {
+    SKIPPED.load(Ordering::SeqCst)
+}
+
+/// Is the file a dataless iCloud file (its bytes are not on this Mac)?
+pub fn dataless(abs: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::macos::fs::MetadataExt;
+        const SF_DATALESS: u32 = 0x4000_0000;
+        std::fs::symlink_metadata(abs).is_ok_and(|m| m.st_flags() & SF_DATALESS != 0)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = abs;
+        false
+    }
+}
+
+/// A walked note's text; None when the guards skipped it (counted). Without the guards, today's error.
+pub fn read(abs: &Path) -> Result<Option<String>> {
+    if !active() {
+        return read_lenient(abs).map(Some);
+    }
+    if !dataless(abs)
+        && let Ok(text) = read_lenient(abs)
+    {
+        return Ok(Some(text));
+    }
+    SKIPPED.fetch_add(1, Ordering::SeqCst);
+    Ok(None)
+}
+
+/// Does the guarded read of this file fail? (Counts nothing.)
+pub fn unreadable(abs: &Path) -> bool {
+    dataless(abs) || std::fs::File::open(abs).and_then(|mut f| std::io::Read::read(&mut f, &mut [0u8; 1])).is_err()
+}
+
+pub fn notice() -> Option<String> {
+    let n = skipped();
+    (active() && n > 0).then(|| format!("{n} note(s) could not be read and were skipped; nothing was counted as deleted"))
+}
+
+/// search_brain's hits with the guards' notice on the first (24 §2 rule 1).
+pub fn with_notice(mut hits: Vec<Value>) -> Vec<Value> {
+    if let (Some(n), Some(first)) = (notice(), hits.first_mut()) {
+        let joined = match first.get("notice").and_then(Value::as_str) {
+            Some(old) => format!("{old}; {n}"),
+            None => n,
+        };
+        first["notice"] = json!(joined);
+    }
+    hits
+}
+
+/// list_tasks' items with the guards' notice as a last item.
+pub fn with_notice_item(mut items: Vec<Value>) -> Vec<Value> {
+    items.extend(notice().map(|n| json!({"notice": n})));
+    items
+}
+
+/// What a full walk could not see (24 §2 rule 3): (folders it could not read, notes waiting in iCloud).
+pub fn blind_spots(v: &Vault) -> (Vec<String>, Vec<String>) {
+    let (mut errors, mut waiting) = (vec![], vec![]);
+    let walker = walkdir::WalkDir::new(&v.root)
+        .min_depth(1)
+        .into_iter()
+        .filter_entry(|e| !(e.file_type().is_dir() && e.file_name().to_str().is_some_and(|n| SKIPPED_DIRS.contains(&n))));
+    for entry in walker {
+        match entry {
+            Err(e) => errors.push(e.path().map(|p| v.rel_of(p)).unwrap_or_else(|| e.to_string())),
+            Ok(e) => {
+                let name = e.file_name().to_string_lossy();
+                if let Some(note) = name.strip_prefix('.').and_then(|n| n.strip_suffix(PLACEHOLDER)).filter(|n| crate::vault::is_md(n)) {
+                    let rel = v.rel_of(e.path());
+                    let dir = rel.rsplit_once('/').map_or("", |(d, _)| d);
+                    waiting.push(if dir.is_empty() { note.to_string() } else { format!("{dir}/{note}") });
+                }
+            }
+        }
+    }
+    (errors, waiting)
+}
+
+/// The refusal of 24 §2 rule 3 when a walk was blind somewhere.
+pub fn refuse_blind(errors: &[String]) -> Result<()> {
+    match errors.first() {
+        None => Ok(()),
+        Some(first) => Err(Error::vault(format!(
+            "a folder could not be read ({first}{}); nothing is counted as deleted tonight",
+            if errors.len() > 1 { format!(" and {} more", errors.len() - 1) } else { String::new() }
+        ))),
+    }
+}
+
+/// librarian_status (24 §2 rule 5): at most 2,048 bytes with the guards on; the whole state without.
+pub fn status(state: &Path) -> Result<Value> {
+    let full = crate::librarian::status(state)?;
+    if !active() {
+        return Ok(full);
+    }
+    let mut out = Map::new();
+    for key in ["status", "last_sweep", "summary"] {
+        if let Some(v) = full.get(key) {
+            out.insert(key.into(), v.clone());
+        }
+    }
+    if let Some(Value::Object(h)) = full.get("health") {
+        let small: Map<String, Value> = h.iter().filter(|(_, v)| v.is_number() || v.is_boolean() || v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect();
+        out.insert("health".into(), Value::Object(small));
+    }
+    if let Some(Value::Object(e)) = full.get("errors") {
+        out.insert("errors_in".into(), json!(e.keys().collect::<Vec<_>>()));
+    }
+    out.insert("detail".into(), json!(crate::librarian::state_path(state)));
+    for key in ["errors_in", "health", "summary", "detail"] {
+        if Value::Object(out.clone()).to_string().len() <= STATUS_MAX {
+            break;
+        }
+        out.remove(key);
+    }
+    Ok(Value::Object(out))
+}

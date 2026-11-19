@@ -211,7 +211,7 @@ fn librarian(vault: &Path, dry_run: bool, max_moves: Option<i64>, auto_cleanup: 
     }
     let run = || -> Result<Option<serde_json::Value>> {
         let v = Vault::open(vault)?;
-        let st = config::state_dir(Some(&v.root))?;
+        let st = guarded_state(&v)?;
         if !dry_run && !confirm_first_run && !librarian::state_path(&st).exists() {
             return Ok(None);
         }
@@ -270,7 +270,7 @@ fn evals(vault: Option<PathBuf>, golden: Option<PathBuf>, live: bool, as_json: b
     let run = || -> Result<(evals::Report, PathBuf)> {
         let queries = evals::load_golden(&golden)?;
         let v = Vault::open(&vault)?;
-        let st = config::state_dir(Some(&v.root))?;
+        let st = guarded_state(&v)?;
         let emb = load_model()?;
         Ok((evals::run(&v, &st, &emb, &queries, live)?, st))
     };
@@ -316,6 +316,13 @@ fn serve() -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+/// The state folder of a vault, with the read guards set from its switches (24 §2).
+fn guarded_state(v: &Vault) -> Result<PathBuf> {
+    let st = config::state_dir(Some(&v.root))?;
+    enigma_mcp::guards::refresh(&st);
+    Ok(st)
 }
 
 /// enigma-mcp profile (23 §2).
@@ -401,7 +408,7 @@ fn load_model() -> Result<embed::Bge> {
 /// enigma-mcp index (14 §2).
 fn index(vault: &Path, backend: Option<&str>, opts: indexer::Options, rebuild_only: bool) -> Result<String> {
     let v = Vault::open(vault)?;
-    let st = config::state_dir(Some(&v.root))?;
+    let st = guarded_state(&v)?;
     let _lock = lock::acquire(&st)?;
     if rebuild_only {
         let db = st.join("graph.db");
@@ -417,7 +424,7 @@ fn index(vault: &Path, backend: Option<&str>, opts: indexer::Options, rebuild_on
 /// enigma-mcp organize (14 §2).
 fn organize(vault: &Path, dry_run: bool) -> Result<String> {
     let v = Vault::open(vault)?;
-    let st = config::state_dir(Some(&v.root))?;
+    let st = guarded_state(&v)?;
     let _lock = if dry_run { None } else { Some(lock::acquire(&st)?) };
     let emb = load_model()?;
     Ok(json::indented(&organizer::run(&v, &st, &emb, !dry_run, None, &text::now())?))
@@ -426,7 +433,7 @@ fn organize(vault: &Path, dry_run: bool) -> Result<String> {
 /// enigma-mcp cleanup (12 §9).
 fn cleanup(vault: &Path, apply_repairs: bool, force: bool, apply_retirements: bool, paths: Option<Vec<String>>) -> Result<String> {
     let v = Vault::open(vault)?;
-    let st = config::state_dir(Some(&v.root))?;
+    let st = guarded_state(&v)?;
     if !apply_repairs && !apply_retirements {
         return Ok(json::indented(&cleanup::report(&v, &st)?));
     }
@@ -442,7 +449,7 @@ fn cleanup(vault: &Path, apply_repairs: bool, force: bool, apply_retirements: bo
 /// enigma-mcp consolidate (14 §2).
 fn consolidate(vault: &Path, backend: Option<&str>, apply: bool) -> Result<String> {
     let v = Vault::open(vault)?;
-    let st = config::state_dir(Some(&v.root))?;
+    let st = guarded_state(&v)?;
     let ex = extractor::Cli::consolidation(backend)?;
     let _lock = if apply { Some(lock::acquire(&st)?) } else { None };
     let emb = load_model()?;
@@ -482,7 +489,7 @@ fn main() -> ExitCode {
             // every runtime failure is swallowed: the session-start hook relies on it (11 §5)
             if context
                 && let Ok(v) = Vault::open(&vault)
-                && let Ok(st) = config::state_dir(Some(&v.root))
+                && let Ok(st) = guarded_state(&v)
             {
                 print!("{}", recall::context_block(&v, &st, project.as_deref().unwrap_or(""), budget));
             }
