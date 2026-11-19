@@ -62,7 +62,8 @@ pub fn rank(rows: &[Vec32], model: &str, q: &[f32], parents: &HashMap<String, Pa
     let q: Vec<f32> = q.iter().map(|x| x / n).collect();
     let dot = |v: &[f32]| v.iter().zip(&q).map(|(a, b)| a * b).sum::<f32>();
     let wanted: HashSet<(&str, &str)> = parents.values().map(|(c, a)| (c.as_str(), a.as_str())).collect();
-    let (mut own, mut exchange): (HashMap<&str, (f32, &str)>, HashMap<(&str, &str), f32>) = Default::default();
+    let mut own: HashMap<&str, (f32, &str)> = HashMap::new();
+    let mut exchange: HashMap<(&str, &str), f32> = HashMap::new();
     for r in rows.iter().filter(|r| r.model == model && r.vector.len() == q.len()) {
         let s = dot(&r.vector);
         if is_media(&r.kind) {
