@@ -66,6 +66,12 @@
   longer or quoted names; the re-read saved its progress only at the end; search keys went unembedded when the
   stages hit their stop; profile proposals could rewrite identity lines untick'd; refreshes could publish over
   the profile's size cap; a day-path start could race the night's model server.
+- **Search is faster than 1.3.1, with and without a switch.** A search counted every word of every note
+  again on each call; it now counts only the query's words, and a note that is plain UTF-8 is read without
+  being copied three more times. Scores and results are unchanged (spec 04 §4, 00 §3.1). The new switch
+  `search_cache` (spec 04 §9, off by default) goes further: the server keeps each note's text, word counts
+  and hash in memory while its file is unchanged, with the same answers bit for bit; what is kept is bounded,
+  follows edits, deletions and renames, and is dropped after 15 minutes without a search.
 
 ## 1.3.1
 
