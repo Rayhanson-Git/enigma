@@ -14,6 +14,13 @@ const WAIT_DAYS: i64 = 7;
 const PROPOSALS: &str = "proposals.json";
 const DEFAULT_TIMEBOUND: [&str; 2] = ["What he is building", "Current focus"];
 
+/// 31 §5: at most this many checked edits a night, each new line at most this long.
+const EDITS: usize = 3;
+const LINE_CAP: usize = 240;
+const REFERENCE: &str = "reference.md";
+
+pub const EDITS_PROMPT: &str = "From the notes below, propose at most 3 small edits to the owner's current focus (the section '## Current focus' of the profile). If a note shows that another line of the profile is out of date, propose its replacement. Reply with ONLY a JSON object: {\"edits\": [{\"op\": \"add\" or \"remove\" or \"replace\", \"old\": \"<a whole line of the current focus, for remove and replace>\", \"new\": \"<one short line, for add and replace>\", \"source\": \"<the vault path that shows it>\"}], \"proposals\": [{\"old\": \"<a whole line of the profile>\", \"new\": \"<its replacement>\", \"source\": \"<the vault path that shows it>\"}]}.\n";
+
 pub const PROMPT: &str = "From the notes below, write the owner's current focus as at most 5 short lines. If a note shows that a line of the profile is out of date, propose its replacement. Reply with ONLY a JSON object: {\"focus\": [\"<line>\"], \"proposals\": [{\"old\": \"<a whole line of the profile>\", \"new\": \"<its replacement>\", \"source\": \"<the vault path that shows it>\"}]}.\n";
 
 fn dir(state: &Path) -> std::path::PathBuf {
@@ -45,6 +52,48 @@ pub fn with_focus(profile: &str, lines: &[String]) -> String {
         }
         None => format!("{}\n\n{section}", profile.trim_end()),
     }
+}
+
+/// The lines of the Current focus section, without their list marks.
+fn focus_lines(profile: &str) -> Vec<String> {
+    let Some(at) = profile.find(HEADING) else { return vec![] };
+    let rest = &profile[at + HEADING.len()..];
+    let end = rest.find("\n## ").unwrap_or(rest.len());
+    rest[..end].lines().map(|l| l.trim().trim_start_matches("- ").to_string()).filter(|l| !l.is_empty()).collect()
+}
+
+/// pin_reference(state, text) (31 §5): the profile as the owner published it; checked edits never shrink below 80% of it.
+pub fn pin_reference(state: &Path, text: &str) -> Result<()> {
+    std::fs::create_dir_all(dir(state)).map_err(|e| Error::io(&e, &dir(state)))?;
+    let f = dir(state).join(REFERENCE);
+    std::fs::write(&f, text).and_then(|_| crate::config::owner_only(&f, 0o600)).map_err(|e| Error::io(&e, &f))
+}
+
+/// The checked edits of one night applied to the focus (31 §5) → (the new profile, one notice per applied edit).
+fn checked_edits(v: &Vault, profile: &str, edits: &[Value], today: NaiveDate) -> (String, Vec<String>) {
+    let mut lines = focus_lines(profile);
+    let mut notices = vec![];
+    let fits = |l: &[String]| l.len() <= 5 && l.iter().map(|x| x.chars().count() + 3).sum::<usize>() <= FOCUS_CAP;
+    for e in edits.iter().take(EDITS) {
+        let text = |k: &str| e[k].as_str().map(str::trim).filter(|s| !s.is_empty() && !s.contains('\n'));
+        let (old, new, source) = (text("old"), text("new").filter(|n| n.chars().count() <= LINE_CAP), text("source"));
+        let Some(source) = source.filter(|s| approved(v, s)) else { continue };
+        let mut next = lines.clone();
+        let done = match (e["op"].as_str(), old, new) {
+            (Some("add"), _, Some(n)) => {
+                next.push(n.to_string());
+                true
+            }
+            (Some("remove"), Some(o), _) => next.iter().position(|l| l == o).map(|i| next.remove(i)).is_some(),
+            (Some("replace"), Some(o), Some(n)) => next.iter().position(|l| l == o).map(|i| next[i] = n.to_string()).is_some(),
+            _ => false,
+        };
+        if done && fits(&next) {
+            notices.push(format!("{today} focus {}: \"{}\" (source {source})", e["op"].as_str().unwrap_or(""), new.or(old).unwrap_or("")));
+            lines = next;
+        }
+    }
+    if notices.is_empty() { (profile.to_string(), notices) } else { (with_focus(profile, &lines), notices) }
 }
 
 /// The sources of the focus (28 §1): this fortnight's sessions, open tasks, this fortnight's decisions.
@@ -96,10 +145,26 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &chrono::N
     }
     let Some(profile) = crate::profile::published(state) else { return Ok("focus: no profile is published".into()) };
     crate::lanes::reserve(state, "claude")?;
-    let reply = complete.complete_json(&format!("{PROMPT}\n--- the profile ---\n{profile}\n{}", sources(v, now.date())))?;
-    let lines: Vec<String> = reply["focus"].as_array().into_iter().flatten().filter_map(|l| l.as_str().map(String::from)).collect();
-    let built = with_focus(&profile, &lines);
-    let (old_n, new_n) = (profile.chars().count() as f64, built.chars().count() as f64);
+    let edits_on = sw.on("focus_edits");
+    let prompt = if edits_on { EDITS_PROMPT } else { PROMPT };
+    let reply = complete.complete_json(&format!("{prompt}\n--- the profile ---\n{profile}\n{}", sources(v, now.date())))?;
+    let (built, edited, against, count) = if edits_on {
+        // 31 §5: small checked edits, measured against the pinned reference so nightly shrinks cannot compound
+        let reference = match std::fs::read_to_string(dir(state).join(REFERENCE)) {
+            Ok(r) => r,
+            Err(_) => {
+                pin_reference(state, &profile)?;
+                profile.clone()
+            }
+        };
+        let edits: Vec<Value> = reply["edits"].as_array().cloned().unwrap_or_default();
+        let (built, notices) = checked_edits(v, &profile, &edits, now.date());
+        (built, Some(notices), reference, 0)
+    } else {
+        let lines: Vec<String> = reply["focus"].as_array().into_iter().flatten().filter_map(|l| l.as_str().map(String::from)).collect();
+        (with_focus(&profile, &lines), None, profile.clone(), lines.len().min(5))
+    };
+    let (old_n, new_n) = (against.chars().count() as f64, built.chars().count() as f64);
     if new_n < old_n * (1.0 - SHRINK) {
         return Ok(format!("profile refresh refused: it would shrink by {:.0}%", (1.0 - new_n / old_n) * 100.0));
     }
@@ -122,7 +187,16 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &chrono::N
         keep_history(state, &profile, now)?;
         crate::profile::publish(state, &built).map_err(|e| Error::io(&e, state))?;
     }
-    Ok(format!("focus: refreshed ({} lines); {kept} new proposal(s)", lines.len().min(5)))
+    if let Some(notices) = edited {
+        if !notices.is_empty() {
+            let log = dir(state).join("notices.log");
+            let mut text = std::fs::read_to_string(&log).unwrap_or_default();
+            text.push_str(&notices.iter().map(|n| format!("{n}\n")).collect::<String>());
+            std::fs::write(&log, text).map_err(|e| Error::io(&e, &log))?;
+        }
+        return Ok(format!("focus: {} checked edit(s) applied; {kept} new proposal(s)", notices.len()));
+    }
+    Ok(format!("focus: refreshed ({count} lines); {kept} new proposal(s)"))
 }
 
 /// apply(state, now) (28 §2): time-bound proposals after 7 nights, ticked ones at once → notice lines.

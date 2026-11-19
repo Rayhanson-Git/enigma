@@ -213,3 +213,127 @@ fn slow_brain_sb_09() {
     assert!(reply.starts_with("Claude/Inbox/") && !reply.contains('\n'), "{reply}");
     m.close();
 }
+
+// ------------------------------------------------------------- the focus by small checked edits
+
+struct Night(std::sync::Mutex<Vec<Value>>);
+impl enigma_mcp::extractor::Complete for Night {
+    fn complete_json(&self, _prompt: &str) -> enigma_mcp::error::Result<Value> {
+        let mut q = self.0.lock().unwrap();
+        Ok(if q.is_empty() { json!({"edits": []}) } else { q.remove(0) })
+    }
+}
+
+fn profile_with(focus: &[&str]) -> String {
+    let stable: String = (1..=17).map(|i| format!("- Fact {i:02}: a lasting thing about the owner, number {i}.\n")).collect();
+    let f: String = focus.iter().map(|l| format!("- {l}\n")).collect();
+    format!("# Profile\n\n## Who he is\n{stable}\n## Current focus\n{f}\n## Rules\n- Never send without a yes.\n")
+}
+
+fn edit_setup(focus: &[&str]) -> (tempfile::TempDir, tempfile::TempDir) {
+    let d = common::mini_vault();
+    common::write_file(d.path(), "Claude/Sessions/2026-11-18 Harbour.md", "Started the harbour project.");
+    common::write_file(d.path(), "Claude/Inbox/2026-11-18.md", "- 10:00 a passing thought");
+    let st = tempfile::tempdir().unwrap();
+    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "profile_refresh": "on", "focus_edits": "on"}).to_string()).unwrap();
+    enigma_mcp::profile::publish(st.path(), &profile_with(focus)).unwrap();
+    (d, st)
+}
+
+fn night(d: &tempfile::TempDir, st: &tempfile::TempDir, reply: Value, day: i64) -> String {
+    let v = enigma_mcp::vault::Vault::open(d.path()).unwrap();
+    let now = common::now() + chrono::Duration::days(day);
+    enigma_mcp::focus::refresh(&v, st.path(), &Night(std::sync::Mutex::new(vec![reply])), &now).unwrap()
+}
+
+#[test]
+fn slow_brain_sb_10() {
+    let (d, st) = edit_setup(&["Fact 18: shipping the router.", "Fact 19: drafting the ledger.", "Reading about tides."]);
+    let before = enigma_mcp::profile::published(st.path()).unwrap();
+    let src = "Claude/Sessions/2026-11-18 Harbour.md";
+    let reply = json!({"edits": [
+        {"op": "add", "new": "Starting the harbour project.", "source": src},
+        {"op": "remove", "old": "Reading about tides.", "source": src},
+        {"op": "replace", "old": "Not a focus line.", "new": "x", "source": src},
+        {"op": "add", "new": "From the inbox.", "source": "Claude/Inbox/2026-11-18.md"},
+        {"op": "add", "new": "two\nlines", "source": src},
+    ]});
+    assert_eq!(night(&d, &st, reply, 0), "focus: 2 checked edit(s) applied; 0 new proposal(s)");
+    let after = enigma_mcp::profile::published(st.path()).unwrap();
+    let focus = |p: &str| p[p.find("## Current focus").unwrap()..p.find("## Rules").unwrap()].to_string();
+    assert_eq!(focus(&after), "## Current focus\n- Fact 18: shipping the router.\n- Fact 19: drafting the ledger.\n- Starting the harbour project.\n");
+    assert_eq!(after.replace(&focus(&after), ""), before.replace(&focus(&before), ""), "every other section is byte-identical");
+    let log = std::fs::read_to_string(st.path().join("profile/notices.log")).unwrap();
+    assert_eq!(log.lines().count(), 2, "{log}");
+    assert_eq!(std::fs::read_dir(st.path().join("profile/history")).unwrap().count(), 1);
+    // each refusal on its own: an Inbox source, a line with a line break, a line over 240 characters
+    for bad in [
+        json!({"op": "add", "new": "From the inbox.", "source": "Claude/Inbox/2026-11-18.md"}),
+        json!({"op": "add", "new": "two\nlines", "source": src}),
+        json!({"op": "add", "new": "x".repeat(241), "source": src}),
+    ] {
+        assert_eq!(night(&d, &st, json!({"edits": [bad]}), 0), "focus: 0 checked edit(s) applied; 0 new proposal(s)");
+    }
+    // a full focus refuses an add
+    let full = json!({"edits": [{"op": "add", "new": "four", "source": src}, {"op": "add", "new": "five", "source": src}, {"op": "add", "new": "six", "source": src}]});
+    night(&d, &st, full, 1);
+    assert_eq!(focus(&enigma_mcp::profile::published(st.path()).unwrap()).lines().count(), 1 + 5);
+}
+
+#[test]
+fn slow_brain_sb_11() {
+    let long = "a long line about the current week's work that takes up a fair share of the profile's characters";
+    let focus: Vec<String> = (18..=20).map(|i| format!("Fact {i}: {long}")).chain([format!("Extra: {long}"), format!("More: {long}")]).collect();
+    let refs: Vec<&str> = focus.iter().map(String::as_str).collect();
+    let (d, st) = edit_setup(&refs);
+    let reference = enigma_mcp::profile::published(st.path()).unwrap();
+    let floor = reference.chars().count() as f64 * 0.8;
+    let src = "Claude/Sessions/2026-11-18 Harbour.md";
+    let mut refused = 0;
+    for n in 0..30 {
+        let current = enigma_mcp::profile::published(st.path()).unwrap();
+        let lines: Vec<String> = current[current.find("## Current focus").unwrap()..current.find("## Rules").unwrap()].lines().skip(1).filter(|l| !l.is_empty()).map(|l| l.trim_start_matches("- ").to_string()).collect();
+        // the stand-in shrinks: remove the first focus line and shorten the next one, every night
+        let mut edits = vec![];
+        if let Some(first) = lines.first() {
+            edits.push(json!({"op": "remove", "old": first, "source": src}));
+        }
+        if let Some(second) = lines.get(1) {
+            edits.push(json!({"op": "replace", "old": second, "new": "short", "source": src}));
+        }
+        let line = night(&d, &st, json!({"edits": edits}), n);
+        refused += usize::from(line.starts_with("profile refresh refused"));
+        let now = enigma_mcp::profile::published(st.path()).unwrap();
+        assert!(now.chars().count() as f64 >= floor, "night {n}: shrank past 20% of the reference");
+        let stated = (1..=20).filter(|i| now.contains(&format!("Fact {i:02}:")) || now.contains(&format!("Fact {i}:"))).count();
+        assert!(stated >= 16, "night {n}: {stated} of 20 facts");
+    }
+    assert!(refused > 0, "the guard had to refuse at least one night");
+    assert_eq!(std::fs::read_to_string(st.path().join("profile/reference.md")).unwrap(), reference, "the first edit night pinned the published profile");
+}
+
+#[test]
+fn slow_brain_sb_12() {
+    for on in [true, false] {
+        let st = tempfile::tempdir().unwrap();
+        std::fs::write(st.path().join("switches.json"), json!({"focus_edits": if on { "on" } else { "off" }}).to_string()).unwrap();
+        let draft = st.path().join("draft.md");
+        std::fs::write(&draft, "# Profile\n\n## Who he is\n- He builds Enigma.\n").unwrap();
+        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_enigma-mcp"))
+            .args(["profile", "publish", draft.to_str().unwrap()])
+            .env("ENIGMA_STATE_DIR", st.path())
+            .env_remove("ENIGMA_VAULT_PATH")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        use std::io::Write;
+        child.stdin.take().unwrap().write_all(b"publish\n").unwrap();
+        assert!(child.wait().unwrap().success());
+        let reference = st.path().join("profile/reference.md");
+        assert_eq!(reference.exists(), on);
+        if on {
+            assert_eq!(std::fs::read_to_string(reference).unwrap(), enigma_mcp::profile::published(st.path()).unwrap());
+        }
+    }
+}

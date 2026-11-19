@@ -441,6 +441,11 @@ fn profile(action: &str, file: Option<PathBuf>) -> ExitCode {
             }
             match enigma_mcp::profile::publish(&state, &text) {
                 Ok(at) => {
+                    if enigma_mcp::switches::Switches::load(&state).on("focus_edits")
+                        && let Err(e) = enigma_mcp::focus::pin_reference(&state, &text)
+                    {
+                        return fail(e, 1);
+                    }
                     println!("published: {}", at.display());
                     ExitCode::SUCCESS
                 }
