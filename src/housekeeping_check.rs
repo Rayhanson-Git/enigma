@@ -5,10 +5,11 @@ use crate::embed::Embedder;
 use crate::housekeeping::{self, Shape, Vectors};
 use crate::organizer::{self, VOTE_THRESHOLD};
 use crate::search::cosine;
+use crate::store;
 use crate::text::casefold;
 use crate::vault::Vault;
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 /// Fewer neighbours than this under a confident vote is bar 5 of 34 §8.1.
@@ -41,22 +42,34 @@ pub struct Votes {
     pub few: usize,
 }
 
-/// Leave-one-out votes of the filed candidates; a vote on fewer than `min_neighbours` has no winner.
-pub fn votes(cands: &[String], labelled: &[String], vecs: &Map, t: f64, min_neighbours: usize) -> Votes {
-    let mut out = Votes { judged: cands.len(), ..Votes::default() };
-    for c in cands {
-        let own = c.split('/').next().unwrap_or_default();
-        let (winner, share, neighbours) = organizer::classify(c, vecs, labelled);
-        let Some(winner) = winner.filter(|_| neighbours.len() >= min_neighbours) else {
+/// One candidate's vote: whether its winner is its own folder (none without a winner), the share, the neighbours.
+pub type Cast = (Option<bool>, f64, usize);
+
+/// Leave-one-out votes of the filed candidates, cast once: none of it depends on the threshold.
+pub fn cast(cands: &[String], labelled: &[String], vecs: &Map) -> Vec<Cast> {
+    cands
+        .iter()
+        .map(|c| {
+            let own = c.split('/').next().unwrap_or_default();
+            let (winner, share, neighbours) = organizer::classify(c, vecs, labelled);
+            (winner.map(|w| w == own), share, neighbours.len())
+        })
+        .collect()
+}
+
+/// The counts at threshold `t`; a vote on fewer than `min_neighbours` has no winner.
+pub fn votes(cast: &[Cast], t: f64, min_neighbours: usize) -> Votes {
+    let mut out = Votes { judged: cast.len(), ..Votes::default() };
+    for &(agree, share, neighbours) in cast {
+        let Some(agree) = agree.filter(|_| neighbours >= min_neighbours) else {
             out.none += 1;
             continue;
         };
-        let agree = winner == own;
         out.agree += usize::from(agree);
         if share >= t {
             out.right += usize::from(agree);
             out.wrong += usize::from(!agree);
-            out.few += usize::from(neighbours.len() < FEW);
+            out.few += usize::from(neighbours < FEW);
         } else if !agree {
             out.low += 1;
         }
@@ -93,10 +106,44 @@ fn vote_line(label: &str, v: Votes) -> String {
     format!("{label}: agree {}, confident right {}, confident wrong {}, low {}, none {}, confident on fewer than 3 neighbours {}", v.agree, v.right, v.wrong, v.low, v.none, v.few)
 }
 
+/// The folder the store is read from: the state folder, or a private copy of the store when a `-wal` lies beside
+/// it, since reading through a `-wal` rewrites SQLite's `-shm` file in the state folder (34 §10).
+struct StoreView {
+    dir: PathBuf,
+    own: bool,
+}
+
+impl Drop for StoreView {
+    fn drop(&mut self) {
+        if self.own {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+}
+
+fn store_view(state: &Path) -> std::io::Result<StoreView> {
+    let wal = format!("{}-wal", store::FILE);
+    if !state.join(&wal).is_file() {
+        return Ok(StoreView { dir: state.to_path_buf(), own: false });
+    }
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let view = StoreView { dir: std::env::temp_dir().join(format!("enigma-housekeeping-{}-{stamp}", std::process::id())), own: true };
+    std::fs::create_dir(&view.dir)?;
+    crate::config::owner_only(&view.dir, 0o700)?;
+    for name in [store::FILE, wal.as_str()] {
+        std::fs::copy(state.join(name), view.dir.join(name))?;
+    }
+    Ok(view)
+}
+
 /// `housekeeping_check notes` (34 §10).
 pub fn check_notes(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<String> {
     let mut out = vec![];
-    let Some(model) = model_line(state, &mut out) else {
+    let Ok(view) = store_view(state) else {
+        out.push("the passage store cannot be read".into());
+        return out;
+    };
+    let Some(model) = model_line(&view.dir, &mut out) else {
         out.push("verdict: not measured; the organizer stays on the old model".into());
         return out;
     };
@@ -109,7 +156,7 @@ pub fn check_notes(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<String> {
         return out;
     };
     let clock = Instant::now();
-    let Ok(new) = housekeeping::note_vectors(&v.root, state, &model, &labelled, Shape::Mean) else {
+    let Ok(new) = housekeeping::note_vectors(&v.root, &view.dir, &model, &labelled, Shape::Mean) else {
         out.push("the passage store cannot be read".into());
         return out;
     };
@@ -119,21 +166,22 @@ pub fn check_notes(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<String> {
     let (old, new_c) = (only(&old, &common), only(&new.vectors, &common));
     let judged: Vec<String> = cands.into_iter().filter(|c| old.contains_key(c)).collect();
     out.push(format!("common set: {} filed notes, {} candidates judged", common.len(), judged.len()));
-    let old_row = votes(&judged, &common, &old, VOTE_THRESHOLD, 0);
+    let (old_cast, new_cast) = (cast(&judged, &common, &old), cast(&judged, &common, &new_c));
+    let old_row = votes(&old_cast, VOTE_THRESHOLD, 0);
     out.push(vote_line(&format!("old at {VOTE_THRESHOLD:.2}"), old_row));
     for h in VOTE_STEPS {
-        out.push(vote_line(&format!("new at {:.2}", hundredths(h)), votes(&judged, &common, &new_c, hundredths(h), 0)));
-        out.push(vote_line(&format!("new at {:.2} with at least 3 neighbours", hundredths(h)), votes(&judged, &common, &new_c, hundredths(h), FEW)));
+        out.push(vote_line(&format!("new at {:.2}", hundredths(h)), votes(&new_cast, hundredths(h), 0)));
+        out.push(vote_line(&format!("new at {:.2} with at least 3 neighbours", hundredths(h)), votes(&new_cast, hundredths(h), FEW)));
     }
-    let verdict = organizer_verdict(old_row, new.coverage(), |t, min| votes(&judged, &common, &new_c, t, min));
+    let verdict = organizer_verdict(old_row, new.coverage(), |t, min| votes(&new_cast, t, min));
     out.push(format!("bar coverage: {}", met(Some(new.covered_enough()))));
     out.push(match (verdict.met, verdict.at) {
         (None, _) => "verdict: not measured; the organizer stays on the old model".into(),
         (Some(true), Some(h)) => format!(
-            "verdict: met at {:.2}{}; record organizer_model_min {:.2} and organizer_model_id {model}",
+            "verdict: met at {:.2}; record organizer_model_min {:.2}, organizer_model_neighbours {} and organizer_model_id {model}",
             hundredths(h),
-            if verdict.min3 { ", with a minimum of 3 neighbours in the vote" } else { "" },
-            hundredths(h)
+            hundredths(h),
+            if verdict.min3 { FEW } else { 1 }
         ),
         _ => format!("verdict: not met{}; the organizer stays on the old model", verdict.at.map_or(String::from(" at any threshold"), |h| format!(" (bars 2 to 5 hold from {:.2}, coverage does not)", hundredths(h)))),
     });
@@ -281,7 +329,11 @@ fn block_line(label: &str, b: Blocking, positives: usize) -> String {
 pub fn check_entities(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<String> {
     let mut out = vec![];
     let not_wired = "verdict: not measured; the merge job stays on the old model";
-    let Some(model) = model_line(state, &mut out) else {
+    let Ok(view) = store_view(state) else {
+        out.push("the passage store cannot be read".into());
+        return out;
+    };
+    let Some(model) = model_line(&view.dir, &mut out) else {
         out.push(not_wired.into());
         return out;
     };
@@ -295,8 +347,8 @@ pub fn check_entities(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<String
     };
     let clock = Instant::now();
     let (Ok(first), Ok(mean)) = (
-        housekeeping::entity_vectors(&v.root, state, &model, &ents, Shape::First),
-        housekeeping::entity_vectors(&v.root, state, &model, &ents, Shape::Mean),
+        housekeeping::entity_vectors(&v.root, &view.dir, &model, &ents, Shape::First),
+        housekeeping::entity_vectors(&v.root, &view.dir, &model, &ents, Shape::Mean),
     ) else {
         out.push("the passage store cannot be read".into());
         return out;

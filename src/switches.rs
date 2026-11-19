@@ -15,7 +15,7 @@ const ON_OFF: &[&str] = &["off", "on"];
 const HOUSEKEEPING: &[&str] = &["off", "propose", "on"];
 
 /// Every key, in the order of 22 §1; the first value of a mode is its default.
-const KEYS: [(&str, Shape); 61] = [
+const KEYS: [(&str, Shape); 62] = [
     ("search_lane", Shape::Mode(&["off", "shadow", "on"])),
     ("query_server", Shape::Mode(ON_OFF)),
     ("pulse", Shape::Mode(ON_OFF)),
@@ -72,6 +72,7 @@ const KEYS: [(&str, Shape); 61] = [
     ("picture_text_model", Shape::Path),
     ("organizer_model", Shape::Mode(HOUSEKEEPING)),
     ("organizer_model_min", Shape::Path),
+    ("organizer_model_neighbours", Shape::Path),
     ("organizer_model_id", Shape::Path),
     ("merge_model", Shape::Mode(HOUSEKEEPING)),
     ("merge_model_min", Shape::Path),

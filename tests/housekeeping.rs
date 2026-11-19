@@ -12,7 +12,7 @@ fn switch(state: &Path, args: &[&str]) -> (i32, Value) {
     (o.status.code().unwrap_or(-1), serde_json::from_slice(&o.stdout).unwrap_or(Value::Null))
 }
 
-const SETTINGS: [&str; 5] = ["organizer_model_min", "organizer_model_id", "merge_model_min", "merge_model_shape", "merge_model_id"];
+const SETTINGS: [&str; 6] = ["organizer_model_min", "organizer_model_neighbours", "organizer_model_id", "merge_model_min", "merge_model_shape", "merge_model_id"];
 
 #[test]
 fn housekeeping_hm_01() {
@@ -406,4 +406,34 @@ fn housekeeping_hm_12() {
     lines.extend(check_entities(&v, empty.path(), &FnEmb(cluster)));
     assert_eq!(lines.iter().filter(|l| l.starts_with("verdict: not measured")).count(), 2);
     assert!(tree(empty.path()).is_empty());
+}
+
+/// A copy of the state folder taken while a writer held the store, its last note still in the -wal.
+fn copy_beside_a_writer(d: &Path, st: &Path) -> tempfile::TempDir {
+    let held = Store::open(st).unwrap();
+    seed(d, st, "Notes/G.md", &[Some((M, X))], None);
+    let copy = tempfile::tempdir().unwrap();
+    common::copy_dir(st, copy.path());
+    drop(held);
+    assert!(copy.path().join("passages.db-wal").is_file());
+    copy
+}
+
+#[test]
+fn housekeeping_hm_06_beside_a_writer() {
+    let (d, st) = reader_fixture();
+    let copy = copy_beside_a_writer(d.path(), st.path());
+    let got = note_vectors(d.path(), copy.path(), M, &asked(), Shape::Mean).unwrap();
+    assert!(got.vectors.contains_key("Notes/G.md"), "the last row, still in the -wal, is read");
+}
+
+#[test]
+fn housekeeping_hm_12_beside_a_writer() {
+    let (d, st) = secret_vault();
+    write_file(d.path(), "Notes/G.md", "# G\n\nWords about G.\n");
+    let copy = copy_beside_a_writer(d.path(), st.path());
+    let before = tree(copy.path());
+    let lines = check_notes(&open(&d), copy.path(), &FnEmb(cluster));
+    assert!(lines.iter().any(|l| l.starts_with("filed notes: 5; new space: 5 of 5 counted")), "the row in the -wal is counted");
+    assert_eq!(tree(copy.path()), before);
 }

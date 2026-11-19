@@ -34,8 +34,9 @@ phase A neither is read by any code that acts.
 `enigma-mcp` only **reads** the passage store. It never talks to the model server for housekeeping and never
 writes the store; only `enigma-night` writes it (20). The reader opens `passages.db` read-only, never creates
 it, and never changes a file in the state folder (HM-06): when no writer holds the store (no `-wal` file beside
-it) it is opened immutable, since a plain read-only open would leave SQLite's `-wal` and `-shm` files behind;
-beside a writer they are there already.
+it) it is opened immutable, since a plain read-only open would leave SQLite's `-wal` and `-shm` files behind.
+Beside a `-wal` it is opened plain read-only, so the latest commits in the `-wal` are read; SQLite then
+updates the `-shm` file, as for every reader (HM-06).
 
 - **The model.** The store's model id is the one in its own stamp: the meta key `stamp` is
   `{model id}|{MAX_CHARS}|{passage rules}` (20 §2 step 5), and the model id is what stands before the last two
@@ -81,12 +82,13 @@ is a setting in `switches.json` beside its switch, with the model id it was meas
 | Setting | Holds |
 |---|---|
 | `organizer_model_min` | the vote share needed to move a filed or unfiled note in the new space (§8.1) |
+| `organizer_model_neighbours` | the fewest neighbours a new-space vote rests on: `1`, or `3` when the measurement needed the minimum (§8.1 bar 5) |
 | `organizer_model_id` | the model id it was measured on |
 | `merge_model_min` | the cosine needed for a candidate pair in the new space (§8.2) |
 | `merge_model_shape` | `first` or `mean` (§4) |
 | `merge_model_id` | the model id they were measured on |
 
-A job uses the new space only when its settings are present, readable (a number; a known shape) and its
+A job uses the new space only when its settings are present, readable (a number; `1` or `3`; a known shape) and its
 recorded model id equals the store's (§2). The harness prints the values to record; recording them is the
 owner's act, and the only record that a bar passed.
 
@@ -145,7 +147,7 @@ applying sweep would move out of their folder), **low** (share < T and not agree
    10 × right(new) ≥ 9 × right(old).
 5. **Neighbours**: few(new, T) = 0. Where it is not 0, the new-space vote takes a minimum of 3 neighbours (a
    vote on fewer has no winner), and bars 2 to 4 at that T are judged with that minimum; it is then part of
-   the wired vote.
+   the wired vote, recorded as `organizer_model_neighbours` `3` (§5).
 
 T is the smallest value in 0.70, 0.71, … 0.95 at which bars 2 to 5 hold. None, or bar 1 not met → the
 organizer is not wired.
@@ -191,14 +193,17 @@ whose bar is not met, or not measured, stays on the old model, and the report sa
 `examples/housekeeping_check.rs`, run on a copy of the vault (with `.smart-env`, so the old baseline is
 today's, 04 §5) and a copy of its state folder after a completed night. It loads the small model; it never
 starts or asks the model server. It prints counts and times only: never a name, a path, a folder or a line
-of text, and a failure only as a fixed sentence. It writes nothing into either copy.
+of text, and a failure only as a fixed sentence. It writes nothing into either copy: a store copied beside a
+`-wal` file is read from a private copy of `passages.db` and its `-wal` in the system's temporary folder,
+removed afterwards, since reading through a `-wal` rewrites the `-shm` file beside it (§2).
 
 - `housekeeping_check notes VAULT STATE`: the store's model; coverage of filed notes (§3 counts); the
   milliseconds of the store read; the old row at 0.7; the new rows for every T of §8.1, with and without the
-  minimum of 3 neighbours; the chosen T, each bar and the verdict.
+  minimum of 3 neighbours; the coverage bar; the verdict with the chosen T and the settings to record.
 - `housekeeping_check entities VAULT STATE`: the store's model; live entities and coverage; positive pairs in
   the common set; the old row at 0.85 and, per shape, the rows for every T of §8.2; positives within
-  reach per space; each shape's T, its bars, and the winning shape or the verdict `not wired`.
+  reach per space; each shape's T and its volume bar; the positives and coverage bars; the verdict with the
+  winning shape and the settings to record.
 
 ## 11. Acceptance map
 
