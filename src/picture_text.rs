@@ -1,12 +1,13 @@
 //! Picture text (33): the words inside a picture, read on this Mac by a program, and the units made of them.
 use crate::documents::{Failure, convert, shaped};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// The kind of a picture's text rows in the passage store.
 pub const KIND: &str = "picture_text";
 /// Version of the picture text rules; a change makes the night read every picture again (33 §4).
-pub const RULES: &str = "1";
+pub const RULES: &str = "2";
 /// Characters of text taken from one picture (33 §1).
 pub const CAP: usize = 20_000;
 /// A picture whose text has fewer words has no text (33 §1).
@@ -44,8 +45,20 @@ pub fn words(text: &str) -> Vec<&str> {
     text.split_whitespace().filter(|run| run.chars().any(char::is_alphanumeric)).collect()
 }
 
+/// Whether these first bytes are a picture's signature (33 §1): PNG, JPEG, GIF or WebP.
+fn is_picture(head: &[u8]) -> bool {
+    head.starts_with(b"\x89PNG\r\n\x1a\n") || head.starts_with(b"\xff\xd8\xff") || head.starts_with(b"GIF87a") || head.starts_with(b"GIF89a")
+        || (head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WEBP".as_slice()))
+}
+
 /// read(file, reader, limit) (33 §1): the picture's text; the empty text for a picture that has none.
 pub fn read(file: &Path, reader: &Reader, limit: Duration) -> Result<String, Failure> {
+    let mut head = Vec::new();
+    std::fs::File::open(file).and_then(|f| f.take(12).read_to_end(&mut head)).map_err(|e| Failure::Failed(format!("{e}: {}", file.display())))?;
+    if !is_picture(&head) {
+        // the reader takes a file it does not recognise as a list of files to read, any of them outside the vault
+        return Err(Failure::Failed(format!("{} is not a picture", file.display())));
+    }
     let bytes = convert(&reader.program, &[], file, &["stdout", "-l", &reader.langs], limit, CAP * 4)?;
     let text = shaped(&bytes, CAP).text;
     Ok(if words(&text).len() < MIN_WORDS { String::new() } else { text })

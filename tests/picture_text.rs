@@ -67,7 +67,7 @@ fn picture_text_pt_02() {
     std::fs::create_dir(&dir).unwrap();
     // `cat` ends at once only when the input is closed; an open input would run into the limit
     let program = reader_program(&dir, "[ -z \"$(cat)\" ] && printf 'Gate 4\\r\\nBoarding at nine tonight\\f'");
-    let shot = file(&dir, "shot.png", b"png");
+    let shot = file(&dir, "shot.png", b"GIF89a");
     let got = picture_text::read(&shot, &Reader { program, langs: "eng+deu".into() }, LIMIT).unwrap();
     assert_eq!(got, "Gate 4\nBoarding at nine tonight");
     assert_eq!(runs(&dir), [format!("[{}][stdout][-l][eng+deu]", shot.display())]);
@@ -80,7 +80,7 @@ fn pid_in(file: &Path) -> u32 {
 #[test]
 fn picture_text_pt_03() {
     let (_d, dir) = folder();
-    let shot = file(&dir, "shot.png", b"png");
+    let shot = file(&dir, "shot.png", b"GIF89a");
     let missing = picture_text::read(&shot, &reader(Path::new("/no/such/reader")), LIMIT).unwrap_err();
     assert!(matches!(&missing, Failure::NoProgram(program, _) if program == "/no/such/reader"), "{missing:?}");
     let failing = reader_program(&dir, "echo some words were read here\nexit 1");
@@ -99,7 +99,7 @@ fn picture_text_pt_04() {
     let (_d, dir) = folder();
     let endless = reader_program(&dir, "exec yes ab | tr '\\n' ' '");
     let clock = Instant::now();
-    let got = picture_text::read(&file(&dir, "shot.png", b"png"), &reader(&endless), LIMIT).unwrap();
+    let got = picture_text::read(&file(&dir, "shot.png", b"GIF89a"), &reader(&endless), LIMIT).unwrap();
     assert!(got.chars().count() == CAP && got.starts_with("ab ab ab"), "{} characters", got.chars().count());
     assert!(clock.elapsed() < LIMIT, "stopped at the cap, not at the limit");
 }
@@ -107,7 +107,7 @@ fn picture_text_pt_04() {
 #[test]
 fn picture_text_pt_05() {
     let (_d, dir) = folder();
-    let shot = file(&dir, "shot.png", b"png");
+    let shot = file(&dir, "shot.png", b"GIF89a");
     let said = |does: &str| picture_text::read(&shot, &reader(&reader_program(&dir, does)), LIMIT).unwrap();
     assert_eq!(said("echo one two three"), "", "fewer than four words: no text");
     assert_eq!(said("echo one two three four"), "one two three four");
@@ -297,7 +297,8 @@ fn picture_vault() -> TempDir {
     let d = tempfile::tempdir().unwrap();
     write_file(d.path(), "Chats/c.md", &chat(&["Here is my screenshot [shot](../Pics/shot.png)", "It is a boarding pass.", "And a stack?", "Last in, first out."]));
     write_file(d.path(), "Notes/2026-03-04 Plan.md", "# Plan\n\nShip it.\n");
-    for (rel, bytes) in [(SHOT, "png shot"), (LONE, "png lone"), (PHOTO, "jpg photo")] {
+    // a picture's bytes begin with a signature, or the reader is never started for it (33 §1)
+    for (rel, bytes) in [(SHOT, "GIF89a shot"), (LONE, "GIF89a lone"), (PHOTO, "GIF89a photo")] {
         write_file(d.path(), rel, bytes);
     }
     d
@@ -397,7 +398,7 @@ fn picture_text_pt_10() {
 #[test]
 fn picture_text_pt_11() {
     let (rig, vault, _, _) = first_run();
-    write_file(vault.path(), SHOT, "png shot two");
+    write_file(vault.path(), SHOT, "GIF89a shot two");
     std::fs::remove_file(vault.path().join(PHOTO)).unwrap();
     let program = reader_program(rig.dir.path(), "echo 'Platform 9 departs at noon'");
     let rep = night(&rig, &vault, Some(reader(&program)));
@@ -405,7 +406,7 @@ fn picture_text_pt_11() {
     assert_eq!(runs(rig.dir.path()).len(), 4, "only the changed picture is read");
     assert_eq!(s.document_texts(SHOT).unwrap(), pairs(&[("x1", "Platform 9 departs at noon")]));
     assert_eq!((s.picture_read(PHOTO).unwrap(), counts(&rep)), (None, (2, 2, 2, 1, 0, 0)));
-    write_file(vault.path(), SHOT, "png shot three");
+    write_file(vault.path(), SHOT, "GIF89a shot three");
     let failing = reader_program(rig.dir.path(), "exit 1");
     let rep = night(&rig, &vault, Some(reader(&failing)));
     let s = store(&rig);
@@ -484,7 +485,7 @@ fn picture_text_pt_14() {
     let later = |seconds: u64| SystemTime::now() + Duration::from_secs(seconds);
     assert_eq!(night_with(&rig, &vault, Some(reader(&slow)), true, later(60)).left, 0);
     for name in ["Pics/a.png", "Pics/b.png"] {
-        write_file(vault.path(), name, name);
+        write_file(vault.path(), name, &format!("GIF89a {name}"));
     }
     enigma_mcp::helper::start(&rig.state, &rig.settings, enigma_mcp::helper::Load::Text, later(30)).unwrap();
     let cut_short = night_with(&rig, &vault, Some(reader(&slow)), true, later(6));
@@ -498,7 +499,7 @@ fn picture_text_pt_14() {
     assert_eq!((counts(&next), next.left), ((2, 2, 2, 2, 0, 0), 0));
     // pictures without text ask the model nothing: memory pressure is still looked at, every 25 pictures
     for i in 0..30 {
-        write_file(vault.path(), &format!("Photos/p{i:02}.jpg"), &format!("jpg {i}"));
+        write_file(vault.path(), &format!("Photos/p{i:02}.jpg"), &format!("GIF89a {i}"));
     }
     let silent = reader_program(rig.dir.path(), "exit 0");
     let asked = std::cell::Cell::new(0);
@@ -518,7 +519,7 @@ fn picture_text_pt_14() {
 fn picture_text_pt_15() {
     let (rig, vault) = (Rig::new(), tempfile::tempdir().unwrap());
     write_file(vault.path(), "Note.md", "# Note\n\nShip it.\n");
-    write_file(vault.path(), "Pics/long.png", "png long");
+    write_file(vault.path(), "Pics/long.png", "GIF89a long");
     let para = |c: &str| format!("{c} ").repeat(495);
     let program = reader_program(rig.dir.path(), &format!("printf '%s\\n\\nzebra %s\\n\\n%s\\n' '{}' '{}' '{}'", para("a"), para("b"), para("c")));
     rig.behave(json!({"fail_on": "zebra"}));
@@ -1119,7 +1120,7 @@ fn cloud(picture_text: bool, captions: bool) -> Cloud {
         ("Chats/sea.md", &chat(&[&format!("{NOTEMARK} here is my boarding pass [pass](../Pics/pass.png)"), "Have a good flight."])),
         ("Claude/Sessions/2026-11-18 log.md", &format!("# Log\n\n{NOTEMARK} we fixed the windlass.\n")),
         ("Notes/plan.md", &format!("# Plan\n\n{NOTEMARK} ship it.\n")),
-        (PASS, &format!("png {BYTEMARK} the bytes of the picture")),
+        (PASS, &format!("GIF89a {BYTEMARK} the bytes of the picture")),
     ]);
     let stand = tempfile::tempdir().unwrap();
     let dir = stand.path().canonicalize().unwrap();
@@ -1235,4 +1236,30 @@ fn picture_text_pt_28() {
         assert_eq!(picture_text::bar((0, 0), percent, 3, true), None, "no positive: not measured");
     }
     assert_eq!(picture_text::bar((4, 5), 80, 0, true), None, "no negative: not measured");
+}
+
+#[test]
+fn picture_text_pt_29() {
+    let (_d, dir) = folder();
+    let program = reader_program(&dir, "echo some words were read here");
+    let list = format!("{}\n{}\n", dir.join("passport.jpg").display(), dir.join("evicted.png").display());
+    for bytes in [list.as_bytes(), b"png", b"RIFF\0\0\0\0WAVEfmt "] {
+        let got = picture_text::read(&file(&dir, "list.png", bytes), &reader(&program), LIMIT);
+        assert!(matches!(got, Err(Failure::Failed(_))), "{got:?}");
+    }
+    assert!(runs(&dir).is_empty(), "the reader was started for a file that is no picture: {:?}", runs(&dir));
+    let signatures: [&[u8]; 5] = [b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff\xe0", b"GIF87a", b"GIF89a", b"RIFF\x10\0\0\0WEBPVP8 "];
+    for bytes in signatures {
+        assert_eq!(picture_text::read(&file(&dir, "real.png", bytes), &reader(&program), LIMIT).unwrap(), "some words were read here");
+    }
+    assert_eq!(runs(&dir).len(), 5);
+    // in a night: counted failed, nothing stored, the reader never given it
+    let (rig, vault) = (Rig::new(), picture_vault());
+    write_file(vault.path(), "Pics/list.png", &list);
+    let program = by_name(rig.dir.path());
+    let rep = night(&rig, &vault, Some(reader(&program)));
+    assert_eq!((pictures(&rep).failed, pictures(&rep).read), (1, 3));
+    assert!(unit_anchors(&rig, "Pics/list.png").is_empty() && store(&rig).document_texts("Pics/list.png").unwrap().is_empty());
+    assert_eq!(store(&rig).picture_read("Pics/list.png").unwrap(), None);
+    assert!(!runs(rig.dir.path()).iter().any(|run| run.contains("list.png")), "{:?}", runs(rig.dir.path()));
 }

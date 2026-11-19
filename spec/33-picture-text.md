@@ -27,6 +27,14 @@ read, and a process group of its own that never outlives its night (32 §2 step 
 - **The program.** `tesseract {file} stdout -l {langs}`. `ENIGMA_TESSERACT` names it (default `tesseract` on
   `PATH`); `ENIGMA_TESSERACT_LANGS` is `{langs}` (default `eng`; several are joined by `+`, as the program
   takes them). Both are read from the environment by `enigma-night embed`, and only while the switch is on.
+- **Only a picture is read.** The program knows a file by its content, not by its name, and takes a file it
+  does not recognise as a list of other files to read, one path a line. A vault file named like a picture
+  could so make it read pictures outside the vault, past the symlink rule (00 §7), and files that are not
+  downloaded, which opening would fetch (24 §2). So the program is started only for a file whose first bytes
+  are a picture's signature: PNG (`89 50 4E 47 0D 0A 1A 0A`), JPEG (`FF D8 FF`), GIF (`GIF87a`, `GIF89a`) or
+  WebP (`RIFF`, any four bytes, `WEBP`), whichever its extension. Any other file is a **failed** picture (below)
+  and the program is not started for it. The rules version is 2: text read under version 1 is read again
+  (§4 step 1).
 - **The time limit.** At most 60 seconds a picture, and never more than the time left to the night's deadline.
 - **The cap.** At most 20,000 characters of text are taken from one picture, and at most four times as many
   bytes are read; a reader that writes more is stopped there and what was read is the text.
@@ -279,7 +287,8 @@ are made in its memory from the stored text and are written nowhere.
 
 Turning `picture_text` on lets no picture and no picture's text leave the Mac.
 
-- The reader and the model server are local programs. The reader is given a file path and nothing else.
+- The reader and the model server are local programs. The reader is given a file path and nothing else, and
+  only the path of a file that begins as a picture does (§1).
 - The text is kept in the state folder only, owner-only (§3), and is removed when the switch is off (§4).
 - The gate and the captions stage are unchanged (§2).
 - A search result holds the conversation, its exchange and `media`: never the picture's path and never a
@@ -302,6 +311,7 @@ Turning `picture_text` on lets no picture and no picture's text leave the Mac.
 | PT-26 | §1, 32 §2 step 6 |
 | PT-27 | §5 steps 6 and 7 |
 | PT-28 | §6 (a bar is measured), §7 step 5 |
+| PT-29 | §1 (only a picture is read), §8 |
 
 The bars themselves are measured by the harness on the owner's side, and the question it asks of each picture is
 PT-01's; PT-28 checks only how a bar is judged from its counts.
