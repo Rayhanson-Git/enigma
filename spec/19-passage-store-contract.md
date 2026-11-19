@@ -62,8 +62,11 @@ or `-shm` file found with another mode is set to 600 at every open. It has these
   **remove_documents()** removes the rows and texts of every document (32 §5: a changed stamp, or the switch
   off).
 - **What is removed is overwritten.** The store's connection runs with SQLite's `secure_delete` on, so the
-  bytes of a removed row (a document's text among them) do not stay in the file's free space. What the disk
-  itself may still hold of an older copy is out of this code's reach.
+  bytes of a removed row (a document's text among them) do not stay in the file's free space. **Known
+  limit:** while another connection holds the store open (a day server), `passages.db-wal` can still hold
+  an older image of a page until SQLite writes over that part of it or the last connection closes; ST-13
+  reads the file after it closed. What the disk itself may still hold of an older copy is out of this
+  code's reach.
 - **put_vector(hash, model, vector)** scales the vector to unit length and stores it. An empty vector, a
   vector holding a value that is not finite, and a vector of length zero are refused (`InvalidData`); nothing
   is written. Storing a hash again replaces its vector.
