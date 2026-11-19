@@ -54,3 +54,35 @@ fn media_md_04() {
     let hits = f.search_with("anything", &media()).unwrap();
     assert!(!hits.is_empty() && hits.iter().all(|h| h.get("file").is_none()), "{hits:?}");
 }
+
+#[test]
+fn media_md_06() {
+    // 27 §4 step 2: the exchange's key rows score only with search_keys on
+    let mut f = Fix::new(&[("Chats/C.md", &conv()), ("files/file_abcdefgh123-x.png", "png"), ("files/file_zzzzzzzz999-y.wav", "wav")]);
+    f.serve();
+    f.store("Chats/C.md", &f.model(), &[]);
+    f.media_row("files/file_zzzzzzzz999-y.wav", "audio", &NEAR);
+    f.media_row("files/file_abcdefgh123-x.png", "image", &AWAY);
+    let hash = enigma_mcp::store::window_hash(&f.model(), "key: the photo");
+    let mut s = enigma_mcp::store::Store::open(&f.rig.state).unwrap();
+    s.put_keys("Chats/C.md", "t3", &[("question".into(), "the photo".into(), hash.clone())]).unwrap();
+    s.put_vector(&hash, &f.model(), &Q).unwrap();
+    let first = |keys: &str| {
+        std::fs::write(f.rig.state.join("switches.json"), json!({"search_lane": "on", "media_files": "on", "search_keys": keys}).to_string()).unwrap();
+        f.search_with("anything", &media()).unwrap()[0]["media"].clone()
+    };
+    assert_eq!(first("off"), "audio", "a key never scores with search_keys off");
+    assert_eq!(first("on"), "image", "on: the picture is found by its exchange's key");
+}
+
+#[test]
+fn media_md_07() {
+    // 29 §1: a file whose parent exchange is archived never scores, though the head links it too
+    let f = fix(true);
+    let pic = |f: &Fix| f.search_with("anything", &media()).unwrap().iter().any(|h| h["media"] == "image");
+    assert!(pic(&f), "found before the archive");
+    common::write_file(f.vault.path(), "Claude/Archive.md", "- [ ] [[Chats/C#t3]] 2026-11-19\n");
+    assert!(!pic(&f), "its parent t3 is archived");
+    common::write_file(f.vault.path(), "Claude/Archive.md", "- [x] [[Chats/C#t3]] 2026-11-19\n");
+    assert!(pic(&f), "ticked: found again");
+}

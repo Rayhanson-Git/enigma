@@ -58,15 +58,15 @@ fn base(anchor: &str) -> &str {
     anchor.split('.').next().unwrap_or(anchor)
 }
 
-/// rank(rows, model, query, parents) (27 §4 step 2): each file by the best of its own vector and its exchange.
-pub fn rank(rows: &[Vec32], model: &str, q: &[f32], parents: &HashMap<String, Parent>) -> Vec<MediaHit> {
+/// rank(rows, model, query, parents, keep) (27 §4 step 2): each file by the best of its own vector and its exchange; `keep` picks the rows that may score.
+pub fn rank(rows: &[Vec32], model: &str, q: &[f32], parents: &HashMap<String, Parent>, keep: impl Fn(&Vec32) -> bool) -> Vec<MediaHit> {
     let n = q.iter().map(|x| x * x).sum::<f32>().sqrt().max(f32::MIN_POSITIVE);
     let q: Vec<f32> = q.iter().map(|x| x / n).collect();
     let dot = |v: &[f32]| v.iter().zip(&q).map(|(a, b)| a * b).sum::<f32>();
     let wanted: HashSet<(&str, &str)> = parents.values().map(|(c, a)| (c.as_str(), a.as_str())).collect();
     let mut own: HashMap<&str, (f32, &str)> = HashMap::new();
     let mut exchange: HashMap<(&str, &str), f32> = HashMap::new();
-    for r in rows.iter().filter(|r| r.model == model && r.vector.len() == q.len()) {
+    for r in rows.iter().filter(|r| keep(r) && r.model == model && r.vector.len() == q.len()) {
         let s = dot(&r.vector);
         if is_media(&r.kind) {
             let e = own.entry(r.path.as_str()).or_insert((s, r.kind.as_str()));

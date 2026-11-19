@@ -42,8 +42,8 @@ fn main() -> Res<()> {
         // today: own vectors only (every file its own parent, so no exchange score joins in)
         // the same files as V3 ranks (those with a parent), each scored by its own vector only
         let own_only: HashMap<String, media_map::Parent> = parents.keys().map(|f| (f.clone(), (String::new(), String::new()))).collect();
-        let today = top(media_map::rank(&rows, &model, &q, if none.is_empty() { &own_only } else { &none }));
-        let v3 = top(media_map::rank(&rows, &model, &q, &parents));
+        let today = top(media_map::rank(&rows, &model, &q, if none.is_empty() { &own_only } else { &none }, |_| true));
+        let v3 = top(media_map::rank(&rows, &model, &q, &parents, |r| r.kind != enigma_mcp::lane::KEY)); // search_keys off, its default
         let t = tally.entry(kind).or_default();
         t[0] += 1;
         t[1] += usize::from(today);

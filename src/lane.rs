@@ -266,7 +266,8 @@ pub fn run(root: &Path, state: &Path, query: &str, corpus: &HashSet<&str>, small
 }
 
 /// media(...) (22 §5 step 3): the chats that link the media files nearest the query, never a file itself.
-pub fn media(state: &Path, query: &str, chats: &[(String, String)]) -> Result<Vec<serde_json::Value>, String> {
+/// `chats` are read without their archived exchanges; `raw` are the same chats whole (29 §1).
+pub fn media(state: &Path, query: &str, chats: &[(String, String)], raw: &[(String, String)], archived: &HashSet<(String, String)>) -> Result<Vec<serde_json::Value>, String> {
     let sw = Switches::load(state);
     if sw.mode("search_lane") != "on" {
         return Err(format!("the passage lane is {}", sw.mode("search_lane")));
@@ -279,9 +280,12 @@ pub fn media(state: &Path, query: &str, chats: &[(String, String)]) -> Result<Ve
         if sw.on("media_files") {
             // 27 §4: each file by its own vector or its exchange; the file itself unless it is flagged
             let files: HashSet<String> = rows.iter().filter(|r| is_media(&r.kind)).map(|r| r.path.clone()).collect();
-            let parents = crate::media_map::parents(chats, &files);
             let texts: HashMap<&str, &str> = chats.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
-            return Ok(crate::media_map::rank(&rows, &model, &q, &parents)
+            // 29 §1: parents from the whole chat; a file whose parent is archived, or whose chat search left out, never scores
+            let parents: HashMap<String, crate::media_map::Parent> =
+                crate::media_map::parents(raw, &files).into_iter().filter(|(_, p)| texts.contains_key(p.0.as_str()) && !archived.contains(p)).collect();
+            let keys = sw.on("search_keys");
+            return Ok(crate::media_map::rank(&rows, &model, &q, &parents, |r| r.kind != KEY || keys)
                 .iter()
                 .take(DEPTH)
                 .map(|h| {

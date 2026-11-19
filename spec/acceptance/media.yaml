@@ -4,3 +4,5 @@ cases:
   - {id: MD-02, given: "media_files on; a voice clip whose own vector points away from the query, in an exchange whose passage is near it", then: "the clip is the first hit, with its file path, its conversation and anchor"}
   - {id: MD-03, given: "media_files on; a picture near the query", then: "the hit has conversation, anchor and media image, and no file; once gate/cleared.txt names it, the hit has file"}
   - {id: MD-04, given: "media_files off", then: "scope=media is 22 §5 exactly: no file field"}
+  - {id: MD-06, given: "media_files on; a picture whose own vector and passages point away from the query, in an exchange whose key points to it; a voice clip near the query", then: "search_keys off: the clip is first; on: the picture is first"}
+  - {id: MD-07, given: "the layout of MD-01 with t3 archived", then: "the picture is not found, though the head links it; unarchived, it is found"}

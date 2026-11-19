@@ -547,7 +547,7 @@ pub fn hybrid_with(
     }
     let unfiltered = tags.is_none_or(|t| t.is_empty()) && folder.is_none_or(|f| f.is_empty()) && hints.scope.is_none() && window.is_none();
     if hints.scope.as_deref() == Some("media") {
-        let reason = match crate::lane::media(state_dir, query, &corpus) {
+        let reason = match crate::lane::media(state_dir, query, &corpus, &raw, &archived) {
             Ok(hits) => return Ok(slice(hits, limit)),
             Err(reason) => reason,
         };
