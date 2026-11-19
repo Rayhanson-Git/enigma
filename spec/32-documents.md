@@ -194,3 +194,5 @@ document can never cause a cloud call either. The converters and the model serve
 | DC-26 | §1, §6 |
 | DC-27 | §6 step 3, 22 §2 step 4 |
 | DC-28 | §4 |
+| DC-29 | §2 step 6, 19 §3.5 |
+| DC-30, DC-31 | §5 |

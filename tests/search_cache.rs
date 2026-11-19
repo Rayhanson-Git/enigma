@@ -506,3 +506,24 @@ fn search_cache_sc_15() {
     assert!(plain_off.0.contains("A.md") && plain_on == plain_off, "without the guards the plain read: {plain_on:?}");
     assert!(answers(root, "A.md"), "its bytes here again, the kept note answers");
 }
+
+#[test]
+fn search_cache_sc_16() {
+    let one = turn();
+    let mut f = Fix::new(&[("Out.md", "# Out\n\nzebra one\n"), ("Dir/In.md", "# In\n\nzebra two\n")]);
+    f.serve();
+    f.store_or("Dir/In.md", &f.model(), &[], &Q); // as the night read it: fresh
+    let _one = settle(one);
+    let (root, state) = (f.vault.path(), f.rig.state.as_path());
+    let v = Vault::open(root).unwrap();
+    let in_dir: Ask = ("zebra", None, Some("Dir"), 20, None, None, None);
+    set(state, json!({"search_lane": "on", "router": "on"}), true);
+    ask(root, state, plain("zebra"));
+    assert!(note_cache::holds(&v.root, "Out.md") && note_cache::holds(&v.root, "Dir/In.md"));
+    std::fs::remove_file(root.join("Out.md")).unwrap();
+    assert!(ask(root, state, in_dir).contains("Dir/In.md"));
+    assert!(note_cache::holds(&v.root, "Out.md"), "no vectors were asked for: the folder alone was walked and nothing is dropped");
+    set(state, json!({"search_lane": "on"}), true);
+    assert!(ask(root, state, in_dir).contains("Dir/In.md"));
+    assert!(!note_cache::holds(&v.root, "Out.md") && note_cache::holds(&v.root, "Dir/In.md"), "the walk of the whole vault drops the note that left");
+}

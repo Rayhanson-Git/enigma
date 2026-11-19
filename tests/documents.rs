@@ -412,7 +412,7 @@ fn night_program(rig: &Rig, vault: &TempDir, program: &Path) -> String {
     for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("ENIGMA_")) {
         cmd.env_remove(name);
     }
-    cmd.envs(rig.env()).env("ENIGMA_PDFTOTEXT", program).arg("embed").arg(vault.path()).arg("--attended").arg("--state-dir").arg(&rig.state);
+    cmd.envs(rig.env()).env("ENIGMA_PDFTOTEXT", program).env("ENIGMA_TEXTUTIL", program).arg("embed").arg(vault.path()).arg("--attended").arg("--state-dir").arg(&rig.state);
     String::from_utf8_lossy(&cmd.stdin(std::process::Stdio::null()).output().unwrap().stdout).into_owned()
 }
 
@@ -427,6 +427,43 @@ fn documents_dc_15_program() {
     let on = night_program(&rig, &vault, &program);
     assert!(on.contains("embed: coverage documents 2 of 2 files (100.0%), 2 windows; 0 without text, 0 failed, 0 cut"), "{on}");
     assert_eq!(runs(rig.dir.path()).len(), 1, "ENIGMA_PDFTOTEXT names the converter");
+    if cfg!(target_os = "macos") {
+        write_file(vault.path(), "Docs/letter.rtf", "{}");
+        let rich = night_program(&rig, &vault, &program);
+        assert!(rich.contains("embed: coverage documents 3 of 3 files"), "{rich}");
+        let letter = vault.path().canonicalize().unwrap().join("Docs/letter.rtf");
+        assert_eq!(runs(rig.dir.path())[1..], [format!("[-convert][txt][-stdout][-noload][-nostore][{}]", letter.display())], "ENIGMA_TEXTUTIL names the other");
+    }
+}
+
+#[test]
+fn documents_dc_30() {
+    let (rig, vault) = (Rig::new(), tempfile::tempdir().unwrap());
+    write_file(vault.path(), "Note.md", "# Note\n\nShip it.\n");
+    write_file(vault.path(), "Docs/big.pdf", "%PDF big");
+    let endless = conv(rig.dir.path(), "exec tr '\\0' a < /dev/zero");
+    let first = night(&rig, &vault, Some(tools(&endless)));
+    let s = store(&rig);
+    assert_eq!(s.document_texts("Docs/big.pdf").unwrap().iter().map(|(_, unit)| unit.len()).sum::<usize>(), CAP);
+    let line = |rep: &Report| rep.lines().into_iter().find(|l| l.starts_with("embed: coverage documents")).unwrap();
+    assert!(line(&first).starts_with("embed: coverage documents 1 of 1 files (100.0%)") && line(&first).ends_with("0 without text, 0 failed, 1 cut"), "{}", line(&first));
+    assert_eq!((first.documents.as_ref().unwrap().cut, s.documents_cut().unwrap(), first.left), (1, 1, 0));
+    let second = night(&rig, &vault, Some(tools(&endless)));
+    assert_eq!((second.embedded, runs(rig.dir.path()).len()), (0, 1));
+    assert!(line(&second).ends_with("1 cut"), "{}", line(&second));
+}
+
+#[test]
+fn documents_dc_31() {
+    let (rig, vault, _, _) = first_run();
+    write_file(vault.path(), REPORT, "%PDF two");
+    write_file(vault.path(), "Docs/a-new.pdf", "%PDF new");
+    let program = conv(rig.dir.path(), "echo Fresh words.");
+    let rep = night(&rig, &vault, Some(tools(&program)));
+    assert_eq!((cover(&rep), rep.embedded), ((3, 3, 3), 2));
+    let inputs = rig.inputs();
+    let place = |start: &str| inputs.iter().position(|i| i.starts_with(start)).unwrap_or_else(|| panic!("{start} not in {inputs:?}"));
+    assert!(place("\"title: report | text: Fresh words.") < place("\"title: a-new | text: Fresh words."), "today's change before the backfill: {inputs:?}");
 }
 
 #[test]
