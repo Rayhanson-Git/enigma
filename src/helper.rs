@@ -378,6 +378,7 @@ pub fn guard(state: &Path, deadline: SystemTime) {
             std::thread::sleep(Duration::from_secs(1));
             if SystemTime::now() >= deadline + GUARD_GRACE || os::parent() != parent {
                 stop_leftover(&state);
+                crate::documents::stop_running(); // 32 §2 step 6: a converter is in a group of its own
                 std::process::exit(GUARD_EXIT);
             }
         }

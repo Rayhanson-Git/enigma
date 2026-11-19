@@ -1,7 +1,8 @@
 //! Documents (32): which files are documents, and the text a converter or the file itself gives.
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
 /// Characters of text taken from one document (32 §2 step 3).
@@ -92,18 +93,64 @@ pub enum Failure {
     Failed(String),
 }
 
-/// Ends a converter and whatever it started: on POSIX it leads its own process group. Called only while the
-/// converter, or something it started, is still there, so the group's number cannot be another program's.
-fn stop(child: &mut Child) {
+/// The process group of the converter that runs now, 0 for none: the night converts one file at a time.
+static RUNNING: AtomicI32 = AtomicI32::new(0);
+
+/// Ends the converter that runs now and whatever it started (32 §2 step 6): for a night that is ending.
+/// An atomic read and one signal, so it may be called from a signal handler.
+pub fn stop_running() {
+    #[cfg(unix)]
+    {
+        let group = RUNNING.load(Ordering::SeqCst);
+        if group > 0 {
+            unsafe { libc::kill(-group, libc::SIGKILL) };
+        }
+    }
+}
+
+#[cfg(unix)]
+extern "C" fn on_signal(sig: libc::c_int) {
+    stop_running();
+    // then the end this signal would have brought without the handler
+    unsafe {
+        libc::signal(sig, libc::SIG_DFL);
+        libc::raise(sig);
+    }
+}
+
+/// From here on an interrupt, a hang-up or a termination ends the running converter before it ends this process.
+pub fn stop_on_signals() {
+    #[cfg(unix)]
+    for sig in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+        unsafe { libc::signal(sig, on_signal as *const () as libc::sighandler_t) };
+    }
+}
+
+/// Has the converter ended? On POSIX asked without collecting it: until then its number names its group and nothing else.
+fn ended(child: &mut Child) -> bool {
+    #[cfg(unix)]
+    {
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let asked = unsafe { libc::waitid(libc::P_PID, child.id() as libc::id_t, &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) };
+        asked != 0 || info.si_signo != 0
+    }
+    #[cfg(not(unix))]
+    !matches!(child.try_wait(), Ok(None))
+}
+
+/// Ends a converter and whatever it started, then collects it: on POSIX it leads its own process group, and
+/// it is not collected before this, so the group's number cannot be another program's.
+fn stop(child: &mut Child) -> std::io::Result<ExitStatus> {
     #[cfg(unix)]
     unsafe {
         libc::kill(-(child.id() as i32), libc::SIGKILL);
     }
+    let _ = RUNNING.compare_exchange(child.id() as i32, 0, Ordering::SeqCst, Ordering::SeqCst);
     let _ = child.kill();
-    let _ = child.wait();
+    child.wait()
 }
 
-/// What the converter printed, at most BYTES + 1 bytes of it (32 §2 steps 1 to 3).
+/// What the converter printed, at most BYTES + 1 bytes of it (32 §2 steps 1 to 3 and 6).
 fn convert(program: &Path, before: &[&str], file: &Path, after: &[&str], limit: Duration) -> Result<Vec<u8>, Failure> {
     let name = program.display().to_string();
     let mut cmd = Command::new(program);
@@ -111,6 +158,7 @@ fn convert(program: &Path, before: &[&str], file: &Path, after: &[&str], limit: 
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     let mut child = cmd.spawn().map_err(|e| Failure::NoProgram(name.clone(), e.to_string()))?;
+    RUNNING.store(child.id() as i32, Ordering::SeqCst);
     let out = child.stdout.take();
     let mut reader = Some(std::thread::spawn(move || {
         let mut bytes = Vec::new();
@@ -120,41 +168,31 @@ fn convert(program: &Path, before: &[&str], file: &Path, after: &[&str], limit: 
         bytes
     }));
     let (mut bytes, clock) = (None, Instant::now());
-    let status = loop {
+    // until it has ended, or has written more than is taken: stopped there, and what was read is the text
+    while !ended(&mut child) && bytes.as_ref().is_none_or(|b: &Vec<u8>| b.len() <= BYTES) {
+        if clock.elapsed() >= limit {
+            let _ = stop(&mut child);
+            return Err(Failure::Failed(format!("{name} was still running after {} s", limit.as_secs())));
+        }
+        std::thread::sleep(Duration::from_millis(10));
         if reader.as_ref().is_some_and(|r| r.is_finished()) {
             bytes = reader.take().and_then(|r| r.join().ok());
         }
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            // it wrote more than is taken: stopped there, and what was read is the text
-            Ok(None) if bytes.as_ref().is_some_and(|b| b.len() > BYTES) => break None,
-            Ok(None) if clock.elapsed() >= limit => {
-                stop(&mut child);
-                return Err(Failure::Failed(format!("{name} was still running after {} s", limit.as_secs())));
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-            Err(e) => {
-                stop(&mut child);
-                return Err(Failure::Failed(format!("{name}: {e}")));
-            }
-        }
-    };
-    if status.is_none() {
-        stop(&mut child);
     }
     // a program it started may still hold the pipe: it is waited for within the limit, never for ever
     while reader.as_ref().is_some_and(|r| !r.is_finished()) && clock.elapsed() < limit {
         std::thread::sleep(Duration::from_millis(10));
     }
+    // whatever it left running ends with the conversion
+    let status = stop(&mut child).map_err(|e| Failure::Failed(format!("{name}: {e}")))?;
     let Some(bytes) = bytes.or_else(|| reader.filter(|r| r.is_finished()).and_then(|r| r.join().ok())) else {
-        stop(&mut child);
         return Err(Failure::Failed(format!("{name} left its output open after {} s", limit.as_secs())));
     };
-    // stopped at the cap, its exit says nothing: the closed pipe ended it
-    match status.filter(|s| !s.success() && bytes.len() <= BYTES) {
-        Some(status) => Err(Failure::Failed(format!("{name} failed: {status}"))),
-        None => Ok(bytes),
+    // stopped at the cap, its exit says nothing: the closed pipe or this code ended it
+    if !status.success() && bytes.len() <= BYTES {
+        return Err(Failure::Failed(format!("{name} failed: {status}")));
     }
+    Ok(bytes)
 }
 
 /// The first BYTES + 1 bytes of a text file; a zero byte among them means it is not text.

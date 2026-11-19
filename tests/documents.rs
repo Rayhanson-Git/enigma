@@ -112,9 +112,24 @@ fn documents_dc_04() {
     assert!(matches!(documents::text(&pdf, Type::Pdf, &tools(&slow), Duration::from_secs(1)), Err(Failure::Failed(_))));
     assert!(clock.elapsed() < Duration::from_secs(5), "{:?}", clock.elapsed());
     for name in ["pid", "child"] {
-        let pid: u32 = std::fs::read_to_string(dir.join(name)).unwrap().trim().parse().unwrap();
-        assert!(!alive(pid), "{name} is still running");
+        assert!(!alive(pid_in(&dir.join(name))), "{name} is still running");
     }
+    // a converter that ends well and leaves something running: it ends with the conversion
+    let leaves = conv(&dir, &format!("sleep 30 > /dev/null 2>&1 &\necho $! > \"{}/left\"\necho Some text.", dir.display()));
+    assert_eq!(documents::text(&pdf, Type::Pdf, &tools(&leaves), LIMIT).unwrap().text, "Some text.");
+    assert!(wait_for(|| !alive(pid_in(&dir.join("left"))), Duration::from_secs(5)), "what the converter left is still running");
+}
+
+fn pid_in(file: &Path) -> u32 {
+    std::fs::read_to_string(file).unwrap().trim().parse().unwrap()
+}
+
+fn wait_for(what: impl Fn() -> bool, within: Duration) -> bool {
+    let until = Instant::now() + within;
+    while Instant::now() < until && !what() {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    what()
 }
 
 #[test]
@@ -423,6 +438,59 @@ fn documents_dc_28() {
     assert!(said.contains("embed: coverage text"), "{said}");
     let mode = |file: &Path| std::fs::metadata(file).unwrap().permissions().mode() & 0o777;
     assert_eq!((mode(&rig.state), mode(&rig.state.join("passages.db"))), (0o700, 0o600));
+}
+
+/// DC-29's night: DV with documents on and a converter that hangs. `start` gets the enigma-night command line and
+/// starts it; then what ran the converter is ended by `end`, and the converter and its program must go.
+fn hung_converter(start: impl Fn(&mut std::process::Command, &Path) -> std::process::Child, end: impl Fn(&mut std::process::Child, u32) -> Option<i32>) -> Option<i32> {
+    let (rig, vault) = (Rig::new(), doc_vault());
+    let dir = rig.dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(&rig.state).unwrap();
+    std::fs::write(rig.state.join("switches.json"), r#"{"documents": "on"}"#).unwrap();
+    let hangs = conv(&dir, &format!("sleep 300 > /dev/null &\necho $! > \"{0}/child\"\necho $$ > \"{0}/pid\"\nwait", dir.display()));
+    let mut cmd = clean(env!("CARGO_BIN_EXE_enigma-night"));
+    cmd.args(["embed", vault.path().to_str().unwrap(), "--attended", "--state-dir"]).arg(&rig.state);
+    cmd.envs(rig.env()).env("ENIGMA_PDFTOTEXT", &hangs).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    let night_pid = dir.join("night.pid");
+    let mut started = start(&mut cmd, &night_pid);
+    assert!(wait_for(|| dir.join("pid").is_file() && dir.join("child").is_file(), Duration::from_secs(30)), "the converter was never run");
+    let (converter, child) = (pid_in(&dir.join("pid")), pid_in(&dir.join("child")));
+    assert!(alive(converter) && alive(child));
+    let night = std::fs::read_to_string(&night_pid).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(started.id());
+    let code = end(&mut started, night);
+    enigma_mcp::helper::stop_leftover(&rig.state); // as the night script does after a step that was killed
+    let gone = wait_for(|| !alive(converter) && !alive(child) && !alive(night), Duration::from_secs(10));
+    assert!(gone, "converter {} its program {} night {}", alive(converter), alive(child), alive(night));
+    code
+}
+
+#[test]
+fn documents_dc_29_guard() {
+    // the shell stands in for the night script: it starts the step and waits for it
+    let by_shell = |cmd: &mut std::process::Command, night_pid: &Path| {
+        let mut shell = clean("sh");
+        shell.args(["-c", &format!("\"$@\" & echo $! > '{}'; wait", night_pid.display()), "sh"]).arg(cmd.get_program()).args(cmd.get_args());
+        shell.envs(cmd.get_envs().filter_map(|(name, value)| Some((name, value?)))).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        shell.spawn().unwrap()
+    };
+    hung_converter(by_shell, |shell, _| {
+        shell.kill().unwrap();
+        shell.wait().unwrap();
+        None
+    });
+}
+
+#[test]
+fn documents_dc_29_signal() {
+    use std::os::unix::process::ExitStatusExt;
+    let signal = hung_converter(
+        |cmd, _| cmd.spawn().unwrap(),
+        |night, pid| {
+            assert!(std::process::Command::new("kill").args(["-TERM", &pid.to_string()]).status().unwrap().success());
+            night.wait().unwrap().signal()
+        },
+    );
+    assert_eq!(signal, Some(15), "the night died of the signal it was sent");
 }
 
 #[test]

@@ -81,7 +81,8 @@
 - **PDFs and other documents are embedded and found** (spec 32; switch `documents`, off by default). The
   night takes the text out of PDFs (`pdftotext`), of Word, RTF, OpenDocument, HTML and web-archive files (macOS
   `textutil`) and of plain text files such as txt, csv, json and source code, cuts it into units and embeds
-  them with the local model. A converter is run without a shell, under a time limit and a cap; a missing
+  them with the local model. A converter is run without a shell, under a time limit and a cap, and is ended
+  with whatever it started when its conversion ends or its night is ended or interrupted; a missing
   program, a failure or a scanned PDF without text is counted and tried again another night. `search_brain`
   then finds a document by meaning (`kind: "document"`, with anchors and an excerpt from the stored text) and
   `read_note` reads a unit by its anchor. A document that changed since the night is not returned. An export's

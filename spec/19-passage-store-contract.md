@@ -173,7 +173,7 @@ stops the server too.
 
 A background check, once a second, for a process that must not outlive its night: when the deadline is 15
 seconds past, or the process that started this one is gone (the night script was killed), it stops the
-server (§3.4) and ends the process with exit code 75. Together with the idle unload this is what leaves no
+server (§3.4) and a document converter that is still running (32 §2 step 6), and ends the process with exit code 75. Together with the idle unload this is what leaves no
 loaded server behind, whichever of the script, the helper's owner or the server is killed.
 
 ### 3.6 Queries: absent or slow

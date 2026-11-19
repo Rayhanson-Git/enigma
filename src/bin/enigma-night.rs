@@ -231,6 +231,9 @@ fn embed(vault: &Path, state: Option<PathBuf>, deadline: SystemTime, text_only: 
     let state = state_dir(&v, state)?;
     helper::guard(&state, deadline);
     let documents = enigma_mcp::switches::Switches::load(&state).on("documents").then(enigma_mcp::documents::Tools::from_env);
+    if documents.is_some() {
+        enigma_mcp::documents::stop_on_signals(); // a converter must not outlive a night that is interrupted
+    }
     let options = Options { deadline, text_only, critical: &pressure_critical, tools: Tools::from_env(&state), documents };
     let report = match Settings::from_env() {
         Ok(settings) => night_embed::run(&v, &state, &settings, &options)?,

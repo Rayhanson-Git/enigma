@@ -57,6 +57,17 @@ this code does not control, so it is run as narrowly as `ffmpeg` is (20 §1):
    (a page break of `pdftotext`) becomes a blank line. A text that is empty once stripped is an **empty**
    file: a scanned PDF without a text layer.
 
+6. **It never outlives its night.** A converter leads a process group of its own, so it and whatever it
+   started are ended together. The group is ended:
+   - when the conversion ends, however it ends: a program the converter left running does not stay. A program
+     that still holds the output is first waited for, within the limit;
+   - when the night's guard ends the night (19 §3.5: the deadline long past, or the script that started it gone);
+   - when `enigma-night embed` gets an interrupt, a hang-up or a termination signal while `documents` is on:
+     the converter is ended first, then the night dies of that same signal, as it would have without this.
+
+   **Known limit.** A night that is killed outright (SIGKILL) can end nothing. A converter that hangs then
+   stays until someone stops it; one that writes ends at its next write, its reader being gone.
+
 A failed or empty file gets no rows this run, is reported by count, and is tried again another night. It never
 stops the run and never counts as work left (20 §3), so it cannot make a night look stalled.
 
