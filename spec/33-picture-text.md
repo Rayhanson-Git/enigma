@@ -2,7 +2,7 @@
 
 Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance: `acceptance/picture_text.yaml` (PT cases).
 Code: `src/picture_text.rs`, `src/documents.rs` (the runner), `src/switches.rs`, `src/store.rs`, `src/night_embed.rs`,
-`src/lane.rs`, `src/search.rs`.
+`src/lane.rs`, `src/search.rs`. Harness: `examples/picture_text_check.rs`.
 Switch: `picture_text` (`off`, `on`; default `off`, 22 §1), with the settings `picture_text_min` and
 `picture_text_model` (§6).
 
@@ -243,6 +243,32 @@ question is in the half that `examples/media_gate.rs` puts it in, by its id.
 3. **Neither** → no threshold is recorded, picture text is not opened in a plain search, and that is
    reported. The night's reading may stay on or be switched off; either way no answer changes.
 
+## 7. The harness
+
+`examples/picture_text_check.rs`, run by the owner's side on a vault copy and on a state copy whose night ran
+with `picture_text` on. It prints counts only: never a text, a question, a name or a path. The P2 questions
+are made in its memory from the stored text and are written nowhere.
+
+- **Always:** per picture type (`png`, `jpg`, `jpeg`, `gif`, `webp`) the files, how many the reader read, how
+  many of those have text and how many have none, the failed ones and those not downloaded; the seconds spent
+  in the reader; the units embedded in the store; the pictures with text and how many of them have no parent
+  exchange.
+- **With the media set of 30 §1 and the known-item sets as arguments** (the file `examples/media_gate.rs`
+  wrote, then files of one JSON object a line with `query` and `path`):
+  1. every question falls in its half by the rule of 30 §1 (a known item by its `id`, else by its query);
+  2. with picture text off it notes which known items have their note in the top 10;
+  3. it reports the report half with the threshold off: `picture_text_min` at −1, below every score, so every
+     picture that scores above the 50th note counts;
+  4. it calibrates on the calibration half: the lowest hundredth from 0.00 to 1.00 at which at most 5% of the
+     negatives get any hit with `media` and no known item leaves the top 10. The value is found by halving,
+     taking it that what holds at one threshold holds at every higher one, since a higher threshold lets
+     fewer pictures count. No such value → it says so, and outcome 3 of §6 holds;
+  5. it reports the report half at that value: P1, P2, the negatives with a `media` hit, the known items
+     lost; then which bars are met and which of the three outcomes of §6 that is.
+- It writes the copy's `switches.json` for each arm and puts it back as it found it.
+- The model id is no count and is not printed: `picture_text_model` is the id (19 §3.1) of the model the run
+  used.
+
 ## 8. Nothing leaves this machine
 
 Turning `picture_text` on lets no picture and no picture's text leave the Mac.
@@ -267,3 +293,6 @@ Turning `picture_text` on lets no picture and no picture's text leave the Mac.
 | PT-18…PT-22 | §5 |
 | PT-23, PT-24 | §5 steps 4 to 7 |
 | PT-25 | §2, §8, 27 §7 |
+
+§6 and §7 have no case of their own: the bars are measured by the harness on the owner's side, and the question
+it asks of each picture is PT-01's.
