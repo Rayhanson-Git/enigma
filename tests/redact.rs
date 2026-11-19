@@ -45,7 +45,14 @@ fn redact_rd_04() {
         ("GITHUB_TOKEN=abcdef123456", "GITHUB_TOKEN=[redacted]"),
         ("AWS_SECRET_ACCESS_KEY=abcdef123456", "AWS_SECRET_ACCESS_KEY=[redacted]"),
         ("SECRET_KEY=abcdef123456", "SECRET_KEY=[redacted]"),
-        (r#"{"password": "correct horse battery"}"#, r#"{"password": [redacted]}"#),
+        (r#"{"password": "correct horse battery"}"#, r#"{"password": [redacted]"#),
+        ("clientSecret: abcdef123456", "clientSecret: [redacted]"),
+        (r#""refreshToken": "abcdef123456""#, r#""refreshToken": [redacted]"#),
+        ("dbpassword=abcdef123456", "dbpassword=[redacted]"),
+        // what follows a quoted value up to a space is part of the value, as it was before quotes were read
+        (r#"token="abcdefgh"+"ijklmnop""#, "token=[redacted]"),
+        (r#""password": "abcdefgh\"ijklmnop""#, r#""password": [redacted]"#),
+        ("password='abcdefgh'ijklmnop", "password=[redacted]"),
     ] {
         assert_eq!(redact(input), (want.to_string(), 1), "{input}");
     }
