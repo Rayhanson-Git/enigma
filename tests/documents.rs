@@ -862,6 +862,167 @@ fn documents_dc_27() {
     assert_eq!((without.as_slice(), with.iter().filter(|p| is_note(p)).count(), found.len(), with.len()), (&notes[..45], 45, 10, 55));
 }
 
+// ------------------------------------------------------------------ a document moves no note (DC-32)
+
+const WORDS: [&str; 10] = ["harbour", "ledger", "copper", "orchard", "signal", "ferry", "granite", "lantern", "tariff", "meadow"];
+/// (folder, its notes, how many of them changed since the night, how many the night never read, its documents)
+const SHELVES: [(&str, usize, usize, usize, usize); 3] = [("Notes", 56, 8, 8, 4), ("Small", 12, 0, 0, 2), ("Mixed", 10, 3, 2, 2)];
+const WHOLE: i64 = 500;
+
+/// The small model's stand-in: which of WORDS a text holds, and one part every text has, so every note has a place in its lane.
+fn word_vec(t: &str) -> Vec<f64> {
+    WORDS.iter().map(|w| f64::from(u8::from(t.contains(w)))).chain([0.2 + (t.len() % 7) as f64 / 10.0]).collect()
+}
+
+/// A small model that cannot be used (24 §3): the search says so in a notice.
+struct NoEmb;
+
+impl enigma_mcp::embed::Embedder for NoEmb {
+    fn embed(&self, _: &[&str]) -> enigma_mcp::error::Result<Vec<Vec<f64>>> {
+        Err(enigma_mcp::error::Error::vault("no small model"))
+    }
+}
+
+/// A number in [0, 1) from a seed: the fixture is generated, and the same in every run.
+fn noise(seed: u64) -> f32 {
+    ((seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 33) % 10_000) as f32 / 10_000.0
+}
+
+/// The vault of DC-32 with its store, FAKE giving each query a vector of its own, and a fact for every third note.
+fn shelves() -> Fix {
+    let mut f = Fix::new(&[]);
+    f.serve();
+    f.rig.behave(json!({}));
+    let (model, mut n, mut facts) = (f.model(), 0u64, vec![]);
+    for (folder, notes, changed, unread, documents) in SHELVES {
+        for i in 0..notes {
+            n += 1;
+            let rel = format!("{folder}/n{i:02}.md");
+            let word = |k: u64| WORDS[((n * (k + 2) + k * k) % 10) as usize];
+            write_file(f.vault.path(), &rel, &format!("# Note {n}\n\nAbout the {} and the {}.\n\n## More\n\nAlso the {}.\n", word(0), word(1), word(2)));
+            if i >= notes - unread {
+                continue;
+            }
+            let vector: Vec<f32> = (0..4).map(|k| noise(n * 4 + k) * 1.3 - 0.3).collect();
+            f.store_or(&rel, &model, &[], &vector);
+            if i < changed {
+                write_file(f.vault.path(), &rel, &format!("# Note {n}\n\nRewritten about the {}.\n", word(1)));
+            }
+            if n % 3 == 0 {
+                facts.push(json!({"id": format!("f{n}"), "fact": format!("Note {n} was checked"), "sources": [{"path": rel, "anchor": "s1", "first_seen": "2026-01-01"}]}));
+            }
+        }
+        for k in 0..documents as u64 {
+            let rel = format!("{folder}/d{k}.txt");
+            write_file(f.vault.path(), &rel, &format!("document {k} of {folder}"));
+            // FAKE's vectors have only positive parts, so a vector whose parts are alike lies near every query
+            let vector: Vec<f32> = (0..4).map(|j| 0.5 + 0.3 * noise(1000 + n * 8 + k * 4 + j)).collect();
+            store_doc(&f, &rel, &[(&format!("A unit about the {} and the {}.", WORDS[k as usize], WORDS[k as usize + 5]), &vector)]);
+        }
+    }
+    write_file(&f.rig.state, enigma_mcp::facts::FILE, &Value::Array(facts).to_string());
+    f
+}
+
+fn asked(f: &Fix, emb: &dyn enigma_mcp::embed::Embedder, query: &str, folder: Option<&str>, limit: i64) -> Vec<Value> {
+    let v = Vault::open(f.vault.path()).unwrap();
+    search::hybrid_with(&v, &f.rig.state, emb, query, None, folder, limit, &Hints::default()).unwrap()
+}
+
+fn is_document(hit: &Value) -> bool {
+    hit["kind"] == documents::KIND
+}
+
+fn notes_of(hits: &[Value]) -> Vec<Value> {
+    hits.iter().filter(|h| !is_document(h)).cloned().collect()
+}
+
+/// The same switches with one more.
+fn and(sw: &Value, key: &str, value: &str) -> Value {
+    let mut sw = sw.clone();
+    sw[key] = json!(value);
+    sw
+}
+
+#[test]
+fn documents_dc_32() {
+    let f = shelves();
+    let queries = [
+        "harbour", "ledger", "copper", "signal", "ferry", "meadow", "orchard granite", "lantern tariff", "harbour ferry signal", "About the", "Also the copper",
+        "Rewritten", "zzz", "quarterly plan", "windlass", "what did we decide", "xylophone", "a unit", "checked", "tide tables",
+    ];
+    let lane = json!({"search_lane": "on"});
+    let (small, none) = (common::FnEmb(word_vec), NoEmb);
+    let mut settings: Vec<(Value, &dyn enigma_mcp::embed::Embedder)> = vec![];
+    for router in ["off", "shadow", "on", "all"] {
+        for cache in ["off", "on"] {
+            settings.push((and(&and(&lane, "router", router), "search_cache", cache), &small));
+        }
+    }
+    settings.push((and(&lane, "facts", "on"), &small));
+    settings.push((and(&and(&lane, "facts", "on"), "router", "on"), &small));
+    settings.push((lane.clone(), &none));
+    settings.push((and(&lane, "router", "on"), &none));
+    let limits = [1, 3, 10, 20, -3];
+    let (mut turn, mut held, mut pushed, mut led, mut alone, mut facts, mut unanchored) = (0, 0, 0, 0, 0, 0, 0);
+    for (sw, emb) in &settings {
+        // (documents off, documents on) of one search, and the lane's log line of each
+        let both = |query: &str, folder: Option<&str>, limit: i64| {
+            let _ = std::fs::remove_file(f.rig.state.join(enigma_mcp::lane::LOG));
+            switches(&f, sw.clone());
+            let off = asked(&f, *emb, query, folder, limit);
+            switches(&f, and(sw, "documents", "on"));
+            (off, asked(&f, *emb, query, folder, limit), f.log())
+        };
+        for query in queries {
+            for folder in [None, Some("Notes"), Some("Small"), Some("Mixed")] {
+                let case = format!("{sw} {query:?} in {folder:?}");
+                let (off, on, lines) = both(query, folder, WHOLE);
+                assert_eq!(notes_of(&on), off, "{case}: the notes with documents on are the notes with documents off");
+                let bare = |line: &Value| json!([line["mode"], line["used"], line["reason"], line["hits"]]);
+                assert_eq!((bare(&lines[0]), lines[0]["used"] == true), (bare(&lines[1]), true), "{case}: the lane is used both ways and its log counts the same notes");
+                assert!(on.iter().filter(|h| is_document(h)).all(|h| h.get("why").is_none_or(|why| why == &json!(["passages"]))), "{case}: {on:?}");
+                held += usize::from(on.len() > off.len());
+                facts += off.iter().filter(|h| h.get("facts").is_some()).count();
+                unanchored += off.iter().filter(|h| h.get("anchors").is_none()).count();
+                turn += 1;
+                let limit = limits[turn % limits.len()];
+                let (cut_off, cut_on, _) = both(query, folder, limit);
+                assert_eq!(paths(&cut_on), search::slice(paths(&on), limit), "{case} limit {limit}: the cut comes after the documents are put in");
+                let notes = notes_of(&cut_on);
+                // a negative limit drops from the end of the list with its documents, so there the shorter list is the other one
+                let (short, long) = if limit < 0 { (&cut_off, &notes) } else { (&notes, &cut_off) };
+                assert_eq!(short[..], long[..short.len().min(long.len())], "{case} limit {limit}: the notes are the first notes of the result without documents");
+                if limit >= 0 && notes.len() == cut_on.len() {
+                    assert_eq!(cut_on, cut_off, "{case} limit {limit}: no document, so the same result");
+                }
+                if limit > 0 && (cut_on.len() as i64) < limit {
+                    assert_eq!(notes, cut_off, "{case} limit {limit}: nothing was cut, so every note is there");
+                }
+                pushed += usize::from(limit > 0 && notes.len() < cut_off.len());
+                led += usize::from(cut_on.len() > 1 && is_document(&cut_on[0]) && cut_on[0].get("notice").is_none() && cut_on.iter().any(|h| h.get("notice").is_some()));
+                alone += usize::from(!cut_on.is_empty() && notes.is_empty() && cut_on[0].get("notice").is_some());
+            }
+        }
+    }
+    assert!(held > 0 && pushed > 0 && led > 0, "{held} results held a document, in {pushed} a document left a note out, in {led} a document stood before the noticed note");
+    assert!(alone > 0, "{alone} results held documents only, the notice on the first");
+    assert!(facts > 0 && unanchored > 0, "{facts} hits with facts, {unanchored} notes placed by the small model");
+}
+
+#[test]
+fn documents_dc_32_no_note_row() {
+    let mut f = Fix::new(&[("Notes/boat.md", "# Boat\n\nThe windlass is on the foredeck.\n")]);
+    write_file(f.vault.path(), "Notes/manual.txt", "The windlass lifts the anchor.");
+    f.serve();
+    store_doc(&f, "Notes/manual.txt", &[("The windlass lifts the anchor.", &Q)]);
+    f.switch("on");
+    let off = plain(&f, "windlass");
+    on(&f);
+    assert_eq!(plain(&f, "windlass"), off, "no note's row may score: the lane is not used, with documents or without");
+    assert!(off[0]["notice"].as_str().unwrap().contains("meaning search over passages was not used"), "{off:?}");
+}
+
 // ------------------------------------------------------------------ nothing leaves this machine
 
 const NOTEMARK: &str = "NOTEMARK-7731";

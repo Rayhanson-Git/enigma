@@ -153,13 +153,31 @@ Then:
    wrote for a file that no longer has one never scores, and leaves with the next night), its file is in the
    vault now, its bytes are on this machine and their SHA-256 equals its rows' `note_hash`. A document that changed since the night, or is not
    downloaded, is not returned: its stored text may no longer be what the file says.
-3. **Its place.** A document takes no note's place. The lane's notes are chosen, placed and merged with the
-   small-model lane exactly as with `documents` off (22 §2 step 4): which note is fresh, which keeps anchors
-   and the order of the notes among themselves do not depend on how many documents match, and the small model
-   is asked in the same searches. A live document is then put in by place: its place is the number of
-   candidate notes that score above it in the passage ranking, and at the same place it stands before a
-   note. Nothing stands after the lane's 50th note, a document that scores below the 50th candidate note is
-   not kept, and at most 50 documents are.
+3. **It moves no note.** With `documents` on, the notes of a result are the same notes in the same order,
+   with the same `why`, anchors, excerpts, facts and notices, as with it off. A document is only ever put
+   between them or after them, by a place of its own, and the list is cut to the limit after that.
+   - **The notes first.** Whether the passage lane is used is decided by the notes' rows alone: a search in
+     which no note's row may score does not use the lane and returns no document, with the reason of 22 §2
+     step 2. The lane's notes are chosen, placed and merged with the small-model lane exactly as with
+     `documents` off (22 §2 step 4): which note is fresh, which keeps anchors and the order of the notes
+     among themselves do not depend on how many documents match, and the small model is asked in the same
+     searches. The lanes are then fused (22 §2 step 5) from the notes alone. No document stands in a fused
+     lane, so every note has the fused score, and the notes have the order, of a search without documents.
+   - **A document's place in the lane.** A live document stands in the passage lane where a fresh note with
+     its score would stand: after the candidate notes that score above it in the passage ranking and before
+     the note of that place. It takes none of the lane's 50 places. Nothing stands after the lane's 50th
+     note, a document that scores below the 50th candidate note is not kept, and at most 50 documents are.
+   - **Its place in the result.** A document with p of the lane's notes before it scores 1 / (60 + p + 1),
+     times the weight of its path (04 §7 step 8, 24 §4): what a note at that place of the passage lane and
+     in no other lane would score. Other documents do not count toward p. The documents are put into the
+     fused notes by that score, best first; at the same score a document stands before a note, and of two
+     documents the one that stands first in the lane. A document's `why` is `[passages]`.
+   - **The cut.** The limit (04 §7 step 8) is applied to the list with its documents in it, a negative limit
+     too. A document inside the limit therefore takes a slot: a search with limit 10 that returns one
+     document returns the first 9 notes of the search without documents, and the 10th note is the one left
+     out. A list the limit does not cut holds every note it holds with `documents` off.
+   - **Notices.** A notice (22 §2 step 7, 24 §2, 24 §3) goes on the first note of the list, never on a
+     document above it; a list that holds documents only has it on its first hit.
 4. **Result.** `{path, kind: "document", excerpt, anchors}` (and `why` with the router). The excerpt is taken
    from the stored text of its best unit: the first line that holds the query, ignoring case, else the first
    200 characters.
@@ -198,3 +216,4 @@ document can never cause a cloud call either. The converters and the model serve
 | DC-28 | §4 |
 | DC-29 | §2 step 6, 19 §3.5 |
 | DC-30, DC-31 | §5 |
+| DC-32 | §6 step 3, 22 §2 steps 2, 5 and 8 |

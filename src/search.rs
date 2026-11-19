@@ -511,6 +511,10 @@ fn hit_weight(rel: &str) -> f64 {
 
 /// RRF with each item's fused score multiplied by weight(item) before sorting.
 pub fn rrf_weighted(lanes: &[Vec<String>], weight: impl Fn(&str) -> f64) -> Vec<String> {
+    rrf_scored(lanes, weight).into_iter().map(|(item, _)| item).collect()
+}
+
+fn rrf_scored(lanes: &[Vec<String>], weight: impl Fn(&str) -> f64) -> Vec<(String, f64)> {
     let mut scores: IndexMap<&str, f64> = IndexMap::new();
     for lane in lanes {
         for (i, item) in lane.iter().enumerate() {
@@ -519,7 +523,29 @@ pub fn rrf_weighted(lanes: &[Vec<String>], weight: impl Fn(&str) -> f64) -> Vec<
     }
     let mut items: Vec<(&str, f64)> = scores.into_iter().map(|(k, s)| (k, s * weight(k))).collect();
     items.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-    items.into_iter().map(|(s, _)| s.to_string()).collect()
+    items.into_iter().map(|(s, score)| (s.to_string(), score)).collect()
+}
+
+/// The documents put between the fused notes (32 §6 step 3). `placed` gives each document and how many of the
+/// passage lane's notes stand before it: it scores as a note at that place of one lane, and stands before a note of
+/// the same score. The notes are never sorted again, so their order is that of a search without documents.
+fn with_documents(notes: Vec<(String, f64)>, placed: &[(usize, String)], weight: impl Fn(&str) -> f64) -> Vec<String> {
+    let mut documents: Vec<(&String, f64)> = placed.iter().map(|(before, path)| (path, weight(path) / (60.0 + (before + 1) as f64))).collect();
+    documents.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let (mut out, mut documents) = (Vec::with_capacity(notes.len() + documents.len()), documents.into_iter().peekable());
+    for (note, score) in notes {
+        out.extend(std::iter::from_fn(|| documents.next_if(|(_, own)| *own >= score)).map(|(path, _)| path.clone()));
+        out.push(note);
+    }
+    out.extend(documents.map(|(path, _)| path.clone()));
+    out
+}
+
+/// The hit a notice goes on: the first note, so a document above it changes no note's fields (32 §6 step 3); the
+/// first hit of a list that holds documents only.
+pub fn notice_hit(hits: &mut [Value]) -> Option<&mut Value> {
+    let at = hits.iter().position(|h| h["kind"] != crate::documents::KIND).unwrap_or(0);
+    hits.get_mut(at)
 }
 
 pub(crate) fn stem_of(rel: &str) -> &str {
@@ -780,7 +806,11 @@ fn fused(
     let used = passage.as_ref().filter(|o| o.mode == "on" && o.lane.is_some());
     // 30 §2: the router opens a lane only where it applies; `all` opens every lane for the gate's comparison
     let router = sw.mode("router").to_string();
-    let passages = used.and_then(|o| o.lane.clone());
+    // 32 §6 step 3: the notes are fused as if no document matched; a document is put between them afterwards
+    let (passages, placed) = used.map_or((None, vec![]), |o| {
+        let (notes, placed) = o.split();
+        (Some(notes), placed)
+    });
     let words_empty = keyword.is_empty();
     let mut lanes: Vec<(&str, Vec<String>)> = vec![("words", keyword)];
     if !(router == "on" && passages.is_some()) {
@@ -803,13 +833,14 @@ fn fused(
     }
     let fusion: Vec<Vec<String>> = lanes.iter().map(|(_, l)| l.clone()).collect();
     let texts: HashMap<&str, &str> = corpus.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
-    let mut hits: Vec<Value> = slice(rrf_weighted(&fusion, hit_weight), limit)
+    let mut hits: Vec<Value> = slice(with_documents(rrf_scored(&fusion, hit_weight), &placed, hit_weight), limit)
         .into_iter()
         .map(|rel| {
             let text = texts.get(rel.as_str()).copied().unwrap_or("");
+            let document = used.is_some_and(|o| o.documents.contains(&rel));
             let mut hit = match used.and_then(|o| o.anchors.get(&rel)).filter(|a| !a.is_empty()) {
                 // 32 §6 step 4: a document's excerpt comes from what the night stored, never from a converter
-                Some(anchors) if used.is_some_and(|o| o.documents.contains(&rel)) => {
+                Some(anchors) if document => {
                     let unit = crate::lane::document_unit(state_dir, &rel, &anchors[0]).map(|(text, _)| text).unwrap_or_default();
                     json!({"path": rel, "kind": crate::documents::KIND, "excerpt": said_line(&unit, query), "anchors": anchors})
                 }
@@ -817,7 +848,8 @@ fn fused(
                 None => json!({"path": rel, "excerpt": excerpt(text, &rel, query)}),
             };
             if router != "off" {
-                hit["why"] = json!(lanes.iter().filter(|(_, l)| l.contains(&rel)).map(|(name, _)| *name).collect::<Vec<_>>());
+                // a document stands in no fused lane: the passage lane placed it
+                hit["why"] = if document { json!(["passages"]) } else { json!(lanes.iter().filter(|(_, l)| l.contains(&rel)).map(|(name, _)| *name).collect::<Vec<_>>()) };
             }
             hit
         })
@@ -836,7 +868,7 @@ fn fused(
     let lane_notice = passage.filter(|o| o.mode == "on").and_then(|o| o.reason).map(|r| format!("meaning search over passages was not used: {r}"));
     let small_notice = asked.get().and_then(|lane| lane.as_ref().err().cloned());
     let notices: Vec<String> = [small_notice, lane_notice].into_iter().flatten().collect();
-    if let (false, Some(first)) = (notices.is_empty(), hits.first_mut()) {
+    if let (false, Some(first)) = (notices.is_empty(), notice_hit(&mut hits)) {
         first["notice"] = json!(notices.join("; "));
     }
     Ok(hits)

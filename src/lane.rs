@@ -17,6 +17,8 @@ pub const LOG: &str = "search_lane.jsonl";
 const MEDIA: [&str; 3] = ["image", "audio", "video"];
 /// The kind of a search-key row in a snapshot (27 §5).
 pub const KEY: &str = "key";
+/// Why the lane is not used when rows of the query's model exist and none may score (22 §2 step 2).
+const NONE_MAY: &str = "no row of the passage store may score in this search (its date window, scope or archived exchanges)";
 /// A markdown link target, dropped from a media hit's excerpt (22 §5 step 3).
 static TARGET: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\]\([^)\n]*\)").expect("valid pattern"));
 
@@ -147,7 +149,7 @@ pub fn rank(rows: &[Vec32], model: &str, q: &[f32], keep: impl Fn(&Vec32) -> boo
         by_note.entry(&r.path).or_insert_with(|| (Vec::new(), &r.note_hash)).0.push((score, &r.anchor));
     }
     if by_note.is_empty() && usable {
-        return Err("no row of the passage store may score in this search (its date window, scope or archived exchanges)".into());
+        return Err(NONE_MAY.into());
     }
     if by_note.is_empty() {
         return Err(format!("the passage store holds no vectors of model {model} with {} values", q.len()));
@@ -257,6 +259,21 @@ pub struct Outcome {
     pub reason: Option<String>,
 }
 
+impl Outcome {
+    /// The lane's notes, and each document with how many of those notes stand before it (32 §6 step 3).
+    pub fn split(&self) -> (Vec<String>, Vec<(usize, String)>) {
+        let (mut notes, mut placed) = (Vec::new(), Vec::new());
+        for path in self.lane.iter().flatten() {
+            if self.documents.contains(path) {
+                placed.push((notes.len(), path.clone()));
+            } else {
+                notes.push(path.clone());
+            }
+        }
+        (notes, placed)
+    }
+}
+
 fn log(state: &Path, mode: &str, used: bool, reason: Option<&str>, ms: u128, hits: usize) {
     use std::io::Write;
     let file = state.join(LOG);
@@ -320,10 +337,14 @@ pub fn run<'s>(
             }
             !is_media(&r.kind) && crate::search::in_window(r.date.as_deref(), window)
         })?;
+        let stored: HashSet<&str> = if documents.is_some() { rows.iter().filter(|r| r.kind == crate::documents::KIND).map(|r| r.path.as_str()).collect() } else { HashSet::new() };
+        // 32 §6 step 3: the notes' rows alone decide whether the lane is used, as in a search without documents
+        if hits.iter().all(|h| stored.contains(h.path.as_str())) {
+            return Err(NONE_MAY.into());
+        }
         let mut fresh: HashSet<String> = HashSet::new();
         let mut anchors = HashMap::new();
         let mut passage = Vec::new();
-        let stored: HashSet<&str> = if documents.is_some() { rows.iter().filter(|r| r.kind == crate::documents::KIND).map(|r| r.path.as_str()).collect() } else { HashSet::new() };
         let mut found: Vec<(usize, String)> = Vec::new();
         for h in hits {
             if passage.len() >= DEPTH {
@@ -361,7 +382,7 @@ pub fn run<'s>(
     let ms = clock.elapsed().saturating_sub(waited.get()).as_millis();
     Some(match result {
         Ok((lane, anchors, documents)) => {
-            log(state, &mode, true, None, ms, lane.len());
+            log(state, &mode, true, None, ms, lane.iter().filter(|p| !documents.contains(*p)).count()); // 22 §2 step 8: the notes
             Outcome { mode, lane: Some(lane), anchors, documents, reason: None }
         }
         Err(reason) => {

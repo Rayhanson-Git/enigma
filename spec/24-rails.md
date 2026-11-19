@@ -51,8 +51,8 @@ it look deleted. With `guards` on:
 
 1. **Skip, do not fail.** A note whose file is dataless (macOS: the `SF_DATALESS` flag), or whose read fails, is
    skipped by search candidates (04 §3), task lists (02 §5.16), the session part of recall (11 §3) and the graph
-   rebuild (05 §3.2), and counted. The tool still answers. `search_brain` adds `notice` to its first hit,
-   `list_tasks` adds a last item `{"notice": …}`, and `recall_bundle` adds `health`, each saying
+   rebuild (05 §3.2), and counted. The tool still answers. `search_brain` adds `notice` to its first hit
+   (its first note when a document stands above it, 32 §6 step 3), `list_tasks` adds a last item `{"notice": …}`, and `recall_bundle` adds `health`, each saying
    `{n} note(s) could not be read and were skipped; nothing was counted as deleted`.
 2. **Never changed.** In the indexer's scan (06 §3) such a note gets the hash `-`, and a note with that hash is
    never pending: it uses no attempt and is not read by a model.
@@ -77,7 +77,8 @@ tool disappeared from every agent. Now:
 2. The model's CPU threads are capped at 2 (`RAYON_NUM_THREADS`, set by the server when it is unset).
 3. A model that cannot be loaded leaves the server running. `search_brain` and `context_bundle` answer from the
    keyword lane (and the passage lane when it is on) and the first hit has `notice`:
-   `meaning search with the small model was not used: {reason}`. The loading is tried again on a later call.
+   `meaning search with the small model was not used: {reason}` (on the first note when a document stands
+   above it, 32 §6 step 3). The loading is tried again on a later call.
    A search that never asked the small model (30 §2) has no such notice.
 
 ## 4. Drawers: the kind function in the scan and in search

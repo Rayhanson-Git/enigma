@@ -87,8 +87,10 @@
   then finds a document by meaning (`kind: "document"`, with anchors and an excerpt from the stored text) and
   `read_note` reads a unit by its anchor. A document that changed since the night is not returned. An export's
   data files and the derived folders are not documents, so an archived exchange is not found again there. A
-  document takes no note's place in the passage lane: the notes and their order are those of a search without
-  documents. A night with the switch off removes every document's stored text and rows; the vectors stay, so
+  document takes no note's place in the passage lane and moves no note in a result: the notes, their order
+  and every field of theirs are those of a search without documents, a document is put between them by a
+  place of its own, and the limit cuts the list after that (so a document inside the limit takes a slot). A
+  night with the switch off removes every document's stored text and rows; the vectors stay, so
   switching it on again converts but does not embed again. Document
   text stays on this machine: no cloud stage reads it. Known limit: documents are found by meaning only, not
   by the keyword lane. `examples/documents_check.rs` counts what a vault copy holds and what search finds.

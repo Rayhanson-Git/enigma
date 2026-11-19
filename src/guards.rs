@@ -81,9 +81,9 @@ pub fn notice() -> Option<String> {
     (active() && n > 0).then(|| format!("{n} note(s) could not be read and were skipped; nothing was counted as deleted"))
 }
 
-/// search_brain's hits with the guards' notice on the first (24 §2 rule 1).
+/// search_brain's hits with the guards' notice on the first (24 §2 rule 1): the first note (32 §6 step 3).
 pub fn with_notice(mut hits: Vec<Value>) -> Vec<Value> {
-    if let (Some(n), Some(first)) = (notice(), hits.first_mut()) {
+    if let (Some(n), Some(first)) = (notice(), crate::search::notice_hit(&mut hits)) {
         let joined = match first.get("notice").and_then(Value::as_str) {
             Some(old) => format!("{old}; {n}"),
             None => n,

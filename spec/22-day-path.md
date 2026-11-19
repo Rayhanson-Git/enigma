@@ -65,7 +65,7 @@ lane is computed beside today's keyword and note lanes, from the passage store t
 1. **Query vector.** The query is embedded by the model server (§3) within 4 seconds. No vector → the lane is
    not used, with the reason.
 2. **Rows.** Every row of `passages.db` in the state folder whose kind is not `image`, `audio` or `video`,
-   with its vector. A row of kind `document` scores only in a search that may return documents (32 §6). A row whose vector was made by another model than the one that embedded the query, or
+   with its vector. A row of kind `document` scores only in a search that may return documents (32 §6). It never makes the lane used: that is decided by the other rows, as if the store held no document. A row whose vector was made by another model than the one that embedded the query, or
    whose length differs from the query vector's, is refused: it never scores. No store, an unreadable store,
    or no usable row → the lane is not used, with the reason. The reason names the model only when the store
    holds no row of the query's model and length; when such rows exist but none may score in this search (the
@@ -83,15 +83,17 @@ lane is computed beside today's keyword and note lanes, from the passage store t
    anchors and which of them are fresh are exactly what they are in a search that returns no document.
 5. **Fusion.** `on`: the lanes are fused as in 04 §7 (keyword, small model, passages, and the substring lane
    when the keyword lane is empty), with the same weights. `shadow`: the lane is computed and logged, and the
-   result is exactly today's.
+   result is exactly today's. No document stands in a fused lane: the notes are fused alone and a document
+   is put between them afterwards, by a place of its own (32 §6 step 3), so a note's fused score never
+   depends on the documents that match.
 6. **Result.** Each hit stays `{path, excerpt}`. A hit with anchors also has `anchors`, and its excerpt is
    taken from its best anchor's passage (18 §4: what the user and the assistant said, nothing else): the first
    line of the passage that holds the query, ignoring case, else the passage's first 200 characters.
 7. **Fallback.** `on` and the lane was not used: the result is today's, and the first hit also has
    `notice`: `meaning search over passages was not used: {reason}`.
 8. **Log.** Each search with the lane `shadow` or `on` appends one JSON line to `search_lane.jsonl` in the
-   state folder: `{at, mode, used, reason, ms, hits}` (`hits`: how many notes the lane kept; `ms`: the lane's
-   own time). The query text is never logged. This is the record of how many searches the lane answered.
+   state folder: `{at, mode, used, reason, ms, hits}` (`hits`: how many notes the lane kept, documents not
+   counted; `ms`: the lane's own time). The query text is never logged. This is the record of how many searches the lane answered.
 
 ## 3. Shared query server
 
