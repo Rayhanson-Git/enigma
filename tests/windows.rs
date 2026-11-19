@@ -117,6 +117,8 @@ fn search_cache_keeps_nothing_on_windows() {
         enigma_mcp::guards::refresh(st.path());
         serde_json::to_string(&enigma_mcp::search::hybrid(&v, st.path(), &FnEmb(keyword_vec), "zebra", None, None, 20).unwrap()).unwrap()
     };
+    // left alone for long enough to be kept where notes are kept: a note just written is kept on no system
+    std::thread::sleep(enigma_mcp::note_cache::SETTLED + std::time::Duration::from_millis(100));
     assert!(ask().contains("zebra one and more"));
     assert_eq!(enigma_mcp::note_cache::size(), (0, 0, 0, 0), "the switch keeps nothing");
     let before = std::fs::metadata(&a).unwrap().modified().unwrap();
