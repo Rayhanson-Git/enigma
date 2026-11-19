@@ -41,7 +41,9 @@ marker in a `CLAUDE.md` of the working folder's parents and in the user instruct
 
 `dev/cutover/stale-check.sh CONF` lists every process whose command line holds `INSTALL_DIR/enigma-mcp` as a word (the first, or the second after an interpreter)
 and that started before `SWAPPED_AT` of the newest backup: the servers still running the old build. It prints
-their count and parent program names and exits 1 while there is any, 0 when there is none.
+their count and parent program names and exits 1 while there is any, 0 when there is none. Start times are read
+in the C locale, whatever the Terminal's language. A listed process that still runs but whose start time cannot
+be read counts as old and is named with `start time unreadable`: the gate never passes on what it cannot tell.
 
 ## 4. Rollback
 

@@ -12,8 +12,8 @@ load_conf() {
   for v in INSTALL_DIR STATE_DIR VAULT BACKUP_ROOT; do case "${!v}" in /*) ;; *) die "$v must be an absolute path";; esac; done
 }
 newest_backup() { ls -1d "$BACKUP_ROOT"/[0-9]*-[0-9]* 2>/dev/null | sort | tail -1; }
-epoch_of_pid() { # start time of a process in seconds since the epoch (macOS ps)
-  local lstart; lstart="$(ps -o lstart= -p "$1" 2>/dev/null | sed 's/^ *//')" || return 1
+epoch_of_pid() { # start time of a process in seconds since the epoch (macOS ps; C locale, since lstart follows the language)
+  local lstart; lstart="$(LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null | sed 's/^ *//')" || return 1
   [ -n "$lstart" ] || return 1
-  date -j -f "%a %b %d %T %Y" "$lstart" +%s 2>/dev/null
+  LC_ALL=C date -j -f "%a %b %d %T %Y" "$lstart" +%s 2>/dev/null
 }

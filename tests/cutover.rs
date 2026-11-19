@@ -127,3 +127,25 @@ fn cutover_co_03_to_05() {
     let kept: Vec<PathBuf> = std::fs::read_dir(&b).unwrap().flatten().map(|e| e.path()).filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("replaced-")).collect();
     assert_eq!(std::fs::read_to_string(kept[0].join("vault/Claude/Graph/Topics/T.md")).unwrap(), "# T changed\n", "the replaced version is kept");
 }
+
+#[test]
+fn cutover_co_06_07() {
+    let t = Tree::new();
+    let mut server = Command::new(t.p("install/enigma-mcp")).arg("600").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    // a day-first locale: ps prints the start time as "Thu 19 Nov ..."
+    let (code, out) = t.run("cutover.sh", &t.p("cutover.conf"), &[("LC_ALL", "en_GB.UTF-8")]);
+    assert_eq!(code, 1, "the stale gate must hold in any locale: {out}");
+    assert!(out.contains("old build still running") && !out.contains("start time unreadable"), "{out}");
+    // a start time that cannot be read counts as old
+    write_file(&t.p(""), "stubs/date", "#!/bin/bash\nexit 1\n");
+    make_executable(&t.p("stubs/date"));
+    let path = format!("{}:{}", t.p("stubs").display(), std::env::var("PATH").unwrap_or_default());
+    let (code, out) = t.run("stale-check.sh", &t.p("cutover.conf"), &[("PATH", &path)]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("start time unreadable"), "{out}");
+    server.kill().unwrap();
+    server.wait().unwrap();
+    let (code, out) = t.run("stale-check.sh", &t.p("cutover.conf"), &[("PATH", &path)]);
+    assert_eq!(code, 0, "{out}");
+}

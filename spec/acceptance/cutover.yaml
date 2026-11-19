@@ -7,3 +7,5 @@ cases:
   - {id: CO-03, when: "cutover.sh", then: "the installed binary has the new bytes; the backup holds the old binary, manifest.json, graph.db, Claude/Graph/T.md and the harness file, and its SHA256SUMS checks"}
   - {id: CO-04, given: "an old-build server started before the swap", then: "stale-check exits 1 and names it; after it stops, exit 0"}
   - {id: CO-05, given: "after CO-03 the manifest, graph.db, T.md and the harness file changed and a new entity note U.md was made", when: "rollback.sh BACKUP", then: "the binary, manifest.json, graph.db, T.md and the harness file have their old bytes; U.md is still there, and the replaced T.md is kept in the backup's replaced folder"}
+  - {id: CO-06, given: "CO-04 run with LC_ALL=en_GB.UTF-8 (a day-first time locale)", then: "stale-check exits 1 and names it as old build still running, not as unreadable"}
+  - {id: CO-07, given: "CO-04 with a date program that cannot parse the start time first on PATH", then: "stale-check exits 1 and names it with 'start time unreadable'; after it stops, exit 0"}
