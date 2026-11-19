@@ -31,6 +31,7 @@ pub mod pulse;
 pub mod provision;
 pub mod reach;
 pub mod reader;
+pub mod redact;
 pub mod recall;
 pub mod schedule;
 pub mod search;

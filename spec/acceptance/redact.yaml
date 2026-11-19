@@ -1,0 +1,5 @@
+# Acceptance: redaction (spec/27-powerhouse.md §1). Synthetic strings only.
+cases:
+  - {id: RD-01, then: "each of: an AKIA key, a ghp_ token, an sk-ant- key, an xoxb- token, an AIza key, a JWT, 'Bearer abc…', a PEM private key block → [redacted]; the count matches"}
+  - {id: RD-02, then: "'password: hunter22', 'API_KEY=abcdef123', 'Token = qwerty12' keep their label and lose the value"}
+  - {id: RD-03, then: "ordinary prose, 'my password is short', a 6-letter word after 'token:' within prose? no: 'token: abc' (too short) and a git hash in a sentence stay; count 0 and not sensitive"}

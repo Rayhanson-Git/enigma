@@ -1,0 +1,118 @@
+# 27 — Release V3: the powerhouse night and media understood
+
+Author: Harvey Rayhanson (Rayhanson-Git). A section is normative once it says so and names its acceptance file.
+Switches are 22 §1; the sealed command is 24 §1. Nothing here runs a real model in a test: stand-in programs only.
+
+---
+
+## 1. Redaction
+
+**Normative.** Acceptance: `acceptance/redact.yaml` (RD cases). Code: `src/redact.rs`.
+
+`redact(text)` → (text, count). Each match below becomes `[redacted]`; a labelled value keeps its label:
+PEM private key blocks; `AKIA` + 16 capitals or digits; `gh[pousr]_` + 30 or more word characters; `sk-` (and
+`sk-ant-`) + 20 or more word characters or dashes; `xox[abprs]-` tokens; `AIza` + 35 characters; three
+dot-joined base64url parts starting `eyJ` (a JWT); `Bearer` + 20 or more token characters; a label
+`password`, `passwd`, `pwd`, `secret`, `token` or `api key` (any case, `_`/`-`/space between words) followed by
+`:` or `=` and a value of 6 or more characters (the value only). A note is **sensitive** when its count is above 0.
+Text sent to Codex is always redacted first; a sensitive note goes to the Claude lane only (§2).
+
+## 2. Lanes, allowance and budgets
+
+**Normative.** Acceptance: `acceptance/lanes.yaml` (LN cases). Code: `src/lanes.rs`, `src/extractor.rs`, `src/indexer.rs`.
+
+- **Lane setting.** The switch `extractor_lane` is `claude`, `codex` or `both`; unset → the backend of 06 §5.4
+  as today. `both` runs both lanes on a note and keeps the union of their entities and relations (by casefolded
+  name and type).
+- **Who may use Codex.** The Codex lane is used for a note only when `seal` is on, `codex_home` is set, the
+  note is not sensitive (§1), and the lane is not halted. Otherwise the note goes to Claude; with Claude not
+  allowed either (`extractor_lane` is `codex` only), the note waits and costs no attempt.
+- **Usage limits are their own outcome.** A failing call whose last stderr line, or a claude reply with
+  `is_error`, speaks of a usage limit, a rate limit, a quota, `429` or "too many requests" is the error kind
+  `UsageLimit`, not `RunFailure` (24 §1 rule 7 no longer matches "usage limit"). The indexer then stops that
+  lane: no attempt is recorded, the batch ends, the run exits 0, and the report has one alert line. A Codex
+  usage limit halts the Codex lane until the next Monday; a Claude one until the next day.
+- **One daily allowance.** The switch `daily_calls` (a whole number) caps the cloud calls of one local day,
+  counted in `allowance.json` in the state folder, shared by the night, manual runs and the server. A call is
+  reserved under an OS lock on `allowance.lock` **before** it starts. With the cap reached the call is not made:
+  the error kind `CapReached` ends the batch cleanly, costs no attempt, and the run exits 0 with the line
+  `cap reached: {used} of {cap} calls today; {n} notes wait`. Unset → no cap.
+- **Weekly Codex budget.** The switch `codex_week_calls` caps Codex calls from Monday to Sunday the same way.
+- **Halts** are kept in `allowance.json` as `{lane: until-date}`.
+
+## 3. Agent-called indexing touches only today
+
+**Normative.** Acceptance: `acceptance/lanes.yaml` (LN-08). `enigma-mcp index VAULT --changed-today` handles only
+pending notes whose file changed on the local day. Delegation (24 §5) passes it, so an agent's `index_brain`
+never starts the re-read or a backlog.
+
+## 4. Media found by meaning and by their exchange
+
+**Normative.** Acceptance: `acceptance/media.yaml` (MD cases). Code: `src/lane.rs`, `src/media_map.rs`.
+
+1. **Parents.** A media file's parent exchange is, first, the unit (22 §4) of a chat holding an asset pointer
+   `[asset: {scheme}://{id}]` whose `{id}` (at least 8 characters) starts the file's name; else the unit holding
+   the first markdown link to it (22 §5 step 3).
+2. **Scores.** With `scope=media`, a media file scores the best of its own vector's score and its parent
+   exchange's passage score, so a picture or voice clip is found by what was said around it.
+3. **The file itself.** A hit gives the conversation, its anchor, `media` (the kind) and, unless the file is
+   **flagged**, `file` (its vault path). Pictures are flagged until the upload gate (§7) has cleared them; voice
+   clips and video are not flagged. A flagged file is found and its conversation returned, never its path.
+
+## 5. Search keys
+
+**Normative.** Acceptance: `acceptance/keys.yaml` (KY cases). Code: `src/store.rs`, `src/keys.rs`, `src/lane.rs`,
+`src/night_embed.rs`.
+
+- **What.** Per exchange, written by the picked model from what the user and the assistant said: one situating
+  sentence, two or three questions the exchange answers, name aliases, a value rating 1-5 and dated claims.
+- **Where.** Table `keys` in `passages.db`: `path`, `anchor`, `field` (`context`, `question`, `alias`, `claim`),
+  `seq`, `text`, `hash` (19 §1 window hash of `{model id}` and `key: {text}`). Vectors share the `vectors` table.
+  `passages` rows, anchors, coverage and `remove_missing` are unchanged; keys of a path that leaves `passages`
+  are removed with it. The value rating is kept in `keys` as field `value`, never embedded.
+- **Night.** The embedding step (20) also embeds every key without a vector, as text windows.
+- **Search.** With the switch `search_keys` on, a key row scores like a passage row of its `(path, anchor)`; the
+  passage keeps its anchor and its raw excerpt (22 §2 step 6): a key never replaces what was said.
+- **Pass bar, set before measuring:** with keys on, first place and top 3 on the known-chat and drafted sets
+  improve or stay, and the short-note and known-item top 10 lose nothing (exit test 6).
+
+## 6. The stage runner and the re-read
+
+**Normative.** Acceptance: `acceptance/stages.yaml` (SG cases). Code: `src/stages.rs`, `src/bin/enigma-night.rs`.
+
+- **`enigma-night stages VAULT [--state-dir S] (--deadline T | --attended --minutes M)`** runs the cloud stages in
+  order (`reread`, `keys`, `captions`), each resumable, each stopping at the deadline less the reserved EG2 slice
+  (the switch `embed_minutes`, default 10), at the daily allowance (§2) or when its queue is empty; then the EG2
+  embedding (20). It prints one progress line per stage: done, left, and nights needed at today's pace.
+  A manual run is the same command and shares the allowance; `enigma-night`'s night lock keeps two from running.
+- **The re-read** (switch `reread`, off): every note of kind `chat`, `note` or `session` is read once more,
+  packed by exchange (units of 22 §4 joined up to 6,000 characters). It refuses to start unless the switch
+  `reread_snapshot` names an existing folder (the pinned snapshot, 17 §3.1). Each reply is stored whole in
+  `reread/replies/` in the state folder. Replies are applied to the graph only while the entity count stays
+  within 130% of the count when the re-read began and the duplicate share (entities whose casefolded names
+  are equal) stays below 5%; outside those bounds the stage holds and reports `re-read held: {reason}`.
+- **Keys** (switch `keys_stage`): per pack, one call returns the keys of §5 for each exchange; stored as §5.
+- **Captions** (switch `captions`): only pictures the upload gate cleared (§7); with none cleared it does nothing.
+
+## 7. The upload gate
+
+**Normative.** Acceptance: `acceptance/media.yaml` (MD-05). Code: `src/gate.rs`.
+
+A picture may leave the Mac (for a caption) only when the gate clears it, and the gate fails closed: no text
+reader → nothing is cleared. The text reader is Apple's on-device recognition, which needs the `objc2` crates
+(not installed: the owner's yes). With a reader, a picture is held when its text, redacted (§1), had anything
+redacted, or holds code, a password field, or ID-document words; held pictures stay on the Mac for good, found
+by their local vector only. The send list and the skip list are written to `gate/` in the state folder and
+nothing is sent before the owner has seen them (switch `captions` stays off until then).
+
+## 8. Model pick
+
+**Normative.** Acceptance: `acceptance/pick.yaml` (PK cases). Code: `src/pick.rs`.
+
+For one night job, arms `A`, `B` and `A+B` are scored per item (higher is better). `pick(scores)`: the
+**smallest detectable gap** is the half-width of a 95% bootstrap interval (1,000 resamples, fixed seed) of the
+difference between the two best arms. The pair is picked only when it beats the best single arm by more than
+that gap; otherwise the best single arm (a tie goes to the cheaper: one call). Each pick appends
+`{job, arm, score, gap, model}` to `picks.jsonl`. Model names are data (switches `claude_models`,
+`codex_models`); a picked model missing from its list is reported `model {name} is retired; pick again`, a new
+name in a list with no pick yet as `model {name} is new; pick again`.

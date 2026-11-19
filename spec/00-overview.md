@@ -40,6 +40,7 @@ purpose. "See 00 §X" in another file means a section of this file.
 | 24-rails.md | Release V2's rails: read guards, the lazy small model, the sealed cloud command, drawers, delegation |
 | 25-reach.md | Step 2: the profile reaches Codex, OpenClaw and Hermes; the nightly delivery check |
 | 26-cutover.md | Release V2's cutover: the binary swap, canaries, the stale-server gate and rollback |
+| 27-powerhouse.md | Release V3: redaction, lanes and budgets, media by meaning, search keys, the stage runner and re-read, the upload gate, model pick |
 | acceptance/*.yaml | Normative behavioural cases |
 
 Normative words: MUST, MUST NOT, SHOULD, MAY. Acceptance cases are normative
