@@ -355,7 +355,7 @@ impl Server {
                 let hints = search::Hints { scope: a.os("scope").map(String::from), after: a.os("after").map(String::from), before: a.os("before").map(String::from) };
                 Ret::List(crate::guards::with_notice(search::hybrid_with(&v, &state()?, self.emb.as_ref(), a.s("query"), tags.as_deref(), a.os("folder"), a.i("limit"), &hints)?))
             }
-            "read_note" => Ret::Str(reader::read(&v, a.s("path"), a.os("anchor"), a.0.get("offset").and_then(Value::as_i64))?),
+            "read_note" => Ret::Str(reader::read_in(&v, state().ok().as_deref(), a.s("path"), a.os("anchor"), a.0.get("offset").and_then(Value::as_i64))?),
             "log_session" => {
                 let tags = a.list("tags").unwrap_or_default();
                 let written = notes::log_session(&v, a.s("title"), a.s("content"), a.s("project"), &tags, &now, &config::agent_name())?;

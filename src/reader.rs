@@ -45,12 +45,22 @@ fn window(text: &str, offset: usize) -> String {
 
 /// read_note(path, anchor, offset) (22 §4).
 pub fn read(v: &Vault, path: &str, anchor: Option<&str>, offset: Option<i64>) -> Result<String> {
+    read_in(v, None, path, anchor, offset)
+}
+
+/// read_note where the state folder is known: a document's unit comes from the passage store (32 §7).
+pub fn read_in(v: &Vault, state: Option<&std::path::Path>, path: &str, anchor: Option<&str>, offset: Option<i64>) -> Result<String> {
     let (path, anchor) = match (anchor, path.rsplit_once('#')) {
         (None, Some((p, a))) if !v.resolve(path).is_ok_and(|f| f.is_file()) => (p, Some(a)),
         _ => (path, anchor.filter(|a| !a.is_empty())),
     };
-    let text = v.read(path)?;
     let offset = offset.map(|o| o.max(0) as usize);
+    if let (Some(state), Some(asked)) = (state, anchor)
+        && let Some(unit) = crate::lane::document_read(&v.root, state, path, asked)
+    {
+        return Ok(window(&unit, offset.unwrap_or(0)));
+    }
+    let text = v.read(path)?;
     let Some(asked) = anchor else {
         return Ok(match offset {
             None => text,

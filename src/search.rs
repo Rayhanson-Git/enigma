@@ -635,10 +635,10 @@ pub fn hybrid(
     folder: Option<&str>,
     limit: i64,
 ) -> Result<Vec<Value>> {
-    hybrid_with(v, state_dir, emb, query, tags, folder, limit, &Hints::default())
+    searched(v, state_dir, emb, query, tags, folder, limit, &Hints::default(), false)
 }
 
-/// hybrid with the hints of 22 §5.
+/// hybrid with the hints of 22 §5: `search_brain`, the one search that may return documents (32 §6).
 #[allow(clippy::too_many_arguments)]
 pub fn hybrid_with(
     v: &Vault,
@@ -649,6 +649,21 @@ pub fn hybrid_with(
     folder: Option<&str>,
     limit: i64,
     hints: &Hints,
+) -> Result<Vec<Value>> {
+    searched(v, state_dir, emb, query, tags, folder, limit, hints, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn searched(
+    v: &Vault,
+    state_dir: &Path,
+    emb: &dyn Embedder,
+    query: &str,
+    tags: Option<&[String]>,
+    folder: Option<&str>,
+    limit: i64,
+    hints: &Hints,
+    documents: bool,
 ) -> Result<Vec<Value>> {
     let sw = crate::switches::Switches::load(state_dir);
     hints.check(sw.on("code_memory"))?;
@@ -704,13 +719,20 @@ pub fn hybrid_with(
             Ok(hits) => return Ok(slice(hits, limit)),
             Err(reason) => reason,
         };
-        let mut hits = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, false, &archived)?;
+        let mut hits = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, false, &archived, None)?;
         if let Some(first) = hits.first_mut() {
             first["notice"] = json!(format!("media search was not used: {reason}"));
         }
         return Ok(hits);
     }
-    let mut hits = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, true, &archived)?;
+    // 32 §6: a document has no kind for a scope, no date and no tags; a folder keeps the documents below it
+    let below = match folder.filter(|f| !f.is_empty()) {
+        Some(f) => Some(v.rel_of(&v.resolve(f)?)).filter(|rel| !rel.is_empty()).map(|rel| format!("{rel}/")),
+        None => None,
+    };
+    let in_folder = |rel: &str| below.as_deref().is_none_or(|prefix| rel.starts_with(prefix));
+    let may = documents && sw.on("documents") && hints.scope.is_none() && window.is_none() && tags.is_none_or(|t| t.is_empty());
+    let mut hits = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, true, &archived, may.then_some(&in_folder))?;
     if let Some(c) = code {
         for hit in &mut hits {
             if let Some(mentions) = hit["path"].as_str().and_then(|p| c.get(p)) {
@@ -736,6 +758,7 @@ fn fused(
     window: Option<(&str, &str)>,
     with_lane: bool,
     archived: &HashSet<(String, String)>,
+    documents: Option<&dyn Fn(&str) -> bool>,
 ) -> Result<Vec<Value>> {
     let kept = sw.on("search_cache"); // 04 §9
     let ranked = if kept { rank_kept(&v.root, corpus, query, LANE_DEPTH) } else { rank(corpus, query, LANE_DEPTH) };
@@ -753,7 +776,7 @@ fn fused(
     // 30 §2: worked out once, and only when a lane uses a place of it; never asked, it reports nothing
     let asked: std::cell::OnceCell<std::result::Result<Vec<String>, String>> = Default::default();
     let sem = || asked.get_or_init(|| small().map_err(|e| format!("meaning search with the small model was not used: {}", e.msg))).as_deref().unwrap_or_default();
-    let passage = if with_lane { crate::lane::run(&v.root, state_dir, sw, query, &in_corpus, &sem, window, archived) } else { None };
+    let passage = if with_lane { crate::lane::run(&v.root, state_dir, sw, query, &in_corpus, &sem, window, archived, documents) } else { None };
     let used = passage.as_ref().filter(|o| o.mode == "on" && o.lane.is_some());
     // 30 §2: the router opens a lane only where it applies; `all` opens every lane for the gate's comparison
     let router = sw.mode("router").to_string();
@@ -785,6 +808,11 @@ fn fused(
         .map(|rel| {
             let text = texts.get(rel.as_str()).copied().unwrap_or("");
             let mut hit = match used.and_then(|o| o.anchors.get(&rel)).filter(|a| !a.is_empty()) {
+                // 32 §6 step 3: a document's excerpt comes from what the night stored, never from a converter
+                Some(anchors) if used.is_some_and(|o| o.documents.contains(&rel)) => {
+                    let unit = crate::lane::document_unit(state_dir, &rel, &anchors[0]).map(|(text, _)| text).unwrap_or_default();
+                    json!({"path": rel, "kind": crate::documents::KIND, "excerpt": said_line(&unit, query), "anchors": anchors})
+                }
                 Some(anchors) => json!({"path": rel, "excerpt": passage_excerpt(text, &rel, &anchors[0], query), "anchors": anchors}),
                 None => json!({"path": rel, "excerpt": excerpt(text, &rel, query)}),
             };
@@ -819,7 +847,13 @@ pub fn lanes_line(state: &Path) -> String {
     let sw = crate::switches::Switches::load(state);
     let mut on = vec!["words", "meaning"];
     if sw.mode("search_lane") == "on" {
-        on.push(if sw.on("search_keys") { "passages with keys" } else { "passages" });
+        // 32 §6: documents are found inside the passage lane
+        on.push(match (sw.on("search_keys"), sw.on("documents")) {
+            (true, true) => "passages with keys and documents",
+            (true, false) => "passages with keys",
+            (false, true) => "passages with documents",
+            (false, false) => "passages",
+        });
     }
     if sw.mode("router") == "all" {
         on.push("phrase");
@@ -832,10 +866,15 @@ pub fn lanes_line(state: &Path) -> String {
 pub fn passage_excerpt(text: &str, rel: &str, anchor: &str, query: &str) -> String {
     let passages = crate::passages::split(rel, text, crate::night_embed::MAX_CHARS);
     let Some(p) = passages.iter().find(|p| p.anchor == anchor) else { return excerpt(text, rel, query) };
+    said_line(&p.text, query)
+}
+
+/// The first line of a passage that holds the query, ignoring case, else its first 200 characters.
+fn said_line(passage: &str, query: &str) -> String {
     let ql = query.to_lowercase();
-    match split_lines(&p.text).into_iter().find(|l| !ql.is_empty() && l.to_lowercase().contains(&ql)) {
+    match split_lines(passage).into_iter().find(|l| !ql.is_empty() && l.to_lowercase().contains(&ql)) {
         Some(l) => strip(l).to_string(),
-        None => p.text.chars().take(200).collect(),
+        None => passage.chars().take(200).collect(),
     }
 }
 

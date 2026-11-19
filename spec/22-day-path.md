@@ -65,7 +65,7 @@ lane is computed beside today's keyword and note lanes, from the passage store t
 1. **Query vector.** The query is embedded by the model server (§3) within 4 seconds. No vector → the lane is
    not used, with the reason.
 2. **Rows.** Every row of `passages.db` in the state folder whose kind is not `image`, `audio` or `video`,
-   with its vector. A row whose vector was made by another model than the one that embedded the query, or
+   with its vector. A row of kind `document` scores only in a search that may return documents (32 §6). A row whose vector was made by another model than the one that embedded the query, or
    whose length differs from the query vector's, is refused: it never scores. No store, an unreadable store,
    or no usable row → the lane is not used, with the reason. The reason names the model only when the store
    holds no row of the query's model and length; when such rows exist but none may score in this search (the

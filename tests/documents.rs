@@ -2,14 +2,15 @@
 #![cfg(unix)]
 mod common;
 use common::fake_server::{Rig, alive};
-use common::lane_rig::chat;
+use common::lane_rig::{AWAY, Fix, NEAR, Q, chat};
 use common::{stub_program, write_file};
 use enigma_mcp::documents::{self, CAP, Failure, Tools, Type, doc_type};
 use enigma_mcp::faults::{self, Fault};
 use enigma_mcp::night_embed::{self, Cover, Docs, Options, Report, conclude};
-use enigma_mcp::store::{Row, Store, window_hash};
+use enigma_mcp::search::{self, Hints};
+use enigma_mcp::store::{Row, Store, sha256_hex, window_hash};
 use enigma_mcp::vault::Vault;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::time::SystemTime;
 use tempfile::TempDir;
@@ -433,4 +434,202 @@ fn documents_dc_17() {
     let fast = conv(rig.dir.path(), "echo Some text.");
     let next = night(&rig, &vault, Some(tools(&fast)));
     assert_eq!((cover(&next), next.left), ((2, 2, 2), 0));
+}
+
+// ------------------------------------------------------------------ search and read
+
+const MANUAL: &str = "Docs/manual.pdf";
+const SECOND: &str = "Other/second.pdf";
+const D1: &str = "Anchor chain\nThe windlass lifts the anchor.";
+
+/// A document's rows, unit texts and vectors as the night would have written them for the file as it is now.
+fn store_doc(f: &Fix, rel: &str, units: &[(&str, &[f32])]) {
+    let (model, bytes) = (f.model(), std::fs::read(f.vault.path().join(rel)).unwrap());
+    let rows: Vec<Row> =
+        units.iter().enumerate().map(|(i, (text, _))| Row { anchor: format!("d{}", i + 1), kind: documents::KIND.into(), date: None, hash: window_hash(&model, &format!("{rel}#{text}")) }).collect();
+    let mut s = Store::open(&f.rig.state).unwrap();
+    s.replace_document(rel, &sha256_hex(&bytes), &rows, &units.iter().map(|(text, _)| text.to_string()).collect::<Vec<_>>(), false).unwrap();
+    for (row, (_, vector)) in rows.iter().zip(units) {
+        s.put_vector(&row.hash, &model, vector).unwrap();
+    }
+}
+
+/// The vault of DC-18: notes, a chat and two PDFs that are not text; with `docs` the store holds the PDFs' units.
+fn library(docs: bool, served: bool) -> Fix {
+    let mut f = Fix::new(&[
+        ("Notes/boat.md", "---\ntags: [boat]\ncreated: 2026-01-05\n---\n# Boat\n\nThe windlass is on the foredeck.\n"),
+        ("Docs/readme.md", "# Readme\n\nManuals are kept here.\n"),
+        ("Chats/sea.md", &chat(&["How does a windlass work", "It winds the chain."])),
+    ]);
+    for (rel, bytes) in [(MANUAL, &b"%PDF\xff\xfe manual"[..]), (SECOND, b"%PDF\xff\xfe second")] {
+        std::fs::create_dir_all(f.vault.path().join(rel).parent().unwrap()).unwrap();
+        std::fs::write(f.vault.path().join(rel), bytes).unwrap();
+    }
+    if served {
+        f.serve();
+    }
+    for (rel, anchor) in [("Notes/boat.md", "s1"), ("Docs/readme.md", "s1"), ("Chats/sea.md", "t1")] {
+        f.store_or(rel, &f.model(), &[(anchor, &NEAR)], &AWAY);
+    }
+    if docs {
+        store_doc(&f, MANUAL, &[(D1, &Q), ("Fuel and oil.", &NEAR)]);
+        store_doc(&f, SECOND, &[("A second manual about the windlass.", &NEAR)]);
+    }
+    f
+}
+
+fn switches(f: &Fix, v: Value) {
+    std::fs::write(f.rig.state.join("switches.json"), v.to_string()).unwrap();
+}
+
+fn on(f: &Fix) {
+    switches(f, json!({"search_lane": "on", "documents": "on"}));
+}
+
+/// search_brain's search: the one that may return documents.
+fn brain(f: &Fix, query: &str, tags: Option<&[String]>, folder: Option<&str>, hints: &Hints) -> Vec<Value> {
+    let v = Vault::open(f.vault.path()).unwrap();
+    search::hybrid_with(&v, &f.rig.state, &common::FnEmb(common::keyword_vec), query, tags, folder, 20, hints).unwrap()
+}
+
+fn plain(f: &Fix, query: &str) -> Vec<Value> {
+    brain(f, query, None, None, &Hints::default())
+}
+
+fn paths(hits: &[Value]) -> Vec<&str> {
+    hits.iter().map(|h| h["path"].as_str().unwrap()).collect()
+}
+
+fn documents_in(hits: &[Value]) -> Vec<&str> {
+    hits.iter().filter(|h| h.get("kind").is_some()).map(|h| h["path"].as_str().unwrap()).collect()
+}
+
+#[test]
+fn documents_dc_09() {
+    let f = library(false, true);
+    rusqlite::Connection::open(f.rig.state.join("passages.db")).unwrap().execute_batch("DROP TABLE document_text").unwrap();
+    on(&f);
+    let hits = plain(&f, "windlass");
+    assert!(paths(&hits).contains(&"Notes/boat.md") && documents_in(&hits).is_empty(), "{hits:?}");
+    assert_eq!(enigma_mcp::lane::document_unit(&f.rig.state, MANUAL, "d1"), None);
+    let v = Vault::open(f.vault.path()).unwrap();
+    assert!(enigma_mcp::reader::read_in(&v, Some(&f.rig.state), MANUAL, Some("d1"), None).is_err(), "as before: the file is not text");
+    assert_eq!(enigma_mcp::reader::read_in(&v, Some(&f.rig.state), "Docs/readme.md", None, None).unwrap(), "# Readme\n\nManuals are kept here.\n");
+}
+
+#[test]
+fn documents_dc_18() {
+    let f = library(true, true);
+    on(&f);
+    let hits = plain(&f, "windlass");
+    let manual = hits.iter().find(|h| h["path"] == MANUAL).unwrap_or_else(|| panic!("{hits:?}"));
+    assert_eq!(manual, &json!({"path": MANUAL, "kind": "document", "excerpt": "The windlass lifts the anchor.", "anchors": ["d1", "d2"]}));
+    assert!(paths(&hits).contains(&"Notes/boat.md"), "notes are found beside it: {hits:?}");
+    let other = plain(&f, "zzz");
+    assert_eq!(other.iter().find(|h| h["path"] == MANUAL).unwrap()["excerpt"], D1, "no line holds the query: the unit's start");
+    switches(&f, json!({"search_lane": "on", "documents": "on", "router": "on"}));
+    let routed = plain(&f, "windlass");
+    assert_eq!(routed.iter().find(|h| h["path"] == MANUAL).unwrap()["why"], json!(["passages"]));
+}
+
+#[test]
+fn documents_dc_19() {
+    let (with, without) = (library(true, true), library(false, true));
+    let boat = |f: &Fix| serde_json::to_string(&plain(f, "windlass")).unwrap();
+    let folder = |f: &Fix| serde_json::to_string(&brain(f, "windlass", None, Some("Docs"), &Hints::default())).unwrap();
+    for sw in [json!({"search_lane": "on"}), json!({"search_lane": "shadow"}), json!({"search_lane": "on", "router": "on"}), json!({})] {
+        switches(&with, sw.clone());
+        switches(&without, sw.clone());
+        assert_eq!(boat(&with), boat(&without), "{sw}: document rows in the store change nothing while documents is off");
+        assert_eq!(folder(&with), folder(&without), "{sw}");
+        assert!(!boat(&with).contains("pdf"), "{sw}");
+    }
+    for sw in [json!({"documents": "on"}), json!({"documents": "on", "search_lane": "shadow"})] {
+        switches(&with, sw.clone());
+        switches(&without, sw.clone());
+        assert_eq!(boat(&with), boat(&without), "{sw}: no document without the lane on");
+    }
+    let unserved = library(true, false);
+    on(&unserved);
+    let hits = plain(&unserved, "windlass");
+    assert!(documents_in(&hits).is_empty() && hits[0]["notice"].as_str().unwrap().contains("meaning search over passages was not used"), "{hits:?}");
+}
+
+#[test]
+fn documents_dc_20() {
+    let f = library(true, true);
+    on(&f);
+    assert_eq!(documents_in(&plain(&f, "windlass")), [MANUAL, SECOND]);
+    let scoped = brain(&f, "windlass", None, None, &Hints { scope: Some("chats".into()), ..Default::default() });
+    assert!(!scoped.is_empty() && documents_in(&scoped).is_empty(), "{scoped:?}");
+    let dated = brain(&f, "windlass", None, None, &Hints { after: Some("2026-01-01".into()), ..Default::default() });
+    assert!(!dated.is_empty() && documents_in(&dated).is_empty(), "{dated:?}");
+    let tagged = brain(&f, "windlass", Some(&["boat".to_string()]), None, &Hints::default());
+    assert_eq!(paths(&tagged), ["Notes/boat.md"]);
+    let in_docs = brain(&f, "windlass", None, Some("Docs"), &Hints::default());
+    assert_eq!(documents_in(&in_docs), [MANUAL], "{in_docs:?}");
+    assert!(paths(&in_docs).contains(&"Docs/readme.md"));
+}
+
+#[test]
+fn documents_dc_21() {
+    let f = library(true, true);
+    on(&f);
+    let found = |f: &Fix| {
+        let hits = plain(f, "windlass");
+        assert!(paths(&hits).contains(&"Notes/boat.md"), "the notes are found as before: {hits:?}");
+        documents_in(&hits).contains(&MANUAL)
+    };
+    assert!(found(&f));
+    faults::arm("dataless", Fault::Os(0), 10_000);
+    let waiting = found(&f);
+    faults::reset();
+    assert!(!waiting, "not downloaded: not returned");
+    assert!(found(&f));
+    std::fs::write(f.vault.path().join(MANUAL), b"%PDF\xff\xfe manual, second edition").unwrap();
+    assert!(!found(&f), "changed since the night: its stored text may be wrong");
+    std::fs::remove_file(f.vault.path().join(MANUAL)).unwrap();
+    assert!(!found(&f), "deleted");
+}
+
+#[test]
+fn documents_dc_22() {
+    let f = library(true, true);
+    on(&f);
+    let hits = f.search("windlass", None);
+    assert!(!hits.is_empty() && documents_in(&hits).is_empty() && !paths(&hits).contains(&MANUAL), "{hits:?}");
+}
+
+#[test]
+fn documents_dc_23() {
+    let f = library(true, false);
+    on(&f);
+    let v = Vault::open(f.vault.path()).unwrap();
+    let read = |path: &str, anchor: Option<&str>, offset: Option<i64>| enigma_mcp::reader::read_in(&v, Some(&f.rig.state), path, anchor, offset);
+    assert_eq!(read(MANUAL, Some("d2"), None).unwrap(), "Fuel and oil.");
+    assert_eq!(read("Docs/manual.pdf#d2", None, None).unwrap(), "Fuel and oil.");
+    assert_eq!(read(MANUAL, Some("d2"), Some(5)).unwrap(), "and oil.");
+    let mut server = common::Mcp::vault(f.vault.path(), &f.rig.state, &[]);
+    assert_eq!(common::texts(&server.call("read_note", json!({"path": MANUAL, "anchor": "d2"}))), ["Fuel and oil."], "the read_note tool");
+    server.close();
+    let before = enigma_mcp::reader::read(&v, MANUAL, Some("d2"), None).unwrap_err().msg;
+    assert_eq!(read(MANUAL, Some("d9"), None).unwrap_err().msg, before, "an anchor that is not stored: as before");
+    assert_eq!(read(MANUAL, None, None).unwrap_err().msg, before, "no anchor: as before");
+    switches(&f, json!({"search_lane": "on"}));
+    assert_eq!(read(MANUAL, Some("d2"), None).unwrap_err().msg, before, "documents off: as before");
+    on(&f);
+    std::fs::write(f.vault.path().join(MANUAL), b"%PDF\xff\xfe manual, second edition").unwrap();
+    assert!(read(MANUAL, Some("d2"), None).is_err(), "changed since the night: never the old text");
+}
+
+#[test]
+fn documents_dc_24() {
+    let state = tempfile::tempdir().unwrap();
+    let lanes = |v: Value| {
+        std::fs::write(state.path().join("switches.json"), v.to_string()).unwrap();
+        enigma_mcp::guards::status(state.path()).unwrap()["lanes"].clone()
+    };
+    assert_eq!(lanes(json!({"search_lane": "on", "router": "on", "documents": "on"})), "words, meaning, passages with documents; router on; scopes chats, media, archive");
+    assert_eq!(lanes(json!({"search_lane": "on", "router": "on", "documents": "on", "search_keys": "on"})), "words, meaning, passages with keys and documents; router on; scopes chats, media, archive");
+    assert_eq!(lanes(json!({"router": "on", "documents": "on"})), "words, meaning; router on; scopes chats, media, archive");
 }

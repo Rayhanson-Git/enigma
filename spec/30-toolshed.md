@@ -141,8 +141,9 @@ Memory about code lives in Enigma's state, never in the vault or a repository.
 **Normative.** Acceptance: `acceptance/toolshed.yaml`. Code: `src/guards.rs`, `src/search.rs`.
 
 While the router is not `off`, `librarian_status` gains `lanes`: one line naming the search lanes that are on
-(names of §2's table; keys count inside `passages`, shown as `passages with keys`; `phrase` is named under
-`all`, where it is always open), the router's mode and the scopes, for example `words, meaning, passages; router on; scopes chats, media,
+(names of §2's table; keys count inside `passages`, shown as `passages with keys`, and so do documents, shown
+as `passages with documents` or `passages with keys and documents` (32 §6); `phrase` is named under `all`,
+where it is always open), the router's mode and the scopes, for example `words, meaning, passages; router on; scopes chats, media,
 archive, code`. Nothing is added to the session-start hook.
 
 ## 7. Measured, not built

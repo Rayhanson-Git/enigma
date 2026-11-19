@@ -127,8 +127,8 @@ fn unit(v: &[f32]) -> Vec<f32> {
 
 /// Per note: its rows' (score, anchor) pairs and its note hash.
 type Scored<'a> = HashMap<&'a str, (Vec<(f32, &'a str)>, &'a str)>;
-/// The lane's notes and the anchors of its fresh ones.
-type Ranked = (Vec<String>, HashMap<String, Vec<String>>);
+/// The lane's notes, the anchors of its fresh ones, and which of them are documents.
+type Ranked = (Vec<String>, HashMap<String, Vec<String>>, HashSet<String>);
 
 /// rank(rows, model, query, keep) (22 §2 steps 2-3); `keep` picks the rows that may score.
 pub fn rank(rows: &[Vec32], model: &str, q: &[f32], keep: impl Fn(&Vec32) -> bool) -> Result<Vec<NoteHit>, String> {
@@ -178,6 +178,48 @@ static HASHES: LazyLock<Mutex<HashMap<PathBuf, (Stamp, String)>>> = LazyLock::ne
 
 /// The SHA-256 of a file's bytes, remembered while its time and size stay the same.
 pub fn file_hash(abs: &Path) -> Option<String> {
+    hashed(abs, |file| Some(store::sha256_hex(&std::fs::read(file).ok()?)))
+}
+
+/// Is a document as the night read it (32 §6 step 2)? In the vault, downloaded, its bytes those of its rows.
+pub fn document_live(root: &Path, path: &str, note_hash: &str) -> bool {
+    let abs = crate::vault::resolve_path(&root.join(path));
+    // a document may be large and is never held whole; hashing one that is not downloaded would fetch it
+    crate::vault::within(&abs, root) && abs.is_file() && !crate::guards::dataless(&abs) && hashed(&abs, |file| store::file_sha256(file).ok()).as_deref() == Some(note_hash)
+}
+
+/// A document unit's stored text and the hash its file had that night (32 §4). Nothing when there is no store,
+/// no such unit, or no table for it (a store written before documents). Never makes or changes the store.
+pub fn document_unit(state: &Path, path: &str, anchor: &str) -> Option<(String, String)> {
+    let file = state.join(store::FILE);
+    if crate::config::refuse_live(&file).is_err() || !file.is_file() {
+        return None;
+    }
+    let read = |db: &Connection| {
+        let sql = "SELECT t.text, p.note_hash FROM document_text t JOIN passages p ON p.path = t.path AND p.anchor = t.anchor WHERE t.path = ?1 AND t.anchor = ?2";
+        db.query_row(sql, [path, anchor], |r| Ok((r.get(0)?, r.get(1)?))).ok()
+    };
+    let cache = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(held) = cache.as_ref().filter(|c| c.file == file && c.id == identity(&file)) {
+        return read(&held.db);
+    }
+    drop(cache);
+    let db = Connection::open_with_flags(&file, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX).ok()?;
+    db.busy_timeout(Duration::from_secs(2)).ok()?;
+    read(&db)
+}
+
+/// read_note of a document's unit (32 §7): its stored text while the switch is on and the file is as the night read it.
+pub fn document_read(root: &Path, state: &Path, path: &str, anchor: &str) -> Option<String> {
+    crate::documents::doc_type(path)?;
+    if !Switches::load(state).on("documents") {
+        return None;
+    }
+    let (text, note_hash) = document_unit(state, path, anchor)?;
+    document_live(root, path, &note_hash).then_some(text)
+}
+
+fn hashed(abs: &Path, hash: impl Fn(&Path) -> Option<String>) -> Option<String> {
     let m = std::fs::metadata(abs).ok()?;
     let stamp = (m.modified().ok()?.duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0), m.len());
     let mut memo = HASHES.lock().unwrap_or_else(|e| e.into_inner());
@@ -186,7 +228,7 @@ pub fn file_hash(abs: &Path) -> Option<String> {
     {
         return Some(h.clone());
     }
-    let h = store::sha256_hex(&std::fs::read(abs).ok()?);
+    let h = hash(abs)?;
     memo.insert(abs.to_path_buf(), (stamp, h.clone()));
     Some(h)
 }
@@ -196,6 +238,8 @@ pub struct Outcome {
     pub mode: String,
     pub lane: Option<Vec<String>>,
     pub anchors: HashMap<String, Vec<String>>,
+    /// the lane's hits that are documents (32 §6)
+    pub documents: HashSet<String>,
     pub reason: Option<String>,
 }
 
@@ -224,12 +268,24 @@ pub fn day_settings(sw: &Switches) -> Option<helper::Settings> {
 
 /// run(...) (22 §2): None when the lane is off; otherwise the lane, or the reason it was not used.
 /// `small` gives the small-model lane and is asked only when a candidate takes a place of it (30 §2).
+/// `documents` is given when this search may return documents (32 §6); it says whether a path passes the folder filter.
 #[allow(clippy::too_many_arguments)]
-pub fn run<'s>(root: &Path, state: &Path, sw: &Switches, query: &str, corpus: &HashSet<&str>, small: &dyn Fn() -> &'s [String], window: Option<(&str, &str)>, archived: &HashSet<(String, String)>) -> Option<Outcome> {
+pub fn run<'s>(
+    root: &Path,
+    state: &Path,
+    sw: &Switches,
+    query: &str,
+    corpus: &HashSet<&str>,
+    small: &dyn Fn() -> &'s [String],
+    window: Option<(&str, &str)>,
+    archived: &HashSet<(String, String)>,
+    documents: Option<&dyn Fn(&str) -> bool>,
+) -> Option<Outcome> {
     let mode = sw.mode("search_lane").to_string();
     if mode == "off" {
         return None;
     }
+    let documents = documents.filter(|_| mode == "on" && window.is_none());
     let settings = if sw.on("query_server") { day_settings(sw) } else { None };
     let clock = Instant::now();
     let waited = std::cell::Cell::new(Duration::ZERO); // the small model's time is not the lane's own (22 §2 step 8)
@@ -238,6 +294,9 @@ pub fn run<'s>(root: &Path, state: &Path, sw: &Switches, query: &str, corpus: &H
         let rows = snapshot(state)?;
         let keys = sw.on("search_keys");
         let hits = rank(&rows, &model, &q, |r| {
+            if r.kind == crate::documents::KIND {
+                return documents.is_some(); // 32 §6: a document row scores only where a document may be returned
+            }
             // 29 §1: an archived exchange never scores, its passage rows and keys alike (no key is built when nothing is archived)
             if !archived.is_empty() && archived.contains(&(r.path.clone(), r.anchor.split('.').next().unwrap_or(&r.anchor).to_string())) {
                 return false;
@@ -250,9 +309,24 @@ pub fn run<'s>(root: &Path, state: &Path, sw: &Switches, query: &str, corpus: &H
         let mut fresh: HashSet<String> = HashSet::new();
         let mut anchors = HashMap::new();
         let mut passage = Vec::new();
-        for h in hits.into_iter().filter(|h| corpus.contains(h.path.as_str())) {
+        let stored: HashSet<&str> = if documents.is_some() { rows.iter().filter(|r| r.kind == crate::documents::KIND).map(|r| r.path.as_str()).collect() } else { HashSet::new() };
+        let mut found = HashSet::new();
+        for h in hits {
             if passage.len() >= DEPTH {
                 break;
+            }
+            if stored.contains(h.path.as_str()) {
+                // 32 §6 step 2: kept only as the night read it; it takes no place from the small-model lane
+                if documents.is_some_and(|below| below(&h.path)) && document_live(root, &h.path, &h.note_hash) {
+                    fresh.insert(h.path.clone());
+                    found.insert(h.path.clone());
+                    anchors.insert(h.path.clone(), h.anchors);
+                    passage.push(h.path);
+                }
+                continue;
+            }
+            if !corpus.contains(h.path.as_str()) {
+                continue;
             }
             if file_hash(&root.join(&h.path)).as_deref() == Some(h.note_hash.as_str()) {
                 fresh.insert(h.path.clone());
@@ -269,17 +343,17 @@ pub fn run<'s>(root: &Path, state: &Path, sw: &Switches, query: &str, corpus: &H
             waited.set(asked.elapsed());
             lane
         };
-        Ok((merge(&passage, small, |p| fresh.contains(p)), anchors))
+        Ok((merge(&passage, small, |p| fresh.contains(p)), anchors, found))
     })();
     let ms = clock.elapsed().saturating_sub(waited.get()).as_millis();
     Some(match result {
-        Ok((lane, anchors)) => {
+        Ok((lane, anchors, documents)) => {
             log(state, &mode, true, None, ms, lane.len());
-            Outcome { mode, lane: Some(lane), anchors, reason: None }
+            Outcome { mode, lane: Some(lane), anchors, documents, reason: None }
         }
         Err(reason) => {
             log(state, &mode, false, Some(&reason), ms, 0);
-            Outcome { mode, lane: None, anchors: HashMap::new(), reason: Some(reason) }
+            Outcome { mode, lane: None, anchors: HashMap::new(), documents: HashSet::new(), reason: Some(reason) }
         }
     })
 }
