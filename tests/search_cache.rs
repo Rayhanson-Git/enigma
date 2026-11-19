@@ -3,6 +3,7 @@
 mod common;
 use common::lane_rig::*;
 use common::{FnEmb, LIGHTHOUSE, keyword_vec, write_file};
+use enigma_mcp::faults::{self, Fault};
 use enigma_mcp::search::{self, Hints};
 use enigma_mcp::store::{Store, window_hash};
 use enigma_mcp::vault::Vault;
@@ -470,4 +471,31 @@ fn search_cache_sc_14() {
     std::thread::sleep(note_cache::SETTLED + Duration::from_millis(100));
     assert!(same(root, state, &sw, plain("zebra")).contains("zebra one"));
     assert!(!answers(root, "A.md") && answers(root, "B.md"), "a file dated ahead of the clock is read each time");
+}
+
+#[test]
+fn search_cache_sc_15() {
+    let one = turn();
+    let d = common::vault_with(&[("A.md", "# A\n\nzebra one\n")]);
+    let _one = settle(one);
+    let st = tempfile::tempdir().unwrap();
+    let (root, state) = (d.path(), st.path());
+    let guarded = json!({"guards": "on"});
+    assert!(same(root, state, &guarded, plain("zebra")).contains("A.md"));
+    assert!(answers(root, "A.md"), "kept while its bytes are here");
+    // no test can take a file's bytes off this machine: the fault hook says it of every file asked about
+    faults::arm("dataless", Fault::Os(0), 10_000);
+    let answered = answers(root, "A.md");
+    let search = |sw: &Value, cache: bool| {
+        set(state, sw.clone(), cache);
+        (ask(root, state, plain("zebra")), guards::skipped())
+    };
+    let (off, on) = (search(&guarded, false), [search(&guarded, true), search(&guarded, true)]);
+    let (plain_off, plain_on) = (search(&json!({}), false), search(&json!({}), true));
+    faults::reset();
+    assert!(!answered, "a note whose bytes are not here is not answered from the cache");
+    assert_eq!(off, ("[]".to_string(), 1), "with the guards it is skipped and counted");
+    assert_eq!(on, [off.clone(), off], "and so it is with the cache, on every search");
+    assert!(plain_off.0.contains("A.md") && plain_on == plain_off, "without the guards the plain read: {plain_on:?}");
+    assert!(answers(root, "A.md"), "its bytes here again, the kept note answers");
 }

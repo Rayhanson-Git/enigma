@@ -35,16 +35,18 @@ pub fn dataless(abs: &Path) -> bool {
 /// The same from a file's metadata already at hand.
 pub fn dataless_file(m: &std::fs::Metadata) -> bool {
     #[cfg(target_os = "macos")]
-    {
+    let flagged = {
         use std::os::macos::fs::MetadataExt;
         const SF_DATALESS: u32 = 0x4000_0000;
         m.st_flags() & SF_DATALESS != 0
-    }
+    };
     #[cfg(not(target_os = "macos"))]
-    {
+    let flagged = {
         let _ = m;
         false
-    }
+    };
+    // no test can set the flag, so the suite's fault hook can say it for a file; it is nothing in any other build
+    flagged || crate::faults::hit("dataless").is_some()
 }
 
 /// A walked note's text; None when the guards skipped it (counted). Without the guards, today's error.
