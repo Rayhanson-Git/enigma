@@ -317,13 +317,16 @@ fn housekeeping_hm_09() {
 }
 
 fn row(agree: usize, right: usize, wrong: usize, few: usize) -> Votes {
-    Votes { judged: 10, agree, right, wrong, few, ..Votes::default() }
+    Votes { judged: 30, agree, right, wrong, few, ..Votes::default() }
 }
 
 #[test]
 fn housekeeping_hm_10() {
     let old = row(8, 6, 2, 0);
     assert_eq!(organizer_verdict(Votes::default(), (100, 100), |_, _| old).met, None, "nothing judged");
+    let tiny = Votes { judged: 29, agree: 1, ..Votes::default() };
+    assert_eq!(organizer_verdict(tiny, (100, 100), |_, _| tiny).met, None, "29 judged");
+    assert_eq!(organizer_verdict(Votes { judged: 30, ..tiny }, (100, 100), |_, _| tiny).met, Some(true), "30 judged");
     // wrong falls with t: 4 at 0.70, 3 at 0.71, 2 from 0.72; right is 6 throughout
     let new = |t: f64, _: usize| row(8, 6, if t < 0.705 { 4 } else if t < 0.715 { 3 } else { 2 }, 0);
     assert_eq!(organizer_verdict(old, (100, 100), new), Verdict { met: Some(true), at: Some(72), min3: false });

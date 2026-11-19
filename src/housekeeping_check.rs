@@ -17,6 +17,8 @@ use std::time::Instant;
 pub const FEW: usize = 3;
 /// The entity bar is not measured on fewer positive pairs (34 §8.2 bar 1).
 pub const MIN_POSITIVES: usize = 30;
+/// The organizer bar is not measured on fewer judged filed candidates (34 §8.1).
+pub const MIN_JUDGED: usize = 30;
 /// Recall floor of the entity bar in tenths: found ≥ 0.6 × positives (34 §8.2 bar 3).
 const RECALL_TENTHS: usize = 6;
 /// The thresholds swept, in hundredths (34 §8.1, §8.2).
@@ -92,7 +94,7 @@ fn covered_enough((covered, counted): (usize, usize)) -> bool {
 
 /// The organizer's bars (34 §8.1): `new(t, min_neighbours)` gives the new space's counts.
 pub fn organizer_verdict(old: Votes, coverage: (usize, usize), new: impl Fn(f64, usize) -> Votes) -> Verdict {
-    if old.judged == 0 {
+    if old.judged < MIN_JUDGED {
         return Verdict { met: None, at: None, min3: false };
     }
     let pick = VOTE_STEPS.into_iter().find_map(|h| {

@@ -140,6 +140,10 @@ Counts at a threshold T: **agree** (the winner is its own folder, whatever the s
 applying sweep would move out of their folder), **low** (share < T and not agree), **none** (no winner),
 **few** (confident votes resting on fewer than 3 neighbours).
 
+Fewer than 30 filed candidates judged in the common set → the organizer bar is **not measured** and the organizer
+is not wired, as the entity bar is below its 30 positive pairs (§8.2 bar 1): a handful of votes cannot show the
+bars below.
+
 1. **Coverage** of filed notes in the new space ≥ 0.90.
 2. **Agreement**: agree(new) ≥ agree(old).
 3. **Safety**: confident wrong(new, T) ≤ confident wrong(old, 0.7).
