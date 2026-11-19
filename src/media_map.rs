@@ -1,0 +1,102 @@
+//! Media found by meaning and by their exchange (27 §4).
+use crate::lane::{Vec32, is_media};
+use regex::Regex;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::LazyLock;
+
+static ASSET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[asset: [a-z][a-z0-9+.-]*://([^\]\s]+)\]").expect("static regex"));
+const MIN_ID: usize = 8;
+
+/// A media file's parent: (chat, anchor) (27 §4 step 1).
+pub type Parent = (String, String);
+
+/// Parents of the given media files among the chats: an asset pointer first, else the first markdown link.
+pub fn parents(chats: &[(String, String)], files: &HashSet<String>) -> HashMap<String, Parent> {
+    let names: Vec<(&str, &String)> = files.iter().map(|f| (f.rsplit('/').next().unwrap_or(f), f)).collect();
+    let (mut by_pointer, mut by_link): (HashMap<String, Parent>, HashMap<String, Parent>) = Default::default();
+    for (rel, text) in chats {
+        let units = crate::passages::raw_units(rel, text, crate::night_embed::MAX_CHARS);
+        let unit_at = |at: usize| units.iter().rev().find(|u| u.1 <= at).map(|u| u.0.clone());
+        for c in ASSET.captures_iter(text) {
+            let id = &c[1];
+            let id = id.rsplit('/').next().unwrap_or(id);
+            if id.len() < MIN_ID {
+                continue;
+            }
+            let at = c.get(0).map_or(0, |m| m.start());
+            for (name, file) in names.iter().filter(|(n, _)| n.starts_with(id)) {
+                let _ = name;
+                if let Some(anchor) = unit_at(at) {
+                    by_pointer.entry((*file).clone()).or_insert((rel.clone(), anchor));
+                }
+            }
+        }
+        for (at, file) in crate::attachments::links_in(rel, text, files) {
+            if let Some(anchor) = unit_at(at) {
+                by_link.entry(file).or_insert((rel.clone(), anchor));
+            }
+        }
+    }
+    by_link.extend(by_pointer); // a pointer names the exact exchange: it wins
+    by_link
+}
+
+/// A ranked media file.
+#[derive(Debug, Clone)]
+pub struct MediaHit {
+    pub file: String,
+    pub kind: String,
+    pub score: f32,
+    pub parent: Parent,
+}
+
+fn base(anchor: &str) -> &str {
+    anchor.split('.').next().unwrap_or(anchor)
+}
+
+/// rank(rows, model, query, parents) (27 §4 step 2): each file by the best of its own vector and its exchange.
+pub fn rank(rows: &[Vec32], model: &str, q: &[f32], parents: &HashMap<String, Parent>) -> Vec<MediaHit> {
+    let n = q.iter().map(|x| x * x).sum::<f32>().sqrt().max(f32::MIN_POSITIVE);
+    let q: Vec<f32> = q.iter().map(|x| x / n).collect();
+    let dot = |v: &[f32]| v.iter().zip(&q).map(|(a, b)| a * b).sum::<f32>();
+    let wanted: HashSet<(&str, &str)> = parents.values().map(|(c, a)| (c.as_str(), a.as_str())).collect();
+    let (mut own, mut exchange): (HashMap<&str, (f32, &str)>, HashMap<(&str, &str), f32>) = Default::default();
+    for r in rows.iter().filter(|r| r.model == model && r.vector.len() == q.len()) {
+        let s = dot(&r.vector);
+        if is_media(&r.kind) {
+            let e = own.entry(r.path.as_str()).or_insert((s, r.kind.as_str()));
+            if s > e.0 {
+                *e = (s, r.kind.as_str());
+            }
+        } else if wanted.contains(&(r.path.as_str(), base(&r.anchor))) {
+            let e = exchange.entry((r.path.as_str(), base(&r.anchor))).or_insert(s);
+            *e = e.max(s);
+        }
+    }
+    let mut hits: Vec<MediaHit> = own
+        .into_iter()
+        .filter_map(|(file, (s, kind))| {
+            let parent = parents.get(file)?.clone();
+            let around = exchange.get(&(parent.0.as_str(), parent.1.as_str())).copied().unwrap_or(f32::MIN);
+            Some(MediaHit { file: file.into(), kind: kind.into(), score: s.max(around), parent })
+        })
+        .collect();
+    hits.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.file.cmp(&b.file)));
+    hits
+}
+
+/// Is a file flagged (27 §4 step 3)? Pictures are, until the upload gate cleared them.
+pub fn flagged(state: &Path, hit: &MediaHit) -> bool {
+    hit.kind == "image" && !crate::gate::cleared(state, &hit.file)
+}
+
+/// A media hit as search returns it: the conversation, its anchor, the kind, and the file unless flagged.
+pub fn render(state: &Path, hit: &MediaHit, excerpt: String) -> Value {
+    let mut v = json!({"path": hit.parent.0, "excerpt": excerpt, "anchors": [hit.parent.1], "media": hit.kind});
+    if !flagged(state, hit) {
+        v["file"] = json!(hit.file);
+    }
+    v
+}

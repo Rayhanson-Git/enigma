@@ -254,6 +254,20 @@ pub fn media(state: &Path, query: &str, chats: &[(String, String)]) -> Result<Ve
     let result = (|| -> Result<Vec<serde_json::Value>, String> {
         let (model, q) = helper::query_or_start(state, settings.as_ref(), query, BUDGET)?;
         let rows = snapshot(state)?;
+        if sw.on("media_files") {
+            // 27 §4: each file by its own vector or its exchange; the file itself unless it is flagged
+            let files: HashSet<String> = rows.iter().filter(|r| is_media(&r.kind)).map(|r| r.path.clone()).collect();
+            let parents = crate::media_map::parents(chats, &files);
+            let texts: HashMap<&str, &str> = chats.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
+            return Ok(crate::media_map::rank(&rows, &model, &q, &parents)
+                .iter()
+                .take(DEPTH)
+                .map(|h| {
+                    let ex = crate::search::passage_excerpt(texts.get(h.parent.0.as_str()).copied().unwrap_or(""), &h.parent.0, &h.parent.1, query);
+                    crate::media_map::render(state, h, TARGET.replace_all(&ex, "]").into_owned())
+                })
+                .collect());
+        }
         let kinds: HashMap<&str, &str> = rows.iter().filter(|r| is_media(&r.kind)).map(|r| (r.path.as_str(), r.kind.as_str())).collect();
         let files: Vec<NoteHit> = rank(&rows, &model, &q, |r| is_media(&r.kind))?.into_iter().take(DEPTH).collect();
         let score: HashMap<&str, f32> = files.iter().map(|f| (f.path.as_str(), f.score)).collect();

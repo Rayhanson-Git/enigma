@@ -1,0 +1,56 @@
+//! acceptance/media.yaml
+#![cfg(unix)]
+mod common;
+use common::lane_rig::*;
+use enigma_mcp::search::Hints;
+use serde_json::json;
+use std::collections::HashSet;
+
+fn media() -> Hints {
+    Hints { scope: Some("media".into()), ..Default::default() }
+}
+
+fn conv() -> String {
+    let head = "Attachments: [pic](../files/file_abcdefgh123-x.png) [clip](../files/file_zzzzzzzz999-y.wav)\n\n";
+    let turns = chat(&["hello", "hi", "here is the photo [asset: sediment://file_abcdefgh123]", "nice", "listen [asset: sediment://file_zzzzzzzz999]", "ok"]);
+    turns.replacen("# A chat\n\n", &format!("# A chat\n\n{head}"), 1)
+}
+
+fn fix(on: bool) -> Fix {
+    let mut f = Fix::new(&[("Chats/C.md", &conv()), ("files/file_abcdefgh123-x.png", "png"), ("files/file_zzzzzzzz999-y.wav", "wav")]);
+    f.serve();
+    f.store("Chats/C.md", &f.model(), &[("t5", &Q)]);
+    f.media_row("files/file_zzzzzzzz999-y.wav", "audio", &AWAY);
+    f.media_row("files/file_abcdefgh123-x.png", "image", &NEAR);
+    std::fs::write(f.rig.state.join("switches.json"), json!({"search_lane": "on", "media_files": if on { "on" } else { "off" }}).to_string()).unwrap();
+    f
+}
+
+#[test]
+fn media_md_01() {
+    let text = conv();
+    let files: HashSet<String> = ["files/file_abcdefgh123-x.png".to_string()].into();
+    let p = enigma_mcp::media_map::parents(&[("Chats/C.md".into(), text)], &files);
+    assert_eq!(p["files/file_abcdefgh123-x.png"], ("Chats/C.md".to_string(), "t3".to_string()));
+}
+
+#[test]
+fn media_md_02_and_03() {
+    let f = fix(true);
+    let hits = f.search_with("anything", &media()).unwrap();
+    assert_eq!(hits[0]["file"], "files/file_zzzzzzzz999-y.wav", "{hits:?}");
+    assert_eq!((hits[0]["path"].as_str(), hits[0]["anchors"][0].as_str()), (Some("Chats/C.md"), Some("t5")));
+    let pic = hits.iter().find(|h| h["media"] == "image").expect("the picture is found");
+    assert!(pic.get("file").is_none(), "{pic}");
+    std::fs::create_dir_all(f.rig.state.join("gate")).unwrap();
+    std::fs::write(f.rig.state.join("gate/cleared.txt"), "files/file_abcdefgh123-x.png\n").unwrap();
+    let hits = f.search_with("anything", &media()).unwrap();
+    assert!(hits.iter().any(|h| h["file"] == "files/file_abcdefgh123-x.png"));
+}
+
+#[test]
+fn media_md_04() {
+    let f = fix(false);
+    let hits = f.search_with("anything", &media()).unwrap();
+    assert!(!hits.is_empty() && hits.iter().all(|h| h.get("file").is_none()), "{hits:?}");
+}

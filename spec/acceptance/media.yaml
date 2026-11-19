@@ -1,0 +1,6 @@
+# Acceptance: media by meaning and by exchange (spec/27-powerhouse.md §4, §7). The rig of lane.yaml, search_lane on.
+cases:
+  - {id: MD-01, given: "media_files on; a picture file_abcdefgh123-x.png listed by a markdown link in the head of a chat and named by an asset pointer in turn 3", then: "its parent anchor is t3"}
+  - {id: MD-02, given: "media_files on; a voice clip whose own vector points away from the query, in an exchange whose passage is near it", then: "the clip is the first hit, with its file path, its conversation and anchor"}
+  - {id: MD-03, given: "media_files on; a picture near the query", then: "the hit has conversation, anchor and media image, and no file; once gate/cleared.txt names it, the hit has file"}
+  - {id: MD-04, given: "media_files off", then: "scope=media is 22 §5 exactly: no file field"}
