@@ -469,3 +469,30 @@ fn housekeeping_hm_12_live_state() {
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success() && text.contains("1 passed"), "{text}{}", String::from_utf8_lossy(&out.stderr));
 }
+
+#[test]
+fn housekeeping_hm_13() {
+    // cast: own folder, another folder, no neighbour above cosine 0
+    let vecs: std::collections::HashMap<String, Vec<f64>> =
+        [("A/a1", [1.0, 0.0]), ("A/a2", [1.0, 0.0]), ("B/b1", [0.0, 1.0]), ("B/b2", [1.0, 0.0])].iter().map(|(p, v)| (p.to_string(), v.to_vec())).collect();
+    let labelled: Vec<String> = ["A/a1", "A/a2", "B/b1"].iter().map(|p| p.to_string()).collect();
+    let cands: Vec<String> = ["A/a1", "B/b1", "B/b2"].iter().map(|p| p.to_string()).collect();
+    assert_eq!(cast(&cands, &labelled, &vecs), [(Some(true), 1.0, 1), (None, 0.0, 0), (Some(false), 1.0, 2)]);
+    // votes: a share exactly at T is confident; a vote on fewer than the minimum has no winner
+    let casts: [Cast; 7] = [(Some(true), 0.70, 5), (Some(false), 0.80, 2), (None, 0.0, 0), (Some(false), 0.50, 4), (Some(true), 0.60, 3), (Some(true), 0.90, 1), (Some(false), 0.40, 2)];
+    let v = |agree, right, wrong, low, none, few| Votes { judged: 7, agree, right, wrong, low, none, few };
+    assert_eq!(votes(&casts, 0.70, 0), v(3, 2, 1, 2, 1, 2));
+    assert_eq!(votes(&casts, 0.70, FEW), v(2, 1, 0, 1, 4, 0));
+    assert_eq!(votes(&casts, 0.71, 0), v(3, 1, 1, 2, 1, 2));
+    // blocking: a chain of 45 above the cap, a pair at 0.8, a pair at 0.5
+    let names: Vec<String> = (0..45).map(|i| format!("p{i:02}")).chain(["q0", "q1", "r0", "r1"].map(String::from)).collect();
+    let ents: Vec<Ent> = names.iter().map(|n| ent(n, "person")).collect();
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    let mut near: Vec<(f64, (String, String))> = (0..44).map(|i| (0.9, pair(&names[i], &names[i + 1]))).collect();
+    near.extend([(0.9, pair("p00", "p01")), (0.8, pair("q0", "q1")), (0.5, pair("r0", "r1"))]);
+    let pos: BTreeSet<(String, String)> = [pair("p00", "p01"), pair("q0", "q1"), pair("r0", "r1"), pair("s0", "s1")].into();
+    let b = |pairs, clusters, batches, found| Blocking { pairs, clusters, over_cap: 1, batches, found };
+    assert_eq!(blocking(&ents, &near, 0.85, &pos), b(44, 5, 2, 1));
+    assert_eq!(blocking(&ents, &near, 0.80, &pos), b(45, 6, 2, 2));
+    assert_eq!(blocking(&ents, &near, f64::NEG_INFINITY, &pos), b(46, 7, 2, 3));
+}

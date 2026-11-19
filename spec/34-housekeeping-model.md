@@ -220,6 +220,7 @@ check prints only `the state folder is refused as a live path`.
 | HM-09 | §8.2 (positive pairs) |
 | HM-10, HM-11 | §8.1, §8.2 (how a bar is judged from its counts) |
 | HM-12 | §10 |
+| HM-13 | §8.1, §8.2 (the counts themselves) |
 
 The bars themselves are measured by the harness on the owner's side; HM-10 and HM-11 check only how a verdict is
-reached from counts.
+reached from counts, and HM-13 how the counts are taken from votes and candidate pairs.
