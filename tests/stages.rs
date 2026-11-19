@@ -158,6 +158,7 @@ fn stages_sg_10() {
     let ex = Unappliable { calls: AtomicUsize::new(0), good: 1, state: st.path().to_path_buf(), saved_at_second: AtomicUsize::new(0) };
     let line = enigma_mcp::stages::reread(&v, st.path(), &ex, later(), &common::now()).unwrap();
     assert!(line.starts_with("re-read: 2 packs this run, 1 of 2 left"), "{line}");
+    assert!(line.contains("(a reply was not applied, its pack comes back next night: "), "{line}");
     assert_eq!(ex.saved_at_second.load(Ordering::SeqCst), 1, "the first pack was saved as done before the next call");
     let again = Inventor { calls: AtomicUsize::new(0), per_pack: 1 };
     let line = enigma_mcp::stages::reread(&v, st.path(), &again, later(), &common::now()).unwrap();

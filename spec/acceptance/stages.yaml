@@ -9,5 +9,5 @@ cases:
   - {id: SG-07, given: "the caretaker lock held by another run", then: "the re-read changes nothing"}
   - {id: SG-08, given: "daily_calls 4 with 2 already used today", when: "the re-read", then: "it stops at once with 're-read paused: half of today's 4 calls are left for the other stages' and makes no call"}
   - {id: SG-09, given: "an extractor whose call the allowance refuses (cap reached)", when: "the re-read", then: "it reports 0 packs this run"}
-  - {id: SG-10, given: "two packs; the reply for the second cannot be applied (an unknown entity type)", when: "the re-read runs, then runs again", then: "during the second call the first pack is already saved as done; the run goes on and reports 1 of 2 left; the next run calls only the second pack"}
+  - {id: SG-10, given: "two packs; the reply for the second cannot be applied (an unknown entity type)", when: "the re-read runs, then runs again", then: "during the second call the first pack is already saved as done; the run goes on and reports 1 of 2 left and that a reply was not applied; the next run calls only the second pack"}
   - {id: SG-11, given: "three packs and replies that can never be applied", then: "the run stops after two calls with 're-read stopped'; the third pack is not called"}

@@ -115,7 +115,8 @@ never starts the re-read or a backlog.
   are equal) stays below 5%; outside those bounds the stage holds and reports `re-read held: {reason}`.
   Its progress, `reread/state.json` (the start count and the packs applied), is saved before the first call and
   after each applied pack (temporary file, rename), so a run that ends early or is killed never bills an applied
-  pack again. A reply that cannot be applied leaves its pack for the next night and the run goes on; a second one
+  pack again. A reply that cannot be applied leaves its pack for the next night and the run goes on, its line
+  ending `(a reply was not applied, its pack comes back next night: {error})`; a second one
   in the same run stops the stage with `re-read stopped: {error}`, so a vault that cannot be written costs two calls.
 - **Keys** (switch `keys_stage`): per pack (whole exchanges joined up to 6,000 characters; a longer exchange is a
   pack of its own), one call returns the keys of §5 for each exchange; stored as §5.

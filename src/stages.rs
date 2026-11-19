@@ -90,7 +90,7 @@ pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, n
     let start = st["entities_at_start"].as_u64().unwrap_or(0) as f64;
     let mut done: BTreeSet<String> = st["done"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
     let all = packs(v)?;
-    let (mut calls, mut stop, mut unapplied) = (0usize, None::<String>, false);
+    let (mut calls, mut stop, mut unapplied) = (0usize, None::<String>, None::<String>);
     let todo: Vec<&(String, String, String)> = all.iter().filter(|(id, _, _)| !done.contains(id)).collect();
     for (id, note, text) in todo {
         if SystemTime::now() >= deadline {
@@ -127,11 +127,11 @@ pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, n
                         save(&file, &st)?;
                     }
                     // the pack comes back next night; a second failure means the vault cannot be written: stop
-                    Err(e) if unapplied => {
+                    Err(e) if unapplied.is_some() => {
                         stop = Some(format!("re-read stopped: {e}"));
                         break;
                     }
-                    Err(_) => unapplied = true,
+                    Err(e) => unapplied = Some(format!("a reply was not applied, its pack comes back next night: {e}")),
                 }
             }
             Err(e) if matches!(e.kind, Kind::CapReached | Kind::UsageLimit | Kind::RunFailure) => {
@@ -147,7 +147,7 @@ pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, n
     }
     let left = all.len() - all.iter().filter(|(id, _, _)| done.contains(id)).count();
     let pace = if calls == 0 { String::from("unknown") } else { left.div_ceil(calls).to_string() };
-    Ok(format!("re-read: {calls} packs this run, {left} of {} left, nights needed at this pace: {pace}{}", all.len(), stop.map_or(String::new(), |s| format!(" ({s})"))))
+    Ok(format!("re-read: {calls} packs this run, {left} of {} left, nights needed at this pace: {pace}{}", all.len(), stop.or(unapplied).map_or(String::new(), |s| format!(" ({s})"))))
 }
 
 /// The caption gate's lists (27 §7): with no text reader nothing is cleared; every picture is held.
