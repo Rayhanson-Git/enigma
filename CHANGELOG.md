@@ -78,6 +78,15 @@
   now. It is now worked out only when such a place is taken: a search whose every candidate is a fresh note
   among the passage lane's first 50 hashes no note for it, embeds no query with it and does not load it.
   Results are unchanged; any larger search still asks it.
+- **PDFs and other documents are embedded and found** (spec 32; switch `documents`, off by default). The
+  night takes the text out of PDFs (`pdftotext`), of Word, RTF, OpenDocument, HTML and web-archive files (macOS
+  `textutil`) and of plain text files such as txt, csv, json and source code, cuts it into units and embeds
+  them with the local model. A converter is run without a shell, under a time limit and a cap; a missing
+  program, a failure or a scanned PDF without text is counted and tried again another night. `search_brain`
+  then finds a document by meaning (`kind: "document"`, with anchors and an excerpt from the stored text) and
+  `read_note` reads a unit by its anchor. A document that changed since the night is not returned. Document
+  text stays on this machine: no cloud stage reads it. Known limit: documents are found by meaning only, not
+  by the keyword lane. `examples/documents_check.rs` counts what a vault copy holds and what search finds.
 
 ## 1.3.1
 
