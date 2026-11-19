@@ -26,7 +26,7 @@ cached between calls.
 | `seal` | `off`, `on` | `off` | the sealed cloud command (24 §1) |
 | `guards` | `off`, `on` | `off` | the unreadable-note guards (24 §2) |
 | `drawers` | `off`, `on` | `off` | the kind function in the scan and in search weighting (24 §4) |
-| `delegation` | `off`, `on` | `off` | server maintenance tools run the night program (24 §5) |
+| `delegation` | `off`, `on` | `off` | server maintenance tools run `index` and `consolidate` as a child (24 §5) |
 | `codex` | `off`, `on` | `off` | the Codex form of the session-start hook (25 §1) |
 | `canary` | `off`, `on` | `off` | the session-start hook records what it can see (26 §2) |
 | `eg2_server`, `eg2_model`, `eg2_model_sha256` | a non-empty string | unset | the model server, text model and pin the day path starts (§3) |
@@ -36,7 +36,7 @@ cached between calls.
 | V6 keys: `router` (off/shadow/on/all); `code_memory` (off/on) | | off | 30 |
 | V7 keys: `facts`, `similar_on_write`, `focus_edits`, `self_test` (off/on) | | off | 31 |
 | `night_home` | a path | unset | the folder that holds the night's stamps (17 §3) |
-| `night_bin` | a path | unset | the installed `enigma-night` (24 §5) |
+| `night_bin` | a path | unset | the `enigma-mcp` that delegation runs; unset = the server's own (24 §5). Never `enigma-night`: it has no `index` or `consolidate` |
 
 - No file: every key has its default.
 - A file that cannot be read, is not JSON, or is not a JSON object: every key has its default, and the problem

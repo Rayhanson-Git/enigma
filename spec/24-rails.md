@@ -112,7 +112,8 @@ on, the kind (18 §1) decides instead; the ignored folder stays, as an ignore an
 
 With `delegation` on, the two server tools that call a cloud model, `index_brain` and `consolidate_graph`, do not
 extract inside the server. They run the program named by the switch `night_bin` (else the server's own
-executable) as a child: `{program} index {vault} --changed-today` (27 §3; `--force` instead when forced) or `{program} consolidate {vault} [--apply]`, with
+executable; a program that takes `enigma-mcp`'s `index` and `consolidate`, which `enigma-night` does not) as a child:
+`{program} index {vault} --changed-today` (27 §3; `--force` instead when forced) or `{program} consolidate {vault} [--apply]`, with
 `ENIGMA_VAULT_PATH`, `ENIGMA_STATE_DIR` and `ENIGMA_CHILD=1`, stdin empty, for at most 20 minutes. The child
 takes the caretaker lock and, with `seal` on, makes only sealed calls (§1). Its JSON output is the tool's
 result; any other exit is the tool error `delegated {command} failed: {its last stderr line}`. The refusals of

@@ -289,7 +289,7 @@ fn onboard_profile(v: &Vault) -> Option<String> {
     (sw.on("onboard_personal") && clean && listed).then(|| crate::profile::published(&st)).flatten()
 }
 
-/// Runs a maintenance command in the night program as a child (24 §5) → its JSON output.
+/// Runs `index` or `consolidate` in a child `enigma-mcp` (night_bin, else this executable; 24 §5) → its JSON output.
 fn delegate(v: &Vault, st: &std::path::Path, command: &str, flag: Option<&str>) -> Result<Value> {
     const LIMIT_SECS: u64 = 20 * 60;
     let program = crate::switches::Switches::load(st).path("night_bin").unwrap_or_else(crate::hooks::exe);
