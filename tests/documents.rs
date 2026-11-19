@@ -57,6 +57,14 @@ fn documents_dc_01() {
     for name in ["x.zip", "x.md", "x.png", "x.mp4", "noext", ".hidden.json", ".smart-env/x.json", "a/.cache/x.txt"] {
         assert_eq!(doc_type(name), None, "{name}");
     }
+    // an export's data and derived folders are a program's copy of the chats and notes, not documents
+    for name in ["Exp/_source-export/conversations.json", "Exp/_source-export/user.JSON", "Tools/skills/run.py", "dreaming/x.txt", "a/snapshots/b/x.json"] {
+        assert_eq!(doc_type(name), None, "{name}");
+    }
+    assert_eq!(doc_type("Exp/_source-export/abc/files/scan.pdf"), Some(Type::Pdf), "what the owner attached");
+    for name in ["Exp/_source-export/abc/files/data.json", "Exp/_source-export/list.csv", "skills.txt"] {
+        assert_eq!(doc_type(name), Some(Type::Text), "{name}");
+    }
 }
 
 #[test]
@@ -649,6 +657,32 @@ fn documents_dc_24() {
     assert_eq!(lanes(json!({"search_lane": "on", "router": "on", "documents": "on"})), "words, meaning, passages with documents; router on; scopes chats, media, archive");
     assert_eq!(lanes(json!({"search_lane": "on", "router": "on", "documents": "on", "search_keys": "on"})), "words, meaning, passages with keys and documents; router on; scopes chats, media, archive");
     assert_eq!(lanes(json!({"router": "on", "documents": "on"})), "words, meaning; router on; scopes chats, media, archive");
+}
+
+const EXPORT_DATA: &str = "Exp/_source-export/conversations.json";
+
+#[test]
+fn documents_dc_26() {
+    let f = library(true, true);
+    let said = r#"[{"id": "c1", "messages": ["How does a windlass work", "It winds the chain."]}]"#;
+    for (rel, text) in [("Claude/Archive.md", "- [ ] [[Chats/sea#t1]] 2026-11-01\n"), (EXPORT_DATA, said), ("Exp/_source-export/abc/files/memo.txt", "Order a new windlass."), ("Tools/skills/run.py", "print('windlass')\n")] {
+        write_file(f.vault.path(), rel, text);
+    }
+    store_doc(&f, EXPORT_DATA, &[("The unit a night before this rule stored: how does a windlass work", &Q)]);
+    on(&f);
+    let hits = plain(&f, "windlass");
+    assert!(paths(&hits).contains(&"Notes/boat.md") && !paths(&hits).contains(&"Chats/sea.md"), "{hits:?}");
+    assert_eq!(documents_in(&hits), [MANUAL, SECOND], "an archived exchange is not found again in the export's data: {hits:?}");
+    let v = Vault::open(f.vault.path()).unwrap();
+    let read = |state: Option<&Path>| enigma_mcp::reader::read_in(&v, state, EXPORT_DATA, Some("d1"), None).map_err(|e| e.msg);
+    assert_eq!(read(Some(&f.rig.state)), read(None), "read_note is what it was before documents: never the stored unit");
+    let program = conv(f.rig.dir.path(), "echo A manual.");
+    let rep = night(&f.rig, &f.vault, Some(tools(&program)));
+    let s = store(&f.rig);
+    assert!(s.rows(EXPORT_DATA).unwrap().is_empty() && s.document_texts(EXPORT_DATA).unwrap().is_empty(), "the next night forgets it");
+    assert!(s.rows("Tools/skills/run.py").unwrap().is_empty());
+    assert_eq!(s.document_texts("Exp/_source-export/abc/files/memo.txt").unwrap(), pairs(&[("d1", "Order a new windlass.")]));
+    assert_eq!((cover(&rep).1, rep.other), (3, 2), "the two PDFs and the memo are documents; the data and the script are other files");
 }
 
 // ------------------------------------------------------------------ nothing leaves this machine

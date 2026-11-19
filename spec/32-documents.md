@@ -23,6 +23,13 @@ switch off, and with no switch file, the night and every answer are exactly what
 
 - A file in a folder whose name starts with `.`, or whose own name does, has no document type: that is a
   program's data (a plugin's index of every note), not something the owner wrote or kept.
+- Neither has what a program wrote from the chats and notes. A `.json` file directly in a folder named
+  `_source-export` is an export's data (21 §1): it holds every conversation again, the archived exchanges of
+  29 §1 among them. A file below a folder named `dreaming`, `skills` or `snapshots` is derived (18 §1 rule 2).
+  A file deeper in an export (`_source-export/{id}/files/…`) is something the owner attached and is a
+  document like any other.
+- **Unproven:** an export may hold its conversations a second time in a file of another type, an HTML page
+  beside its data. 21 describes no such file, so none is left out here.
 - Notes (00 §2) and media (20 §1) are not documents. Every other file (an archive, a program, an extension not
   listed) has no document type: it stays counted and not embedded.
 - `-noload -nostore` ask `textutil` not to fetch what an HTML file links and not to write beside it. That it
@@ -116,8 +123,9 @@ Then:
 
 1. **One lane.** Document rows score in the passage lane beside the notes' rows (22 §2 steps 2–3). A document
    scores its best unit and has up to 3 anchors.
-2. **Live check.** A document is kept only when its file is in the vault now, its bytes are on this machine
-   and their SHA-256 equals its rows' `note_hash`. A document that changed since the night, or is not
+2. **Live check.** A document is kept only when its path has a document type (§1: a row an earlier night
+   wrote for a file that no longer has one never scores, and leaves with the next night), its file is in the
+   vault now, its bytes are on this machine and their SHA-256 equals its rows' `note_hash`. A document that changed since the night, or is not
    downloaded, is not returned: its stored text may no longer be what the file says. It takes no place from
    the small-model lane.
 3. **Result.** `{path, kind: "document", excerpt, anchors}` (and `why` with the router). The excerpt is taken
@@ -153,3 +161,4 @@ document can never cause a cloud call either. The converters and the model serve
 | DC-10…DC-17 | §5 |
 | DC-18…DC-24 | §6, §7 |
 | DC-25 | §8 |
+| DC-26 | §1, §6 |

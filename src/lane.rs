@@ -181,11 +181,12 @@ pub fn file_hash(abs: &Path) -> Option<String> {
     hashed(abs, |file| Some(store::sha256_hex(&std::fs::read(file).ok()?)))
 }
 
-/// Is a document as the night read it (32 §6 step 2)? In the vault, downloaded, its bytes those of its rows.
+/// Is a document as the night read it (32 §6 step 2)? Still a document by its path, in the vault, downloaded,
+/// its bytes those of its rows.
 pub fn document_live(root: &Path, path: &str, note_hash: &str) -> bool {
     let abs = crate::vault::resolve_path(&root.join(path));
     // a document may be large and is never held whole; hashing one that is not downloaded would fetch it
-    crate::vault::within(&abs, root) && abs.is_file() && !crate::guards::dataless(&abs) && hashed(&abs, |file| store::file_sha256(file).ok()).as_deref() == Some(note_hash)
+    crate::documents::doc_type(path).is_some() && crate::vault::within(&abs, root) && abs.is_file() && !crate::guards::dataless(&abs) && hashed(&abs, |file| store::file_sha256(file).ok()).as_deref() == Some(note_hash)
 }
 
 /// A document unit's stored text and the hash its file had that night (32 §4). Nothing when there is no store,

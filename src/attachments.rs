@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{Duration, SystemTime};
 
-const SOURCE: &str = "_source-export";
+pub const SOURCE: &str = "_source-export";
 pub const SHARED: &str = "_shared";
 pub const ORPHANS: &str = "_no-live-conversation";
 const FILES: &str = "files";

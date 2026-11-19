@@ -26,7 +26,7 @@ pub struct Passage {
 
 // shortcut: the derived rules are built in, move them to a per-vault setting when a second vault needs others
 const DERIVED_NOTES: [&str; 4] = [crate::evals::LIVE_NOTE, crate::indexer::CARETAKER_NOTES[0], crate::indexer::CARETAKER_NOTES[1], crate::indexer::CARETAKER_NOTES[2]];
-const DERIVED_FOLDERS: [&str; 3] = ["dreaming", "skills", "snapshots"];
+pub const DERIVED_FOLDERS: [&str; 3] = ["dreaming", "skills", "snapshots"];
 const INSTRUCTION_NAMES: [&str; 3] = ["CLAUDE.md", "AGENTS.md", "SOUL.md"];
 
 /// `### {n}. {role} - {YYYY-MM-DD HH:MM:SS}` (18 §2).

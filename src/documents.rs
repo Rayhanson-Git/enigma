@@ -38,8 +38,13 @@ pub fn doc_type(path: &str) -> Option<Type> {
     if path.split('/').any(|part| part.starts_with('.')) {
         return None;
     }
-    let (_, ext) = path.rsplit('/').next()?.rsplit_once('.')?;
-    match ext.to_ascii_lowercase().as_str() {
+    let mut folders: Vec<&str> = path.split('/').collect();
+    let ext = folders.pop()?.rsplit_once('.')?.1.to_ascii_lowercase();
+    // what a program wrote from the notes (18 §1 rule 2), and an export's data, which holds every chat again (21 §1)
+    if folders.iter().any(|f| crate::passages::DERIVED_FOLDERS.contains(f)) || (ext == "json" && folders.last() == Some(&crate::attachments::SOURCE)) {
+        return None;
+    }
+    match ext.as_str() {
         "pdf" => Some(Type::Pdf),
         "doc" | "docx" | "rtf" | "odt" | "htm" | "html" | "webarchive" if cfg!(target_os = "macos") => Some(Type::Rich),
         "txt" | "csv" | "tsv" | "json" | "yaml" | "yml" | "toml" | "xml" | "canvas" | "base" | "log" | "js" | "ts" | "py" | "rs" | "sh" | "css" => Some(Type::Text),
