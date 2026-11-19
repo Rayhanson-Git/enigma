@@ -38,13 +38,21 @@ data folder, never in this spec.
   exchange that states it (`path`, `anchor`), each with the exchange's date (the passage row's date, 18 §2), the
   claim's own stated date when it parses as a date, and the night it was first seen. The fact's **evidence** is
   the number of its sources. Restating a fact in another exchange adds a source; it never adds a fact.
-- **Dates.** A fact is ordered by its newest source's exchange date. A source without an exchange date is
-  undated; a fact whose sources are all undated sorts last and can neither replace nor be replaced (§3).
-- **Where.** `facts/ledger.json` in the state folder, written whole each night (temporary file, mode 600, rename).
+- **Dates.** A source keeps its exchange's full date and time. A fact is ordered by its newest source: by that
+  date and time, then by turn number. A source without an exchange date is undated; a fact whose sources are
+  all undated sorts last and can neither replace nor be replaced (§3). Hits show the date's first 10 characters.
+- **Where.** `facts/ledger.json` in the state folder, written whole each night (temporary file synced to disk,
+  mode 600, rename). A ledger that exists but cannot be read or parsed stops the stage and is left untouched.
+- **Edits.** The keys stage records, as key row `passage`, the SHA-256 of the exchange's text it keyed (never
+  embedded, never scored). With `facts` on, it keys again an exchange whose text no longer matches. The ledger
+  does not count a claim whose exchange's text has changed since it was keyed: until the exchange is keyed
+  again its source is `removed`, so text the owner edited out is never shown.
 - **History is never lost to a bad night.** A source stays in the ledger when tonight cannot see its claim. It is
   marked `removed` only when its note and exchange are still in the passage store, that exchange has key rows,
-  and none of them states the fact any more (its text was edited out). A store rebuilt without keys, a note that
-  cannot be read, or an exchange that is archived changes nothing in the ledger.
+  and none of them states the fact any more, or its text changed since it was keyed. A source whose exchange is
+  no longer in the passage store (its turn deleted, its note moved) is `gone`: kept, not shown, shown again if
+  it comes back. A store rebuilt without keys, a note that cannot be read, or an exchange that is archived
+  changes nothing in the ledger.
 - **Read time.** Archived exchanges (29 §1) and `removed` sources are left out; a fact with no source left is
   not shown. With the switch on, a search hit whose note holds facts gets `facts`: at most 3, newest first,
   each `{fact, date, source, evidence}` (`source` is `path#anchor` of its newest shown source; `date` is
@@ -72,14 +80,18 @@ never listed by the archive (29 §1). The count only protects; it never lists an
 With `focus_edits` on, the nightly focus call (28 §1, same sources, same seal and allowance) returns edits instead
 of a whole section: `{"edits": [{"op": "add" | "remove" | "replace", "old"?, "new"?, "source"}]}`.
 
-- **Checked.** An edit applies only when: its op is one of the three; `old` (remove, replace) is a whole line of
-  the current focus; `new` (add, replace) is one line of at most 240 characters; `source` is an approved note
-  (28 §2: exists, not `Claude/Inbox/`, not derived). At most 3 edits a night; the focus keeps at most 5 lines and
-  1,200 characters (an add beyond that is refused). Untouched lines and every other section stay byte-identical.
+- **Checked.** An edit applies only when: its op is one of the three; `old` (remove, replace) is a line of the
+  current focus (compared without surrounding spaces and a leading `- ` or `* `); `new` (add, replace) is one
+  line of at most 240 characters; `source` is an approved note (28 §2: exists, not `Claude/Inbox/`, not
+  derived). At most 3 edits a night; the focus keeps at most 5 non-empty lines and 1,200 characters (an add
+  beyond that is refused). An added or replacing line is written `- {new}`; every untouched line, the blank
+  lines of the section and every other section stay byte-identical.
 - **Pinned reference.** `profile/reference.md` holds the profile as the owner last published it (`enigma-mcp
   profile publish` writes it while `focus_edits` is on; the first edit night pins the published profile when
-  there is none). A night whose result would be more than 20% shorter than the reference is refused as a whole,
-  so small nightly shrinks cannot compound.
+  there is none; a publish while `focus_edits` is off removes the reference, so it never goes stale). A night
+  that changes the profile and would leave it more than 20% shorter than the reference is refused as a whole,
+  so small nightly shrinks cannot compound; a night that changes nothing is never refused. The proposals applied
+  the same night (28 §2) are held, pending, when they would cross the same line.
 - Each applied night keeps the previous build in `profile/history/` (28 §1) and appends one line per edit to
   `profile/notices.log`.
 
@@ -97,14 +109,18 @@ never depend on it. With the switch off the reply is byte-identical to today's.
 **Normative.** Acceptance: `acceptance/slow_brain.yaml`. Code: `src/selftest.rs`, `src/keys.rs`. Switch:
 `self_test`.
 
-Inside `enigma-night stages` and its one deadline, after the keys are embedded: at most **20** probes a night,
-from chat exchanges of notes whose passages changed since the last self-test (by note hash). A probe is the
+Inside `enigma-night stages` and its one deadline, after the keys are embedded: at most **20** probes a night
+and at most **5** per note, from chat exchanges of notes whose passages changed since the last self-test (by
+note hash). A note keeps its place: the next night goes on from its next unprobed exchange, and the note counts
+as tested once its last exchange is probed. An error from the model server stops the night's probes; what was
+found so far is still written. A probe is the
 exchange's first key `question` when it has one, else the first 12 words the user said there. It is searched
 through the passage rows (22 §2 steps 1-3, the night's model server); the probe passes when its own note is among
 the first 10. A failed probe's exchange is queued in `selftest/queue.json` (`path#anchor`, date), at most once.
 Probes come only from the store, never from a question set, and are never written into the vault. With the
 switch on, the keys stage takes queued exchanges first and writes them new keys even when they have some; each
-leaves the queue once keyed.
+leaves the queue once keyed. A pack (27 §6) never holds two exchanges with the same anchor, so a reply item is
+matched to exactly one exchange.
 
 ## 8. The association lane
 

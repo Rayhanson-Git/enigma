@@ -12,8 +12,9 @@ use std::time::SystemTime;
 
 pub const QUEUE: &str = "selftest/queue.json";
 const SEEN: &str = "selftest/seen.json";
-/// Probes a night, at most.
+/// Probes a night, at most, and per note.
 pub const PROBES: usize = 20;
+pub const PER_NOTE: usize = 5;
 const TOP: usize = 10;
 
 fn read<T: serde::de::DeserializeOwned + Default>(state: &Path, rel: &str) -> T {
@@ -44,22 +45,34 @@ fn said(text: &str) -> String {
     line.split_whitespace().take(12).collect::<Vec<_>>().join(" ")
 }
 
+/// How far the self-test got in one note: the note hash it probed and how many exchanges are done.
+#[derive(serde::Serialize, serde::Deserialize, Default, Clone, PartialEq)]
+struct Progress {
+    hash: String,
+    done: usize,
+}
+
 /// run(vault, state, helper, deadline, today) (31 §7) → its line.
 pub fn run(v: &Vault, state: &Path, helper: &Helper, deadline: SystemTime, today: &str) -> Result<String> {
     let rows = snapshot(state).map_err(Error::vault)?;
     let keys = crate::switches::Switches::load(state).on("search_keys");
     let questions = Store::open(state)?.first_questions()?;
-    let mut seen: BTreeMap<String, String> = read(state, SEEN);
+    let mut seen: BTreeMap<String, Progress> = read(state, SEEN);
     let mut changed: BTreeMap<&str, &str> = BTreeMap::new(); // chat → note hash
     for r in rows.iter().filter(|r| r.kind == "chat") {
-        if seen.get(&r.path).map(String::as_str) != Some(r.note_hash.as_str()) {
+        // a note is left only once its last exchange was probed at this hash
+        if seen.get(&r.path).is_none_or(|p| p.hash != r.note_hash || p.done != usize::MAX) {
             changed.insert(&r.path, &r.note_hash);
         }
     }
     let mut queued: Vec<Value> = read(state, QUEUE);
-    let (mut probes, mut failed) = (0usize, 0usize);
-    let mut left = changed.len();
-    'notes: for (path, hash) in changed {
+    let (mut probes, mut failed, mut stop) = (0usize, 0usize, None::<String>);
+    let mut left = 0usize;
+    for (path, hash) in changed {
+        if probes >= PROBES || stop.is_some() || SystemTime::now() >= deadline {
+            left += 1;
+            continue;
+        }
         let Ok(text) = crate::vault::read_lenient(&v.root.join(path)) else { continue };
         let exchanges: Vec<(String, String)> = crate::passages::split(path, &text, crate::night_embed::MAX_CHARS)
             .into_iter()
@@ -69,25 +82,46 @@ pub fn run(v: &Vault, state: &Path, helper: &Helper, deadline: SystemTime, today
                 (p.anchor, probe)
             })
             .collect();
-        for (anchor, probe) in exchanges.iter().filter(|(_, p)| !p.is_empty()) {
-            if probes >= PROBES || SystemTime::now() >= deadline {
-                break 'notes; // this note is probed again from its start next night
+        let mut at = seen.get(path).filter(|p| p.hash == hash).map_or(0, |p| p.done);
+        let mut this_note = 0;
+        while at < exchanges.len() && this_note < PER_NOTE && probes < PROBES && SystemTime::now() < deadline {
+            let (anchor, probe) = &exchanges[at];
+            at += 1;
+            if probe.is_empty() {
+                continue;
             }
             probes += 1;
-            let q = helper.embed(&[json!(crate::helper::query(probe))], deadline).map_err(|f| Error::vault(f.to_string()))?.0.into_iter().next().unwrap_or_default();
-            let hits = rank(&rows, &helper.model, &q, |r| !is_media(&r.kind) && (r.kind != KEY || keys)).map_err(Error::vault)?;
+            this_note += 1;
+            let hit = helper
+                .embed(&[json!(crate::helper::query(probe))], deadline)
+                .map_err(|f| f.to_string())
+                .and_then(|(vs, _)| rank(&rows, &helper.model, &vs.into_iter().next().unwrap_or_default(), |r| !is_media(&r.kind) && (r.kind != KEY || keys)));
+            let hits = match hit {
+                Ok(h) => h,
+                Err(e) => {
+                    // the server failed: stop tonight, keep what was found, probe this exchange again next night
+                    probes -= 1;
+                    at -= 1;
+                    stop = Some(e);
+                    break;
+                }
+            };
             if !hits.iter().take(TOP).any(|h| h.path == path) {
                 failed += 1;
-                let at = format!("{path}#{anchor}");
-                if !queued.iter().any(|x| x["at"] == json!(at)) {
-                    queued.push(json!({"at": at, "date": today}));
+                let at_ref = format!("{path}#{anchor}");
+                if !queued.iter().any(|x| x["at"] == json!(at_ref)) {
+                    queued.push(json!({"at": at_ref, "date": today}));
                 }
             }
         }
-        seen.insert(path.to_string(), hash.to_string());
-        left -= 1;
+        let finished = at >= exchanges.len();
+        seen.insert(path.to_string(), Progress { hash: hash.to_string(), done: if finished { usize::MAX } else { at } });
+        left += usize::from(!finished);
     }
     write(state, QUEUE, &queued)?;
     write(state, SEEN, &seen)?;
-    Ok(format!("self-test: {probes} probe(s), {failed} missed and queued for new keys, {left} changed chat(s) left"))
+    Ok(format!(
+        "self-test: {probes} probe(s), {failed} missed and queued for new keys, {left} changed chat(s) left{}",
+        stop.map_or(String::new(), |e| format!(" (stopped: {e})"))
+    ))
 }

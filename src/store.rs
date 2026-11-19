@@ -205,6 +205,11 @@ impl Store {
         })
     }
 
+    /// The text hash each exchange had when it was keyed (31 §2, key row `passage`).
+    pub fn passage_hashes(&self) -> Result<std::collections::HashMap<(String, String), String>> {
+        self.run(|db| db.prepare("SELECT path, anchor, text FROM keys WHERE field = 'passage'")?.query_map([], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))?.collect())
+    }
+
     /// Each exchange's first key question (31 §7).
     pub fn first_questions(&self) -> Result<std::collections::HashMap<(String, String), String>> {
         let rows: Vec<(String, String, String)> =
@@ -229,7 +234,7 @@ impl Store {
     /// Keys whose hash has no vector yet: (hash, text); value ratings are never embedded.
     pub fn keys_missing(&self) -> Result<Vec<(String, String)>> {
         self.run(|db| {
-            db.prepare("SELECT DISTINCT k.hash, k.text FROM keys k LEFT JOIN vectors v ON v.hash = k.hash WHERE v.hash IS NULL AND k.field != 'value'")?
+            db.prepare("SELECT DISTINCT k.hash, k.text FROM keys k LEFT JOIN vectors v ON v.hash = k.hash WHERE v.hash IS NULL AND k.field NOT IN ('value', 'value2', 'passage')")?
                 .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
                 .collect()
         })

@@ -23,6 +23,9 @@ fn targets(questions: &Path) -> Res<Vec<Value>> {
 
 fn seed(state: &Path, questions: &Path) -> Res<()> {
     let mut store = Store::open(state)?;
+    if !store.claims()?.is_empty() || state.join("switches.json").exists() {
+        return Err("seed only a fresh clone: it already has claims or a switch file".into());
+    }
     let rows: Vec<(String, String)> = {
         let mut x: Vec<(String, String)> = store.exchanges()?.into_iter().filter(|(_, a)| a.starts_with('t') && !a.contains('.')).collect();
         x.sort();

@@ -54,12 +54,29 @@ pub fn with_focus(profile: &str, lines: &[String]) -> String {
     }
 }
 
-/// The lines of the Current focus section, without their list marks.
-fn focus_lines(profile: &str) -> Vec<String> {
-    let Some(at) = profile.find(HEADING) else { return vec![] };
-    let rest = &profile[at + HEADING.len()..];
-    let end = rest.find("\n## ").unwrap_or(rest.len());
-    rest[..end].lines().map(|l| l.trim().trim_start_matches("- ").to_string()).filter(|l| !l.is_empty()).collect()
+/// A focus line compared without surrounding spaces and a leading list mark (31 §5).
+fn plain(line: &str) -> &str {
+    let t = line.trim();
+    t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")).unwrap_or(t).trim()
+}
+
+/// The Current focus section's body as raw lines, and where it starts and ends in the profile.
+fn focus_body(profile: &str) -> Option<(usize, usize, Vec<String>)> {
+    let at = profile.find(HEADING)?;
+    let start = profile[at..].find('\n').map_or(profile.len(), |i| at + i + 1);
+    let end = profile[start..].find("\n## ").map_or(profile.len(), |i| start + i + 1);
+    Some((start, end, profile[start..end].split_inclusive('\n').map(String::from).collect()))
+}
+
+/// The owner published `text` (31 §5): pinned as the reference while checked edits are on, else no reference.
+pub fn owner_published(state: &Path, text: &str) -> Result<()> {
+    if Switches::load(state).on("focus_edits") {
+        return pin_reference(state, text);
+    }
+    match std::fs::remove_file(dir(state).join(REFERENCE)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Error::io(&e, &dir(state).join(REFERENCE))),
+        _ => Ok(()),
+    }
 }
 
 /// pin_reference(state, text) (31 §5): the profile as the owner published it; checked edits never shrink below 80% of it.
@@ -70,22 +87,29 @@ pub fn pin_reference(state: &Path, text: &str) -> Result<()> {
 }
 
 /// The checked edits of one night applied to the focus (31 §5) → (the new profile, one notice per applied edit).
+/// Untouched lines keep their bytes; an added or replacing line is written `- {new}`.
 fn checked_edits(v: &Vault, profile: &str, edits: &[Value], today: NaiveDate) -> (String, Vec<String>) {
-    let mut lines = focus_lines(profile);
+    let Some((start, end, mut lines)) = focus_body(profile) else { return (profile.to_string(), vec![]) };
     let mut notices = vec![];
-    let fits = |l: &[String]| l.len() <= 5 && l.iter().map(|x| x.chars().count() + 3).sum::<usize>() <= FOCUS_CAP;
+    let fits = |l: &[String]| {
+        let content: Vec<&str> = l.iter().map(|x| plain(x)).filter(|x| !x.is_empty()).collect();
+        content.len() <= 5 && content.iter().map(|x| x.chars().count() + 3).sum::<usize>() <= FOCUS_CAP
+    };
     for e in edits.iter().take(EDITS) {
         let text = |k: &str| e[k].as_str().map(str::trim).filter(|s| !s.is_empty() && !s.contains('\n'));
-        let (old, new, source) = (text("old"), text("new").filter(|n| n.chars().count() <= LINE_CAP), text("source"));
+        let (old, new, source) = (text("old").map(plain), text("new").filter(|n| n.chars().count() <= LINE_CAP), text("source"));
         let Some(source) = source.filter(|s| approved(v, s)) else { continue };
         let mut next = lines.clone();
+        let find = |l: &[String], o: &str| l.iter().position(|x| !plain(x).is_empty() && plain(x) == o);
         let done = match (e["op"].as_str(), old, new) {
             (Some("add"), _, Some(n)) => {
-                next.push(n.to_string());
+                // after the last non-empty line, so the section's blank lines stay where they are
+                let after = next.iter().rposition(|x| !plain(x).is_empty()).map_or(0, |i| i + 1);
+                next.insert(after, format!("- {n}\n"));
                 true
             }
-            (Some("remove"), Some(o), _) => next.iter().position(|l| l == o).map(|i| next.remove(i)).is_some(),
-            (Some("replace"), Some(o), Some(n)) => next.iter().position(|l| l == o).map(|i| next[i] = n.to_string()).is_some(),
+            (Some("remove"), Some(o), _) => find(&next, o).map(|i| next.remove(i)).is_some(),
+            (Some("replace"), Some(o), Some(n)) => find(&next, o).map(|i| next[i] = format!("- {n}\n")).is_some(),
             _ => false,
         };
         if done && fits(&next) {
@@ -93,7 +117,10 @@ fn checked_edits(v: &Vault, profile: &str, edits: &[Value], today: NaiveDate) ->
             lines = next;
         }
     }
-    if notices.is_empty() { (profile.to_string(), notices) } else { (with_focus(profile, &lines), notices) }
+    if notices.is_empty() {
+        return (profile.to_string(), notices);
+    }
+    (format!("{}{}{}", &profile[..start], lines.concat(), &profile[end..]), notices)
 }
 
 /// The sources of the focus (28 §1): this fortnight's sessions, open tasks, this fortnight's decisions.
@@ -165,7 +192,8 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &chrono::N
         (with_focus(&profile, &lines), None, profile.clone(), lines.len().min(5))
     };
     let (old_n, new_n) = (against.chars().count() as f64, built.chars().count() as f64);
-    if new_n < old_n * (1.0 - SHRINK) {
+    // 31 §5: a night that changes nothing is never refused
+    if built != profile && new_n < old_n * (1.0 - SHRINK) {
         return Ok(format!("profile refresh refused: it would shrink by {:.0}%", (1.0 - new_n / old_n) * 100.0));
     }
     let mut all = load(state);
@@ -220,6 +248,14 @@ pub fn apply(v: &Vault, state: &Path, now: &chrono::NaiveDateTime) -> Result<Vec
         profile = profile.replacen(&old, &new, 1);
         p["status"] = json!("applied");
         notices.push(format!("{} updated \"{new}\" (source {source})", now.date()));
+    }
+    // 31 §5: with checked edits on, proposals that would leave the profile under 80% of the reference wait
+    if sw.on("focus_edits")
+        && profile != before
+        && let Ok(reference) = std::fs::read_to_string(dir(state).join(REFERENCE))
+        && (profile.chars().count() as f64) < reference.chars().count() as f64 * (1.0 - SHRINK)
+    {
+        return Ok(vec![format!("proposals held: they would leave the profile more than {}% under the reference", (SHRINK * 100.0) as u32)]);
     }
     if profile != before {
         keep_history(state, &before, now)?;

@@ -2,6 +2,7 @@
 //! Kept in the state folder; nothing is written into a note.
 use crate::error::{Error, Result};
 use crate::store::Store;
+use crate::vault::Vault;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -25,6 +26,9 @@ pub struct Source {
     /// The claim was edited out of its exchange (31 §2).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub removed: bool,
+    /// The exchange is no longer in the passage store: kept, not shown (31 §2).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gone: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -55,12 +59,34 @@ pub fn load(state: &Path) -> Vec<Fact> {
     std::fs::read(state.join(FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
+/// The ledger for the night: none yet is empty; one that cannot be read or parsed stops the stage (31 §2).
+fn load_strict(state: &Path) -> Result<Vec<Fact>> {
+    let file = state.join(FILE);
+    match std::fs::read(&file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+        Err(e) => Err(Error::io(&e, &file)),
+        Ok(b) => serde_json::from_slice(&b).map_err(|e| Error::vault(format!("{}: {e}; the ledger was left as it is", file.display()))),
+    }
+}
+
+/// The turn number of an anchor (`t12`, `t12~2`, `t12.1`), for ordering same-time sources.
+fn turn(anchor: &str) -> u64 {
+    anchor.trim_start_matches('t').split(['~', '.']).next().and_then(|n| n.parse().ok()).unwrap_or(0)
+}
+
+/// The text hash of each exchange of a note as it is now, or None when the note cannot be read.
+fn current_texts(v: &Vault, rel: &str) -> Option<HashMap<String, String>> {
+    let text = crate::guards::read(&v.root.join(rel)).ok().flatten()?;
+    Some(crate::passages::split(rel, &text, crate::night_embed::MAX_CHARS).into_iter().map(|p| (p.anchor, crate::store::sha256_hex(p.text.as_bytes()))).collect())
+}
+
 fn save(state: &Path, facts: &[Fact]) -> Result<()> {
     let file = state.join(FILE);
     let dir = file.parent().unwrap_or(state);
     std::fs::create_dir_all(dir).map_err(|e| Error::io(&e, dir))?;
     let tmp = dir.join(format!("ledger.json.{}.tmp", std::process::id()));
     let res = std::fs::write(&tmp, serde_json::to_vec(facts).unwrap_or_default())
+        .and_then(|_| std::fs::File::open(&tmp)?.sync_all())
         .and_then(|_| crate::config::owner_only(&tmp, 0o600))
         .and_then(|_| std::fs::rename(&tmp, &file));
     res.map_err(|e| {
@@ -69,36 +95,45 @@ fn save(state: &Path, facts: &[Fact]) -> Result<()> {
     })
 }
 
-/// build(state, today) (31 §2): the night's replay of the claims into the ledger → its line.
-pub fn build(state: &Path, today: &str) -> Result<String> {
+/// build(vault, state, today) (31 §2): the night's replay of the claims into the ledger → its line.
+pub fn build(v: &Vault, state: &Path, today: &str) -> Result<String> {
     let store = Store::open(state)?;
-    let (claims, keyed, present) = (store.claims()?, store.keyed()?, store.exchanges()?);
-    let mut facts = load(state);
+    let (claims, keyed, present, keyed_text) = (store.claims()?, store.keyed()?, store.exchanges()?, store.passage_hashes()?);
+    let mut facts = load_strict(state)?;
+    let mut now: HashMap<String, Option<HashMap<String, String>>> = HashMap::new();
     let mut at: HashMap<String, usize> = facts.iter().enumerate().map(|(i, f)| (f.id.clone(), i)).collect();
     let mut seen: HashSet<(String, String, String)> = HashSet::new();
     for (path, anchor, raw, date) in claims {
         let Some((stated, text)) = parse(&raw) else { continue };
+        // a claim whose exchange changed since it was keyed is not current: its text may be edited out
+        if let Some(then) = keyed_text.get(&(path.clone(), anchor.clone())) {
+            let texts = now.entry(path.clone()).or_insert_with(|| current_texts(v, &path));
+            if texts.as_ref().is_some_and(|t| t.get(&anchor) != Some(then)) {
+                continue;
+            }
+        }
         let id = crate::store::sha256_hex(normal(&text).as_bytes())[..16].to_string();
         let i = *at.entry(id.clone()).or_insert_with(|| {
             facts.push(Fact { id: id.clone(), fact: text.clone(), sources: vec![] });
             facts.len() - 1
         });
-        let date = date.and_then(|d| d.get(..10).map(String::from));
         match facts[i].sources.iter_mut().find(|s| s.path == path && s.anchor == anchor) {
             Some(s) => {
                 s.removed = false; // stated again
                 s.date = date.or(s.date.take());
                 s.stated = stated.or(s.stated.take());
             }
-            None => facts[i].sources.push(Source { path: path.clone(), anchor: anchor.clone(), date, stated, first_seen: today.into(), removed: false }),
+            None => facts[i].sources.push(Source { path: path.clone(), anchor: anchor.clone(), date, stated, first_seen: today.into(), removed: false, gone: false }),
         }
         seen.insert((id, path, anchor));
     }
-    // a source tonight cannot see stays; it is removed only when its exchange was keyed again without it
+    // a source tonight cannot see stays; it is removed only when its exchange was keyed again without it,
+    // and gone (not shown, kept) while its exchange is not in the store
     for f in &mut facts {
         for s in &mut f.sources {
             let key = (s.path.clone(), s.anchor.clone());
-            if !seen.contains(&(f.id.clone(), s.path.clone(), s.anchor.clone())) && present.contains(&key) && keyed.contains(&key) {
+            s.gone = !present.contains(&key);
+            if !seen.contains(&(f.id.clone(), s.path.clone(), s.anchor.clone())) && !s.gone && keyed.contains(&key) {
                 s.removed = true;
             }
         }
@@ -112,9 +147,16 @@ fn base(anchor: &str) -> &str {
     anchor.split('.').next().unwrap_or(anchor)
 }
 
-/// The sources a reader may see: not removed, not in an archived exchange (29 §1).
+/// The sources a reader may see: not removed, not gone, not in an archived exchange (29 §1).
 fn visible<'a>(f: &'a Fact, archived: &HashSet<(String, String)>) -> Vec<&'a Source> {
-    f.sources.iter().filter(|s| !s.removed && !archived.contains(&(s.path.clone(), base(&s.anchor).to_string()))).collect()
+    f.sources.iter().filter(|s| !s.removed && !s.gone && !archived.contains(&(s.path.clone(), base(&s.anchor).to_string()))).collect()
+}
+
+/// A source's place in time: its full exchange date, then its turn number (31 §2).
+type When = (Option<String>, u64);
+
+fn when(s: &Source) -> When {
+    (s.date.clone(), turn(&s.anchor))
 }
 
 /// The exchanges that state a fact stated again elsewhere (31 §4): the archive never lists them.
@@ -131,15 +173,16 @@ pub fn restated(state: &Path) -> HashSet<(String, String)> {
 
 /// The facts of each note as hits show them (31 §2 read time), newest first, at most SHOWN.
 pub fn by_note(state: &Path, archived: &HashSet<(String, String)>) -> HashMap<String, Vec<Value>> {
-    let mut per: HashMap<String, Vec<(Option<String>, Value)>> = HashMap::new();
+    let mut per: HashMap<String, Vec<(When, Value)>> = HashMap::new();
     for f in load(state) {
         let shown = visible(&f, archived);
         // the newest dated source speaks for the fact; an undated fact sorts last
-        let Some(newest) = shown.iter().max_by(|a, b| a.date.cmp(&b.date).then_with(|| b.anchor.cmp(&a.anchor))) else { continue };
-        let v = json!({"fact": f.fact, "date": newest.date, "source": format!("{}#{}", newest.path, newest.anchor), "evidence": shown.len()});
+        let Some(newest) = shown.iter().max_by_key(|s| when(s)) else { continue };
+        let day = newest.date.as_deref().and_then(|d| d.get(..10));
+        let v = json!({"fact": f.fact, "date": day, "source": format!("{}#{}", newest.path, newest.anchor), "evidence": shown.len()});
         let notes: HashSet<&str> = shown.iter().map(|s| s.path.as_str()).collect();
         for n in notes {
-            per.entry(n.to_string()).or_default().push((newest.date.clone(), v.clone()));
+            per.entry(n.to_string()).or_default().push((when(newest), v.clone()));
         }
     }
     per.into_iter()

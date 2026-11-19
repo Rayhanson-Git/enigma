@@ -54,6 +54,8 @@ pub fn stage(v: &Vault, state: &Path, model: &str, complete: &dyn Complete, dead
     let keyed = store.keyed()?;
     // 31 §7: exchanges the self-test queued come first and get new keys even when they have some
     let queued: Vec<String> = if sw.on("self_test") { crate::selftest::queue(state) } else { vec![] };
+    // 31 §2: with the ledger on, an exchange whose text changed since it was keyed is keyed again
+    let keyed_text = if sw.on("facts") { store.passage_hashes()? } else { Default::default() };
     let mut first: Vec<(String, String, String)> = vec![];
     let mut todo: Vec<(String, String, String)> = vec![]; // (path, anchor, text)
     for (abs, rel) in crate::search::walk(v, None)? {
@@ -67,8 +69,12 @@ pub fn stage(v: &Vault, state: &Path, model: &str, complete: &dyn Complete, dead
             }
             if queued.contains(&format!("{rel}#{}", p.anchor)) {
                 first.push((rel.clone(), p.anchor, p.text));
-            } else if !keyed.contains(&(rel.clone(), p.anchor.clone())) {
-                todo.push((rel.clone(), p.anchor, p.text));
+            } else {
+                let key = (rel.clone(), p.anchor.clone());
+                let edited = keyed_text.get(&key).is_some_and(|h| *h != crate::store::sha256_hex(p.text.as_bytes()));
+                if !keyed.contains(&key) || edited {
+                    todo.push((rel.clone(), p.anchor, p.text));
+                }
             }
         }
     }
@@ -82,8 +88,9 @@ pub fn stage(v: &Vault, state: &Path, model: &str, complete: &dyn Complete, dead
             prog.stopped = Some("deadline".into());
             break;
         }
-        let (mut pack, mut size) = (vec![], 0);
-        while i < todo.len() && (pack.is_empty() || size + todo[i].2.len() <= PACK) {
+        let (mut pack, mut size): (Vec<&(String, String, String)>, usize) = (vec![], 0);
+        // a pack never holds one anchor twice: a reply item names exactly one exchange (31 §7)
+        while i < todo.len() && (pack.is_empty() || (size + todo[i].2.len() <= PACK && !pack.iter().any(|e| e.1 == todo[i].1))) {
             size += todo[i].2.len();
             pack.push(&todo[i]);
             i += 1;
@@ -104,8 +111,11 @@ pub fn stage(v: &Vault, state: &Path, model: &str, complete: &dyn Complete, dead
         };
         for item in reply["exchanges"].as_array().into_iter().flatten() {
             let Some(anchor) = item["anchor"].as_str() else { continue };
-            let Some((path, _, _)) = pack.iter().find(|(_, a, _)| a == anchor) else { continue };
-            store.put_keys(path, anchor, &rows(item, model))?;
+            let Some((path, _, text)) = pack.iter().find(|(_, a, _)| a == anchor) else { continue };
+            let mut keys = rows(item, model);
+            let seen = crate::store::sha256_hex(text.as_bytes());
+            keys.push(("passage".into(), seen.clone(), format!("passage:{seen}"))); // never embedded or scored
+            store.put_keys(path, anchor, &keys)?;
             prog.keyed += 1;
             let at = format!("{path}#{anchor}");
             if queued.contains(&at) {

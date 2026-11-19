@@ -15,7 +15,7 @@ fn claims(f: &Fix, rel: &str, anchor: &str, texts: &[&str]) {
 }
 
 fn build(f: &Fix) -> String {
-    enigma_mcp::facts::build(&f.rig.state, "2026-11-19").unwrap()
+    enigma_mcp::facts::build(&enigma_mcp::vault::Vault::open(f.vault.path()).unwrap(), &f.rig.state, "2026-11-19").unwrap()
 }
 
 /// The sea chat (t1, t3, t5 dated 2026-01-01..03) in the store, with claims on all three exchanges.
@@ -43,9 +43,9 @@ fn slow_brain_sb_01() {
     let pilot = ledger.iter().find(|x| x.fact.contains("pilot")).unwrap();
     assert_eq!(pilot.fact, "The harbour pilot is Ana.", "the first statement's words");
     let dates: Vec<(Option<&str>, Option<&str>)> = pilot.sources.iter().map(|s| (s.date.as_deref(), s.stated.as_deref())).collect();
-    assert_eq!(dates, [(Some("2026-01-01"), Some("2026-01-01")), (Some("2026-01-03"), Some("2026-01-03"))]);
+    assert_eq!(dates, [(Some("2026-01-01 10:00:00"), Some("2026-01-01")), (Some("2026-01-03 10:00:00"), Some("2026-01-03"))]);
     let buoys = ledger.iter().find(|x| x.fact.contains("Buoys")).unwrap();
-    assert_eq!((buoys.sources[0].date.as_deref(), buoys.sources[0].stated.as_deref()), (Some("2026-01-02"), None));
+    assert_eq!((buoys.sources[0].date.as_deref(), buoys.sources[0].stated.as_deref()), (Some("2026-01-02 10:00:00"), None));
     assert!(!std::fs::read_to_string(f.rig.state.join(enigma_mcp::facts::FILE)).unwrap().contains("sk_live"), "a secret never becomes a fact");
     assert_eq!(std::fs::read(f.vault.path().join("Chats/Sea.md")).unwrap(), before, "no note changes");
     build(&f);
@@ -261,7 +261,7 @@ fn slow_brain_sb_10() {
     assert_eq!(night(&d, &st, reply, 0), "focus: 2 checked edit(s) applied; 0 new proposal(s)");
     let after = enigma_mcp::profile::published(st.path()).unwrap();
     let focus = |p: &str| p[p.find("## Current focus").unwrap()..p.find("## Rules").unwrap()].to_string();
-    assert_eq!(focus(&after), "## Current focus\n- Fact 18: shipping the router.\n- Fact 19: drafting the ledger.\n- Starting the harbour project.\n");
+    assert_eq!(focus(&after), "## Current focus\n- Fact 18: shipping the router.\n- Fact 19: drafting the ledger.\n- Starting the harbour project.\n\n", "the blank line stays");
     assert_eq!(after.replace(&focus(&after), ""), before.replace(&focus(&before), ""), "every other section is byte-identical");
     let log = std::fs::read_to_string(st.path().join("profile/notices.log")).unwrap();
     assert_eq!(log.lines().count(), 2, "{log}");
@@ -277,7 +277,7 @@ fn slow_brain_sb_10() {
     // a full focus refuses an add
     let full = json!({"edits": [{"op": "add", "new": "four", "source": src}, {"op": "add", "new": "five", "source": src}, {"op": "add", "new": "six", "source": src}]});
     night(&d, &st, full, 1);
-    assert_eq!(focus(&enigma_mcp::profile::published(st.path()).unwrap()).lines().count(), 1 + 5);
+    assert_eq!(focus(&enigma_mcp::profile::published(st.path()).unwrap()).lines().filter(|l| !l.is_empty()).count(), 1 + 5);
 }
 
 #[test]
@@ -386,7 +386,21 @@ fn slow_brain_sb_14() {
     f.serve();
     f.store("Chats/Big.md", &f.model(), &[]);
     set(&f, json!({"self_test": "on"}));
-    assert_eq!(self_test(&f), "self-test: 20 probe(s), 0 missed and queued for new keys, 1 changed chat(s) left");
+    // at most 5 a note a night; the note goes on from where it stopped, and is done after its last exchange
+    let lines: Vec<String> = (0..6).map(|_| self_test(&f)).collect();
+    assert_eq!(lines[0], "self-test: 5 probe(s), 0 missed and queued for new keys, 1 changed chat(s) left");
+    assert_eq!(lines[4], "self-test: 4 probe(s), 0 missed and queued for new keys, 0 changed chat(s) left", "{lines:?}");
+    assert_eq!(lines[5], "self-test: 0 probe(s), 0 missed and queued for new keys, 0 changed chat(s) left");
+    // a second long chat is not starved by the first
+    let mut two = String::from("# Two\n\n");
+    for i in 0..12 {
+        two.push_str(&format!("### {}. User - 2026-01-02 10:{i:02}:00\n\nsecond chat question {i}\n\n### {}. Assistant - 2026-01-02 10:{i:02}:05\n\nanswer {i}\n\n", 2 * i + 1, 2 * i + 2));
+    }
+    common::write_file(f.vault.path(), "Chats/Big.md", &(big.clone() + "\n"));
+    common::write_file(f.vault.path(), "Chats/Two.md", &two);
+    f.store("Chats/Big.md", &f.model(), &[]);
+    f.store("Chats/Two.md", &f.model(), &[]);
+    assert_eq!(self_test(&f), "self-test: 10 probe(s), 0 missed and queued for new keys, 2 changed chat(s) left");
 }
 
 struct Keyer(std::sync::Mutex<Vec<String>>);
@@ -415,4 +429,161 @@ fn slow_brain_sb_15() {
     assert_eq!(sent.first().map(String::as_str), Some("t1"), "queued first: {sent:?}");
     assert!(sent.contains(&"t3".to_string()), "a queued exchange with keys is keyed again: {sent:?}");
     assert!(enigma_mcp::selftest::queue(&f.rig.state).is_empty(), "keyed ones leave the queue");
+}
+
+// ------------------------------------------------------------- the review's findings
+
+fn passage_row(f: &Fix, rel: &str, anchor: &str) {
+    let text = std::fs::read_to_string(f.vault.path().join(rel)).unwrap();
+    let p = enigma_mcp::passages::split(rel, &text, enigma_mcp::night_embed::MAX_CHARS).into_iter().find(|p| p.anchor == anchor).unwrap();
+    let h = enigma_mcp::store::sha256_hex(p.text.as_bytes());
+    let mut s = Store::open(&f.rig.state).unwrap();
+    let mut rows: Vec<(String, String, String)> = vec![];
+    // keep the exchange's claims, add the text hash the keys stage records
+    for (path, a, t, _) in s.claims().unwrap() {
+        if path == rel && a == anchor {
+            rows.push(("claim".into(), t, format!("c-{}", rows.len())));
+        }
+    }
+    rows.push(("passage".into(), h.clone(), format!("passage:{h}")));
+    s.put_keys(rel, anchor, &rows).unwrap();
+}
+
+#[test]
+fn slow_brain_sb_16() {
+    // an exchange edited after it was keyed: its claim is not current, and is shown again once keyed again
+    let f = fix();
+    passage_row(&f, "Chats/Sea.md", "t5");
+    build(&f);
+    set(&f, json!({"search_lane": "on", "facts": "on"}));
+    assert_eq!(hit_facts(&f)[0]["source"], "Chats/Sea.md#t5");
+    let edited = three_chat().replace("Tell me about the harbour pilot", "Tell me about the breakwater lights");
+    common::write_file(f.vault.path(), "Chats/Sea.md", &edited);
+    build(&f);
+    let pilot = enigma_mcp::facts::load(&f.rig.state).into_iter().find(|x| x.fact.contains("pilot")).unwrap();
+    assert!(pilot.sources.iter().any(|s| s.anchor == "t5" && s.removed), "{pilot:?}");
+    // a deleted turn: the exchange left the store, its source is gone (kept, not shown)
+    let f = fix();
+    build(&f);
+    let text = std::fs::read_to_string(f.vault.path().join("Chats/Sea.md")).unwrap();
+    let rows: Vec<enigma_mcp::store::Row> = enigma_mcp::passages::split("Chats/Sea.md", &text, enigma_mcp::night_embed::MAX_CHARS)
+        .into_iter()
+        .filter(|p| p.anchor != "t5")
+        .map(|p| enigma_mcp::store::Row { hash: format!("w-{}", p.anchor), anchor: p.anchor, kind: "chat".into(), date: p.date })
+        .collect();
+    Store::open(&f.rig.state).unwrap().replace("Chats/Sea.md", "h2", &rows).unwrap();
+    build(&f);
+    let pilot = enigma_mcp::facts::load(&f.rig.state).into_iter().find(|x| x.fact.contains("pilot")).unwrap();
+    assert!(pilot.sources.iter().any(|s| s.anchor == "t5" && s.gone && !s.removed), "kept, gone: {pilot:?}");
+    let per = enigma_mcp::facts::by_note(&f.rig.state, &Default::default());
+    let shown = per["Chats/Sea.md"].iter().find(|x| x["fact"].as_str().unwrap().contains("pilot")).unwrap();
+    assert_eq!((shown["source"].as_str(), shown["evidence"].as_u64()), (Some("Chats/Sea.md#t1"), Some(1)));
+}
+
+#[test]
+fn slow_brain_sb_17() {
+    let f = fix();
+    let file = f.rig.state.join(enigma_mcp::facts::FILE);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "{not a ledger").unwrap();
+    let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
+    assert!(enigma_mcp::facts::build(&v, &f.rig.state, "2026-11-19").is_err());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{not a ledger", "left as it is");
+}
+
+#[test]
+fn slow_brain_sb_18() {
+    let text = "# Day\n\n### 1. User - 2026-03-01 10:00:00\n\nwhen is the review\n\n### 2. Assistant - 2026-03-01 10:00:05\n\non tuesday\n\n### 3. User - 2026-03-01 15:00:00\n\nand now\n\n### 4. Assistant - 2026-03-01 15:00:05\n\nmoved to thursday\n\n";
+    let mut f = Fix::new(&[("Chats/Day.md", text)]);
+    f.serve();
+    f.store("Chats/Day.md", &f.model(), &[]);
+    claims(&f, "Chats/Day.md", "t1", &["2026-03-01: The review is on Tuesday"]);
+    claims(&f, "Chats/Day.md", "t3", &["2026-03-01: The review is on Thursday"]);
+    build(&f);
+    let per = enigma_mcp::facts::by_note(&f.rig.state, &Default::default());
+    assert_eq!(per["Chats/Day.md"][0]["fact"], "The review is on Thursday", "the later exchange of the same day first");
+    assert_eq!(per["Chats/Day.md"][0]["date"], "2026-03-01");
+}
+
+#[test]
+fn slow_brain_sb_19() {
+    // keys stage: one anchor per pack; an edited exchange is keyed again with the ledger on
+    let f = probe_fix();
+    let mut s = Store::open(&f.rig.state).unwrap();
+    for i in 0..9 {
+        s.put_keys(&format!("Chats/D{i}.md"), "t1", &[("context".into(), "keyed".into(), format!("k{i}")), ("passage".into(), "stale".into(), format!("p{i}"))]).unwrap();
+    }
+    s.put_keys("Chats/Z.md", "t1", &[("context".into(), "old".into(), "zo".into())]).unwrap();
+    std::fs::write(f.rig.state.join("selftest/queue.json").parent().map(|d| { std::fs::create_dir_all(d).unwrap(); f.rig.state.join("selftest/queue.json") }).unwrap(), json!([{"at": "Chats/Z.md#t1", "date": "2026-11-19"}]).to_string()).unwrap();
+    set(&f, json!({"self_test": "on", "seal": "on", "facts": "on"}));
+    struct Packs(std::sync::Mutex<Vec<Vec<String>>>);
+    impl enigma_mcp::extractor::Complete for Packs {
+        fn complete_json(&self, prompt: &str) -> enigma_mcp::error::Result<Value> {
+            let anchors: Vec<String> = prompt.lines().filter_map(|l| l.strip_prefix("--- exchange ").and_then(|r| r.strip_suffix(" ---")).map(String::from)).collect();
+            self.0.lock().unwrap().push(anchors.clone());
+            Ok(json!({"exchanges": anchors.iter().map(|a| json!({"anchor": a, "context": "c", "value": 3})).collect::<Vec<_>>()}))
+        }
+    }
+    let packs = Packs(std::sync::Mutex::new(vec![]));
+    let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
+    enigma_mcp::keys::stage(&v, &f.rig.state, &f.model(), &packs, later()).unwrap();
+    let sent = packs.0.lock().unwrap().clone();
+    for p in &sent {
+        let unique: std::collections::HashSet<&String> = p.iter().collect();
+        assert_eq!(unique.len(), p.len(), "one anchor per pack: {sent:?}");
+    }
+    assert!(sent.iter().flatten().filter(|a| *a == "t1").count() >= 10, "the queued Z#t1, the edited D0..D8#t1 and the unkeyed D9#t1: {sent:?}");
+    let hashes = Store::open(&f.rig.state).unwrap().passage_hashes().unwrap();
+    assert_ne!(hashes[&("Chats/D0.md".to_string(), "t1".to_string())], "stale", "keyed again: its text hash is recorded");
+}
+
+#[test]
+fn slow_brain_sb_20() {
+    // untouched focus lines keep their bytes, whatever their marks; `old` may carry its mark
+    let d = common::mini_vault();
+    common::write_file(d.path(), "Claude/Sessions/2026-11-18 Harbour.md", "Started the harbour project.");
+    let st = tempfile::tempdir().unwrap();
+    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "profile_refresh": "on", "focus_edits": "on"}).to_string()).unwrap();
+    let profile = "# Profile\n\n## Current focus\n* Shipping V7\n* Reading tides\n\n## Rules\n- Never send without a yes.\n";
+    enigma_mcp::profile::publish(st.path(), profile).unwrap();
+    let src = "Claude/Sessions/2026-11-18 Harbour.md";
+    let line = night(&d, &st, json!({"edits": [{"op": "replace", "old": "- Reading tides", "new": "Reading charts", "source": src}, {"op": "add", "new": "Harbour project", "source": src}]}), 0);
+    assert_eq!(line, "focus: 2 checked edit(s) applied; 0 new proposal(s)");
+    assert_eq!(enigma_mcp::profile::published(st.path()).unwrap(), "# Profile\n\n## Current focus\n* Shipping V7\n- Reading charts\n- Harbour project\n\n## Rules\n- Never send without a yes.\n");
+}
+
+#[test]
+fn slow_brain_sb_21() {
+    // a stale reference never freezes a night that changes nothing, a publish with edits off drops it,
+    // and proposals that would cross the line are held
+    let (d, st) = edit_setup(&["Fact 18: one.", "Fact 19: two."]);
+    let profile = enigma_mcp::profile::published(st.path()).unwrap();
+    std::fs::create_dir_all(st.path().join("profile")).unwrap();
+    std::fs::write(st.path().join("profile/reference.md"), profile.repeat(3)).unwrap();
+    assert_eq!(night(&d, &st, json!({"edits": []}), 0), "focus: 0 checked edit(s) applied; 0 new proposal(s)");
+    let src = "Claude/Sessions/2026-11-18 Harbour.md";
+    let reply = json!({"edits": [], "proposals": [{"old": "- Never send without a yes.", "new": "- Ask.", "source": src}]});
+    night(&d, &st, reply, 0);
+    let v = enigma_mcp::vault::Vault::open(d.path()).unwrap();
+    let ticked = enigma_mcp::focus::proposals(st.path())[0]["id"].as_str().unwrap().to_string();
+    enigma_mcp::focus::mark(st.path(), &ticked, true).unwrap();
+    let notes = enigma_mcp::focus::apply(&v, st.path(), &(common::now() + chrono::Duration::days(1))).unwrap();
+    assert!(notes[0].starts_with("proposals held"), "{notes:?}");
+    assert_eq!(enigma_mcp::profile::published(st.path()).unwrap(), profile);
+    std::fs::write(st.path().join("switches.json"), json!({"seal": "on"}).to_string()).unwrap();
+    enigma_mcp::focus::owner_published(st.path(), &profile).unwrap();
+    assert!(!st.path().join("profile/reference.md").exists(), "a publish with checked edits off drops the reference");
+}
+
+#[test]
+fn slow_brain_sb_22() {
+    // the model server fails mid-run: what was found is kept, the rest waits for the next night
+    let f = probe_fix();
+    f.rig.behave(json!({"fixed": Q, "fail_on": "lighthouses"}));
+    let line = self_test(&f);
+    assert!(line.contains("(stopped: "), "{line}");
+    assert!(f.rig.state.join("selftest/seen.json").exists(), "progress was written");
+    f.rig.behave(json!({"fixed": Q}));
+    let next = self_test(&f);
+    assert!(next.starts_with("self-test: 3 probe(s), 3 missed"), "Z's exchanges probed the next night: {next}");
 }

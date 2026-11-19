@@ -57,7 +57,7 @@ fn read_rows(db: &Connection) -> rusqlite::Result<Vec<Vec32>> {
     })?;
     let mut out: Vec<Vec32> = rows.collect::<rusqlite::Result<_>>()?;
     // 27 §5: key rows score for their passage; a store older than the keys table has none
-    if let Ok(mut st) = db.prepare("SELECT k.path, k.anchor, p.note_hash, v.model, v.vector FROM keys k JOIN vectors v ON v.hash = k.hash JOIN passages p ON p.path = k.path AND p.anchor = k.anchor WHERE k.field != 'value'") {
+    if let Ok(mut st) = db.prepare("SELECT k.path, k.anchor, p.note_hash, v.model, v.vector FROM keys k JOIN vectors v ON v.hash = k.hash JOIN passages p ON p.path = k.path AND p.anchor = k.anchor WHERE k.field NOT IN ('value', 'value2', 'passage')") {
         let keys = st.query_map([], |r| {
             let blob: Vec<u8> = r.get(4)?;
             let vector = blob.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
