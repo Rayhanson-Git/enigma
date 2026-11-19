@@ -63,7 +63,8 @@ never starts the re-read or a backlog.
    exchange's passage score, so a picture or voice clip is found by what was said around it. Files that share an
    exchange are ordered by their own vector's score. The exchange scores as in the passage lane: its key rows
    only with `search_keys` on (§5). Parents are read from the whole chat, archived exchanges included, and a
-   file whose parent is archived never scores (29 §1).
+   file whose parent is archived never scores (29 §1). Nor does a file whose parent's unit lies outside the date
+   window (22 §5 step 2: a unit's date is that of its first turn heading), so every anchor lies in the window.
 3. **The file itself.** A hit gives the conversation, its anchor, `media` (the kind) and, unless the file is
    **flagged**, `file` (its vault path). Pictures are flagged until the upload gate (§7) has cleared them; voice
    clips and video are not flagged. A flagged file is found and its conversation returned, never its path.

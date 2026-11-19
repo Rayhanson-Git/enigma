@@ -78,3 +78,19 @@ fn hints_hn_06() {
     let e = f.search_with("zebra", &hints(None, Some("yesterday"), None)).unwrap_err();
     assert!(e.msg.contains("after"), "{}", e.msg);
 }
+
+#[test]
+fn hints_hn_07() {
+    let linked = chat(&["see ![pic](../files/pic.png)", "nice", "zebra", "ok", "again ![pic](../files/pic.png)", "yes"]);
+    let mut f = Fix::new(&[("Chats/C.md", &linked), ("files/pic.png", "png")]);
+    f.media_row("files/pic.png", "image", &Q);
+    f.serve();
+    f.switch("on");
+    let anchors = |after: Option<&str>, before: Option<&str>| {
+        let hits = f.search_with("a boat at sea", &hints(Some("media"), after, before)).unwrap();
+        hits.iter().map(|h| h["anchors"].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(anchors(Some("2026-01-03"), None), [serde_json::json!(["t5"])]);
+    assert_eq!(anchors(None, Some("2026-01-01")), [serde_json::json!(["t1"])]);
+    assert!(anchors(Some("2026-01-02"), Some("2026-01-02")).is_empty(), "t3 links nothing");
+}

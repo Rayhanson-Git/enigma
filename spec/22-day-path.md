@@ -156,7 +156,9 @@ query vector and a night vector are comparable. Its settings for the day path ar
 3. **`scope=media`.** Pictures, voice clips and video are found by their own vectors, and only through the
    passage lane (`search_lane` on and the lane used). Only rows of kind `image`, `audio` or `video` score
    (§2 steps 1-3). Each media file found is replaced by its parents: the chats among the candidates that link
-   it (21 §2), each with the anchor of its unit (§4) that holds the first such link. A chat scores its best
+   it (21 §2), each with the anchor of its unit (§4) that holds the first such link. With a date window only a
+   link in a unit inside the window counts (a unit's date is that of its first turn heading; the head has none),
+   so every anchor lies in the window as in step 2. A chat scores its best
    file; its anchors are those of its best files, at most 3; its hit also has `media`, the kind of its best
    file; its excerpt is that of §2 step 6 with every link target left out. A file no chat links is left out.
    **A media file's own path is never returned**: until a later

@@ -86,3 +86,15 @@ fn media_md_07() {
     common::write_file(f.vault.path(), "Claude/Archive.md", "- [x] [[Chats/C#t3]] 2026-11-19\n");
     assert!(pic(&f), "ticked: found again");
 }
+
+#[test]
+fn media_md_08() {
+    // 22 §5 step 2: a file whose parent lies outside the date window never scores
+    let f = fix(true);
+    let kinds = |after: Option<&str>, before: Option<&str>| {
+        let window = Hints { after: after.map(String::from), before: before.map(String::from), ..media() };
+        f.search_with("anything", &window).unwrap().iter().map(|h| h["media"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(kinds(Some("2026-01-03"), None), ["audio"], "the picture's parent t3 is dated 2026-01-02");
+    assert_eq!(kinds(None, Some("2026-01-02")), ["image"], "the clip's parent t5 is dated 2026-01-03");
+}

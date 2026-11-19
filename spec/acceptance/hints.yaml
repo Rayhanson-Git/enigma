@@ -7,3 +7,4 @@ cases:
   - {id: HN-04, given: "search_lane on; image files/pic.png (row kind image, vector Q) linked from turn 3 of CHAT3; an image files/lone.png with vector Q linked by nothing", when: "scope=media", then: "one hit: the chat, anchors [t3], media image; no hit or field holds a .png path"}
   - {id: HN-05, given: "the media setup of HN-04 and search_lane off", when: "scope=media", then: "the chats holding the query word, the first with notice 'media search was not used: …'; no .png path"}
   - {id: HN-06, when: "scope=pictures, and after=yesterday", then: "an error naming scope, then after"}
+  - {id: HN-07, given: "search_lane on; image files/pic.png (row kind image, vector Q) linked from t1 and from t5 of CHAT3", when: "scope=media with after=2026-01-03, then before=2026-01-01, then after=before=2026-01-02", then: "anchors [t5], then anchors [t1], then no hit: a link outside the window never gives an anchor"}

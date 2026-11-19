@@ -273,9 +273,21 @@ pub fn run(root: &Path, state: &Path, query: &str, corpus: &HashSet<&str>, small
     })
 }
 
+/// Does a chat's unit lie in the window (22 §5 step 2)? Its date is that of its first turn heading; the head has none.
+fn unit_in_window(text: &str, unit: &(String, usize, usize), window: Option<(&str, &str)>) -> bool {
+    crate::search::in_window(crate::passages::turn_dates(&text[unit.1..unit.2]).first().copied(), window)
+}
+
 /// media(...) (22 §5 step 3): the chats that link the media files nearest the query, never a file itself.
 /// `chats` are read without their archived exchanges; `raw` are the same chats whole (29 §1).
-pub fn media(state: &Path, query: &str, chats: &[(String, String)], raw: &[(String, String)], archived: &HashSet<(String, String)>) -> Result<Vec<serde_json::Value>, String> {
+pub fn media(
+    state: &Path,
+    query: &str,
+    chats: &[(String, String)],
+    raw: &[(String, String)],
+    window: Option<(&str, &str)>,
+    archived: &HashSet<(String, String)>,
+) -> Result<Vec<serde_json::Value>, String> {
     let sw = Switches::load(state);
     if sw.mode("search_lane") != "on" {
         return Err(format!("the passage lane is {}", sw.mode("search_lane")));
@@ -289,9 +301,20 @@ pub fn media(state: &Path, query: &str, chats: &[(String, String)], raw: &[(Stri
             // 27 §4: each file by its own vector or its exchange; the file itself unless it is flagged
             let files: HashSet<String> = rows.iter().filter(|r| is_media(&r.kind)).map(|r| r.path.clone()).collect();
             let texts: HashMap<&str, &str> = chats.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
-            // 29 §1: parents from the whole chat; a file whose parent is archived, or whose chat search left out, never scores
-            let parents: HashMap<String, crate::media_map::Parent> =
-                crate::media_map::parents(raw, &files).into_iter().filter(|(_, p)| texts.contains_key(p.0.as_str()) && !archived.contains(p)).collect();
+            // 22 §5 step 2: with a window, the units inside it
+            let inside: Option<HashSet<(String, String)>> = window.map(|_| {
+                raw.iter()
+                    .flat_map(|(r, t)| {
+                        let units = crate::passages::raw_units(r, t, crate::night_embed::MAX_CHARS);
+                        units.into_iter().filter(move |u| unit_in_window(t, u, window)).map(move |u| (r.clone(), u.0))
+                    })
+                    .collect()
+            });
+            // 29 §1: parents from the whole chat; a file whose parent is archived, outside the window, or whose chat search left out, never scores
+            let parents: HashMap<String, crate::media_map::Parent> = crate::media_map::parents(raw, &files)
+                .into_iter()
+                .filter(|(_, p)| texts.contains_key(p.0.as_str()) && !archived.contains(p) && inside.as_ref().is_none_or(|i| i.contains(p)))
+                .collect();
             let keys = sw.on("search_keys");
             return Ok(crate::media_map::rank(&rows, &model, &q, &parents, |r| r.kind != KEY || keys)
                 .iter()
@@ -315,7 +338,8 @@ pub fn media(state: &Path, query: &str, chats: &[(String, String)], raw: &[(Stri
             let units = crate::passages::raw_units(rel, text, crate::night_embed::MAX_CHARS);
             let mut seen = HashSet::new();
             for (at, file) in links {
-                let Some(unit) = units.iter().rev().find(|u| u.1 <= at) else { continue };
+                // a link outside the window never gives an anchor; a later one inside it may (22 §5 step 3)
+                let Some(unit) = units.iter().rev().find(|u| u.1 <= at).filter(|u| unit_in_window(text, u, window)) else { continue };
                 if seen.insert(file.clone()) {
                     let kind = kinds.get(file.as_str()).copied().unwrap_or("image");
                     found.push((score.get(file.as_str()).copied().unwrap_or(0.0), rel.clone(), unit.0.clone(), kind));
