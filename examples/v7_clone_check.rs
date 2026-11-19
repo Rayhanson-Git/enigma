@@ -76,6 +76,13 @@ fn archive(vault: &Path, st: &Path, questions: &Path) -> Res<()> {
         let listed = enigma_mcp::archive::propose(&v, st, true, "2026-11-19")?;
         let archived: HashSet<(String, String)> = enigma_mcp::archive::archived(&v);
         let asked: Vec<&Value> = qs.iter().filter(|q| archived.contains(&(q["path"].as_str().unwrap_or_default().to_string(), q["anchor"].as_str().unwrap_or_default().to_string()))).collect();
+        // the target-only facts of the archived targets: these must never be shown
+        let hidden: HashSet<String> = qs
+            .iter()
+            .enumerate()
+            .filter(|(_, q)| archived.contains(&(q["path"].as_str().unwrap_or_default().to_string(), q["anchor"].as_str().unwrap_or_default().to_string())))
+            .map(|(i, _)| format!("synthetic target fact {i}"))
+            .collect();
         println!("targets {}, archived {} (the rest protected), target facts shown before archiving {before}", qs.len(), listed.len());
         let modes: [(&str, Value, Option<&str>); 5] = [
             ("router off", json!({"search_lane": "on", "facts": "on"}), None),
@@ -92,11 +99,11 @@ fn archive(vault: &Path, st: &Path, questions: &Path) -> Res<()> {
                     let src = f["source"].as_str().unwrap_or_default();
                     let (p, a) = src.rsplit_once('#').unwrap_or((src, ""));
                     from_archived += usize::from(archived.contains(&(p.to_string(), a.to_string())));
-                    leaks += usize::from(f["fact"].as_str().unwrap_or("").starts_with("synthetic target fact"));
+                    leaks += usize::from(hidden.contains(f["fact"].as_str().unwrap_or("")));
                     shared += usize::from(f["fact"].as_str().unwrap_or("").starts_with("synthetic fact"));
                 }
             }
-            println!("{name}: target-only facts shown {leaks}; facts shown from an archived source {from_archived}; shared facts shown from their live source {shared} (over {} archived targets)", asked.len());
+            println!("{name}: archived targets' own facts shown {leaks}; facts shown from an archived source {from_archived}; shared facts shown from their live source {shared} (over {} archived targets)", asked.len());
         }
         Ok(())
     })();
