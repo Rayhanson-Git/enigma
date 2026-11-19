@@ -1,0 +1,5 @@
+# Acceptance: repository briefs (spec/29-archive-briefs.md §3). A temporary repository folder; no model.
+cases:
+  - {id: BF-01, given: "repo_briefs on, one listed repository, its brief built", when: "first-touch for a file in it, again in the same session, in another session, and for a file elsewhere", then: "JSON with the brief; nothing; JSON again; nothing"}
+  - {id: BF-02, given: "BF-01, an 8,500-character profile published and allowed", when: "session start with cwd inside the repository", then: "the output holds the start of the brief and stays within 9,500 characters"}
+  - {id: BF-03, when: "briefs are built", then: "the note names the repository and holds at most 1,200 characters"}

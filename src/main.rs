@@ -144,7 +144,7 @@ enum Cmd {
     },
     /// Claude Code hook entry points
     Hook {
-        #[arg(value_parser = ["session-start", "stop-nudge"])]
+        #[arg(value_parser = ["session-start", "stop-nudge", "first-touch"])]
         name: String,
         /// The Codex form of session-start (25 §1)
         #[arg(long)]
@@ -618,6 +618,12 @@ fn main() -> ExitCode {
             }
             // undecodable stdin is not JSON: silence, like any other bad payload
             let stdin = String::from_utf8(bytes).unwrap_or_else(|_| "\u{0}".into());
+            if name == "first-touch" {
+                if let Some(out) = hooks::first_touch(&stdin) {
+                    println!("{out}");
+                }
+                return ExitCode::SUCCESS;
+            }
             if name == "session-start" {
                 let (out, err) = hooks::session_start(&stdin);
                 print!("{out}");

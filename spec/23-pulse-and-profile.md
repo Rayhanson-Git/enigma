@@ -74,5 +74,7 @@ health line, the recall block (15 §3), the personal profile. Together they stay
 
 - the health line is never cut;
 - the profile is printed whole or not at all (it is at most 8,500, so beside one health line it always fits);
+- a repository brief (29 §3) comes after the profile and is cut to what the health line and the profile leave
+  (at most 1,200; left out under 200);
 - the recall block gets what is left; over that it is cut at its last complete line and ends with the line
   `[enigma: recall cut to fit]`; with less than 200 characters left it is left out.

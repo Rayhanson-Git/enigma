@@ -34,3 +34,17 @@ normal search, at read time.
 With the switch `onboard_personal` on, a published profile, and a server whose own environment has no
 `ENIGMA_CHILD` and no `OPENCLAW*` variable and whose `ENIGMA_AGENT_NAME` is in the switch `onboard_agents`
 (default empty), `onboard` adds `personal_profile`. This is Desktop chat's only channel. Anything else: no field.
+
+## 3. Repository briefs
+
+With the switch `repo_briefs` on, for each repository in the switch `repos` (absolute paths) the night
+(`enigma-night stages`) writes `briefs/{name}.md` in the state folder, at most 1,200 characters, with no model
+call: name, path, branch, last commit subject, the README's opening lines and the top-level names.
+
+- **First touch.** The hook `enigma-mcp hook first-touch` (a tool hook, after a read or edit) reads the payload's
+  `tool_input.file_path` (or `path`). A path in no listed repository → no output, before anything else is read.
+  Otherwise, once per session id and repository, it prints
+  `{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "Enigma brief: …"}}`. The JSON shape
+  is round 7's reading of the harness docs and is **unverified** until the cutover canary; installing the hook
+  entry is a harness change and waits for the release.
+- **Session start** inside a listed repository adds the brief after the profile (23 §3).

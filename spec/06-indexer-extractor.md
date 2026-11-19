@@ -37,7 +37,7 @@ normative statement of its load, save and rename rules.
 ## 3. Scanning and pending work
 
 Constants: `DEFAULT_IGNORE` = (`copilot`), `DEFAULT_BATCH` = 25, `MAX_ATTEMPTS` = 3,
-caretaker notes = {`Claude/Organizer.md`, `Claude/Librarian.md`}.
+caretaker notes = {`Claude/Organizer.md`, `Claude/Librarian.md`, `Claude/Archive.md`}.
 
 **scan_notes(vault)** → ordered map path → hash. Walk notes in 04-search
 iteration order (which already skips `.obsidian`, `.trash`, `.git`) and drop:

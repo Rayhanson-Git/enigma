@@ -45,10 +45,12 @@ pub fn session_start(stdin: &str) -> (String, String) {
         canary(&state, source.as_deref(), &names, ancestors.as_deref(), &gate);
     }
     let profile = gate.ok().and_then(|()| crate::profile::published(&state));
-    if health.is_none() && profile.is_none() {
+    let cwd = payload(stdin).and_then(|p| p.get("cwd").and_then(Value::as_str).map(PathBuf::from));
+    let brief = sw.on("repo_briefs").then(|| cwd.as_deref().and_then(|c| crate::briefs::repo_of(&sw, c))).flatten().and_then(|r| crate::briefs::brief(&state, &r));
+    if health.is_none() && profile.is_none() && brief.is_none() {
         return (recall, err); // exactly 15 §3
     }
-    (assemble(health, &recall, profile), err)
+    (assemble_with(health, &recall, profile, brief), err)
 }
 
 /// The canary record of one hook run (26 §2): names of variables, never their values, except four that gate the profile.
@@ -104,6 +106,11 @@ fn codex_batch(args: &str) -> bool {
     words.iter().position(|w| *w == "codex" || w.ends_with("/codex")).is_some_and(|i| words[i + 1..].contains(&"exec"))
 }
 
+/// hook first-touch (29 §3): the repository brief once per session, JSON for the harness.
+pub fn first_touch(stdin: &str) -> Option<String> {
+    crate::briefs::first_touch(&hook_state()?, &Value::Object(payload(stdin)?))
+}
+
 /// The state folder the hook reads switches from, without creating it.
 fn hook_state() -> Option<PathBuf> {
     if let Some(d) = crate::config::var("ENIGMA_STATE_DIR") {
@@ -120,9 +127,19 @@ const RECALL_MIN: usize = 200;
 
 /// The health line, the recall block and the personal profile within the budget (23 §3).
 pub fn assemble(health: Option<String>, recall: &str, profile: Option<String>) -> String {
+    assemble_with(health, recall, profile, None)
+}
+
+/// The same with a repository brief after the profile (29 §3): the brief is cut to what the profile leaves.
+pub fn assemble_with(health: Option<String>, recall: &str, profile: Option<String>, brief: Option<String>) -> String {
     let chars = |s: &str| s.chars().count();
     let profile = profile.map(|p| format!("{}\n{}", p.trim_end(), crate::profile::END));
     let mut used = health.as_deref().map_or(0, chars) + profile.as_deref().map_or(0, |p| chars(p) + 2);
+    let brief = brief.and_then(|b| {
+        let room = HOOK_BUDGET.saturating_sub(used + 3).min(crate::briefs::CAP);
+        (room >= RECALL_MIN).then(|| b.chars().take(room).collect::<String>())
+    });
+    used += brief.as_deref().map_or(0, |b| chars(b) + 2);
     let recall = recall.trim_end();
     let left = HOOK_BUDGET.saturating_sub(used + 2 + 1);
     let recall = if recall.is_empty() || left < RECALL_MIN {
@@ -137,7 +154,7 @@ pub fn assemble(health: Option<String>, recall: &str, profile: Option<String>) -
     };
     used += recall.as_deref().map_or(0, chars);
     debug_assert!(used <= HOOK_BUDGET);
-    let parts: Vec<String> = [health, recall, profile].into_iter().flatten().collect();
+    let parts: Vec<String> = [health, recall, profile, brief].into_iter().flatten().collect();
     format!("{}\n", parts.join("\n\n"))
 }
 

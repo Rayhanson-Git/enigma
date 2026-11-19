@@ -175,6 +175,9 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
     if sw.on("second_rating") {
         lines.push(enigma_mcp::focus::second_ratings(&state).unwrap_or_else(|e| format!("second ratings: {}", e.msg)));
     }
+    if sw.on("repo_briefs") {
+        lines.push(format!("briefs: {} written", enigma_mcp::briefs::build(&state)));
+    }
     if sw.on("captions") {
         let rows = enigma_mcp::lane::snapshot(&state).unwrap_or_default();
         let mut pictures: Vec<String> = rows.iter().filter(|r| r.kind == "image").map(|r| r.path.clone()).collect();
