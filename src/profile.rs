@@ -80,14 +80,24 @@ pub fn ancestors() -> Option<Vec<String>> {
 /// The command lines of this process's ancestors, nearest first, at most 8; None where they cannot be read.
 #[cfg(unix)]
 pub fn ancestors() -> Option<Vec<String>> {
+    ancestors_from(std::os::unix::process::parent_id(), &|pid| {
+        let o = std::process::Command::new("/bin/ps").args(["-o", "ppid=,args=", "-p", &pid.to_string()]).output().ok()?;
+        o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
+    })
+}
+
+/// The walk of ancestors() from the parent `pid`; `ps(pid)` is a process's `ppid args` line, None when it cannot be read.
+/// Only a complete walk, to pid 1 or 8 levels, is an answer (23 §2.1 rule 6).
+pub fn ancestors_from(mut pid: u32, ps: &dyn Fn(u32) -> Option<String>) -> Option<Vec<String>> {
+    if pid <= 1 {
+        return None; // the parent has gone: the hook was handed to the first process
+    }
     let mut out = vec![];
-    let mut pid = std::os::unix::process::parent_id();
     while out.len() < ANCESTORS && pid > 1 {
-        let Ok(o) = std::process::Command::new("/bin/ps").args(["-o", "ppid=,args=", "-p", &pid.to_string()]).output() else { break };
-        let line = String::from_utf8_lossy(&o.stdout).trim().to_string();
-        let Some((ppid, args)) = line.split_once(' ') else { break };
+        let line = ps(pid)?;
+        let (ppid, args) = line.trim().split_once(' ')?;
         out.push(args.trim().to_string());
-        pid = ppid.trim().parse().unwrap_or(0);
+        pid = ppid.trim().parse().ok()?;
     }
     Some(out)
 }

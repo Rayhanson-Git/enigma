@@ -56,7 +56,10 @@ gets the health line only.
    (26 §2) has shown each installed copy's values. The variable is undocumented and inherited.
 6. Not headless: no ancestor process of the hook, up to 8 levels, is a `claude` program (a word of its command
    line is `claude` or ends in `/claude`) started with `-p` or `--print`. A headless run started inside an
-   interactive session inherits its entrypoint, so rule 5 alone cannot tell.
+   interactive session inherits its entrypoint, so rule 5 alone cannot tell. Only a complete walk counts: one
+   that reads each ancestor's parent and command line until it reaches the first process (pid 1) or 8 levels.
+   If the process list cannot be run, fails, or gives a line it cannot read at any level, or the hook's parent
+   has already gone (its parent is the first process), the gate cannot tell → no.
 
 7. **Rules from the canary.** The switches `personal_require` and `personal_deny` hold items `NAME` or
    `NAME=VALUE`: every `require` item must hold (the variable is set, or set to that value) and no `deny` item

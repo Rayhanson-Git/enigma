@@ -226,3 +226,47 @@ fn pulse_pu_10() {
     h.switches(json!({"personal": "on", "personal_entrypoints": ["cli"]}));
     assert!(h.run(h.cmd(&parent, &[]), &payload).1.contains(END));
 }
+
+/// The ancestor walk over a stand-in process list: a pid missing from `table` is a reader that failed.
+fn walk(start: u32, table: &[(u32, &str)]) -> Option<Vec<String>> {
+    let t: std::collections::HashMap<u32, String> = table.iter().map(|(p, l)| (*p, l.to_string())).collect();
+    enigma_mcp::profile::ancestors_from(start, &|pid| t.get(&pid).cloned())
+}
+
+#[test]
+fn pulse_pu_11() {
+    let full = [(40, "   30 /bin/bash /tmp/launcher\n"), (30, "20 claude --resume"), (20, "1 /bin/zsh -l")];
+    assert_eq!(walk(40, &full), Some(vec!["/bin/bash /tmp/launcher".to_string(), "claude --resume".into(), "/bin/zsh -l".into()]));
+    let long: Vec<(u32, String)> = (10..30).map(|p| (p, format!("{} prog{p}", p + 1))).collect();
+    let long: Vec<(u32, &str)> = long.iter().map(|(p, l)| (*p, l.as_str())).collect();
+    assert_eq!(walk(10, &long).map(|a| a.len()), Some(8), "8 levels are a complete walk");
+    // an incomplete walk is no answer
+    assert_eq!(walk(40, &[(40, "30 /bin/bash x")]), None, "the reader fails at the second level");
+    assert_eq!(walk(40, &[(40, "30 /bin/bash x"), (30, "")]), None, "it prints nothing");
+    assert_eq!(walk(40, &[(40, "30 /bin/bash x"), (30, "20")]), None, "a line without a space");
+    assert_eq!(walk(40, &[(40, "x /bin/bash x")]), None, "a parent id that is not a number");
+    assert_eq!(walk(1, &full), None, "the hook's parent has gone");
+    // and no answer means no profile
+    let st = tempfile::tempdir().unwrap();
+    std::fs::write(st.path().join("switches.json"), json!({"personal": "on", "personal_entrypoints": ["cli"]}).to_string()).unwrap();
+    let sw = enigma_mcp::switches::Switches::load(st.path());
+    let var = |n: &str| (n == "CLAUDE_CODE_ENTRYPOINT").then(|| "cli".to_string());
+    assert_eq!(enigma_mcp::profile::allowed(&sw, Some("startup"), &var, &[], None), Err("cannot tell whether the run is headless"));
+    assert_eq!(enigma_mcp::profile::allowed(&sw, Some("startup"), &var, &[], Some(&[])), Ok(()));
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn pulse_pu_11_parent_gone() {
+    let h = personal();
+    // with "gone" the launcher ends first and the hook is handed to the first process (launchd)
+    let dir = tempfile::tempdir().unwrap();
+    let launcher = dir.path().join("launcher");
+    let body = format!("#!/bin/bash\npayload=\"$(cat)\"\nif [ \"${{1:-}}\" = gone ]; then (sleep 1; exec \"{b}\" hook session-start <<<\"$payload\") & else exec \"{b}\" hook session-start <<<\"$payload\"; fi\n", b = bin());
+    std::fs::write(&launcher, body).unwrap();
+    common::make_executable(&launcher);
+    let payload = json!({"cwd": "/work/Lighthouse", "source": "startup"}).to_string();
+    assert!(h.run(h.cmd(&launcher, &[]), &payload).1.contains(END), "the launcher passes the payload on");
+    let (_, out) = h.run(h.cmd(&launcher, &["gone"]), &payload);
+    assert!(!out.contains(END), "a hook whose parent has gone cannot tell whether the run is headless: {out}");
+}
