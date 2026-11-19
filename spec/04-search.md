@@ -90,9 +90,11 @@ letters split tokens.
 token of a document is kept. Its work grows with the text of the corpus and
 with the length of the query, never with one times the other: a document's
 token is matched to the query's different tokens in one step however many
-there are (up to 16 are simply looked through), and a document's counts are
-held once per different token, not once per query token. The sum of step 5
-still runs over the query tokens in order and with repeats.
+there are (up to 16 are simply looked through). What rank holds in memory
+follows the same rule: per document one count for each different query token
+the document has, and none for a token it does not have, so a long query over
+many notes holds no more than the notes' own words. No query is cut short.
+The sum of step 5 still runs over the query tokens in order and with repeats.
 
 Examples: in `{a.md: "the lighthouse grid pipeline ingests outage data",
 b.md: "an unrelated note about weather patterns"}` the query

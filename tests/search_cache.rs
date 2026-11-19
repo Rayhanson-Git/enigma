@@ -233,7 +233,7 @@ fn search_cache_sc_02() {
     // long queries too: a count per different word, found by name once there are many (04 §4)
     let have = ["zebra", "pilot", "harbour", "the", "freight", "budget", "grid", "tie", "crossing", "buoys"];
     let long = [15, 16, 17, 400].map(|n| common::long_query(&have, n));
-    let mut scored = 0;
+    let (mut scored, mut held) = (0, 0);
     for corpus in [&whole, &changed, &half] {
         for q in QUERIES.iter().copied().chain(long.iter().map(String::as_str)) {
             for limit in [50, 2] {
@@ -241,9 +241,15 @@ fn search_cache_sc_02() {
                 assert_eq!(bits(search::rank_kept(&v.root, corpus, q, limit)), plain, "{q:?}");
                 scored += plain.len();
             }
+            // a count is held only for a query word the note has, from a kept note as from a text (04 §4)
+            let (kept, room) = search::rank_counts(Some(&v.root), corpus, q);
+            assert_eq!(kept, search::rank_counts(None, corpus, q).0, "{q:?}");
+            held = held.max(kept);
+            assert!(room <= 2 * kept.max(8), "room for {room} counts, {kept} held, {q:?}");
         }
     }
     assert!(scored > 200, "{scored} scores compared");
+    assert!(held > 20 && held < whole.len() * 10, "{held} counts held at most: the query words the notes have");
 }
 
 #[test]

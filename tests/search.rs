@@ -119,6 +119,18 @@ fn search_bm_08() {
 }
 
 #[test]
+fn search_bm_09() {
+    // 300 documents that each have three of the query's 2,000 different words, one of them twice
+    let docs: Vec<(String, String)> = (0..300).map(|d| (format!("N{d}.md"), format!("w{d} w{} w{} and other words, w{d} again", d + 300, d + 600))).collect();
+    let long = (0..2000).map(|i| format!("w{i}")).collect::<Vec<_>>().join(" ");
+    let (counts, room) = rank_counts(None, &docs, &long);
+    assert_eq!(counts, 900, "one count per document and query word it has");
+    assert!(room < 300 * 2000 / 100, "room for {room} counts");
+    assert_eq!(rank(&docs, &long, 500).len(), 300);
+    assert_eq!(rank_counts(None, &docs, "nothing here").0, 0);
+}
+
+#[test]
 fn search_bm_06() {
     // a long note that repeats a word many times does not beat the short note about that word
     let long = format!("{} filler words about other things entirely", "varroa ".repeat(400));
