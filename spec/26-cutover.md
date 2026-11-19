@@ -56,6 +56,8 @@ and that started before `SWAPPED_AT` of the newest backup: the servers still run
 their count and parent program names and exits 1 while there is any, 0 when there is none. Start times are read
 in the C locale, whatever the Terminal's language. A listed process that still runs but whose start time cannot
 be read counts as old and is named with `start time unreadable`: the gate never passes on what it cannot tell.
+For the same reason, a process list that cannot be read (`ps` fails or prints nothing) makes the gate exit 1
+with `the process list could not be read`, never with the line that no old server runs.
 
 ## 4. Rollback
 

@@ -231,3 +231,21 @@ fn cutover_co_09() {
     assert_eq!(code, 2, "{out}");
     unchanged(&t);
 }
+
+#[test]
+fn cutover_co_10() {
+    // 26 §3: a process list that cannot be read never passes the gate
+    let t = Tree::new();
+    let mut server = Command::new(t.p("install/enigma-mcp")).arg("600").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    // the swap came after the server's start, so it is an old-build server
+    let swapped = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() + 1;
+    write_file(&t.p("backups"), "20260101-000000/SWAPPED_AT", &format!("{swapped}\n"));
+    write_file(&t.p("stubs"), "ps", "#!/bin/bash\nexit 1\n");
+    make_executable(&t.p("stubs/ps"));
+    let path = format!("{}:{}", t.p("stubs").display(), std::env::var("PATH").unwrap_or_default());
+    let (code, out) = t.run("stale-check.sh", &t.p("cutover.conf"), &[("PATH", &path)]);
+    server.kill().unwrap();
+    server.wait().unwrap();
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("the process list could not be read") && !out.contains("no server of the old build is running"), "{out}");
+}
