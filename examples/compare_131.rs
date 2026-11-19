@@ -184,6 +184,76 @@ fn search(bin: &str, vault: &Path, state: &Path, out: &Path, files: &[String]) -
     Ok(())
 }
 
+fn rss_kb(pid: u32) -> u64 {
+    Command::new("/bin/ps").args(["-o", "rss=", "-p", &pid.to_string()]).output().ok().and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok()).unwrap_or(0)
+}
+
+/// bench: server start, idle and after-run memory, and every tool's time over the same calls for each arm.
+/// Write tools use made-up text, so run it on a clone. index_brain and consolidate_graph are left out.
+fn bench(bin: &str, vault: &Path, state: &Path, out: &Path) -> Res<()> {
+    let clock = Instant::now();
+    let mut m = Mcp::start(bin, vault, state)?;
+    let init_ms = clock.elapsed().as_secs_f64() * 1000.0;
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let idle_kb = rss_kb(m.child.id());
+    let qs = questions(&[std::env::var("COMPARE_QUESTIONS").unwrap_or_default()]).unwrap_or_default();
+    let paths: Vec<String> = qs.iter().filter_map(|q| q["path"].as_str().map(String::from)).take(12).collect();
+    let words: Vec<String> = qs.iter().filter_map(|q| q["query"].as_str().map(|s| s.split_whitespace().take(3).collect::<Vec<_>>().join(" "))).take(8).collect();
+    let mut calls: Vec<(&str, &str, Value)> = vec![("onboard", "onboard", json!({}))];
+    for q in qs.iter().take(40) {
+        calls.push(("search_brain", "search_brain", json!({"query": q["query"], "limit": 10})));
+    }
+    for w in &words {
+        calls.push(("context_bundle", "context_bundle", json!({"query": w})));
+        calls.push(("find_entity", "find_entity", json!({"query": w})));
+    }
+    for p in &paths {
+        calls.push(("read_note", "read_note", json!({"path": p})));
+        calls.push(("get_backlinks", "get_backlinks", json!({"path": p})));
+        calls.push(("related_notes", "related_notes", json!({"path": p})));
+    }
+    for _ in 0..3 {
+        calls.push(("graph_stats", "graph_stats", json!({})));
+        calls.push(("list_recent", "list_recent", json!({"n": 20})));
+        calls.push(("list_tasks", "list_tasks", json!({})));
+        calls.push(("query_notes", "query_notes", json!({"limit": 40})));
+        calls.push(("librarian_status", "librarian_status", json!({})));
+        calls.push(("recall_bundle", "recall_bundle", json!({"mode": "digest", "since": "2026-11-01"})));
+        calls.push(("organize_vault", "organize_vault", json!({})));
+    }
+    for i in 0..3 {
+        calls.push(("capture", "capture", json!({"content": format!("bench capture {i}: a made-up line about tide tables")})));
+        calls.push(("log_session", "log_session", json!({"title": format!("Bench session {i}"), "content": "A made-up session about tide tables.", "project": "bench"})));
+        calls.push(("upsert_concept", "upsert_concept", json!({"name": format!("Bench concept {i}"), "content": "A made-up concept about tide tables."})));
+        calls.push(("write_note", "write_note", json!({"path": format!("Claude/Bench/n{i}.md"), "content": "# Bench\n\nA made-up note.\n"})));
+        calls.push(("add_task", "add_task", json!({"content": format!("bench task {i}")})));
+        calls.push(("sheet_upsert", "sheet_upsert", json!({"sheet": "bench", "fields": {"name": format!("row {i}"), "n": i}})));
+        calls.push(("sheet_query", "sheet_query", json!({"sheet": "bench"})));
+        calls.push(("sheet_schema", "sheet_schema", json!({"sheet": "bench"})));
+        calls.push(("undo_move", "undo_move", json!({"path": "Claude/Bench/none.md"})));
+    }
+    // searches right after the writes: new notes have to be read and embedded by the small model
+    for q in qs.iter().skip(40).take(10) {
+        calls.push(("search_after_write", "search_brain", json!({"query": q["query"], "limit": 10})));
+    }
+    let mut tools: std::collections::BTreeMap<&str, (Vec<f64>, usize)> = Default::default();
+    for (label, name, args) in calls {
+        let clock = Instant::now();
+        let r = m.call(name, args)?;
+        let e = tools.entry(label).or_default();
+        e.0.push(clock.elapsed().as_secs_f64() * 1000.0);
+        // undo_move on a note that never moved is an error by design
+        e.1 += usize::from(name != "undo_move" && (r["result"]["isError"] == true || r.get("error").is_some()));
+    }
+    let after_kb = rss_kb(m.child.id());
+    let model_kb: u64 = Command::new("/usr/bin/pgrep").arg("llama-server").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().filter_map(|p| p.parse().ok()).map(rss_kb).sum()).unwrap_or(0);
+    let size = std::fs::metadata(bin).map(|x| x.len()).unwrap_or(0);
+    let t: serde_json::Map<String, Value> = tools.into_iter().map(|(k, (ms, errors))| (k.to_string(), json!({"ms": ms, "errors": errors}))).collect();
+    std::fs::write(out, serde_json::to_string(&json!({"init_ms": init_ms, "idle_kb": idle_kb, "after_kb": after_kb, "model_kb": model_kb, "binary_bytes": size, "tools": t}))?)?;
+    println!("bench: start {init_ms:.0} ms, idle {} MB, after {} MB, model server {} MB", idle_kb / 1024, after_kb / 1024, model_kb / 1024);
+    Ok(())
+}
+
 fn main() -> Res<()> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let (bin, vault, state, out) = (a[1].as_str(), Path::new(&a[2]), Path::new(&a[3]), Path::new(&a[4]));
@@ -191,6 +261,7 @@ fn main() -> Res<()> {
         "sweep" => sweep(bin, vault, state, out),
         "search" => search(bin, vault, state, out, &a[5..]),
         "shape" => shape(bin, vault, state, &a[4], &a[5]),
+        "bench" => bench(bin, vault, state, out),
         other => Err(format!("unknown mode {other}").into()),
     }
 }
