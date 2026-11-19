@@ -132,8 +132,14 @@ archive, code`. Nothing is added to the session-start hook.
 
 ## 7. Measured, not built
 
-- **Symbol index.** Built only with a recorded win of off-the-shelf tags over plain text search (exit test 5).
-- **Per-prompt push.** Built only if a replay of real past prompts shows a false-push rate of 5% or less and a
-  hook time of 150 ms or less (exit test 6). The replay reads past prompts read-only and prints counts only.
-- **Usage counts.** How often search is called and how many sessions touch a listed repository, from
-  `search_lane.jsonl` and the brief stamps (29 §3).
+- **Symbol index (exit test 5): not run, not built.** The Mac's `ctags` is BSD ctags, which has no Rust support;
+  universal-ctags would need a download, which waits for the owner's yes. Without a recorded win over plain text
+  search no symbol index is built.
+- **Per-prompt push (exit test 6): not passed, not built.** `examples/push_replay.rs` samples past prompts from
+  top-level Claude Code session transcripts (read only, counts only) and scores each against the passage store.
+  At thresholds taken from the known questions it would fire on a large share of everything typed, and a fresh
+  hook process was over the 150 ms bar at the 95th percentile. How many pushes would be right needs the owner's
+  labels and was not measured. Numbers in `eval/results-v6-push.txt`.
+- **Usage counts.** How often search is called comes from `search_lane.jsonl` (one line a search with the passage
+  lane on or in shadow) and how many sessions touch a listed repository from the brief stamps (`briefs/seen/`,
+  29 §3). Neither exists on the live install, because no V2 or later part is live, so there are no counts yet.
