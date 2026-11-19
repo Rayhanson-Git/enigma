@@ -102,3 +102,31 @@ fn stages_sg_06_and_07() {
     assert!(enigma_mcp::stages::reread(&v, st.path(), &ex, later(), &common::now()).is_err());
     assert_eq!(ex.calls.load(Ordering::SeqCst), 0);
 }
+
+struct Refused;
+impl Extract for Refused {
+    fn extract(&self, _path: &str, _content: &str) -> Result<Extraction> {
+        Err(enigma_mcp::error::Error::new(enigma_mcp::error::Kind::CapReached, "cap reached: 4 of 4 calls today".to_string()))
+    }
+}
+
+#[test]
+fn stages_sg_08_and_09() {
+    let (d, st, snap) = setup(true);
+    let v = Vault::open(d.path()).unwrap();
+    let mut sw: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(st.path().join("switches.json")).unwrap()).unwrap();
+    sw["daily_calls"] = json!("4");
+    std::fs::write(st.path().join("switches.json"), sw.to_string()).unwrap();
+    // two calls already spent today by other stages or runs
+    enigma_mcp::lanes::reserve(st.path(), "claude").unwrap();
+    enigma_mcp::lanes::reserve(st.path(), "claude").unwrap();
+    let ex = Inventor { calls: AtomicUsize::new(0), per_pack: 1 };
+    let line = enigma_mcp::stages::reread(&v, st.path(), &ex, later(), &common::now()).unwrap();
+    assert!(line.contains("re-read paused: half of today's 4 calls are left for the other stages"), "{line}");
+    assert_eq!(ex.calls.load(Ordering::SeqCst), 0);
+    // a refused call is not counted as made
+    let (d, st, _snap2) = setup(true);
+    let _ = snap;
+    let line = enigma_mcp::stages::reread(&Vault::open(d.path()).unwrap(), st.path(), &Refused, later(), &common::now()).unwrap();
+    assert!(line.starts_with("re-read: 0 packs this run"), "{line}");
+}

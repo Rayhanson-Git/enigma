@@ -7,3 +7,5 @@ cases:
   - {id: SG-05, when: "enigma-night stages without --deadline or --attended", then: "exit 2"}
   - {id: SG-06, given: "reread on without the seal or without extractor_lane", then: "the re-read refuses; no call"}
   - {id: SG-07, given: "the caretaker lock held by another run", then: "the re-read changes nothing"}
+  - {id: SG-08, given: "daily_calls 4 with 2 already used today", when: "the re-read", then: "it stops at once with 're-read paused: half of today's 4 calls are left for the other stages' and makes no call"}
+  - {id: SG-09, given: "an extractor whose call the allowance refuses (cap reached)", when: "the re-read", then: "it reports 0 packs this run"}

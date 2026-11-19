@@ -134,6 +134,15 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
     let until = deadline.checked_sub(Duration::from_secs(60 * slice)).unwrap_or(deadline);
     let now = enigma_mcp::text::now();
     let mut lines = vec![];
+    if sw.on("profile_refresh") {
+        // 28: the nightly focus, then the proposals that are due; first, so the re-read can never starve it (27 §6)
+        let focus = enigma_mcp::extractor::Cli::for_lane("claude", &state).and_then(|c| enigma_mcp::focus::refresh(&v, &state, &c, &now));
+        lines.push(focus.unwrap_or_else(|e| format!("focus: {}", e.msg)));
+        match enigma_mcp::focus::apply(&v, &state, &now) {
+            Ok(notices) => lines.extend(notices),
+            Err(e) => lines.push(format!("proposals: {}", e.msg)),
+        }
+    }
     if sw.on("reread") {
         let line = enigma_mcp::lanes::extractor(None, &state).and_then(|ex| enigma_mcp::stages::reread(&v, &state, ex.as_ref(), until, &now));
         lines.push(line.unwrap_or_else(|e| format!("re-read: {}", e.msg)));
@@ -180,15 +189,6 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
     if sw.on("facts") {
         // 31 §2: the claims replayed into the ledger, no model call
         lines.push(enigma_mcp::facts::build(&v, &state, &now.date().to_string()).unwrap_or_else(|e| format!("facts: {}", e.msg)));
-    }
-    if sw.on("profile_refresh") {
-        // 28: the nightly focus, then the proposals that are due
-        let focus = enigma_mcp::extractor::Cli::for_lane("claude", &state).and_then(|c| enigma_mcp::focus::refresh(&v, &state, &c, &now));
-        lines.push(focus.unwrap_or_else(|e| format!("focus: {}", e.msg)));
-        match enigma_mcp::focus::apply(&v, &state, &now) {
-            Ok(notices) => lines.extend(notices),
-            Err(e) => lines.push(format!("proposals: {}", e.msg)),
-        }
     }
     if sw.on("second_rating") {
         lines.push(enigma_mcp::focus::second_ratings(&state).unwrap_or_else(|e| format!("second ratings: {}", e.msg)));

@@ -99,6 +99,13 @@ pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, n
             stop = Some(format!("re-read held: duplicates reached {:.0}%", dup * 100.0));
             break;
         }
+        // 27 §6: the re-read uses at most half of a day's allowance, so the keys stage and the focus are never starved
+        if let (used, Some(cap)) = crate::lanes::used_today(state)?
+            && used * 2 >= cap
+        {
+            stop = Some(format!("re-read paused: half of today's {cap} calls are left for the other stages"));
+            break;
+        }
         calls += 1;
         match ex.extract(note, text) {
             Ok(x) => {
@@ -110,6 +117,9 @@ pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, n
                 done.insert(id.clone());
             }
             Err(e) if matches!(e.kind, Kind::CapReached | Kind::UsageLimit | Kind::RunFailure) => {
+                if e.kind == Kind::CapReached {
+                    calls -= 1; // the allowance refused it: no call was made
+                }
                 stop = Some(e.msg);
                 break;
             }

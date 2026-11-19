@@ -66,6 +66,12 @@ pub fn halt(state: &Path, lane: &str) -> Result<NaiveDate> {
 }
 
 /// reserve(state, lane): one call counted before it starts, under the lock (27 §2).
+/// Today's calls and the day's cap, if one is set (27 §2): the re-read leaves the other stages half (27 §6).
+pub fn used_today(state: &Path) -> Result<(u64, Option<u64>)> {
+    let cap = number(&Switches::load(state), "daily_calls");
+    with_allowance(state, |a| Ok((a.get("used").and_then(Value::as_u64).unwrap_or(0), cap)))
+}
+
 pub fn reserve(state: &Path, lane: &str) -> Result<()> {
     let sw = Switches::load(state);
     let (cap, week_cap) = (number(&sw, "daily_calls"), number(&sw, "codex_week_calls"));

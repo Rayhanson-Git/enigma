@@ -90,6 +90,9 @@ never starts the re-read or a backlog.
   (the switch `embed_minutes`, default 10), at the daily allowance (§2) or when its queue is empty. The EG2
   embedding (20) stays the night script's own next step; the stage runner embeds only the new search keys. It prints one progress line per stage: done, left, and nights needed at today's pace.
   A manual run is the same command and shares the allowance; `enigma-night`'s night lock keeps two from running.
+- **Order and shares.** The profile focus (28 §1, one call) runs first, then the re-read, then the keys. The
+  re-read stops for the night once half of the day's allowance (`daily_calls`) is used, so the keys stage and
+  the focus always get theirs; a call the allowance refused is not counted as made.
 - **Both cloud stages refuse** unless `seal` is on (and, for the re-read, `extractor_lane` is set): no unsealed
   or default-lane call ever reads every note. The re-read holds the caretaker lock while it writes entity notes.
 - **The re-read** (switch `reread`, off): every note of kind `chat`, `note` or `session` is read once more,
