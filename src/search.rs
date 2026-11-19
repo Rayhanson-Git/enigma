@@ -636,6 +636,20 @@ fn fused(
     Ok(hits)
 }
 
+/// The lanes line of librarian_status (30 §6): the search lanes that are on, the router's mode, the scopes.
+pub fn lanes_line(state: &Path) -> String {
+    let sw = crate::switches::Switches::load(state);
+    let mut on = vec!["words", "meaning"];
+    if sw.mode("search_lane") == "on" {
+        on.push("passages");
+    }
+    if sw.on("search_keys") {
+        on.push("keys");
+    }
+    let code = if sw.on("code_memory") { ", code" } else { "" };
+    format!("{}; router {}; scopes chats, media, archive{code}", on.join(", "), sw.mode("router"))
+}
+
 /// The excerpt of a hit with anchors (22 §2 step 6): from its best passage, what was said only.
 pub fn passage_excerpt(text: &str, rel: &str, anchor: &str, query: &str) -> String {
     let passages = crate::passages::split(rel, text, crate::night_embed::MAX_CHARS);

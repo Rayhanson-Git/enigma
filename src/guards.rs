@@ -120,12 +120,17 @@ pub fn refuse_blind(errors: &[String]) -> Result<()> {
 
 /// librarian_status (24 §2 rule 5): at most 2,048 bytes with the guards on; the whole state without.
 pub fn status(state: &Path) -> Result<Value> {
-    let full = crate::librarian::status(state)?;
+    let mut full = crate::librarian::status(state)?;
+    if let Value::Object(m) = &mut full
+        && crate::switches::Switches::load(state).mode("router") != "off"
+    {
+        m.insert("lanes".into(), json!(crate::search::lanes_line(state))); // 30 §6
+    }
     if !active() {
         return Ok(full);
     }
     let mut out = Map::new();
-    for key in ["status", "last_sweep", "summary"] {
+    for key in ["status", "last_sweep", "summary", "lanes"] {
         if let Some(v) = full.get(key) {
             out.insert(key.into(), v.clone());
         }

@@ -182,3 +182,10 @@ fn toolshed_ts_11() {
     assert_eq!(build(&f), 0);
 }
 
+#[test]
+fn toolshed_ts_12() {
+    let state = tempfile::tempdir().unwrap();
+    assert!(enigma_mcp::guards::status(state.path()).unwrap().get("lanes").is_none(), "router off: no lanes line");
+    std::fs::write(state.path().join("switches.json"), json!({"search_lane": "on", "router": "on", "code_memory": "on"}).to_string()).unwrap();
+    assert_eq!(enigma_mcp::guards::status(state.path()).unwrap()["lanes"], "words, meaning, passages; router on; scopes chats, media, archive, code");
+}
