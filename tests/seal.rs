@@ -33,6 +33,8 @@ case "$(cat "$out/mode" 2>/dev/null)" in
   hang) sleep 600 & echo $! > "$out/bgpid"; echo $$ > "$out/pid"; wait ;;
   bad) echo "not json at all" ;;
   noisy) echo "please log in to the portal"; echo boom >&2; exit 1 ;;
+  errlogin) printf '%s' '{{"type":"result","is_error":true,"result":"Invalid API key · Please run /login"}}'; exit 1 ;;
+  jsonfail) printf '%s' '{{"type":"result","is_error":false,"result":"please log in to the portal"}}'; echo boom >&2; exit 1 ;;
   *) printf '%s' '{{"type":"result","is_error":false,"result":"{{\"entities\": [], \"relations\": []}}","modelUsage":{{"claude-opus-x":{{}}}}}}' ;;
 esac
 "#,
@@ -186,6 +188,27 @@ fn seal_sl_09() {
     let s = Stub::new("claude");
     s.switches(json!({}));
     s.mode("noisy");
+    let ex = Cli::extraction(Some("claude"), Some(s.state.path())).unwrap();
+    assert_eq!(ex.extract("A.md", "# A").unwrap_err().kind, Kind::ExtractorError);
+}
+
+#[test]
+fn seal_sl_10() {
+    let s = Stub::new("claude");
+    s.switches(json!({}));
+    s.mode("errlogin");
+    let (code, err) = s.index();
+    assert_ne!(code, 0, "{err}");
+    assert!(err.contains("RunFailure") || err.contains("/login"), "{err}");
+    assert_eq!(s.failures(), json!({}), "no attempt may be recorded");
+    assert_eq!(s.file("runs").lines().count(), 1);
+}
+
+#[test]
+fn seal_sl_11() {
+    let s = Stub::new("claude");
+    s.switches(json!({}));
+    s.mode("jsonfail");
     let ex = Cli::extraction(Some("claude"), Some(s.state.path())).unwrap();
     assert_eq!(ex.extract("A.md", "# A").unwrap_err().kind, Kind::ExtractorError);
 }

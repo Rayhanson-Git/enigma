@@ -10,3 +10,4 @@ cases:
   - {id: LN-07, given: "daily_calls 3", when: "8 threads reserve a call at once", then: "exactly 3 succeed"}
   - {id: LN-08, given: "two pending notes, one last changed yesterday", when: "index --changed-today", then: "only the other is processed; the old one stays pending"}
   - {id: LN-09, given: "extractor_lane both, seal on, codex_home set, no codex-preflight.json pass", then: "codex never runs; claude does"}
+  - {id: LN-10, given: "extractor_lane claude; claude prints its JSON reply {is_error: true, result: 'Claude AI usage limit reached'} on stdout, exits 1, and writes nothing on stderr", when: "one note is extracted", then: "the call is UsageLimit, not a note's failure; claude is halted until tomorrow"}

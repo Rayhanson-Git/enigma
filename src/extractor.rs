@@ -296,9 +296,10 @@ impl Cli {
                 RunOutcome::Exit { code: 0, stdout, .. } => self.read_sealed(&stdout),
                 RunOutcome::Exit { code, stdout, stderr } => {
                     let msg = format!("{b} exited {code}: {}", stderr_summary(&format!("{stderr}\n{stdout}")));
-                    // the CLI's own last stderr line only: a note or a reply may mention a login (24 §1 rule 7)
+                    // the CLI's own last stderr line and claude's own is_error reply only: a note or a reply may mention a login (24 §1 rule 7)
                     let last = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("");
-                    Err(classify(last, msg))
+                    let said = self.claude_error(&stdout).unwrap_or_default();
+                    Err(classify(&format!("{said}\n{last}"), msg))
                 }
             }
         })();
@@ -313,6 +314,15 @@ impl Cli {
             let _ = writeln!(f, "{line}");
         }
         result.map(|(text, _)| text)
+    }
+
+    /// The `result` of claude's JSON reply when it says `is_error`; any other output is never read (24 §1 rule 7).
+    fn claude_error(&self, stdout: &str) -> Option<String> {
+        if self.backend != "claude" {
+            return None;
+        }
+        let v: Value = serde_json::from_str(stdout.trim()).ok()?;
+        v.get("is_error").and_then(Value::as_bool).unwrap_or(false).then(|| v.get("result").and_then(Value::as_str).unwrap_or_default().to_string())
     }
 
     /// The reply of a sealed call (24 §1 rule 6) → (text, the model that answered).

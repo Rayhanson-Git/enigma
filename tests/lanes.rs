@@ -23,7 +23,7 @@ impl Rig {
         for (name, reply) in [("claude", REPLY_CLAUDE), ("codex", REPLY_CODEX)] {
             let out = r.dir.path().canonicalize().unwrap();
             let script = format!(
-                "#!/bin/bash\necho run >> \"{o}/{name}.runs\"\ncat > /dev/null\nm=\"$(cat \"{o}/{name}.mode\" 2>/dev/null)\"\nif [ \"$m\" = limit ]; then echo \"Error: You have hit your usage limit\" >&2; exit 1; fi\nprintf '%s' '{reply}'\n",
+                "#!/bin/bash\necho run >> \"{o}/{name}.runs\"\ncat > /dev/null\nm=\"$(cat \"{o}/{name}.mode\" 2>/dev/null)\"\nif [ \"$m\" = limit ]; then echo \"Error: You have hit your usage limit\" >&2; exit 1; fi\nif [ \"$m\" = jsonlimit ]; then printf '%s' '{{\"type\":\"result\",\"is_error\":true,\"result\":\"Claude AI usage limit reached|1700000000\"}}'; exit 1; fi\nprintf '%s' '{reply}'\n",
                 o = out.display()
             );
             std::fs::write(out.join(name), script).unwrap();
@@ -189,4 +189,16 @@ fn lanes_ln_09() {
     std::fs::remove_file(r.state.path().join("codex-preflight.json")).unwrap();
     lanes::extractor(None, r.state.path()).unwrap().extract("A.md", "# A\n\nbody\n").unwrap();
     assert_eq!((r.runs("claude"), r.runs("codex")), (1, 0));
+}
+
+#[test]
+fn lanes_ln_10() {
+    // claude puts the limit in its is_error reply on stdout and fails with nothing on stderr
+    let r = Rig::new();
+    r.switches(json!({"extractor_lane": "claude"}));
+    r.mode("claude", "jsonlimit");
+    let ex = lanes::extractor(None, r.state.path()).unwrap();
+    assert_eq!(ex.extract("A.md", "# A").unwrap_err().kind, Kind::UsageLimit);
+    let tomorrow = (chrono::Local::now().date_naive() + chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+    assert_eq!(r.allowance()["halts"]["claude"], json!(tomorrow));
 }

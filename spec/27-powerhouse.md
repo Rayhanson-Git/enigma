@@ -30,7 +30,7 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   is not halted. Text for Codex is redacted inside the one command builder, whoever calls it. Otherwise the note goes to Claude; with Claude not
   allowed either (`extractor_lane` is `codex` only), the note waits and costs no attempt.
 - **Usage limits are their own outcome.** A failing call whose last stderr line, or a claude reply with
-  `is_error`, speaks of a usage limit, a rate limit, a quota, `429` or "too many requests" is the error kind
+  `is_error` (on any exit code), speaks of a usage limit, a rate limit, a quota, `429` or "too many requests" is the error kind
   `UsageLimit`, not `RunFailure` (24 §1 rule 7 no longer matches "usage limit"). The indexer then stops that
   lane: no attempt is recorded, the batch ends, the run exits 0, and the report has one alert line. A Codex
   usage limit halts the Codex lane until the next Monday; a Claude one until the next day.
