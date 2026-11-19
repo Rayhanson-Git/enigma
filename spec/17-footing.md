@@ -73,7 +73,7 @@ Configuration is a shell file named by `ENIGMA_NIGHT_CONF` (default: `night.conf
 | `NIGHT_LOCK` | the night run's lock folder (default `/tmp/enigma-librarian.lock`) |
 | `LIBRARIAN_ARGS` | bash array of extra arguments for `enigma-mcp librarian` (default `--max-moves 0`) |
 | `EMBED_NIGHT` | `on` runs the embedding step (20 §5) at the end of the night run; default `off` |
-| `ENIGMA_NIGHT_BIN` | the `enigma-night` program. `EMBED_NIGHT=on` without an executable here → every night script exits 2 before doing anything |
+| `ENIGMA_NIGHT_BIN` | the `enigma-night` program. `EMBED_NIGHT=on` without an executable here → the snapshot and the sweep still run, and the night exits 6 (§3.2 step 9) |
 | `EMBED_DEADLINE_MINUTES` | the step's deadline, minutes after the night run's start (default 55) |
 
 Delivery of an alert belongs to whatever schedules the scripts (an agent harness, cron, launchd): a non-zero
@@ -156,7 +156,9 @@ SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that 
    "failed": n, "benched": n, "outage": bool}` where `benched` counts `failures` entries with 3 or more
    attempts after step 7. The same line is appended to `NIGHT_HOME/night-history.jsonl`. It is written for
    every exit of steps 6–7, and not for exits 2, 3 and 5.
-9. With `EMBED_NIGHT=on`: the embedding step (20 §5) runs now, after the stamp, the history line and the
+9. With `EMBED_NIGHT=on` and `ENIGMA_NIGHT_BIN` not an executable: the log says `embedding step: ENIGMA_NIGHT_BIN
+   is not a program`, the step is not run, and a night that would exit 0 exits 6. A broken optional step never
+   stops the backup or the sweep. Otherwise, with `EMBED_NIGHT=on`: the embedding step (20 §5) runs now, after the stamp, the history line and the
    sweep's result line are written, as `ENIGMA_NIGHT_BIN embed VAULT --state-dir STATE --deadline D` where D
    is the start time of step 1 plus `EMBED_DEADLINE_MINUTES`. Its output goes to `nightly.log`, followed by
    a line `embedding step rc={n}`, and then `ENIGMA_NIGHT_BIN stop VAULT --state-dir STATE` is run, whatever

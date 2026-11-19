@@ -332,7 +332,7 @@ t NW-11 "switched off by default: the embedding program is never run" '[ $rc -eq
 fresh
 printf 'EMBED_NIGHT=on\nENIGMA_NIGHT_BIN="%s/absent"\n' "$N" >>"$N/night.conf"
 run_night
-t NW-11 "switched on without a program: exit 2 before anything runs" '[ $rc -eq 2 ] && [ ! -e "$N/stub.calls" ] && [ -z "$(ls "$N/snaps" 2>/dev/null)" ]'
+t NW-11 "switched on without a program: backup and sweep still run, then exit 6 with one alert" '[ $rc -eq 6 ] && [ -e "$N/stub.calls" ] && [ "$("$night/snapshot.sh" list | wc -l | tr -d " ")" = 1 ] && [ "$(stamp exit)" = 0 ] && [ "$(count "$N/alerts")" = 1 ] && grep -q "embedding step: ENIGMA_NIGHT_BIN is not a program" "$N/night/nightly.log"'
 
 fresh
 embed_stub 0

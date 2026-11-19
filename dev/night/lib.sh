@@ -24,11 +24,6 @@ case "$SNAPSHOT_KEEP" in '' | *[!0-9]* | 0)
   exit 2
   ;;
 esac
-if [ "$EMBED_NIGHT" = on ] && [ ! -x "$ENIGMA_NIGHT_BIN" ]; then
-  # a step that is switched on but cannot run would be skipped every night without anyone noticing
-  echo "night: EMBED_NIGHT is on but ENIGMA_NIGHT_BIN is not a program" >&2
-  exit 2
-fi
 export ENIGMA_VAULT_PATH ENIGMA_STATE_DIR
 mkdir -p "$NIGHT_HOME"
 LOG="$NIGHT_HOME/nightly.log"
