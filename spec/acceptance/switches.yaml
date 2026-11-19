@@ -1,0 +1,10 @@
+# Acceptance: the switch file (spec/22-day-path.md §1). A temporary state folder; no vault, no model.
+cases:
+  - {id: SW-01, given: "no switches.json", then: "every key has its default: search_lane off, personal_entrypoints empty, night_home unset; problems is empty"}
+  - {id: SW-02, given: "switches.json {search_lane: shadow, pulse: on, personal_entrypoints: [cli], night_home: /n}", then: "those values are in effect; the other keys keep their defaults"}
+  - {id: SW-03, given: "switches.json holding 'not json', and then the JSON list [1]", then: "every key has its default and problems names the file"}
+  - {id: SW-04, given: "switches.json {search_lane: maybe, pulse: on, personal_entrypoints: [1], night_home: ''}", then: "search_lane off, personal_entrypoints empty and night_home unset, each with one line in problems; pulse is on"}
+  - {id: SW-05, given: "switches.json {pulse: on, future_part: x}", when: "enigma-mcp switch search_lane shadow", then: "exit 0; the file holds pulse on, future_part x and search_lane shadow; the printed JSON shows search_lane shadow; the file is mode 600"}
+  - {id: SW-06, when: "enigma-mcp switch search_lane maybe, and enigma-mcp switch no_such_part on", then: "exit 2 each, a message on stderr, the file unchanged (absent stays absent)"}
+  - {id: SW-07, given: "switches.json {night_home: /n, personal_entrypoints: [a]}", when: "switch personal_entrypoints 'cli,claude-vscode' then switch night_home unset", then: "personal_entrypoints is [cli, claude-vscode]; night_home is gone from the file"}
+  - {id: SW-08, given: "a switches.json changed between two reads in the same process", then: "the second read sees the change: nothing is cached"}

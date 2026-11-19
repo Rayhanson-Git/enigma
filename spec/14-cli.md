@@ -163,6 +163,11 @@ without `--force`).
 missing vault → `error: Vault root does not exist: {vault}`, exit 2; `--check`
 never checks the vault and reports every plugin missing.
 
+### switch
+
+`enigma-mcp switch [--vault V] [NAME VALUE]` — 22 §1. Exit 0; 2 for an unknown
+switch, a value that is not allowed, or a name without a value.
+
 ## 3. Exit code summary
 
 | Code | Meaning |

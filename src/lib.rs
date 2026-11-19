@@ -31,6 +31,7 @@ pub mod search;
 pub mod server;
 pub mod sheets;
 pub mod store;
+pub mod switches;
 pub mod text;
 pub mod vault;
 pub mod yaml;

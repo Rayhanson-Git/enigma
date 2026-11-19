@@ -35,6 +35,7 @@ purpose. "See 00 §X" in another file means a section of this file.
 | 19-passage-store-contract.md | Passage store and embedding helper (normative); anchors, hook budget and cutover rules (draft) |
 | 20-night-embedding.md | The night step that embeds notes and media into the passage store |
 | 21-attachment-sort.md | Attended sort of an export's files into one folder per conversation, with undo |
+| 22-day-path.md | Release V2's day path: the switch file, passage search, the shared query server, bounded reads, hints |
 | acceptance/*.yaml | Normative behavioural cases |
 
 Normative words: MUST, MUST NOT, SHOULD, MAY. Acceptance cases are normative

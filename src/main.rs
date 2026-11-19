@@ -3,7 +3,7 @@ use enigma_mcp::error::{Error, Kind, Result};
 use enigma_mcp::vault::Vault;
 use enigma_mcp::{
     cleanup, config, consolidate, conventions, embed, evals, extractor, graph, hooks, indexer, json, librarian, lock, mcp_sync, nightly, organizer,
-    provision, recall, schedule, server, sheets, text,
+    provision, recall, schedule, server, sheets, switches, text,
 };
 use std::path::Path;
 use rmcp::ServiceExt;
@@ -162,11 +162,18 @@ enum Cmd {
         #[arg(long)]
         check: bool,
     },
+    /// Show the switches, or set one (22 §1)
+    Switch {
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        name: Option<String>,
+        value: Option<String>,
+    },
 }
 
-const SUBCOMMANDS: [&str; 16] = [
+const SUBCOMMANDS: [&str; 17] = [
     "index", "consolidate", "organize", "librarian", "cleanup", "sheets", "recall", "evals", "index-nightly",
-    "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "schedule", "provision",
+    "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "schedule", "provision", "switch",
 ];
 
 fn usage_error(e: clap::Error) -> ExitCode {
@@ -303,6 +310,26 @@ fn serve() -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+/// enigma-mcp switch (22 §1).
+fn switch(vault: Option<PathBuf>, name: Option<String>, value: Option<String>) -> ExitCode {
+    let state = match config::state_dir(vault.as_deref()) {
+        Ok(s) => s,
+        Err(e) => return fail(e, 1),
+    };
+    match (name, value) {
+        (None, _) => {}
+        (Some(_), None) => return usage_fail("switch", "a switch name needs a value"),
+        (Some(n), Some(v)) => {
+            if let Err(msg) = switches::set(&state, &n, &v) {
+                eprintln!("enigma-mcp switch: {msg}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    println!("{}", json::indented(&switches::Switches::load(&state).report()));
+    ExitCode::SUCCESS
 }
 
 fn load_model() -> Result<embed::Bge> {
@@ -458,6 +485,7 @@ fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        Some(Cmd::Switch { vault, name, value }) => switch(vault, name, value),
         Some(Cmd::Schedule { action, job, vault, force, dry_run }) => {
             let exe = hooks::exe();
             let j = schedule::Job { name: &job, force, dry_run: dry_run || action == "print", exe: &exe };
