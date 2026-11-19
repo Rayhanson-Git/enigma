@@ -521,3 +521,198 @@ fn housekeeping_hm_12_leftovers() {
     let _ = (std::fs::remove_dir_all(&gone), std::fs::remove_dir_all(&kept), std::fs::remove_file(&link));
     assert_eq!(left, (false, true, true), "the ended run's copy is removed; the running one's and the link's target stay");
 }
+
+// ---------------------------------------------------------------- the experiment modes (measuring only)
+
+use enigma_mcp::housekeeping_explore::{self as hx, Method, NoteShape};
+
+/// Every line of an experiment holds counts and fixed words only.
+fn plain_lines(lines: &[String], words: &[&str]) {
+    for l in lines {
+        for word in words {
+            assert!(!l.contains(word), "a line names {word}: {l}");
+        }
+        assert!(!l.contains('/') && !l.contains(".md"), "a line holds a path: {l}");
+    }
+}
+
+fn line_with<'a>(lines: &'a [String], start: &str) -> &'a str {
+    lines.iter().find(|l| l.starts_with(start)).unwrap_or_else(|| panic!("no line starts with {start}: {lines:#?}"))
+}
+
+const XS: &[f32] = &[1.0, 0.0, 0.0];
+const YS: &[f32] = &[0.0, 1.0, 0.0];
+
+/// 50 filed notes in each of two folders, three passages each; every 4th note's first passage points at the other
+/// folder; with `traitors`, three notes of each folder have every passage pointing at the other folder.
+fn explore_vault(traitors: bool) -> (tempfile::TempDir, tempfile::TempDir) {
+    let (d, st) = (vault_with(&[]), tempfile::tempdir().unwrap());
+    for (folder, word, own, other) in [("Zephyrfold", "orbit", XS, YS), ("Orrinwood", "recipe", YS, XS)] {
+        for i in 0..50 {
+            let rel = format!("{folder}/Pellucida {word} {i}.md");
+            write_file(d.path(), &rel, &format!("# Pellucida {i}\n\nMarrowgate {word} {i}.\n"));
+            let rows: Vec<Vector> = if traitors && i < 3 {
+                vec![Some((M, other)); 3]
+            } else if i % 4 == 0 {
+                vec![Some((M, other)), Some((M, own)), Some((M, own))]
+            } else {
+                vec![Some((M, own)); 3]
+            };
+            seed(d.path(), st.path(), &rel, &rows, None);
+        }
+    }
+    (d, st)
+}
+
+const EXPLORE_WORDS: [&str; 6] = ["Zephyrfold", "Orrinwood", "Pellucida", "Marrowgate", "orbit", "recipe"];
+
+#[test]
+fn housekeeping_hm_14() {
+    for traitors in [false, true] {
+        let (d, st) = explore_vault(traitors);
+        let (vault_before, state_before) = (tree(d.path()), tree(st.path()));
+        let v = open(&d);
+        let lines = hx::explore_notes(&v, st.path(), &FnEmb(cluster));
+        plain_lines(&lines, &EXPLORE_WORDS);
+        assert_eq!((tree(d.path()), tree(st.path())), (vault_before, state_before), "nothing is written");
+        assert_eq!(line_with(&lines, "common set:"), "common set: 100 filed notes, 100 candidates judged, 42 in the calibration half, 58 in the report half");
+        assert_eq!(line_with(&lines, "methods:").split(';').next(), Some("methods: 60"));
+        assert_eq!(lines.iter().filter(|l| l.starts_with("calibration half: ") && !l.starts_with("calibration half: best") && l.contains(" at 0.")).count(), 60 * 26 + 1, "every method at every threshold, and old");
+        assert_eq!(line_with(&lines, "calibration half: old at 0.70"), "calibration half: old at 0.70: agree 42, confident right 42, confident wrong 0, low 0, none 0, confident on fewer than 3 neighbours 0");
+        assert_eq!(line_with(&lines, "report half: old at 0.70"), "report half: old at 0.70: agree 58, confident right 58, confident wrong 0, low 0, none 0, confident on fewer than 3 neighbours 0");
+        if !traitors {
+            // the first passage misleads every 4th note; the mean does not
+            assert_eq!(
+                line_with(&lines, "calibration half: first passage, K 10, raw scores, folders plain at 0.70:"),
+                "calibration half: first passage, K 10, raw scores, folders plain at 0.70: agree 19, confident right 19, confident wrong 23, low 0, none 0, confident on fewer than 3 neighbours 0"
+            );
+            assert_eq!(line_with(&lines, "calibration half: first passage, K 10, raw scores, folders plain:"), "calibration half: first passage, K 10, raw scores, folders plain: meets the bars at no threshold");
+            assert_eq!(line_with(&lines, "calibration half: mean, K 10, raw scores, folders plain:"), "calibration half: mean, K 10, raw scores, folders plain: meets the bars from 0.70");
+            assert_eq!(line_with(&lines, "calibration half: best"), "calibration half: best mean, K 5, raw scores, folders plain at 0.70; it meets every organizer bar");
+            assert_eq!(
+                line_with(&lines, "report half: mean"),
+                "report half: mean, K 5, raw scores, folders plain at 0.70: agree 58, confident right 58, confident wrong 0, low 0, none 0, confident on fewer than 3 neighbours 0"
+            );
+            assert_eq!(line_with(&lines, "report half: the organizer bars"), "report half: the organizer bars are met");
+        } else {
+            assert!(lines.iter().all(|l| !l.ends_with("meets the bars from 0.70")), "a traitor note is confidently wrong in every method");
+            assert_eq!(line_with(&lines, "no method meets"), "no method meets the bars on the calibration half; best mean, K 10, raw scores, folders plain at 0.70");
+            assert_eq!(line_with(&lines, "report half: the organizer bars"), "report half: the organizer bars are not met");
+        }
+    }
+}
+
+#[test]
+fn housekeeping_hm_14_today() {
+    // the mean, K 10, raw, plain method casts exactly today's vote of `check_notes`
+    let (d, st) = explore_vault(false);
+    let v = open(&d);
+    let labelled = enigma_mcp::organizer::organized(&v, &enigma_mcp::organizer::taxonomy(&v).unwrap()).unwrap();
+    let (new, rows) = enigma_mcp::housekeeping::note_rows(d.path(), st.path(), M, &labelled).unwrap();
+    assert_eq!(rows.len(), 100);
+    let today = Method { shape: NoteShape::Mean, k: 10, centred: false, weighted: false };
+    let grid = Method::grid();
+    let at = grid.iter().position(|m| *m == today).unwrap();
+    let casts = hx::cast_grid(&labelled, &labelled, &rows, &new.vectors, &grid);
+    assert_eq!(casts[at], cast(&labelled, &labelled, &new.vectors));
+    // the multi shape scores a note by its best passage pair: a note whose first passage misleads still agrees
+    let multi = grid.iter().position(|m| *m == Method { shape: NoteShape::Multi, ..today }).unwrap();
+    assert!(casts[multi].iter().all(|c| c.0.is_some()));
+}
+
+#[test]
+fn housekeeping_hm_14_vote_and_pick() {
+    let scores = [(0, 0.9), (1, 0.8), (2, 0.7), (3, 0.1)];
+    let folder_of = ["A", "B", "B", "A"];
+    let sizes: std::collections::HashMap<&str, usize> = [("A", 2), ("B", 2)].into();
+    let m = |k, centred, weighted| Method { shape: NoteShape::Mean, k, centred, weighted };
+    let close = |got: Cast, want: (Option<bool>, f64, usize)| got.0 == want.0 && (got.1 - want.1).abs() < 1e-9 && got.2 == want.2;
+    assert!(close(hx::vote(&scores, &folder_of, &sizes, "A", m(10, false, false)), (Some(false), 1.5 / 2.5, 4)), "today's sum per folder");
+    assert!(close(hx::vote(&scores, &folder_of, &sizes, "A", m(10, true, false)), (Some(true), 0.275 / 0.525, 3)), "centred on the mean 0.625; the last falls under 0");
+    assert!(close(hx::vote(&scores, &folder_of, &sizes, "A", m(10, false, true)), (Some(true), 1.0 / 1.75, 4)), "B weighs a half; A, without the candidate, 1");
+    assert!(close(hx::vote(&scores, &folder_of, &sizes, "A", m(2, false, false)), (Some(true), 0.9 / 1.7, 2)), "K 2");
+    let row = |agree, right, wrong| Votes { judged: 30, agree, right, wrong, ..Votes::default() };
+    let old = row(8, 6, 2);
+    let rows = vec![
+        vec![(70, row(9, 6, 3), false), (71, row(9, 6, 2), false)],
+        vec![(70, row(9, 7, 2), false), (72, row(9, 7, 2), false)],
+        vec![(70, row(10, 5, 0), false)],
+        vec![(70, row(9, 7, 2), true)],
+    ];
+    let p = hx::pick_note_method(old, true, &rows).unwrap();
+    assert_eq!((p.method, p.at, p.min3, p.meets), (1, 70, false, true), "meets, then right, then the lowest threshold; a tie keeps the earlier");
+    let p = hx::pick_note_method(old, false, &rows).unwrap();
+    assert_eq!((p.method, p.at, p.meets), (2, 70, false), "nothing meets under the coverage floor: the highest agree");
+    assert!(!hx::pick_note_method(Votes { judged: 29, ..old }, true, &rows).unwrap().meets, "29 judged");
+}
+
+/// `n` pairs of people: one named with the other's name as alias. With `split`, the new space parts every pair.
+fn pair_vault(n: usize, split: bool) -> (tempfile::TempDir, tempfile::TempDir) {
+    let (d, st) = (vault_with(&[]), tempfile::tempdir().unwrap());
+    let one_hot = |i: usize| -> Vec<f32> { (0..2 * n).map(|j| if j == i { 1.0 } else { 0.0 }).collect() };
+    for i in 0..n {
+        for (name, alias, at) in [(format!("Quillmarsh {i}"), format!("[Brambleton {i}]"), i), (format!("Brambleton {i}"), "[]".to_string(), if split { n + i } else { i })] {
+            let rel = format!("Claude/Graph/People/{name}.md");
+            write_file(d.path(), &rel, &format!("---\nentity: person\naliases: {alias}\n---\n\n# {name}\n\nDunmerrow.\n"));
+            seed(d.path(), st.path(), &rel, &[Some((M, &one_hot(at)))], None);
+        }
+    }
+    (d, st)
+}
+
+/// The old model: the first number of the identity text, one-hot.
+fn numbered(t: &str) -> Vec<f64> {
+    let i: usize = t.split(|c: char| !c.is_ascii_digit()).find(|s| !s.is_empty()).and_then(|s| s.parse().ok()).unwrap_or(0);
+    (0..200).map(|j| if j == i { 1.0 } else { 0.0 }).collect()
+}
+
+#[test]
+fn housekeeping_hm_15() {
+    for split in [false, true] {
+        let (d, st) = pair_vault(70, split);
+        let (vault_before, state_before) = (tree(d.path()), tree(st.path()));
+        let lines = hx::explore_entities(&open(&d), st.path(), &FnEmb(numbered));
+        plain_lines(&lines, &["Quillmarsh", "Brambleton", "Dunmerrow", "People"]);
+        assert_eq!((tree(d.path()), tree(st.path())), (vault_before, state_before), "nothing is written");
+        assert_eq!(line_with(&lines, "common set:"), "common set: 140 entities, 70 positive pairs, 36 in the calibration half, 34 in the report half");
+        assert_eq!(lines.iter().filter(|l| l.starts_with("calibration half: new ")).count(), 176, "every rule");
+        assert_eq!(
+            line_with(&lines, "calibration half: old at 0.85"),
+            "calibration half: old at 0.85: pairs 70, clusters 70, components above 10 0, batches 4, positives found 36 of 36, within reach 36 of 36"
+        );
+        if !split {
+            assert_eq!(line_with(&lines, "calibration half: best"), "calibration half: best new first, top 1, no minimum; it meets every entity bar");
+            assert_eq!(
+                line_with(&lines, "report half: new first"),
+                "report half: new first, top 1, no minimum: pairs 70, clusters 70, components above 10 0, batches 4, positives found 34 of 34, within reach 34 of 34"
+            );
+            assert_eq!(line_with(&lines, "report half: the entity bars"), "report half: the entity bars are met");
+        } else {
+            assert_eq!(line_with(&lines, "no rule meets"), "no rule meets the bars on the calibration half; best new first, top 2, no minimum");
+            assert_eq!(line_with(&lines, "report half: the entity bars"), "report half: the entity bars are not met");
+        }
+    }
+}
+
+#[test]
+fn housekeeping_hm_15_rules_and_pick() {
+    // top 5 with no minimum, not mutual, is exactly the nearest lists of 07 §2.3
+    let mut ents: Vec<Ent> = (0..24).map(|i| ent(&format!("p{i:02}"), "person")).collect();
+    ents.extend((0..3).map(|i| ent(&format!("o{i}"), "organization")));
+    let vecs: std::collections::HashMap<String, Vec<f64>> =
+        ents.iter().enumerate().map(|(i, e)| (e.path.clone(), vec![(i as f64 * 0.1).cos(), (i as f64 * 0.1).sin()])).collect();
+    let lists = hx::ranked(&ents, &vecs);
+    let near: BTreeSet<(String, String)> = nearest(&ents, &vecs).into_iter().map(|(_, p)| p).collect();
+    assert_eq!(hx::rule_pairs(&lists, 5, None, false), near);
+    let at = |t: f64| nearest(&ents, &vecs).into_iter().filter(|(c, _)| *c >= t).map(|(_, p)| p).collect::<BTreeSet<_>>();
+    assert_eq!(hx::rule_pairs(&lists, 5, Some(95), false), at(0.95));
+    // on the arc each inner person's two nearest are its neighbours: top 1 mutual keeps only pairs that choose each other
+    let mutual = hx::rule_pairs(&lists, 1, None, true);
+    assert!(mutual.iter().all(|(a, b)| lists[a.as_str()][0].1 == b && lists[b.as_str()][0].1 == a));
+    assert!(mutual.len() <= hx::rule_pairs(&lists, 1, None, false).len());
+    let old = blk(10, 4, 1);
+    let rows = [blk(20, 6, 1), blk(20, 5, 1), blk(25, 7, 1), blk(20, 5, 1)];
+    assert_eq!(hx::pick_rule(30, true, old, &rows), Some(hx::RulePick { rule: 1, meets: true }), "meets, then found, then fewer batches; a tie keeps the earlier");
+    assert_eq!(hx::pick_rule(29, true, old, &rows), Some(hx::RulePick { rule: 2, meets: false }), "29 positives: nothing meets, the most found");
+    assert_eq!(hx::half("a"), usize::from(enigma_mcp::store::sha256_hex(b"a").as_bytes()[0]) % 2);
+}

@@ -10,6 +10,9 @@ use std::time::Duration;
 /// The share of counted files that must have a vector before a job may use the new space (34 §3).
 pub const COVERAGE_FLOOR: f64 = 0.90;
 
+/// Each note's row vectors, in `seq` order, by vault-relative path.
+pub type Rows = HashMap<String, Vec<Vec<f32>>>;
+
 /// Which stored vector stands for a file (34 §2, §4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
@@ -93,10 +96,22 @@ struct Note {
     sum: Vec<f64>,
     rows: usize,
     whole: bool,
+    /// every row's vector, kept only for `note_rows`
+    all: Vec<Vec<f32>>,
 }
 
 /// note_vectors(root, state, model, paths, shape) (34 §2, §3): vault-relative paths with `.md`.
 pub fn note_vectors(root: &Path, state: &Path, model: &str, paths: &[String], shape: Shape) -> Result<Vectors, String> {
+    read(root, state, model, paths, shape, false).map(|(out, _)| out)
+}
+
+/// Each note's rows (34 §2's rules for a note's vector), kept apart for the harness's experiments; `vectors` is the mean.
+pub fn note_rows(root: &Path, state: &Path, model: &str, paths: &[String]) -> Result<(Vectors, Rows), String> {
+    read(root, state, model, paths, Shape::Mean, true)
+}
+
+fn read(root: &Path, state: &Path, model: &str, paths: &[String], shape: Shape, keep: bool) -> Result<(Vectors, Rows), String> {
+    let mut kept = HashMap::new();
     let want: HashSet<&str> = paths.iter().map(String::as_str).collect();
     let mut out = Vectors::default();
     let mut seen: HashSet<String> = HashSet::new();
@@ -113,9 +128,9 @@ pub fn note_vectors(root: &Path, state: &Path, model: &str, paths: &[String], sh
                 continue;
             }
             if cur.as_ref().is_none_or(|n| n.path != path) {
-                finish(root, cur.take(), shape, &mut out);
+                finish(root, cur.take(), shape, &mut out, &mut kept);
                 seen.insert(path.to_string());
-                cur = Some(Note { path: path.to_string(), note_hash: r.get(1).map_err(bad)?, sum: vec![], rows: 0, whole: true });
+                cur = Some(Note { path: path.to_string(), note_hash: r.get(1).map_err(bad)?, sum: vec![], rows: 0, whole: true, all: vec![] });
             }
             let note = cur.as_mut().expect("set above");
             let vector: Option<Vec<f64>> = match (r.get::<_, Option<String>>(2).map_err(bad)?, r.get::<_, Option<Vec<u8>>>(3).map_err(bad)?) {
@@ -126,6 +141,9 @@ pub fn note_vectors(root: &Path, state: &Path, model: &str, paths: &[String], sh
             let vector = vector.filter(|v| !v.is_empty() && *dim.get_or_insert(v.len()) == v.len());
             match vector {
                 Some(v) if note.whole => {
+                    if keep {
+                        note.all.push(v.iter().map(|x| *x as f32).collect());
+                    }
                     if note.rows == 0 {
                         note.sum = v;
                     } else if shape == Shape::Mean {
@@ -136,7 +154,7 @@ pub fn note_vectors(root: &Path, state: &Path, model: &str, paths: &[String], sh
                 _ => note.whole = false,
             }
         }
-        finish(root, cur, shape, &mut out);
+        finish(root, cur, shape, &mut out, &mut kept);
     }
     for path in paths.iter().filter(|p| !seen.contains(p.as_str())) {
         match std::fs::read(root.join(path)) {
@@ -148,11 +166,11 @@ pub fn note_vectors(root: &Path, state: &Path, model: &str, paths: &[String], sh
             Err(_) => out.without_rows += 1,
         }
     }
-    Ok(out)
+    Ok((out, kept))
 }
 
 /// A file's last row went past: its vector, or why it has none.
-fn finish(root: &Path, note: Option<Note>, shape: Shape, out: &mut Vectors) {
+fn finish(root: &Path, note: Option<Note>, shape: Shape, out: &mut Vectors, kept: &mut Rows) {
     let Some(mut n) = note else { return };
     if !n.whole {
         out.incomplete += 1;
@@ -161,6 +179,9 @@ fn finish(root: &Path, note: Option<Note>, shape: Shape, out: &mut Vectors) {
     } else {
         if shape == Shape::Mean {
             n.sum.iter_mut().for_each(|s| *s /= n.rows as f64);
+        }
+        if !n.all.is_empty() {
+            kept.insert(n.path.clone(), n.all);
         }
         out.vectors.insert(n.path, n.sum);
     }

@@ -20,14 +20,14 @@ pub const MIN_POSITIVES: usize = 30;
 /// The organizer bar is not measured on fewer judged filed candidates (34 §8.1).
 pub const MIN_JUDGED: usize = 30;
 /// Recall floor of the entity bar in tenths: found ≥ 0.6 × positives (34 §8.2 bar 3).
-const RECALL_TENTHS: usize = 6;
+pub(crate) const RECALL_TENTHS: usize = 6;
 /// The thresholds swept, in hundredths (34 §8.1, §8.2).
-const VOTE_STEPS: std::ops::RangeInclusive<u32> = 70..=95;
+pub(crate) const VOTE_STEPS: std::ops::RangeInclusive<u32> = 70..=95;
 const SIM_STEPS: std::ops::RangeInclusive<u32> = 50..=99;
 
-type Map = HashMap<String, Vec<f64>>;
+pub(crate) type Map = HashMap<String, Vec<f64>>;
 
-fn hundredths(h: u32) -> f64 {
+pub(crate) fn hundredths(h: u32) -> f64 {
     f64::from(h) / 100.0
 }
 
@@ -88,7 +88,7 @@ pub struct Verdict {
     pub min3: bool,
 }
 
-fn covered_enough((covered, counted): (usize, usize)) -> bool {
+pub(crate) fn covered_enough((covered, counted): (usize, usize)) -> bool {
     counted > 0 && covered as f64 >= housekeeping::COVERAGE_FLOOR * counted as f64
 }
 
@@ -100,19 +100,24 @@ pub fn organizer_verdict(old: Votes, coverage: (usize, usize), new: impl Fn(f64,
     let pick = VOTE_STEPS.into_iter().find_map(|h| {
         let plain = new(hundredths(h), 0);
         let (row, min3) = if plain.few > 0 { (new(hundredths(h), FEW), true) } else { (plain, false) };
-        (row.agree >= old.agree && row.wrong <= old.wrong && 10 * row.right >= 9 * old.right).then_some((h, min3))
+        bars_hold(old, row).then_some((h, min3))
     });
     Verdict { met: Some(covered_enough(coverage) && pick.is_some()), at: pick.map(|p| p.0), min3: pick.is_some_and(|p| p.1) }
 }
 
-fn vote_line(label: &str, v: Votes) -> String {
+/// Bars 2 to 4 of 34 §8.1 for one new row against the old row (bar 5 is the caller's choice of row).
+pub fn bars_hold(old: Votes, row: Votes) -> bool {
+    row.agree >= old.agree && row.wrong <= old.wrong && 10 * row.right >= 9 * old.right
+}
+
+pub(crate) fn vote_line(label: &str, v: Votes) -> String {
     format!("{label}: agree {}, confident right {}, confident wrong {}, low {}, none {}, confident on fewer than 3 neighbours {}", v.agree, v.right, v.wrong, v.low, v.none, v.few)
 }
 
 /// The folder the store is read from: the state folder, or a private copy of the store when a `-wal` lies beside
 /// it, since reading through a `-wal` rewrites SQLite's `-shm` file in the state folder (34 §10).
-struct StoreView {
-    dir: PathBuf,
+pub(crate) struct StoreView {
+    pub(crate) dir: PathBuf,
     own: bool,
 }
 
@@ -128,14 +133,14 @@ const REFUSED: &str = "the state folder is refused as a live path";
 const UNREADABLE: &str = "the passage store cannot be read";
 
 /// The store's view, after the staged guard: a refused state folder is never read or copied (34 §10).
-fn store_view(state: &Path) -> Result<StoreView, &'static str> {
+pub(crate) fn store_view(state: &Path) -> Result<StoreView, &'static str> {
     crate::config::refuse_live_tree(state).map_err(|_| REFUSED)?;
     sweep_leftovers(&std::env::temp_dir());
     copy_view(state).map_err(|_| UNREADABLE)
 }
 
 /// Removes the private copies of runs stopped before their `Drop` ran (34 §10): this user's folders of ended processes.
-fn sweep_leftovers(tmp: &Path) {
+pub(crate) fn sweep_leftovers(tmp: &Path) {
     let Ok(rd) = std::fs::read_dir(tmp) else { return };
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
@@ -237,18 +242,18 @@ pub fn check_notes(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<String> {
 }
 
 /// Every filed note, and the candidates among them (09 §1, §3).
-fn filed(v: &Vault) -> crate::error::Result<(Vec<String>, Vec<String>)> {
+pub(crate) fn filed(v: &Vault) -> crate::error::Result<(Vec<String>, Vec<String>)> {
     let labelled = organizer::organized(v, &organizer::taxonomy(v)?)?;
     let set: HashSet<&String> = labelled.iter().collect();
     let cands = organizer::candidates(v, &labelled)?.into_iter().filter(|c| set.contains(c)).collect();
     Ok((labelled, cands))
 }
 
-fn only(map: &Map, keep: &[String]) -> Map {
+pub(crate) fn only(map: &Map, keep: &[String]) -> Map {
     keep.iter().filter_map(|k| map.get(k).map(|v| (k.clone(), v.clone()))).collect()
 }
 
-fn model_line(state: &Path, out: &mut Vec<String>) -> Option<String> {
+pub(crate) fn model_line(state: &Path, out: &mut Vec<String>) -> Option<String> {
     match housekeeping::store_model(state) {
         Ok(Some(m)) => {
             out.push(format!("store model: {m}"));
@@ -265,7 +270,7 @@ fn model_line(state: &Path, out: &mut Vec<String>) -> Option<String> {
     }
 }
 
-fn coverage_line(n: &Vectors) -> String {
+pub(crate) fn coverage_line(n: &Vectors) -> String {
     let (covered, counted) = n.coverage();
     format!(
         "new space: {covered} of {counted} counted have a vector, {} stale, {} incomplete, {} without rows, {} outside the count",
@@ -273,7 +278,7 @@ fn coverage_line(n: &Vectors) -> String {
     )
 }
 
-fn met(m: Option<bool>) -> &'static str {
+pub(crate) fn met(m: Option<bool>) -> &'static str {
     match m {
         None => "not measured",
         Some(true) => "met",
@@ -326,8 +331,13 @@ pub struct Blocking {
 /// Blocking of a full pass at threshold `t` from the nearest lists (07 §2.3–§2.5).
 pub fn blocking(ents: &[Ent], near: &[(f64, (String, String))], t: f64, positives: &BTreeSet<(String, String)>) -> Blocking {
     let pairs: BTreeSet<(String, String)> = near.iter().filter(|(c, _)| *c >= t).map(|(_, p)| p.clone()).collect();
+    block_pairs(ents, &pairs, positives)
+}
+
+/// Blocking of a full pass over given candidate pairs (07 §2.4, §2.5).
+pub fn block_pairs(ents: &[Ent], pairs: &BTreeSet<(String, String)>, positives: &BTreeSet<(String, String)>) -> Blocking {
     let by_path: HashMap<&str, &Ent> = ents.iter().map(|e| (e.path.as_str(), e)).collect();
-    let clusters: Vec<Vec<Ent>> = consolidate::clusters(&pairs)
+    let clusters: Vec<Vec<Ent>> = consolidate::clusters(pairs)
         .into_iter()
         .map(|c| c.iter().filter_map(|p| by_path.get(p.as_str()).map(|e| (*e).clone())).collect::<Vec<_>>())
         .filter(|c| c.len() >= 2)
@@ -335,7 +345,7 @@ pub fn blocking(ents: &[Ent], near: &[(f64, (String, String))], t: f64, positive
     Blocking {
         pairs: pairs.len(),
         clusters: clusters.len(),
-        over_cap: consolidate::components(&pairs).iter().filter(|c| c.len() > MAX_CLUSTER).count(),
+        over_cap: consolidate::components(pairs).iter().filter(|c| c.len() > MAX_CLUSTER).count(),
         batches: consolidate::batch_clusters(clusters, MAX_ENTITIES_PER_CALL).len(),
         found: positives.iter().filter(|p| pairs.contains(*p)).count(),
     }
@@ -368,7 +378,7 @@ pub fn entity_verdict(positives: usize, coverage: (usize, usize), old: Blocking,
     }
 }
 
-fn block_line(label: &str, b: Blocking, positives: usize) -> String {
+pub(crate) fn block_line(label: &str, b: Blocking, positives: usize) -> String {
     format!("{label}: pairs {}, clusters {}, components above {MAX_CLUSTER} {}, batches {}, positives found {} of {positives}", b.pairs, b.clusters, b.over_cap, b.batches, b.found)
 }
 
