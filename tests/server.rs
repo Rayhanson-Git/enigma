@@ -413,7 +413,15 @@ fn server_sv_23() {
     let r = m.call("undo_move", json!({"path": "02 - Orbit/Nope.md"}));
     assert!(is_error(&r) && text(&r).contains("another maintenance run"), "{}", text(&r));
     drop(held);
-    assert!(text(&m.call("undo_move", json!({"path": "02 - Orbit/Nope.md"}))).contains("No undoable move"));
+    // a server another test is starting holds a copy of the lock's file until its exec, so the lock can outlive the drop for a moment
+    let free = (0..100).any(|_| {
+        let ok = text(&m.call("undo_move", json!({"path": "02 - Orbit/Nope.md"}))).contains("No undoable move");
+        if !ok {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        ok
+    });
+    assert!(free, "the lock was dropped and undo_move is still refused");
     m.close();
 }
 
