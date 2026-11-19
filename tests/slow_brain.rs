@@ -337,3 +337,82 @@ fn slow_brain_sb_12() {
         }
     }
 }
+
+// ------------------------------------------------------------- the nightly self-test
+
+fn later() -> std::time::SystemTime {
+    std::time::SystemTime::now() + std::time::Duration::from_secs(60)
+}
+
+fn self_test(f: &Fix) -> String {
+    let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
+    enigma_mcp::selftest::run(&v, &f.rig.state, f.helper.as_ref().unwrap(), later(), "2026-11-19").unwrap()
+}
+
+/// Ten one-exchange chats whose rows match the fake server's every query, and Z with three exchanges that match none.
+fn probe_fix() -> Fix {
+    let decoys: Vec<(String, String)> = (0..10).map(|i| (format!("Chats/D{i}.md"), chat(&[&format!("decoy question {i} about tides"), "answer"]))).collect();
+    let mut notes: Vec<(&str, &str)> = decoys.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+    let z = three_chat();
+    notes.push(("Chats/Z.md", &z));
+    let mut f = Fix::new(&notes);
+    f.serve();
+    for (p, _) in &decoys {
+        f.store_or(p, &f.model(), &[], &Q);
+    }
+    f.store("Chats/Z.md", &f.model(), &[]);
+    set(&f, json!({"self_test": "on"}));
+    f
+}
+
+#[test]
+fn slow_brain_sb_13() {
+    let f = probe_fix();
+    let before = std::fs::read(f.vault.path().join("Chats/Z.md")).unwrap();
+    assert_eq!(self_test(&f), "self-test: 13 probe(s), 3 missed and queued for new keys, 0 changed chat(s) left");
+    assert_eq!(enigma_mcp::selftest::queue(&f.rig.state), ["Chats/Z.md#t1", "Chats/Z.md#t3", "Chats/Z.md#t5"]);
+    assert_eq!(self_test(&f), "self-test: 0 probe(s), 0 missed and queued for new keys, 0 changed chat(s) left");
+    assert_eq!(enigma_mcp::selftest::queue(&f.rig.state).len(), 3, "queued once each");
+    assert_eq!(std::fs::read(f.vault.path().join("Chats/Z.md")).unwrap(), before);
+}
+
+#[test]
+fn slow_brain_sb_14() {
+    let mut big = String::from("# Big\n\n");
+    for i in 0..24 {
+        big.push_str(&format!("### {}. User - 2026-01-01 10:{i:02}:00\n\nquestion number {i} about the harbour\n\n### {}. Assistant - 2026-01-01 10:{i:02}:05\n\nanswer {i}\n\n", 2 * i + 1, 2 * i + 2));
+    }
+    let mut f = Fix::new(&[("Chats/Big.md", &big)]);
+    f.serve();
+    f.store("Chats/Big.md", &f.model(), &[]);
+    set(&f, json!({"self_test": "on"}));
+    assert_eq!(self_test(&f), "self-test: 20 probe(s), 0 missed and queued for new keys, 1 changed chat(s) left");
+}
+
+struct Keyer(std::sync::Mutex<Vec<String>>);
+impl enigma_mcp::extractor::Complete for Keyer {
+    fn complete_json(&self, prompt: &str) -> enigma_mcp::error::Result<Value> {
+        let anchors: Vec<String> = prompt.lines().filter_map(|l| l.strip_prefix("--- exchange ").and_then(|r| r.strip_suffix(" ---")).map(String::from)).collect();
+        self.0.lock().unwrap().extend(anchors.iter().cloned());
+        Ok(json!({"exchanges": anchors.iter().map(|a| json!({"anchor": a, "context": format!("new context {a}"), "value": 3})).collect::<Vec<_>>()}))
+    }
+}
+
+#[test]
+fn slow_brain_sb_15() {
+    let f = probe_fix();
+    self_test(&f);
+    let mut s = Store::open(&f.rig.state).unwrap();
+    s.put_keys("Chats/Z.md", "t3", &[("context".into(), "old context".into(), "old".into())]).unwrap();
+    for i in 0..10 {
+        s.put_keys(&format!("Chats/D{i}.md"), "t1", &[("context".into(), "keyed".into(), format!("k{i}"))]).unwrap();
+    }
+    set(&f, json!({"self_test": "on", "seal": "on"}));
+    let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
+    let keyer = Keyer(std::sync::Mutex::new(vec![]));
+    enigma_mcp::keys::stage(&v, &f.rig.state, &f.model(), &keyer, later()).unwrap();
+    let sent = keyer.0.lock().unwrap().clone();
+    assert_eq!(sent.first().map(String::as_str), Some("t1"), "queued first: {sent:?}");
+    assert!(sent.contains(&"t3".to_string()), "a queued exchange with keys is keyed again: {sent:?}");
+    assert!(enigma_mcp::selftest::queue(&f.rig.state).is_empty(), "keyed ones leave the queue");
+}

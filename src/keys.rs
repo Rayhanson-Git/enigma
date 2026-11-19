@@ -46,11 +46,15 @@ fn rows(item: &Value, model: &str) -> Vec<(String, String, String)> {
 
 /// stage(v, state, model, complete, deadline) (27 §6): keys for the chat exchanges that have none, pack by pack.
 pub fn stage(v: &Vault, state: &Path, model: &str, complete: &dyn Complete, deadline: SystemTime) -> Result<Progress> {
-    if !crate::switches::Switches::load(state).on("seal") {
+    let sw = crate::switches::Switches::load(state);
+    if !sw.on("seal") {
         return Err(Error::vault("the keys stage needs the seal on"));
     }
     let mut store = Store::open(state)?;
     let keyed = store.keyed()?;
+    // 31 §7: exchanges the self-test queued come first and get new keys even when they have some
+    let queued: Vec<String> = if sw.on("self_test") { crate::selftest::queue(state) } else { vec![] };
+    let mut first: Vec<(String, String, String)> = vec![];
     let mut todo: Vec<(String, String, String)> = vec![]; // (path, anchor, text)
     for (abs, rel) in crate::search::walk(v, None)? {
         let Ok(text) = crate::vault::read_lenient(&abs) else { continue };
@@ -58,11 +62,19 @@ pub fn stage(v: &Vault, state: &Path, model: &str, complete: &dyn Complete, dead
             continue;
         }
         for p in crate::passages::split(&rel, &text, crate::night_embed::MAX_CHARS) {
-            if p.anchor.starts_with('t') && !p.anchor.contains('.') && !keyed.contains(&(rel.clone(), p.anchor.clone())) {
+            if !p.anchor.starts_with('t') || p.anchor.contains('.') {
+                continue;
+            }
+            if queued.contains(&format!("{rel}#{}", p.anchor)) {
+                first.push((rel.clone(), p.anchor, p.text));
+            } else if !keyed.contains(&(rel.clone(), p.anchor.clone())) {
                 todo.push((rel.clone(), p.anchor, p.text));
             }
         }
     }
+    first.append(&mut todo);
+    let todo = first;
+    let mut rekeyed: Vec<String> = vec![];
     let mut prog = Progress { left: todo.len(), ..Default::default() };
     let mut i = 0;
     while i < todo.len() {
@@ -95,7 +107,14 @@ pub fn stage(v: &Vault, state: &Path, model: &str, complete: &dyn Complete, dead
             let Some((path, _, _)) = pack.iter().find(|(_, a, _)| a == anchor) else { continue };
             store.put_keys(path, anchor, &rows(item, model))?;
             prog.keyed += 1;
+            let at = format!("{path}#{anchor}");
+            if queued.contains(&at) {
+                rekeyed.push(at);
+            }
         }
+    }
+    if !rekeyed.is_empty() {
+        crate::selftest::dequeue(state, &rekeyed)?;
     }
     prog.left = prog.left.saturating_sub(prog.keyed);
     Ok(prog)

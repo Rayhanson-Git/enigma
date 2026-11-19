@@ -45,6 +45,7 @@ pub mod redact;
 pub mod recall;
 pub mod schedule;
 pub mod search;
+pub mod selftest;
 pub mod server;
 pub mod shed;
 pub mod sheets;

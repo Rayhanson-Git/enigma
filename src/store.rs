@@ -205,6 +205,17 @@ impl Store {
         })
     }
 
+    /// Each exchange's first key question (31 §7).
+    pub fn first_questions(&self) -> Result<std::collections::HashMap<(String, String), String>> {
+        let rows: Vec<(String, String, String)> =
+            self.run(|db| db.prepare("SELECT path, anchor, text FROM keys WHERE field = 'question' ORDER BY path, anchor, seq")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect())?;
+        let mut out = std::collections::HashMap::new();
+        for (p, a, t) in rows {
+            out.entry((p, a)).or_insert(t);
+        }
+        Ok(out)
+    }
+
     /// The (path, anchor) pairs of the passage rows.
     pub fn exchanges(&self) -> Result<HashSet<(String, String)>> {
         self.run(|db| db.prepare("SELECT path, anchor FROM passages")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())

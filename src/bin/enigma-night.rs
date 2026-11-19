@@ -163,6 +163,20 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
             });
         }
     }
+    if sw.on("self_test") {
+        // 31 §7: probes from changed chats, with the night's model server; it only queues
+        lines.push(match helper::Settings::from_env() {
+            Err(f) => format!("self-test: no model settings ({})", f.msg),
+            Ok(s) => match helper::start(&state, &s, helper::Load::Text, until) {
+                Err(f) => format!("self-test: no model server ({f})"),
+                Ok(h) => {
+                    let line = enigma_mcp::selftest::run(&v, &state, &h, until, &now.date().to_string()).unwrap_or_else(|e| format!("self-test: {}", e.msg));
+                    h.stop();
+                    line
+                }
+            },
+        });
+    }
     if sw.on("facts") {
         // 31 §2: the claims replayed into the ledger, no model call
         lines.push(enigma_mcp::facts::build(&state, &now.date().to_string()).unwrap_or_else(|e| format!("facts: {}", e.msg)));
