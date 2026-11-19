@@ -155,9 +155,11 @@ organizer is not wired.
 ### 8.2 Entities
 
 No person labels pairs, and no name is printed. **Positive pairs** come from what the graph itself records as
-the same thing: two live entity notes (07 §1) of the same type whose casefolded names (the file stem and every
-alias) share one. The graph made such a pair when a name became one note's alias after another note had been
-created under it (05 §2.5, §2.7). Merge stubs (07 §4) are not used: a merge overwrote the duplicate's aliases
+the same thing: two live entity notes (07 §1) of the same type where one note's casefolded file stem is a
+casefolded alias of the other, or that alias's `safe_filename` form, as `find_entity_note` matches a name (05
+§2.5). The graph made such a pair when a name became one note's alias after another note had been created under
+it (05 §2.7). Two notes that only share an alias are not a pair: the graph never matched one with the other, and
+two people may well share a short name. Merge stubs (07 §4) are not used: a merge overwrote the duplicate's aliases
 and summary, so nothing of it is left to compare. Known bias, not the same in both spaces: the shared name is in
 both identity texts of the old space, while the store holds a note's body under its own name as title (19 §3.3)
 and no frontmatter, so an alias reaches the new space only where the body repeats it. Positives are easier

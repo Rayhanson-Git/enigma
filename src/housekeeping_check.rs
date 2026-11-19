@@ -3,6 +3,7 @@
 use crate::consolidate::{self, Ent, K_NEIGHBORS, MAX_CLUSTER, MAX_ENTITIES_PER_CALL, SIM_THRESHOLD};
 use crate::embed::Embedder;
 use crate::housekeeping::{self, Shape, Vectors};
+use crate::notes::safe_filename;
 use crate::organizer::{self, VOTE_THRESHOLD};
 use crate::search::cosine;
 use crate::store;
@@ -235,19 +236,18 @@ fn met(m: Option<bool>) -> &'static str {
 
 // ---------------------------------------------------------------- entities
 
-/// positive_pairs (34 §8.2): live entities of one type whose casefolded names (stem and aliases) share one.
+/// positive_pairs (34 §8.2): live entities of one type where one's stem is an alias of the other, as 05 §2.5 matches.
 pub fn positives(ents: &[Ent]) -> BTreeSet<(String, String)> {
-    let mut by_name: HashMap<(&str, String), BTreeSet<&str>> = HashMap::new();
-    for e in ents {
-        for name in std::iter::once(&e.name).chain(&e.aliases) {
-            by_name.entry((e.ty.as_str(), casefold(name))).or_default().insert(e.path.as_str());
-        }
-    }
+    let stems: HashMap<(&str, String), &str> = ents.iter().map(|e| ((e.ty.as_str(), casefold(&e.name)), e.path.as_str())).collect();
     let mut out = BTreeSet::new();
-    for paths in by_name.values() {
-        let paths: Vec<&&str> = paths.iter().collect();
-        for (i, a) in paths.iter().enumerate() {
-            out.extend(paths[i + 1..].iter().map(|b| (a.to_string(), b.to_string())));
+    for e in ents {
+        for alias in &e.aliases {
+            for form in [casefold(alias), casefold(&safe_filename(alias))] {
+                if let Some(&p) = stems.get(&(e.ty.as_str(), form)).filter(|p| **p != e.path) {
+                    // smaller path first, as `blocking` looks pairs up
+                    out.insert(if p < e.path.as_str() { (p.into(), e.path.clone()) } else { (e.path.clone(), p.into()) });
+                }
+            }
         }
     }
     out

@@ -305,10 +305,14 @@ fn housekeeping_hm_09() {
         named("P/Annie", "person", &[]),
         named("P/Bo", "person", &["Al"]),
         named("P/Cy", "person", &["al"]),
+        named("P/ACDC", "person", &[]),
+        named("P/Band", "person", &["AC/DC"]),
+        named("P/Zed", "person", &["ann lee"]),
         named("O/Annie Co", "organization", &["Annie"]),
     ];
-    // the stub is not live: consolidate::gather leaves it out (HM-07), so it is never given here
-    let want: BTreeSet<(String, String)> = [("P/Ann Lee", "P/Annie"), ("P/Bo", "P/Cy")].iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+    // the stub is not live: consolidate::gather leaves it out (HM-07), so it is never given here; Bo and Cy only share an alias
+    let want: BTreeSet<(String, String)> =
+        [("P/ACDC", "P/Band"), ("P/Ann Lee", "P/Annie"), ("P/Ann Lee", "P/Zed")].iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
     assert_eq!(positives(&ents), want);
 }
 
