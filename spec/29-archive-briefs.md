@@ -41,8 +41,10 @@ With the switch `onboard_personal` on, a published profile, and a server whose o
 ## 3. Repository briefs
 
 With the switch `repo_briefs` on, for each repository in the switch `repos` (absolute paths) the night
-(`enigma-night stages`) writes `briefs/{name}.md` in the state folder, at most 1,200 characters, with no model
-call: name, path, branch, last commit subject, the README's opening lines and the top-level names.
+(`enigma-night stages`) writes `briefs/{name}-{key}.md` in the state folder, at most 1,200 characters, with no
+model call: name, path, branch, last commit subject, the README's opening lines and the top-level names. `{key}`
+is the first 8 hex digits of the SHA-256 of the listed path, so two repositories with the same folder name (or
+names that differ only by case) keep separate briefs; the first-touch stamp uses the same key.
 
 - **First touch.** The hook `enigma-mcp hook first-touch` (a tool hook, after a read or edit) reads the payload's
   `tool_input.file_path` (or `path`). A path in no listed repository → no output, before anything else is read.

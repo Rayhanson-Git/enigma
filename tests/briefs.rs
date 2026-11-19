@@ -23,7 +23,7 @@ fn touch(st: &tempfile::TempDir, session: &str, file: &str) -> Option<String> {
 #[test]
 fn briefs_bf_01_and_03() {
     let (st, _repos, repo) = setup();
-    let note = std::fs::read_to_string(st.path().join("briefs/Gizmo.md")).unwrap();
+    let note = briefs::brief(st.path(), &repo).unwrap();
     assert!(note.starts_with("Repository Gizmo") && note.chars().count() <= 1200, "{}", note.chars().count());
     let inside = repo.join("src/main.rs").to_string_lossy().into_owned();
     let first: Value = serde_json::from_str(&touch(&st, "s1", &inside).expect("a brief")).unwrap();
@@ -52,4 +52,20 @@ fn briefs_bf_02() {
     let out = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
     assert!(out.contains("Repository Gizmo"), "{}", &out[out.len().saturating_sub(300)..]);
     assert!(out.chars().count() <= 9500, "{}", out.chars().count());
+}
+
+#[test]
+fn briefs_bf_04() {
+    let st = tempfile::tempdir().unwrap();
+    let repos = tempfile::tempdir().unwrap();
+    let (a, b) = (repos.path().canonicalize().unwrap().join("work/app"), repos.path().canonicalize().unwrap().join("side/app"));
+    for r in [&a, &b] {
+        std::fs::create_dir_all(r).unwrap();
+    }
+    std::fs::write(st.path().join("switches.json"), json!({"repo_briefs": "on", "repos": [a, b]}).to_string()).unwrap();
+    assert_eq!(briefs::build(st.path()), 2);
+    for r in [&a, &b] {
+        let out: Value = serde_json::from_str(&touch(&st, "s1", &r.join("main.rs").to_string_lossy()).expect("its own brief")).unwrap();
+        assert!(out["hookSpecificOutput"]["additionalContext"].as_str().unwrap().contains(&format!("({})", r.display())), "{out}");
+    }
 }

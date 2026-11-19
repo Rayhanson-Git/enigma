@@ -13,6 +13,11 @@ fn name(repo: &Path) -> String {
     repo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
+/// The brief's file stem: the name plus a short hash of the listed path, so same-named repositories never share one.
+fn key(repo: &Path) -> String {
+    format!("{}-{}", name(repo), &crate::store::sha256_hex(repo.to_string_lossy().as_bytes())[..8])
+}
+
 /// The listed repository a path lies in, if any (whole path components).
 pub fn repo_of(sw: &Switches, path: &Path) -> Option<PathBuf> {
     sw.list("repos").into_iter().map(PathBuf::from).find(|r| path.starts_with(r))
@@ -42,7 +47,7 @@ pub fn build(state: &Path) -> usize {
             top.join(", ")
         );
         let cut: String = text.chars().take(CAP).collect();
-        if std::fs::write(dir(state).join(format!("{}.md", name(&repo))), cut).is_ok() {
+        if std::fs::write(dir(state).join(format!("{}.md", key(&repo))), cut).is_ok() {
             n += 1;
         }
     }
@@ -51,7 +56,7 @@ pub fn build(state: &Path) -> usize {
 
 /// The brief of a listed repository, when built.
 pub fn brief(state: &Path, repo: &Path) -> Option<String> {
-    std::fs::read_to_string(dir(state).join(format!("{}.md", name(repo)))).ok()
+    std::fs::read_to_string(dir(state).join(format!("{}.md", key(repo)))).ok()
 }
 
 /// hook first-touch (29 §3): the brief once per session for the first file touched in a listed repository.
@@ -63,7 +68,7 @@ pub fn first_touch(state: &Path, payload: &Value) -> Option<String> {
     let file = payload.get("tool_input").and_then(|t| t.get("file_path").or_else(|| t.get("path"))).and_then(Value::as_str)?;
     let repo = repo_of(&sw, Path::new(file))?; // any other path: out at once, before anything is read
     let session = payload.get("session_id").and_then(Value::as_str).filter(|s| !s.is_empty() && !s.contains('/'))?;
-    let seen = dir(state).join("seen").join(format!("{session}-{}", name(&repo)));
+    let seen = dir(state).join("seen").join(format!("{session}-{}", key(&repo)));
     if seen.exists() {
         return None;
     }
