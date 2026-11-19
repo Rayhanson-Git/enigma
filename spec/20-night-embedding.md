@@ -159,5 +159,5 @@ script runs `enigma-night stop` (§4): a step that was killed cannot stop its ow
 | Cases | Section |
 |---|---|
 | ME-01…ME-06 | §1 |
-| NE-01…NE-15 | §2–§4, 19 §3.5 |
+| NE-01…NE-18 | §2–§4, 19 §3.5 |
 | NW-11…NW-13 (`acceptance/footing.yaml`) | §5 |

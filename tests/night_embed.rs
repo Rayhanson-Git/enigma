@@ -456,3 +456,49 @@ fn night_embed_ne_15() {
     assert!(wait_for(|| !alive(night) && !alive(server), Duration::from_secs(10)), "night {} server {}", alive(night), alive(server));
     assert!(!rig.state.join("helper.lock").exists());
 }
+
+#[test]
+fn night_embed_ne_16() {
+    use std::os::unix::fs::PermissionsExt;
+    let (rig, vault) = (Rig::new(), night_vault());
+    run(&rig, &vault);
+    let current = Store::open(&rig.state).unwrap().meta("stamp").unwrap().unwrap();
+    Store::open(&rig.state).unwrap().set_meta("stamp", "an older rule set").unwrap();
+    let chat = vault.path().join("Chats/c.md");
+    std::fs::set_permissions(&chat, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&chat).is_ok() {
+        std::fs::set_permissions(&chat, std::fs::Permissions::from_mode(0o644)).unwrap();
+        return; // a privileged user reads it all the same
+    }
+    let rep = any_run(&rig, &vault);
+    std::fs::set_permissions(&chat, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(rep.unreadable, 1);
+    assert_eq!(Store::open(&rig.state).unwrap().meta("stamp").unwrap().as_deref(), Some("an older rule set"));
+    run(&rig, &vault);
+    assert_eq!(Store::open(&rig.state).unwrap().meta("stamp").unwrap(), Some(current));
+}
+
+#[test]
+fn night_embed_ne_17() {
+    let (rig, vault) = (Rig::new(), night_vault());
+    run(&rig, &vault);
+    let before = Store::open(&rig.state).unwrap().files().unwrap();
+    let away = tempfile::tempdir().unwrap();
+    for entry in std::fs::read_dir(vault.path()).unwrap().flatten() {
+        std::fs::rename(entry.path(), away.path().join(entry.file_name())).unwrap();
+    }
+    any_run(&rig, &vault);
+    assert_eq!(Store::open(&rig.state).unwrap().files().unwrap(), before);
+}
+
+#[test]
+fn night_embed_ne_18() {
+    let (rig, vault) = (Rig::new(), night_vault());
+    run(&rig, &vault);
+    std::fs::copy(vault.path().join("Media/pic.png"), vault.path().join("Media/same.wav")).unwrap();
+    let rep = run(&rig, &vault);
+    assert!(anchors(&rig, "Media/same.wav").is_empty(), "rows of another media type must not be taken over");
+    assert_eq!(rep.failed, 1);
+    let pic = Store::open(&rig.state).unwrap().rows("Media/pic.png").unwrap();
+    assert_eq!((pic.len(), pic[0].kind.as_str()), (1, "image"));
+}

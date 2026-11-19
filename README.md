@@ -11,7 +11,7 @@
   <img src="https://img.shields.io/badge/license-MIT-6FA0FF" alt="MIT licence">
   <img src="https://img.shields.io/badge/rust-2024%20edition-101A3E" alt="Rust 2024 edition">
   <img src="https://img.shields.io/badge/MCP%20tools-25-3D6BE0" alt="25 MCP tools">
-  <img src="https://img.shields.io/badge/tests-606-3D6BE0" alt="606 tests">
+  <img src="https://img.shields.io/badge/tests-611-3D6BE0" alt="611 tests">
   <img src="https://img.shields.io/badge/retrieval%20MRR-1.00-3D6BE0" alt="Retrieval MRR 1.00 on the fixture set">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-101A3E" alt="macOS, Linux and Windows">
 </p>
@@ -655,7 +655,7 @@ spec/         the behaviour specification the code is written from
   acceptance/   one file of acceptance cases per area
   constitution/ the vault guides installed by install-conventions
   fixtures/     the fixture vault and golden queries used by tests and evals
-tests/        606 tests, one file per area of the specification
+tests/        611 tests, one file per area of the specification
 docs/         architecture and other guides
 AGENTS.md     setup instructions for AI agents
 assets/       logo and diagrams

@@ -152,6 +152,6 @@ A run folder without a journal is a sort that stopped before anything moved; it 
 | Cases | Section |
 |---|---|
 | AS-01, AS-02 | §2 |
-| AS-03…AS-05, AS-14, AS-15 | §3, §4 |
+| AS-03…AS-05, AS-14…AS-16 | §3, §4 |
 | AS-06…AS-09 | §5 |
 | AS-10…AS-13 | §6 |

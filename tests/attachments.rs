@@ -455,3 +455,12 @@ fn attachments_as_15() {
     write_file(&fine.vault, "Notes/page.html", &format!("<audio src=\"../{S}/{A}/audio/file_v1.wav\"></audio> <img src=\"../{S}/gone.png\">\n"));
     attachments::plan(&fine.v(), "Exp", &[CATALOG.to_string()]).unwrap();
 }
+
+#[test]
+fn attachments_as_16() {
+    let ex = ex();
+    write_file(&ex.vault, "Exp/Conversations/Bad.md", "---\nconversation_id: ../escape\n---\n[o](../_source-export/file_o1-orphan.zip)\n");
+    let plan = attachments::plan(&ex.v(), "Exp", &[CATALOG.to_string()]).unwrap();
+    assert_eq!(item(&plan.items, "file_o1-orphan.zip").to.as_deref(), Some(format!("{S}/_no-live-conversation/file_o1-orphan.zip").as_str()));
+    assert!(plan.moves.iter().all(|(_, to)| to.starts_with(&format!("{S}/")) && !to.contains("..")), "{:?}", plan.moves);
+}
