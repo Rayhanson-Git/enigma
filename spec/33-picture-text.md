@@ -244,6 +244,12 @@ question is in the half that `examples/media_gate.rs` puts it in, by its id.
   the known items lose nothing in the top 10. The questions exist only in the harness's memory.
 - **The known items lose nothing** means: every known-item question that has its expected note in the top 10
   with `picture_text` off has it in the top 10 with the threshold in effect.
+- **Known limit of P2: it does not see the reading.** Its positives and its questions are both made of the
+  text the reader stored, so P2 measures whether a picture is found by the words the reader read, not whether
+  the reader read the words in the picture. A reader that misses a picture's words takes that picture out of
+  the count; one that reads wrong words (other languages, say) makes its questions of those same words. The
+  harness's counts per picture type of the pictures read with and without text are the only view of the
+  reading, and they gate nothing. P2 is not changed here; whether to tie it to the pictures is the owner's call.
 - **A bar is measured** only when the report half holds at least one of its own questions (image questions for
   P1, picture text questions for P2) and at least one negative question. A bar that is not measured is not
   met: a set with no positive, as when the reader could not run or no picture with text has a parent, can never
