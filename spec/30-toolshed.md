@@ -66,6 +66,12 @@ With no `scope`, search fuses lanes (04 §7, 22 §2). The lanes, by name:
   was faster, but every lane open placed more first on four sets, and on the copied-title set it was one first
   place behind both. Every lane differs from V5 only by `phrase`; this rule differs from V5 only by leaving out
   `meaning`.
+- **On the reworded variant** every lane open gave exactly V5's counts and the first rule was ahead of both on
+  every set: every lane's lead came from questions copied word for word.
+- **The revision (bar 2b) missed by one first place**, on the copied-title set, where it is also one behind V5.
+  On every other set, copied or reworded, it is at least every lane open; its time is within 5% of every lane
+  open and slower than V5. By the bar's own words the router does not ship; the owner decides at the release,
+  with `/decide`.
 
 ## 3. Media in plain search
 
