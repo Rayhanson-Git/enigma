@@ -324,10 +324,13 @@ whose file changed.
    - The list of words is counted each time it has doubled (never below
      50,000 words): when fewer than half of its words are still in a kept
      note, everything kept is dropped and the next search keeps it again.
-   - When no search has used the cache for 15 minutes, everything kept is
-     dropped, so a server that sits idle gives the memory back. One thread
-     of the process looks once a minute; it ends when it has dropped what
-     was kept, and the next use of the cache starts it again.
+   - When the cache has not been used for 15 minutes, everything kept is
+     dropped, so a server that sits idle gives the memory back. A use is a
+     note kept, a kept note given out (to a search or to a tool of rule 7)
+     or a search's counts taken, so a search that ranks nothing, or a
+     server that only lists tasks, does not lose the notes under it. One
+     thread of the process looks once a minute; it ends when it has dropped
+     what was kept, and the next use of the cache starts it again.
    - One process keeps the notes of at most 4 vaults; one more drops the
      others.
 7. **Other tools.** With the switch on, `list_tasks`, `query_notes`,

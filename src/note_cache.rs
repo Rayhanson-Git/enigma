@@ -14,7 +14,7 @@ const MAX_ROOTS: usize = 4;
 const MIN_WORDS: usize = 50_000;
 /// A run of the phrase that more listed words than this could complete narrows nothing.
 const MAX_FITS: usize = 32;
-/// Without a search for this long, everything kept is dropped: an idle server gives the memory back.
+/// Without a use for this long, everything kept is dropped: an idle server gives the memory back.
 pub const IDLE: Duration = Duration::from_secs(15 * 60);
 /// A note is kept only when its file was left alone for this long before it was read (04 §9 rule 3).
 pub const SETTLED: Duration = Duration::from_secs(2);
@@ -96,7 +96,7 @@ struct Cache {
     bytes: usize,
     /// The word list's size when its words in use were last counted.
     counted: usize,
-    /// The last search that used the cache, and whether a thread is waiting to drop it when idle.
+    /// The last use of the cache (a note kept, taken or counted), and whether a thread is waiting to drop it when idle.
     used: Option<Instant>,
     watched: bool,
 }
@@ -127,7 +127,7 @@ impl Cache {
         *self = Cache { used: self.used, watched: self.watched, ..Cache::default() };
     }
 
-    /// Notes that a search used the cache now; the first use starts the thread that drops it when idle.
+    /// Notes that the cache was used now; the first use starts the thread that drops it when idle.
     fn touch(&mut self) {
         self.touch_within(IDLE / 15, IDLE);
     }
@@ -141,7 +141,7 @@ impl Cache {
         self.watched = std::thread::Builder::new().name("note-cache-idle".into()).spawn(move || watch(period, idle)).is_ok();
     }
 
-    /// Drops everything kept when no search used the cache for `idle` (04 §9 rule 6), and says whether it did.
+    /// Drops everything kept when the cache was not used for `idle` (04 §9 rule 6), and says whether it did.
     fn drop_idle(&mut self, idle: Duration) -> bool {
         let idle = self.used.is_none_or(|t| t.elapsed() >= idle);
         if idle {
@@ -163,6 +163,13 @@ impl Cache {
             self.bytes += text.len();
             notes.insert(rel.to_string(), Arc::new(Note { stamp, text: text.to_string(), words: OnceLock::new(), hash: OnceLock::new() }));
         }
+    }
+
+    /// The kept note of a file with this identity; taking it is a use of the cache (rule 6).
+    fn take(&mut self, root: &Path, rel: &str, stamp: &Stamp) -> Option<Arc<Note>> {
+        let note = self.roots.get(root)?.get(rel).filter(|n| n.stamp == *stamp).cloned()?;
+        self.touch();
+        Some(note)
     }
 
     /// The kept note of each (rel, text), where the cache holds this very text.
@@ -226,7 +233,7 @@ impl Cache {
 pub fn read(root: &Path, abs: &Path, rel: &str, read: impl FnOnce(&Path) -> Result<Option<String>>) -> Result<Option<String>> {
     let now = SystemTime::now();
     let Some(st) = stamp(abs) else { return read(abs) };
-    let kept = lock().roots.get(root).and_then(|notes| notes.get(rel)).filter(|n| n.stamp == st).cloned();
+    let kept = lock().take(root, rel, &st);
     if let Some(n) = kept {
         return Ok(Some(n.text.clone()));
     }
@@ -244,12 +251,11 @@ pub fn reuse(root: &Path, abs: &Path, rel: &str) -> Option<String> {
     if !crate::switches::call_on("search_cache") {
         return None;
     }
-    let st = stamp(abs)?;
-    let kept = lock().roots.get(root)?.get(rel).filter(|n| n.stamp == st).cloned()?;
+    let kept = lock().take(root, rel, &stamp(abs)?)?;
     Some(kept.text.clone())
 }
 
-/// Drops everything kept when no search used the cache for `idle` (04 §9 rule 6).
+/// Drops everything kept when the cache was not used for `idle` (04 §9 rule 6).
 pub fn drop_idle(idle: Duration) {
     lock().drop_idle(idle);
 }
@@ -426,6 +432,31 @@ mod tests {
             std::thread::sleep(3 * idle);
             assert!(holds(Path::new("/idle"), "a.md"), "{round}: no watch is left running");
         }
+        *lock() = Cache::default();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_kept_note_that_is_taken_counts_as_use() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        *lock() = Cache { watched: true, ..Cache::default() }; // no watch is started here
+        let (d, state) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (root, abs) = (d.path(), d.path().join("a.md"));
+        std::fs::write(&abs, "one").unwrap();
+        lock().put(root, "a.md", stamp(&abs).unwrap(), "one");
+        std::fs::write(state.path().join("switches.json"), r#"{"search_cache": "on"}"#).unwrap();
+        crate::switches::refresh_call(state.path());
+        let walked = || read(root, &abs, "a.md", |_| Ok(None)).unwrap();
+        for (tool, take) in [("a search", &walked as &dyn Fn() -> Option<String>), ("a tool that only reads", &|| reuse(root, &abs, "a.md"))] {
+            lock().used = None;
+            assert_eq!(take().as_deref(), Some("one"), "{tool} takes the kept note");
+            assert!(lock().used.is_some(), "{tool} that took a kept note used the cache");
+        }
+        // a note the cache does not answer for is no use of it
+        lock().used = None;
+        std::fs::write(&abs, "three").unwrap();
+        assert!(walked().is_none() && reuse(root, &abs, "a.md").is_none() && lock().used.is_none());
+        crate::switches::refresh_call(root); // no switch file there: off again
         *lock() = Cache::default();
     }
 
