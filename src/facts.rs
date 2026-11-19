@@ -57,7 +57,12 @@ pub fn parse(raw: &str) -> Option<(Option<String>, String)> {
 }
 
 pub fn load(state: &Path) -> Vec<Fact> {
-    std::fs::read(state.join(FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    read(state).unwrap_or_default()
+}
+
+/// The ledger as it reads and parses now; None when it does not (no file, a read error, not a ledger).
+fn read(state: &Path) -> Option<Vec<Fact>> {
+    crate::faults::os("ledger_read").and_then(|_| std::fs::read(state.join(FILE))).ok().and_then(|b| serde_json::from_slice(&b).ok())
 }
 
 /// The last ledger read for a search: its file, the file's identity then, its facts.
@@ -73,7 +78,8 @@ fn kept(state: &Path) -> Arc<Vec<Fact>> {
     if let Some((_, _, facts)) = memo.as_ref().filter(|(f, s, _)| *f == file && *s == stamp) {
         return facts.clone();
     }
-    let facts = Arc::new(load(state));
+    // only a ledger that was read and parsed is remembered: one that was not shows no facts now and is tried again
+    let Some(facts) = read(state).map(Arc::new) else { return Arc::default() };
     *memo = Some((file, stamp, facts.clone()));
     facts
 }

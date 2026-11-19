@@ -696,3 +696,15 @@ fn slow_brain_sb_27() {
     assert_eq!(some["Chats/Bay.md"], all["Chats/Bay.md"]);
     assert_eq!(some["Chats/Bay.md"].len(), 2);
 }
+
+#[test]
+fn slow_brain_sb_28() {
+    let f = fix();
+    build(&f);
+    let facts = || enigma_mcp::facts::all_by_note(&f.rig.state, &Default::default());
+    // the file is there and is not touched: only this one read of it fails
+    enigma_mcp::faults::arm("ledger_read", enigma_mcp::faults::Fault::Os(5), 1);
+    assert!(facts().is_empty(), "a ledger that cannot be read shows no facts");
+    assert_eq!(facts().len(), 1, "the next search reads it again");
+    assert_eq!(enigma_mcp::faults::calls("ledger_read"), 2);
+}

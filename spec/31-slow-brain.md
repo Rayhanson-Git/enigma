@@ -60,6 +60,8 @@ data folder, never in this spec.
   that source's exchange date). The hit's text, excerpt and anchors are unchanged: facts never replace what was
   said. A server reads and parses the ledger again only when its file changed (its modified time, size and,
   where the system has them, change time, device and inode), and works out the facts of the hits' notes only.
+  Only a ledger that was read and parsed is remembered: when the read or the parse fails, that search shows no
+  facts and the next search reads the file again, changed or not.
 
 ## 3. Supersession and the `replaced` flag
 
