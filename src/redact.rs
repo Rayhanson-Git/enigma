@@ -18,8 +18,10 @@ static WHOLE: LazyLock<Regex> = LazyLock::new(|| {
     .expect("static regex")
 });
 
+// `_` is a word character, so a label inside DB_PASSWORD has no \b before it; a quoted value is taken whole
 static LABELLED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(password|passwd|pwd|secret|token|api[ _-]?key)(\s*[:=]\s*)([^\s,;]{6,})").expect("static regex")
+    Regex::new(r#"(?i)((?:\b|_)(?:password|passwd|pwd|secret|token|api[ _-]?key)(?:[_-][a-z0-9]+)*)(["']?\s*[:=]\s*)("[^"\n]{6,}"|'[^'\n]{6,}'|[^\s,;]{6,})"#)
+        .expect("static regex")
 });
 
 /// redact(text) → (text, how many secrets were replaced).
@@ -31,7 +33,7 @@ pub fn redact(text: &str) -> (String, usize) {
     });
     let out = LABELLED
         .replace_all(&first, |c: &Captures| {
-            if &c[3] == MARK {
+            if c[3].trim_matches(['"', '\'']) == MARK {
                 return c[0].to_string();
             }
             n += 1;

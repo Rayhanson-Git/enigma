@@ -35,3 +35,24 @@ fn redact_rd_03() {
     assert!(!sensitive(prose));
     assert!(sensitive("my key is AKIAABCDEFGHIJKLMNOP"));
 }
+
+#[test]
+fn redact_rd_04() {
+    for (input, want) in [
+        ("POSTGRES_PASSWORD=Sup3rS3cret!", "POSTGRES_PASSWORD=[redacted]"),
+        ("JWT_SECRET=abcdef123456", "JWT_SECRET=[redacted]"),
+        ("client_secret: abcdef123456", "client_secret: [redacted]"),
+        ("GITHUB_TOKEN=abcdef123456", "GITHUB_TOKEN=[redacted]"),
+        ("AWS_SECRET_ACCESS_KEY=abcdef123456", "AWS_SECRET_ACCESS_KEY=[redacted]"),
+        ("SECRET_KEY=abcdef123456", "SECRET_KEY=[redacted]"),
+        (r#"{"password": "correct horse battery"}"#, r#"{"password": [redacted]}"#),
+    ] {
+        assert_eq!(redact(input), (want.to_string(), 1), "{input}");
+    }
+    let (out, n) = redact(r#""token": "ghp_abcdefghijklmnopqrstuvwxyz0123456789""#);
+    assert_eq!(n, 1, "{out}");
+    assert!(!out.contains("ghp_") && !out.contains("abcdefghij"), "{out}");
+    for template in [enigma_mcp::extractor::PROMPT, enigma_mcp::consolidate::PROMPT, enigma_mcp::keys::PROMPT] {
+        assert_eq!(redact(template).1, 0);
+    }
+}
