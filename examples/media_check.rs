@@ -40,7 +40,8 @@ fn main() -> Res<()> {
         let kind = rows.iter().find(|r| &r.path == file && is_media(&r.kind)).map_or("?", |r| r.kind.as_str()).to_string();
         let top = |hits: Vec<MediaHit>| hits.iter().take(10).any(|x| &x.file == file);
         // today: own vectors only (every file its own parent, so no exchange score joins in)
-        let own_only: HashMap<String, media_map::Parent> = files.iter().map(|f| (f.clone(), (String::new(), String::new()))).collect();
+        // the same files as V3 ranks (those with a parent), each scored by its own vector only
+        let own_only: HashMap<String, media_map::Parent> = parents.keys().map(|f| (f.clone(), (String::new(), String::new()))).collect();
         let today = top(media_map::rank(&rows, &model, &q, if none.is_empty() { &own_only } else { &none }));
         let v3 = top(media_map::rank(&rows, &model, &q, &parents));
         let t = tally.entry(kind).or_default();

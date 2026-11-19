@@ -56,7 +56,8 @@ never starts the re-read or a backlog.
    `[asset: {scheme}://{id}]` whose `{id}` (at least 8 characters) starts the file's name; else the unit holding
    the first markdown link to it (22 §5 step 3).
 2. **Scores.** With `scope=media`, a media file scores the best of its own vector's score and its parent
-   exchange's passage score, so a picture or voice clip is found by what was said around it.
+   exchange's passage score, so a picture or voice clip is found by what was said around it. Files that share an
+   exchange are ordered by their own vector's score.
 3. **The file itself.** A hit gives the conversation, its anchor, `media` (the kind) and, unless the file is
    **flagged**, `file` (its vault path). Pictures are flagged until the upload gate (§7) has cleared them; voice
    clips and video are not flagged. A flagged file is found and its conversation returned, never its path.

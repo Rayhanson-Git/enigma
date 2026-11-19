@@ -49,6 +49,8 @@ pub struct MediaHit {
     pub file: String,
     pub kind: String,
     pub score: f32,
+    /// The file's own vector score: orders files that share an exchange (27 §4 step 2).
+    pub own: f32,
     pub parent: Parent,
 }
 
@@ -81,10 +83,10 @@ pub fn rank(rows: &[Vec32], model: &str, q: &[f32], parents: &HashMap<String, Pa
         .filter_map(|(file, (s, kind))| {
             let parent = parents.get(file)?.clone();
             let around = exchange.get(&(parent.0.as_str(), parent.1.as_str())).copied().unwrap_or(f32::MIN);
-            Some(MediaHit { file: file.into(), kind: kind.into(), score: s.max(around), parent })
+            Some(MediaHit { file: file.into(), kind: kind.into(), score: s.max(around), own: s, parent })
         })
         .collect();
-    hits.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.file.cmp(&b.file)));
+    hits.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| b.own.total_cmp(&a.own)).then_with(|| a.file.cmp(&b.file)));
     hits
 }
 
