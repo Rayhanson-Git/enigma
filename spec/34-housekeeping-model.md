@@ -204,6 +204,9 @@ of text, and a failure only as a fixed sentence. It writes nothing into either c
 removed afterwards, since reading through a `-wal` rewrites the `-shm` file beside it (§2). A STATE that a
 staged build refuses (01 §10) is never read, copied or opened, with or without a `-wal` beside the store: each
 check prints only `the state folder is refused as a live path`.
+A run stopped before it could remove its copy (an interrupt or a kill) leaves it behind, so each check first
+removes the leftovers of earlier runs: folders of the temporary folder named `enigma-housekeeping-<pid>-…`,
+owned by this user, whose process has ended. A running check's copy, a link and anything else are kept.
 
 - `housekeeping_check notes VAULT STATE`: the store's model; coverage of filed notes (§3 counts); the
   milliseconds of the store read; the old row at 0.7; the new rows for every T of §8.1, with and without the

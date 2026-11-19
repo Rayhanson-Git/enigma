@@ -130,7 +130,43 @@ const UNREADABLE: &str = "the passage store cannot be read";
 /// The store's view, after the staged guard: a refused state folder is never read or copied (34 §10).
 fn store_view(state: &Path) -> Result<StoreView, &'static str> {
     crate::config::refuse_live_tree(state).map_err(|_| REFUSED)?;
+    sweep_leftovers(&std::env::temp_dir());
     copy_view(state).map_err(|_| UNREADABLE)
+}
+
+/// Removes the private copies of runs stopped before their `Drop` ran (34 §10): this user's folders of ended processes.
+fn sweep_leftovers(tmp: &Path) {
+    let Ok(rd) = std::fs::read_dir(tmp) else { return };
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let pid = name.strip_prefix("enigma-housekeeping-").and_then(|r| r.split('-').next()).and_then(|p| p.parse::<i32>().ok());
+        if pid.is_some_and(|p| p > 0 && ended(p)) && own_folder(&e.path()) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
+#[cfg(unix)]
+fn ended(pid: i32) -> bool {
+    // signal 0 only asks; ESRCH means no such process, while EPERM is another user's live one
+    (unsafe { libc::kill(pid, 0) }) != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+}
+
+#[cfg(unix)]
+fn own_folder(p: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && m.uid() == unsafe { libc::getuid() })
+}
+
+// shortcut: no process check off Unix, so nothing is swept there; add one if the harness runs on Windows
+#[cfg(not(unix))]
+fn ended(_: i32) -> bool {
+    false
+}
+
+#[cfg(not(unix))]
+fn own_folder(_: &Path) -> bool {
+    false
 }
 
 fn copy_view(state: &Path) -> std::io::Result<StoreView> {

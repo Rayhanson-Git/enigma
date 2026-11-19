@@ -499,3 +499,25 @@ fn housekeeping_hm_13() {
     assert_eq!(blocking(&ents, &near, 0.80, &pos), b(45, 6, 2, 2));
     assert_eq!(blocking(&ents, &near, f64::NEG_INFINITY, &pos), b(46, 7, 2, 3));
 }
+
+/// HM-12: copies left by an interrupted run are swept; a running one's and a link are kept.
+#[cfg(unix)]
+#[test]
+fn housekeeping_hm_12_leftovers() {
+    let mut ended = Command::new("true").spawn().unwrap();
+    let dead = ended.id();
+    ended.wait().unwrap();
+    let tmp = std::env::temp_dir();
+    let [gone, kept, link] = [format!("{dead}-1"), format!("{}-1", std::process::id()), format!("{dead}-2")].map(|s| tmp.join(format!("enigma-housekeeping-{s}")));
+    for dir in [&gone, &kept] {
+        write_file(dir, "passages.db", "copy");
+    }
+    let target = tempfile::tempdir().unwrap();
+    write_file(target.path(), "passages.db", "elsewhere");
+    std::os::unix::fs::symlink(target.path(), &link).unwrap();
+    let (d, st) = secret_vault();
+    check_notes(&open(&d), st.path(), &FnEmb(cluster));
+    let left = (gone.exists(), kept.exists(), link.symlink_metadata().is_ok() && target.path().join("passages.db").exists());
+    let _ = (std::fs::remove_dir_all(&gone), std::fs::remove_dir_all(&kept), std::fs::remove_file(&link));
+    assert_eq!(left, (false, true, true), "the ended run's copy is removed; the running one's and the link's target stay");
+}
