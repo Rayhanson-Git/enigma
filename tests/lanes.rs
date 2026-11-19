@@ -16,14 +16,16 @@ struct Rig {
 
 const REPLY_CLAUDE: &str = r#"{"type":"result","is_error":false,"result":"{\"entities\": [{\"name\": \"Shared\", \"type\": \"topic\"}, {\"name\": \"FromClaude\", \"type\": \"topic\"}], \"relations\": []}","modelUsage":{"m":{}}}"#;
 const REPLY_CODEX: &str = r#"{"entities": [{"name": "Shared", "type": "topic"}, {"name": "FromCodex", "type": "topic"}], "relations": []}"#;
+// a reply that holds no JSON object: claude wraps its text in its JSON reply, codex prints it as it is
+const PROSE_CLAUDE: &str = r#"{"type":"result","is_error":false,"result":"no json here","modelUsage":{"m":{}}}"#;
 
 impl Rig {
     fn new() -> Rig {
         let r = Rig { dir: tempfile::tempdir().unwrap(), state: tempfile::tempdir().unwrap(), vault: tempfile::tempdir().unwrap() };
-        for (name, reply) in [("claude", REPLY_CLAUDE), ("codex", REPLY_CODEX)] {
+        for (name, reply, prose) in [("claude", REPLY_CLAUDE, PROSE_CLAUDE), ("codex", REPLY_CODEX, "no json here")] {
             let out = r.dir.path().canonicalize().unwrap();
             let script = format!(
-                "#!/bin/bash\necho run >> \"{o}/{name}.runs\"\ncat > /dev/null\nm=\"$(cat \"{o}/{name}.mode\" 2>/dev/null)\"\nif [ \"$m\" = limit ]; then echo \"Error: You have hit your usage limit\" >&2; exit 1; fi\nif [ \"$m\" = jsonlimit ]; then printf '%s' '{{\"type\":\"result\",\"is_error\":true,\"result\":\"Claude AI usage limit reached|1700000000\"}}'; exit 1; fi\nif [ \"$m\" = prose ]; then printf '%s' '{{\"type\":\"result\",\"is_error\":false,\"result\":\"no json here\",\"modelUsage\":{{\"m\":{{}}}}}}'; exit 0; fi\nprintf '%s' '{reply}'\n",
+                "#!/bin/bash\necho run >> \"{o}/{name}.runs\"\ncat > /dev/null\nm=\"$(cat \"{o}/{name}.mode\" 2>/dev/null)\"\nif [ \"$m\" = limit ]; then echo \"Error: You have hit your usage limit\" >&2; exit 1; fi\nif [ \"$m\" = jsonlimit ]; then printf '%s' '{{\"type\":\"result\",\"is_error\":true,\"result\":\"Claude AI usage limit reached|1700000000\"}}'; exit 1; fi\nif [ \"$m\" = prose ]; then printf '%s' '{prose}'; exit 0; fi\nprintf '%s' '{reply}'\n",
                 o = out.display()
             );
             std::fs::write(out.join(name), script).unwrap();
@@ -224,4 +226,15 @@ fn lanes_ln_12() {
     assert_eq!(ex.extract("A.md", "# A").unwrap_err().kind, Kind::ExtractorError);
     assert_eq!(r.runs("claude"), 2);
     assert_eq!(r.allowance()["used"], json!(2));
+}
+
+#[test]
+fn lanes_ln_13() {
+    let r = Rig::new();
+    r.switches(json!({"extractor_lane": "codex", "codex_week_calls": "1"}));
+    r.mode("codex", "prose");
+    let ex = lanes::extractor(None, r.state.path()).unwrap();
+    assert_eq!(ex.extract("A.md", "# A").unwrap_err().kind, Kind::CapReached);
+    assert_eq!(r.runs("codex"), 1);
+    assert_eq!(r.allowance()["codex_week_used"], json!(1));
 }
