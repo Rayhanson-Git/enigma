@@ -257,13 +257,18 @@ fn measure(v: &Vault, state: &Path, files: &[String], text: Vec<Question>) -> Re
             println!("calibration half: picture_text_min {min:.2}, measured on the model of this run (picture_text_model is its id, 19 §3.1)");
             let c = check.arm(min, 1)?;
             report(&format!("picture_text_min {min:.2}"), &c);
-            let (p1, p2) = (c.clean() && c.image.0 * 100 >= c.image.1 * 44, c.clean() && c.text.0 * 100 >= c.text.1 * 80);
-            let ships = match (p1, p2) {
+            let (p1, p2) = (picture_text::bar(c.image, 44, c.negative.1, c.clean()), picture_text::bar(c.text, 80, c.negative.1, c.clean()));
+            let said = |bar: Option<bool>| match bar {
+                Some(true) => "met",
+                Some(false) => "missed",
+                None => "not measured",
+            };
+            println!("bars: P1 {}, P2 {}", said(p1), said(p2));
+            let ships = match (p1 == Some(true), p2 == Some(true)) {
                 (true, _) => "P1 is met: the switch ships with the claim that a plain question finds pictures",
                 (false, true) => "only P2 is met: the switch ships with the narrower claim, a picture that contains words is found by those words",
                 (false, false) => "neither bar is met; picture text is not opened in a plain search",
             };
-            println!("bars: P1 {}, P2 {}", if p1 { "met" } else { "missed" }, if p2 { "met" } else { "missed" });
             println!("what ships (33 §6): {ships}");
             Ok(())
         })(),

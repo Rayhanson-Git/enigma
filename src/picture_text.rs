@@ -66,3 +66,10 @@ pub fn question(text: &str, file_hash: &str) -> Option<String> {
         words[start..start + QUESTION_WORDS].join(" ")
     })
 }
+
+/// A bar of 33 §6 judged on the report half: `right` of how many questions came back, at least `percent` of them,
+/// with `negatives` negative questions and `clean` the two shared conditions. None: not measured, so not met.
+pub fn bar(right: (usize, usize), percent: usize, negatives: usize, clean: bool) -> Option<bool> {
+    // with no question to measure on, 0 of 0 would pass every percent
+    (right.1 > 0 && negatives > 0).then_some(clean && right.0 * 100 >= right.1 * percent)
+}

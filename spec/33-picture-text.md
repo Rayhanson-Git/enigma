@@ -236,6 +236,10 @@ question is in the half that `examples/media_gate.rs` puts it in, by its id.
   the known items lose nothing in the top 10. The questions exist only in the harness's memory.
 - **The known items lose nothing** means: every known-item question that has its expected note in the top 10
   with `picture_text` off has it in the top 10 with the threshold in effect.
+- **A bar is measured** only when the report half holds at least one of its own questions (image questions for
+  P1, picture text questions for P2) and at least one negative question. A bar that is not measured is not
+  met: a set with no positive, as when the reader could not run or no picture with text has a parent, can never
+  ship a claim. The harness prints such a bar as `not measured`.
 
 **What ships**, by what the report half shows at the calibrated threshold:
 
@@ -266,7 +270,7 @@ are made in its memory from the stored text and are written nowhere.
      taking it that what holds at one threshold holds at every higher one, since a higher threshold lets
      fewer pictures count. No such value → it says so, and outcome 3 of §6 holds;
   5. it reports the report half at that value: P1, P2, the negatives with a `media` hit, the known items
-     lost; then which bars are met and which of the three outcomes of §6 that is.
+     lost; then which bars are met, missed or not measured (§6) and which of the three outcomes of §6 that is.
 - It writes the copy's `switches.json` for each arm and puts it back as it found it.
 - The model id is no count and is not printed: `picture_text_model` is the id (19 §3.1) of the model the run
   used.
@@ -297,6 +301,7 @@ Turning `picture_text` on lets no picture and no picture's text leave the Mac.
 | PT-25 | §2, §8, 27 §7 |
 | PT-26 | §1, 32 §2 step 6 |
 | PT-27 | §5 steps 6 and 7 |
+| PT-28 | §6 (a bar is measured), §7 step 5 |
 
-§6 and §7 have no case of their own: the bars are measured by the harness on the owner's side, and the question
-it asks of each picture is PT-01's.
+The bars themselves are measured by the harness on the owner's side, and the question it asks of each picture is
+PT-01's; PT-28 checks only how a bar is judged from its counts.

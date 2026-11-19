@@ -1225,3 +1225,14 @@ fn picture_text_pt_27() {
     assert_eq!((hits[0]["path"].as_str(), &hits[0]["media"]), (Some(TRIP), &json!("image")), "{hits:?}");
     nothing_of_a_picture(&hits);
 }
+
+#[test]
+fn picture_text_pt_28() {
+    assert_eq!(picture_text::bar((4, 5), 80, 3, true), Some(true));
+    assert_eq!(picture_text::bar((3, 5), 80, 3, true), Some(false));
+    assert_eq!(picture_text::bar((4, 5), 80, 3, false), Some(false));
+    for percent in [44, 80] {
+        assert_eq!(picture_text::bar((0, 0), percent, 3, true), None, "no positive: not measured");
+    }
+    assert_eq!(picture_text::bar((4, 5), 80, 0, true), None, "no negative: not measured");
+}
