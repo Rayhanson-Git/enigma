@@ -325,7 +325,9 @@ whose file changed.
      50,000 words): when fewer than half of its words are still in a kept
      note, everything kept is dropped and the next search keeps it again.
    - When no search has used the cache for 15 minutes, everything kept is
-     dropped, so a server that sits idle gives the memory back.
+     dropped, so a server that sits idle gives the memory back. One thread
+     of the process looks once a minute; it ends when it has dropped what
+     was kept, and the next use of the cache starts it again.
    - One process keeps the notes of at most 4 vaults; one more drops the
      others.
 7. **Other tools.** With the switch on, `list_tasks`, `query_notes`,

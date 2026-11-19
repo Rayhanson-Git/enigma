@@ -129,20 +129,25 @@ impl Cache {
 
     /// Notes that a search used the cache now; the first use starts the thread that drops it when idle.
     fn touch(&mut self) {
+        self.touch_within(IDLE / 15, IDLE);
+    }
+
+    /// touch with the watch's times: how often it looks, and how long without a use is idle.
+    fn touch_within(&mut self, period: Duration, idle: Duration) {
         self.used = Some(Instant::now());
         if std::mem::replace(&mut self.watched, true) {
             return;
         }
-        let watch = || loop {
-            std::thread::sleep(IDLE / 15);
-            let mut c = lock();
-            if c.used.is_none_or(|t| t.elapsed() >= IDLE) {
-                c.clear();
-                c.watched = false;
-                return;
-            }
-        };
-        self.watched = std::thread::Builder::new().name("note-cache-idle".into()).spawn(watch).is_ok();
+        self.watched = std::thread::Builder::new().name("note-cache-idle".into()).spawn(move || watch(period, idle)).is_ok();
+    }
+
+    /// Drops everything kept when no search used the cache for `idle` (04 §9 rule 6), and says whether it did.
+    fn drop_idle(&mut self, idle: Duration) -> bool {
+        let idle = self.used.is_none_or(|t| t.elapsed() >= idle);
+        if idle {
+            self.clear();
+        }
+        idle
     }
 
     fn put(&mut self, root: &Path, rel: &str, stamp: Stamp, text: &str) {
@@ -246,9 +251,19 @@ pub fn reuse(root: &Path, abs: &Path, rel: &str) -> Option<String> {
 
 /// Drops everything kept when no search used the cache for `idle` (04 §9 rule 6).
 pub fn drop_idle(idle: Duration) {
-    let mut c = lock();
-    if c.used.is_none_or(|t| t.elapsed() >= idle) {
-        c.clear();
+    lock().drop_idle(idle);
+}
+
+/// The idle watch of the process's cache: looks every `period` and ends once it has dropped what was idle; the
+/// next use starts another.
+fn watch(period: Duration, idle: Duration) {
+    loop {
+        std::thread::sleep(period);
+        let mut c = lock();
+        if c.drop_idle(idle) {
+            c.watched = false;
+            return;
+        }
     }
 }
 
@@ -377,6 +392,41 @@ mod tests {
         note(&mut c, "a.md", "one");
         c.clear();
         assert!(c.watched && c.used.is_some() && c.roots.is_empty() && c.words.is_empty());
+    }
+
+    /// The tests on the process's own cache take turns.
+    static ONE: Mutex<()> = Mutex::new(());
+
+    /// Looks at the process's cache every few milliseconds until `done`, for 10 seconds at most.
+    fn until(done: impl Fn(&Cache) -> bool) -> bool {
+        let clock = Instant::now();
+        while !done(&lock()) {
+            if clock.elapsed() > Duration::from_secs(10) {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        true
+    }
+
+    #[test]
+    fn the_idle_watch_drops_what_is_kept_ends_and_starts_again() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        *lock() = Cache::default();
+        let mut c = Cache { used: Some(Instant::now()), ..Cache::default() };
+        assert!(!c.drop_idle(Duration::from_secs(3600)) && c.drop_idle(Duration::ZERO), "idle is no use for that long");
+        let (period, idle) = (Duration::from_millis(2), Duration::from_millis(40));
+        let keep = || lock().roots.entry("/idle".into()).or_default().insert("a.md".into(), Arc::new(Note { stamp: (0, 0, 0, 0, 0), text: "one".into(), words: OnceLock::new(), hash: OnceLock::new() }));
+        for round in ["the first use", "the next use"] {
+            keep();
+            lock().touch_within(period, idle);
+            assert!(until(|c| c.roots.is_empty() && !c.watched), "{round}: its watch drops what is kept and ends");
+            // ended, not only flagged: with no use since, a watch still running would drop this note
+            keep();
+            std::thread::sleep(3 * idle);
+            assert!(holds(Path::new("/idle"), "a.md"), "{round}: no watch is left running");
+        }
+        *lock() = Cache::default();
     }
 
     #[test]
