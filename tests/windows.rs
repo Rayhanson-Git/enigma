@@ -105,3 +105,22 @@ fn nightly_runner_indexes_through_a_cmd_extractor() {
     assert!(out.contains("\"remaining\": 0") && out.contains("index-nightly done"), "{out}");
     assert!(!p("tmp/enigma-index.lock").exists(), "the lock is removed");
 }
+
+#[test]
+fn search_cache_keeps_nothing_on_windows() {
+    // 04 §9 rule 3: a file is known here by its modified time and size only, and a rewrite can leave both the same
+    let d = vault_with(&[("A.md", "# A\n\nzebra one and more\n")]);
+    let st = tempfile::tempdir().unwrap();
+    std::fs::write(st.path().join("switches.json"), r#"{"search_cache": "on"}"#).unwrap();
+    let (v, a) = (open(&d), d.path().join("A.md"));
+    let ask = || {
+        enigma_mcp::guards::refresh(st.path());
+        serde_json::to_string(&enigma_mcp::search::hybrid(&v, st.path(), &FnEmb(keyword_vec), "zebra", None, None, 20).unwrap()).unwrap()
+    };
+    assert!(ask().contains("zebra one and more"));
+    assert_eq!(enigma_mcp::note_cache::size(), (0, 0, 0, 0), "the switch keeps nothing");
+    let before = std::fs::metadata(&a).unwrap().modified().unwrap();
+    std::fs::write(&a, "# A\n\nzebra six and more\n").unwrap();
+    std::fs::File::options().write(true).open(&a).unwrap().set_modified(before).unwrap();
+    assert!(ask().contains("zebra six and more"), "the same length and the old modified time");
+}

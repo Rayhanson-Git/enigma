@@ -71,7 +71,8 @@
   being copied three more times. Scores and results are unchanged (spec 04 §4, 00 §3.1). The new switch
   `search_cache` (spec 04 §9, off by default) goes further: the server keeps each note's text, word counts
   and hash in memory while its file is unchanged, with the same answers bit for bit; what is kept is bounded,
-  follows edits, deletions and renames, and is dropped after 15 minutes without a search.
+  follows edits, deletions and renames, and is dropped after 15 minutes without a search. On Windows the
+  switch keeps nothing, since a file there has no change time to tell a quiet rewrite by.
 
 ## 1.3.1
 

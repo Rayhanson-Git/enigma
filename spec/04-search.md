@@ -287,7 +287,11 @@ whose file changed.
    cache and what is kept is replaced. A note whose bytes are not on this
    machine (24 §2) is never answered from the cache: it goes through the read
    of 24 §2 with its skip and its count, or without the guards through the
-   plain read and its error. A read that fails keeps nothing.
+   plain read and its error. A read that fails keeps nothing. On a system
+   that gives a file no change time, device and inode (Windows), a note
+   rewritten to the same size with its modified time put back could not be
+   told from the old one: there no note is kept at all, every note is read
+   as without the cache, and the switch changes nothing.
 4. **Whose counts.** Token counts and the hash are used for a (path, text)
    pair only when the text handed in is byte for byte the kept text of that
    path. Any other text (a note read without its archived exchanges, 29 §1;

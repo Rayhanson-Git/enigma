@@ -17,7 +17,8 @@ const MAX_FITS: usize = 32;
 /// Without a search for this long, everything kept is dropped: an idle server gives the memory back.
 pub const IDLE: Duration = Duration::from_secs(15 * 60);
 
-/// A file's identity: modified time (ns), size, and where the system has them change time (ns), device and inode.
+/// A file's identity: modified time (ns), size, and on unix change time (ns), device and inode. Elsewhere those
+/// are 0: enough for the fact ledger's memo (31 §2), not for a note (see `stamp`).
 pub(crate) type Stamp = (u128, u64, i128, u64, u64);
 
 pub(crate) fn stamp_of(m: &std::fs::Metadata) -> Option<Stamp> {
@@ -34,6 +35,10 @@ pub(crate) fn stamp_of(m: &std::fs::Metadata) -> Option<Stamp> {
 
 /// The identity of a note the cache may answer for; None when it must be read as before (gone, or not downloaded: 24 §2).
 fn stamp(abs: &Path) -> Option<Stamp> {
+    // not unix: a note rewritten to the same size with its modified time put back would look the same, so none is kept
+    if !cfg!(unix) {
+        return None;
+    }
     let link = std::fs::symlink_metadata(abs).ok()?;
     let target = if link.file_type().is_symlink() { std::fs::metadata(abs).ok()? } else { link.clone() };
     (!crate::guards::dataless_file(&link) && !crate::guards::dataless_file(&target)).then(|| stamp_of(&target)).flatten()
