@@ -271,12 +271,11 @@ pub fn counted(root: &Path, corpus: &[(String, String)], query: &[&str]) -> (Vec
 
 /// For the phrase lane: false only where no line of a document can hold the lowercased phrase, going by its words.
 pub fn may_hold(root: &Path, corpus: &[(String, String)], phrase: &str) -> Vec<bool> {
-    let (held, fits) = {
-        let c = lock();
-        (c.held(root, corpus), c.fits(phrase))
-    };
+    // decided in one hold of the lock: words another search counts and lists meanwhile are not among `fits`
+    let c = lock();
+    let fits = c.fits(phrase);
     let has = |w: &Words, ids: &[u32]| ids.iter().any(|id| w.tf.binary_search_by_key(id, |(word, _)| *word).is_ok());
-    held.iter().map(|n| n.as_ref().and_then(|n| n.words.get()).is_none_or(|w| fits.iter().all(|ids| has(w, ids)))).collect()
+    c.held(root, corpus).iter().map(|n| n.as_ref().and_then(|n| n.words.get()).is_none_or(|w| fits.iter().all(|ids| has(w, ids)))).collect()
 }
 
 /// What is kept now: (notes, bytes of text, listed words, word counts).

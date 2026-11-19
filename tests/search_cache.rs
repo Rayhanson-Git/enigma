@@ -367,3 +367,23 @@ fn search_cache_sc_10() {
     assert!(off.contains("repaint it") && off.contains("Plain.md") && off.contains("2026-01-02 Hull"), "{off}");
     assert_eq!(on, [off.clone(), off]);
 }
+
+#[test]
+fn search_cache_sc_12() {
+    let _one = turn();
+    let d = common::vault_with(&[("X.md", "# X\n\nzebra\n")]);
+    let v = Vault::open(d.path()).unwrap();
+    for trial in 0..10 {
+        note_cache::drop_idle(Duration::ZERO);
+        // kept by a walk, its words not yet counted and in no list
+        let text = note_cache::read(&v.root, &v.root.join("X.md"), "X.md", guards::read).unwrap().unwrap();
+        let one = vec![("X.md".to_string(), text)];
+        let many: Vec<(String, String)> = one.iter().cycle().take(200_000).cloned().collect();
+        std::thread::scope(|s| {
+            // another search counts the note's words while the phrase lane of this one decides
+            s.spawn(|| note_cache::counted(&v.root, &one, &[]));
+            let may = note_cache::may_hold(&v.root, &many, "zebra");
+            assert_eq!(may.iter().filter(|m| !**m).count(), 0, "trial {trial}: a note that holds the phrase is ruled out");
+        });
+    }
+}

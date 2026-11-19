@@ -326,4 +326,7 @@ whose file changed.
    changes under one lock that is never held while a model embeds. A kept
    note never changes once made, and a search takes its notes and its word
    numbers under one hold of the lock, so it finishes with what it started
-   with even when the cache is emptied meanwhile.
+   with even when the cache is emptied meanwhile. The phrase lane decides
+   which notes their words rule out (rule 5) inside one hold too: a note
+   whose words another search counts meanwhile is never tested against a
+   list of words taken before that.
