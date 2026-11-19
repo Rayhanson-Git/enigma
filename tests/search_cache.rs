@@ -36,6 +36,11 @@ fn answers(root: &Path, rel: &str) -> bool {
     note_cache::read(&v.root, &v.root.join(rel), rel, |_| Ok(None)).unwrap().is_some()
 }
 
+/// Was this note's file changed less than 2 seconds ago? Then no read up to now may have kept it (04 §9 rule 3).
+fn fresh(root: &Path, rel: &str) -> bool {
+    std::fs::metadata(root.join(rel)).unwrap().modified().unwrap().elapsed().is_ok_and(|age| age < note_cache::SETTLED)
+}
+
 /// Writes the switch file with the cache on or off, and reads it for this call.
 fn set(state: &Path, mut sw: Value, cache: bool) {
     sw["search_cache"] = json!(if cache { "on" } else { "off" });
@@ -404,8 +409,9 @@ fn search_cache_sc_10() {
     ask(root, state, plain("zebra"));
     assert!(answers(root, "Plain.md") && answers(root, "Projects/Tagged.md"), "the tools have kept notes to take");
     write_file(root, "Plain.md", &PLAIN.replace("paint the zebra crossing", "repaint it [[Sea]]"));
-    let on = [tools(), tools()];
+    // asked before a tool reads the note again: true however long the run takes from here
     assert!(note_cache::holds(&v.root, "Plain.md") && !answers(root, "Plain.md"), "the edited note is kept as it was, and not given out");
+    let on = [tools(), tools()];
     set(state, json!({}), false);
     let off = tools();
     assert!(off.contains("repaint it") && off.contains("Plain.md") && off.contains("2026-01-02 Hull"), "{off}");
@@ -437,13 +443,24 @@ fn search_cache_sc_12() {
 #[test]
 fn search_cache_sc_14() {
     let one = turn();
-    let d = common::vault_with(&[("A.md", "# A\n\nzebra one\n"), ("B.md", "# B\n\nzebra two\n")]);
-    let st = tempfile::tempdir().unwrap();
+    let (d, st) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let (root, state) = (d.path(), st.path());
     let sw = json!({});
     // where file times are coarse, a note changed again in the tick it was read in would look the same
-    assert!(same(root, state, &sw, plain("zebra")).contains("zebra one"));
-    assert!(!answers(root, "A.md") && note_cache::size().0 == 0, "a note read just after it was written is not kept");
+    for run in 1.. {
+        write_file(root, "A.md", "# A\n\nzebra one\n");
+        write_file(root, "B.md", "# B\n\nzebra two\n");
+        assert!(same(root, state, &sw, plain("zebra")).contains("zebra one"));
+        let kept = answers(root, "A.md") || note_cache::size().0 != 0;
+        // the clock is asked after the searches: if the notes are still fresh now, every search read them fresh
+        if fresh(root, "A.md") && fresh(root, "B.md") {
+            assert!(!kept, "a note read just after it was written is not kept");
+            break;
+        }
+        // a run that took 2 seconds or more proves nothing either way: again, with the notes written anew
+        assert!(run < 5, "five runs in a row took 2 seconds or more");
+        note_cache::drop_idle(Duration::ZERO);
+    }
     let _one = settle(one);
     assert!(same(root, state, &sw, plain("zebra")).contains("zebra one"));
     assert!(answers(root, "A.md") && answers(root, "B.md"), "left alone for long enough, it is kept");
