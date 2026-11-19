@@ -226,6 +226,11 @@ fn cut(text: &str, max: usize, separators: &[&str]) -> Vec<String> {
     out
 }
 
+/// The dates of a chat's turn headings (18 §2), in order.
+pub fn turn_dates(text: &str) -> Vec<&str> {
+    TURN.captures_iter(text).filter_map(|c| c.get(3).map(|m| m.as_str())).collect()
+}
+
 /// The raw text of every passage's unit (22 §4): (anchor without a window suffix, byte start, byte end) in the note.
 pub fn raw_units(path: &str, text: &str, max_chars: usize) -> Vec<(String, usize, usize)> {
     let k = kind(path, Some(text));

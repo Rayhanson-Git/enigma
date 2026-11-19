@@ -145,6 +145,11 @@ fn resolved_links(note: &str, text: &str, files: &HashSet<String>) -> (Found, Ve
     (found, broken)
 }
 
+/// (byte position, file) of every link of a note to one of `files` (22 §5 step 3).
+pub fn links_in(note: &str, text: &str, files: &HashSet<String>) -> Vec<(usize, String)> {
+    resolved_links(note, text, files).0.into_iter().map(|((start, _), file, _)| (start, file)).collect()
+}
+
 /// The note with every link to a key of `map` pointed at the value instead (21 §4) → (new text, links changed).
 fn repoint(note: &str, text: &str, map: &HashMap<String, String>) -> (String, usize) {
     let (mut out, mut last, mut count) = (String::with_capacity(text.len()), 0, 0);

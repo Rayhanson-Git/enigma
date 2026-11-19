@@ -424,6 +424,50 @@ fn substring_lane(corpus: &[(String, String)], query: &str) -> Vec<String> {
         .collect()
 }
 
+/// The optional hints of search_brain (22 §5).
+#[derive(Debug, Clone, Default)]
+pub struct Hints {
+    pub scope: Option<String>,
+    pub after: Option<String>,
+    pub before: Option<String>,
+}
+
+impl Hints {
+    fn window(&self) -> Option<(&str, &str)> {
+        (self.after.is_some() || self.before.is_some()).then(|| (self.after.as_deref().unwrap_or("0000-00-00"), self.before.as_deref().unwrap_or("9999-99-99")))
+    }
+
+    fn check(&self) -> Result<()> {
+        if let Some(s) = self.scope.as_deref().filter(|s| !matches!(*s, "chats" | "media")) {
+            return Err(Error::vault(format!("scope must be 'chats' or 'media', got {}", crate::text::quote_str(s))));
+        }
+        for (name, d) in [("after", &self.after), ("before", &self.before)] {
+            let shaped = |d: &str| d.len() == 10 && d.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() });
+            if let Some(d) = d.as_deref().filter(|d| !shaped(d)) {
+                return Err(Error::vault(format!("{name} must be a date YYYY-MM-DD, got {}", crate::text::quote_str(d))));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Is a date (its first 10 characters) inside a window?
+pub fn in_window(date: Option<&str>, window: Option<(&str, &str)>) -> bool {
+    match (window, date.and_then(|d| d.get(..10))) {
+        (None, _) => true,
+        (Some((after, before)), Some(d)) => after <= d && d <= before,
+        (Some(_), None) => false,
+    }
+}
+
+/// A note's dates for the window (22 §5 step 2).
+fn dated(rel: &str, text: &str, window: (&str, &str)) -> bool {
+    if crate::passages::kind(rel, Some(text)) == crate::passages::Kind::Chat {
+        return crate::passages::turn_dates(text).into_iter().any(|d| in_window(Some(d), Some(window)));
+    }
+    in_window(crate::night_embed::note_date(rel, text).as_deref(), Some(window))
+}
+
 /// hybrid(query, tags, folder, limit) (04 §7): [{path, excerpt}].
 pub fn hybrid(
     v: &Vault,
@@ -434,27 +478,77 @@ pub fn hybrid(
     folder: Option<&str>,
     limit: i64,
 ) -> Result<Vec<Value>> {
-    let corpus = candidates(v, tags, folder)?;
+    hybrid_with(v, state_dir, emb, query, tags, folder, limit, &Hints::default())
+}
+
+/// hybrid with the hints of 22 §5.
+#[allow(clippy::too_many_arguments)]
+pub fn hybrid_with(
+    v: &Vault,
+    state_dir: &Path,
+    emb: &dyn Embedder,
+    query: &str,
+    tags: Option<&[String]>,
+    folder: Option<&str>,
+    limit: i64,
+    hints: &Hints,
+) -> Result<Vec<Value>> {
+    hints.check()?;
+    let mut corpus = candidates(v, tags, folder)?;
+    let window = hints.window();
+    if hints.scope.is_some() {
+        corpus.retain(|(r, t)| crate::passages::kind(r, Some(t)) == crate::passages::Kind::Chat);
+    }
+    if let Some(w) = window {
+        corpus.retain(|(r, t)| dated(r, t, w));
+    }
     if corpus.is_empty() {
         return Ok(vec![]);
     }
-    let keyword: Vec<String> = rank(&corpus, query, LANE_DEPTH).into_iter().map(|(r, _)| r).collect();
-    let unfiltered = tags.is_none_or(|t| t.is_empty()) && folder.is_none_or(|f| f.is_empty());
-    let vectors = note_vectors(v, state_dir, emb, unfiltered.then_some(corpus.as_slice()), true)?;
+    let unfiltered = tags.is_none_or(|t| t.is_empty()) && folder.is_none_or(|f| f.is_empty()) && hints.scope.is_none() && window.is_none();
+    if hints.scope.as_deref() == Some("media") {
+        let reason = match crate::lane::media(state_dir, query, &corpus) {
+            Ok(hits) => return Ok(slice(hits, limit)),
+            Err(reason) => reason,
+        };
+        let mut hits = fused(v, state_dir, emb, query, &corpus, unfiltered, limit, window, false)?;
+        if let Some(first) = hits.first_mut() {
+            first["notice"] = json!(format!("media search was not used: {reason}"));
+        }
+        return Ok(hits);
+    }
+    fused(v, state_dir, emb, query, &corpus, unfiltered, limit, window, true)
+}
+
+/// The lanes of 04 §7 and 22 §2 over one corpus, fused.
+#[allow(clippy::too_many_arguments)]
+fn fused(
+    v: &Vault,
+    state_dir: &Path,
+    emb: &dyn Embedder,
+    query: &str,
+    corpus: &[(String, String)],
+    unfiltered: bool,
+    limit: i64,
+    window: Option<(&str, &str)>,
+    with_lane: bool,
+) -> Result<Vec<Value>> {
+    let keyword: Vec<String> = rank(corpus, query, LANE_DEPTH).into_iter().map(|(r, _)| r).collect();
+    let vectors = note_vectors(v, state_dir, emb, unfiltered.then_some(corpus), true)?;
     let q = emb.embed(&[query])?.into_iter().next().unwrap_or_default();
     let in_corpus: HashSet<&str> = corpus.iter().map(|(r, _)| r.as_str()).collect();
     let mut sem: Vec<(String, f64)> =
         vectors.into_iter().filter(|(r, _)| in_corpus.contains(r.as_str())).map(|(r, vec)| (r, cosine(&vec, &q))).collect();
     sem.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     let sem: Vec<String> = sem.into_iter().filter(|(_, s)| *s > 0.0).take(LANE_DEPTH).map(|(r, _)| r).collect();
-    let passage = crate::lane::run(&v.root, state_dir, query, &in_corpus, &sem);
+    let passage = if with_lane { crate::lane::run(&v.root, state_dir, query, &in_corpus, &sem, window) } else { None };
     let used = passage.as_ref().filter(|o| o.mode == "on" && o.lane.is_some());
     let mut lanes = vec![keyword, sem];
     if let Some(lane) = used.and_then(|o| o.lane.clone()) {
         lanes.push(lane);
     }
     if lanes[0].is_empty() {
-        lanes.push(substring_lane(&corpus, query));
+        lanes.push(substring_lane(corpus, query));
     }
     let texts: HashMap<&str, &str> = corpus.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
     let mut hits: Vec<Value> = slice(rrf_weighted(&lanes, hit_weight), limit)
@@ -476,7 +570,7 @@ pub fn hybrid(
 }
 
 /// The excerpt of a hit with anchors (22 §2 step 6): from its best passage, what was said only.
-fn passage_excerpt(text: &str, rel: &str, anchor: &str, query: &str) -> String {
+pub fn passage_excerpt(text: &str, rel: &str, anchor: &str, query: &str) -> String {
     let passages = crate::passages::split(rel, text, crate::night_embed::MAX_CHARS);
     let Some(p) = passages.iter().find(|p| p.anchor == anchor) else { return excerpt(text, rel, query) };
     let ql = query.to_lowercase();

@@ -130,3 +130,28 @@ query vector and a night vector are comparable. Its settings for the day path ar
   follows, the text is cut at its last line end when that keeps at least half of it, else at 8,000, and the
   reply ends with the line `[truncated: {n} more characters; next offset {k}]`, where k is the offset to pass
   next. An offset at or past the end gives an empty text and no such line.
+
+## 5. Hints
+
+**Normative.** Acceptance: `acceptance/hints.yaml` (HN cases). Code: `src/search.rs`, `src/lane.rs`.
+
+`search_brain` gains three optional arguments: `scope` (`chats` or `media`), `after` and `before` (dates
+`YYYY-MM-DD`, both ends included). No tool is added. Without them, search is §2 and 04 §7 unchanged. A
+`scope` that is not one of the two, or a date of another shape, is an error naming the argument.
+
+1. **`scope=chats`.** The candidates (04 §3) are the notes of kind `chat` (18 §1).
+2. **Date window.** A candidate is kept when one of its dates lies in the window. A chat's dates are those of
+   its turn headings (18 §2), read from the note as it is now; another note's date is its note date (20 §2); a
+   note without a date is left out. Dates are compared by their first 10 characters. In the passage lane a row outside the window does not
+   score, so every anchor lies in the window.
+3. **`scope=media`.** Pictures, voice clips and video are found by their own vectors, and only through the
+   passage lane (`search_lane` on and the lane used). Only rows of kind `image`, `audio` or `video` score
+   (§2 steps 1-3). Each media file found is replaced by its parents: the chats among the candidates that link
+   it (21 §2), each with the anchor of its unit (§4) that holds the first such link. A chat scores its best
+   file; its anchors are those of its best files, at most 3; its hit also has `media`, the kind of its best
+   file; its excerpt is that of §2 step 6 with every link target left out. A file no chat links is left out.
+   **A media file's own path is never returned**: until a later
+   release has checked what an image shows, a file may hold something that must not travel, and the
+   conversation is what an agent can read.
+4. **Media without the lane.** `scope=media` with the lane off, in shadow or not usable → the result of
+   `scope=chats`, and its first hit has `notice`: `media search was not used: {reason}`.

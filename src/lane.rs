@@ -15,6 +15,8 @@ pub const ANCHORS: usize = 3;
 pub const BUDGET: Duration = Duration::from_secs(4);
 pub const LOG: &str = "search_lane.jsonl";
 const MEDIA: [&str; 3] = ["image", "audio", "video"];
+/// A markdown link target, dropped from a media hit's excerpt (22 §5 step 3).
+static TARGET: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\]\([^)\n]*\)").expect("valid pattern"));
 
 /// One row of the store with its vector.
 pub struct Vec32 {
@@ -184,7 +186,7 @@ pub fn day_settings(sw: &Switches) -> Option<helper::Settings> {
 }
 
 /// run(...) (22 §2): None when the lane is off; otherwise the lane, or the reason it was not used.
-pub fn run(root: &Path, state: &Path, query: &str, corpus: &HashSet<&str>, small: &[String]) -> Option<Outcome> {
+pub fn run(root: &Path, state: &Path, query: &str, corpus: &HashSet<&str>, small: &[String], window: Option<(&str, &str)>) -> Option<Outcome> {
     let sw = Switches::load(state);
     let mode = sw.mode("search_lane").to_string();
     if mode == "off" {
@@ -195,7 +197,7 @@ pub fn run(root: &Path, state: &Path, query: &str, corpus: &HashSet<&str>, small
     let result = (|| -> Result<Ranked, String> {
         let (model, q) = helper::query_or_start(state, settings.as_ref(), query, BUDGET)?;
         let rows = snapshot(state)?;
-        let hits = rank(&rows, &model, &q, |r| !is_media(&r.kind))?;
+        let hits = rank(&rows, &model, &q, |r| !is_media(&r.kind) && crate::search::in_window(r.date.as_deref(), window))?;
         let mut fresh: HashSet<String> = HashSet::new();
         let mut anchors = HashMap::new();
         let mut passage = Vec::new();
@@ -222,4 +224,65 @@ pub fn run(root: &Path, state: &Path, query: &str, corpus: &HashSet<&str>, small
             Outcome { mode, lane: None, anchors: HashMap::new(), reason: Some(reason) }
         }
     })
+}
+
+/// media(...) (22 §5 step 3): the chats that link the media files nearest the query, never a file itself.
+pub fn media(state: &Path, query: &str, chats: &[(String, String)]) -> Result<Vec<serde_json::Value>, String> {
+    let sw = Switches::load(state);
+    if sw.mode("search_lane") != "on" {
+        return Err(format!("the passage lane is {}", sw.mode("search_lane")));
+    }
+    let settings = if sw.on("query_server") { day_settings(&sw) } else { None };
+    let clock = Instant::now();
+    let result = (|| -> Result<Vec<serde_json::Value>, String> {
+        let (model, q) = helper::query_or_start(state, settings.as_ref(), query, BUDGET)?;
+        let rows = snapshot(state)?;
+        let kinds: HashMap<&str, &str> = rows.iter().filter(|r| is_media(&r.kind)).map(|r| (r.path.as_str(), r.kind.as_str())).collect();
+        let files: Vec<NoteHit> = rank(&rows, &model, &q, |r| is_media(&r.kind))?.into_iter().take(DEPTH).collect();
+        let score: HashMap<&str, f32> = files.iter().map(|f| (f.path.as_str(), f.score)).collect();
+        let wanted: HashSet<String> = files.iter().map(|f| f.path.clone()).collect();
+        let mut found: Vec<(f32, String, String, &str)> = vec![]; // (score, chat, anchor, kind)
+        for (rel, text) in chats {
+            let links = crate::attachments::links_in(rel, text, &wanted);
+            if links.is_empty() {
+                continue;
+            }
+            let units = crate::passages::raw_units(rel, text, crate::night_embed::MAX_CHARS);
+            let mut seen = HashSet::new();
+            for (at, file) in links {
+                let Some(unit) = units.iter().rev().find(|u| u.1 <= at) else { continue };
+                if seen.insert(file.clone()) {
+                    let kind = kinds.get(file.as_str()).copied().unwrap_or("image");
+                    found.push((score.get(file.as_str()).copied().unwrap_or(0.0), rel.clone(), unit.0.clone(), kind));
+                }
+            }
+        }
+        found.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)).then_with(|| a.2.cmp(&b.2)));
+        let mut order: Vec<String> = vec![];
+        let mut per: HashMap<String, (Vec<String>, &str)> = HashMap::new();
+        for (_, chat, anchor, kind) in found {
+            let entry = per.entry(chat.clone()).or_insert_with(|| {
+                order.push(chat.clone());
+                (vec![], kind)
+            });
+            if entry.0.len() < ANCHORS && !entry.0.contains(&anchor) {
+                entry.0.push(anchor);
+            }
+        }
+        let texts: HashMap<&str, &str> = chats.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
+        Ok(order
+            .into_iter()
+            .map(|chat| {
+                let (anchors, kind) = &per[&chat];
+                let excerpt = TARGET.replace_all(&crate::search::passage_excerpt(texts[chat.as_str()], &chat, &anchors[0], query), "]").into_owned();
+                json!({"path": chat, "excerpt": excerpt, "anchors": anchors, "media": kind})
+            })
+            .collect())
+    })();
+    let ms = clock.elapsed().as_millis();
+    match &result {
+        Ok(hits) => log(state, "on", true, None, ms, hits.len()),
+        Err(reason) => log(state, "on", false, Some(reason), ms, 0),
+    }
+    result
 }

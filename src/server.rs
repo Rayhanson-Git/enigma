@@ -65,8 +65,8 @@ fn tool_defs() -> Vec<ToolDef> {
     use Ty::*;
     let t = |name, desc, params, out, read_only| ToolDef { name, desc, params, out, read_only };
     vec![
-        t("search_brain", "Find notes by exact words and by meaning at once: a keyword ranking and an embedding ranking are merged into one list. Narrow it with frontmatter tags or a folder. Each result is a note path with a short excerpt, most relevant first.",
-          vec![req("query", Str), opt("tags", StrArray), opt("folder", Str), def("limit", Int, json!(20))], ObjList, true),
+        t("search_brain", "Find notes by exact words and by meaning at once: a keyword ranking and an embedding ranking are merged into one list. Narrow it with frontmatter tags or a folder, scope='chats' or scope='media' (pictures, voice clips and video, given as the conversation that holds them), and after/before dates (YYYY-MM-DD). Each result is a note path with a short excerpt, most relevant first; a hit with anchors can be opened at one with read_note.",
+          vec![req("query", Str), opt("tags", StrArray), opt("folder", Str), def("limit", Int, json!(20)), opt("scope", Str), opt("after", Str), opt("before", Str)], ObjList, true),
         t("context_bundle", "Search plus graph context in a single call. Returns the best-matching notes for the query, the entities those notes mention, and other notes reachable from those entities in up to hops steps.",
           vec![req("query", Str), def("hops", Int, json!(2)), def("limit", Int, json!(10))], Obj, true),
         t("organize_vault", "Suggest where loose notes belong by comparing each one with its most similar filed notes. The default is a preview that changes nothing and lists moved, proposals and skipped. With apply=true the suggestion list is refreshed and no more than ENIGMA_MAX_MOVES notes are moved (0 unless the owner raises it); every move is journaled and undo_move reverses it.",
@@ -134,7 +134,7 @@ pub fn instructions(p: Profile) -> String {
 }
 
 const CHEAT_SHEET: [&str; 15] = [
-    "search_brain(query, tags?, folder?, limit?) \u{2014} find notes by words and by meaning",
+    "search_brain(query, tags?, folder?, limit?, scope?, after?, before?) \u{2014} find notes by words and by meaning",
     "query_notes(project?, tags?, folder?) \u{2014} select notes by frontmatter",
     "read_note(path, anchor?, offset?) / write_note(path, content) \u{2014} anchors open one part; writes stay inside Claude/ unless confirmed",
     "log_session(title, content, project, tags) \u{2014} file a work log when work ends",
@@ -316,7 +316,8 @@ impl Server {
         Ok(match name {
             "search_brain" => {
                 let tags = a.list("tags");
-                Ret::List(search::hybrid(&v, &state()?, self.emb.as_ref(), a.s("query"), tags.as_deref(), a.os("folder"), a.i("limit"))?)
+                let hints = search::Hints { scope: a.os("scope").map(String::from), after: a.os("after").map(String::from), before: a.os("before").map(String::from) };
+                Ret::List(search::hybrid_with(&v, &state()?, self.emb.as_ref(), a.s("query"), tags.as_deref(), a.os("folder"), a.i("limit"), &hints)?)
             }
             "read_note" => Ret::Str(reader::read(&v, a.s("path"), a.os("anchor"), a.0.get("offset").and_then(Value::as_i64))?),
             "log_session" => {

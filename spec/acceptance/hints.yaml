@@ -1,0 +1,9 @@
+# Acceptance: hints on search_brain (spec/22-day-path.md §5). The rig of lane.yaml.
+# CHAT3 = a chat with exchanges t1 (2026-01-01), t3 (2026-01-02), t5 (2026-01-03).
+cases:
+  - {id: HN-01, given: "a chat and a plain note that both hold the query word", when: "scope=chats", then: "only the chat is a hit"}
+  - {id: HN-02, given: "CHAT3 and a note created 2025-05-05, both holding the query word, no passage store", when: "after=2026-01-02", then: "only the chat; with before=2025-12-31 only the note"}
+  - {id: HN-03, given: "CHAT3, search_lane on, every exchange near the query", when: "after=2026-01-03", then: "the chat's anchors are [t5] only"}
+  - {id: HN-04, given: "search_lane on; image files/pic.png (row kind image, vector Q) linked from turn 3 of CHAT3; an image files/lone.png with vector Q linked by nothing", when: "scope=media", then: "one hit: the chat, anchors [t3], media image; no hit or field holds a .png path"}
+  - {id: HN-05, given: "the media setup of HN-04 and search_lane off", when: "scope=media", then: "the chats holding the query word, the first with notice 'media search was not used: …'; no .png path"}
+  - {id: HN-06, when: "scope=pictures, and after=yesterday", then: "an error naming scope, then after"}

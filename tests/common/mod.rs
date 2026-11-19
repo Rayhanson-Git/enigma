@@ -14,6 +14,8 @@ use tempfile::TempDir;
 
 #[cfg(unix)]
 pub mod fake_server;
+#[cfg(unix)]
+pub mod lane_rig;
 
 pub const LIGHTHOUSE: &str = "---\ntags: [project, grid]\n---\n\n# Lighthouse Grid\n\nGrid outage ingestion pipeline with a queue-free architecture.\n";
 

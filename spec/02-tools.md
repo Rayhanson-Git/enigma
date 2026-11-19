@@ -181,7 +181,7 @@ none). `string?` means string or null.
 
 ### 5.1 search_brain
 
-Description: `Find notes by exact words and by meaning at once: a keyword ranking and an embedding ranking are merged into one list. Narrow it with frontmatter tags or a folder. Each result is a note path with a short excerpt, most relevant first.`
+Description: `Find notes by exact words and by meaning at once: a keyword ranking and an embedding ranking are merged into one list. Narrow it with frontmatter tags or a folder, scope='chats' or scope='media' (pictures, voice clips and video, given as the conversation that holds them), and after/before dates (YYYY-MM-DD). Each result is a note path with a short excerpt, most relevant first; a hit with anchors can be opened at one with read_note.`
 
 | Parameter | Type | Default |
 |---|---|---|
@@ -189,9 +189,13 @@ Description: `Find notes by exact words and by meaning at once: a keyword rankin
 | tags | array of string? | null |
 | folder | string? | null |
 | limit | integer | 20 |
+| scope | string? | null |
+| after | string? | null |
+| before | string? | null |
 
-Behaviour: hybrid(query, tags, folder, limit) (04 §7). Returns a list of
-`{"path": string, "excerpt": string}`.
+Behaviour: hybrid(query, tags, folder, limit) (04 §7), with the passage lane (22 §2) and the hints (22 §5).
+Returns a list of `{"path": string, "excerpt": string}`; a hit may also have `anchors`, `media` and `notice`
+(22 §2, §5).
 
 Example (mini vault): `search_brain(query="ingestion pipeline")` → first
 content block:

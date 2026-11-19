@@ -1,102 +1,18 @@
 //! acceptance/lane.yaml
 #![cfg(unix)]
 mod common;
-use common::fake_server::Rig;
-use common::{FnEmb, keyword_vec, write_file};
-use enigma_mcp::helper::{self, Load};
-use enigma_mcp::night_embed::MAX_CHARS;
-use enigma_mcp::store::{Row, Store, sha256_hex, window_hash};
-use enigma_mcp::vault::Vault;
-use enigma_mcp::{lane, passages, search};
+use common::lane_rig::*;
+use common::write_file;
+use enigma_mcp::{helper, lane};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::path::Path;
-use std::time::{Duration, SystemTime};
-use tempfile::TempDir;
 
-const Q: [f32; 4] = [1.0, 0.0, 0.0, 0.0];
-const NEAR: [f32; 4] = [0.9, 0.1, 0.0, 0.0];
-const AWAY: [f32; 4] = [0.0, 1.0, 0.0, 0.0];
-
-fn chat(turns: &[&str]) -> String {
-    let mut s = String::from("# A chat\n\n");
-    for (i, t) in turns.iter().enumerate() {
-        let role = if i % 2 == 0 { "User" } else { "Assistant" };
-        s.push_str(&format!("### {}. {role} - 2026-01-0{} 10:00:00\n\n{t}\n\n", i + 1, i / 2 + 1));
-    }
-    s
-}
-
-struct Fix {
-    vault: TempDir,
-    rig: Rig,
-    helper: Option<helper::Helper>,
-}
-
-impl Fix {
-    fn new(notes: &[(&str, &str)]) -> Fix {
-        let vault = tempfile::tempdir().unwrap();
-        for (rel, text) in notes {
-            write_file(vault.path(), rel, text);
-        }
-        let rig = Rig::new();
-        std::fs::create_dir_all(&rig.state).unwrap();
-        Fix { vault, rig, helper: None }
-    }
-    fn serve(&mut self) {
-        self.rig.behave(json!({"fixed": Q}));
-        self.helper = Some(helper::start(&self.rig.state, &self.rig.settings, Load::Text, SystemTime::now() + Duration::from_secs(30)).unwrap());
-    }
-    fn model(&self) -> String {
-        helper::model_id(&self.rig.settings)
-    }
-    fn switch(&self, mode: &str) {
-        std::fs::write(self.rig.state.join("switches.json"), json!({"search_lane": mode}).to_string()).unwrap();
-    }
-    /// Rows for the note's present split; vectors by anchor, `AWAY` for the others.
-    fn store(&self, rel: &str, model: &str, vectors: &[(&str, &[f32])]) {
-        self.store_or(rel, model, vectors, &AWAY);
-    }
-    fn store_or(&self, rel: &str, model: &str, vectors: &[(&str, &[f32])], other: &[f32]) {
-        let bytes = std::fs::read(self.vault.path().join(rel)).unwrap();
-        let text = String::from_utf8(bytes.clone()).unwrap();
-        let mut s = Store::open(&self.rig.state).unwrap();
-        let rows: Vec<Row> = passages::split(rel, &text, MAX_CHARS)
-            .into_iter()
-            .map(|p| Row { hash: window_hash(model, &format!("{rel}#{}", p.anchor)), anchor: p.anchor, kind: "chat".into(), date: p.date })
-            .collect();
-        s.replace(rel, &sha256_hex(&bytes), &rows).unwrap();
-        for r in rows {
-            let v = vectors.iter().find(|(a, _)| *a == r.anchor).map_or(other, |(_, v)| *v);
-            s.put_vector(&r.hash, model, v).unwrap();
-        }
-    }
-    fn search(&self, query: &str, folder: Option<&str>) -> Vec<Value> {
-        let v = Vault::open(self.vault.path()).unwrap();
-        search::hybrid(&v, &self.rig.state, &FnEmb(keyword_vec), query, None, folder, 20).unwrap()
-    }
-    fn log(&self) -> Vec<Value> {
-        std::fs::read_to_string(self.rig.state.join("search_lane.jsonl"))
-            .map(|t| t.lines().map(|l| serde_json::from_str(l).unwrap()).collect())
-            .unwrap_or_default()
-    }
-}
-
-impl Drop for Fix {
-    fn drop(&mut self) {
-        if let Some(h) = self.helper.take() {
-            h.stop();
-        }
-    }
-}
 
 fn paths(hits: &[Value]) -> Vec<&str> {
     hits.iter().map(|h| h["path"].as_str().unwrap()).collect()
 }
 
-fn three_chat() -> String {
-    chat(&["How do lighthouses work", "They rotate a lens.", "What about buoys", "Buoys float.", "Tell me about the harbour pilot", "The pilot boards ships near the breakwater."])
-}
 
 #[test]
 fn lane_pl_01() {
