@@ -1,0 +1,112 @@
+# 31 — Release V7: slow brain layers
+
+Author: Harvey Rayhanson (Rayhanson-Git). A section is normative once it says so and names its acceptance file.
+No tool is added, renamed or removed. Every part is off until `switches.json` (22 §1) turns it on. Nothing here
+writes into a note: facts, counts, queues and the profile's reference live in Enigma's state folder, which the
+nightly snapshot keeps (17 §3).
+
+## 1. Gates and pass bars
+
+**Normative.** Written before anything below was measured. Measured numbers live in the results files of the
+data folder, never in this spec.
+
+- **The knowledge-update and multi-hop sets** (at least 40 and about 30 questions) are drafted from changed facts
+  in his chats and sessions and checked by the owner in one sitting. They are not drafted in this release: the
+  ledger has nothing real to answer them with until the keys stage (27 §5) has run on his notes, which waits for
+  his yes to the cloud calls.
+- **Bar 1 (exit test 1).** The plan states no pass rate. The default proposed here, for the owner to confirm
+  before it is measured: on at least **75%** of the knowledge-update questions the newer fact comes first among
+  the facts of the hits. 75% is the other side of the plan's trigger for building supersession (25% or more of
+  the slice still failing). The `replaced` flag is the supersession job's (§3); without it, exit test 1 cannot
+  pass, and it is reported as such.
+- **Bar 2.** The ledger and the self-test make no cloud call: a recording stand-in on `PATH` sees none.
+- **Bar 3.** No note's bytes change because of any V7 stage, on a clone of the vault copy.
+- **Bar 4.** V5's archive test passes again with facts and keys included: on a clone, claim rows seeded on
+  archived exchanges surface under no router mode, no scope and in no hit's `facts`.
+- **Bar 5.** On a 30-night replay with a stand-in model, the edited profile states at least 16 of 20 facts
+  (string match) and is never more than 20% shorter than the pinned reference (§5).
+
+## 2. The fact ledger
+
+**Normative.** Acceptance: `acceptance/slow_brain.yaml` (SB cases). Code: `src/facts.rs`. Switch: `facts`.
+
+- **Source.** The `claim` rows of the keys table (27 §5), written by the keys stage as `YYYY-MM-DD: {claim}`. The
+  ledger replays them with no model call. A claim that `redact` (24) would change, or that is empty after its
+  date, never becomes a fact.
+- **A fact** is the claim's text without its leading date. Two claims are the **same fact** when their texts are
+  equal after casefolding, dropping punctuation and collapsing spaces. Each fact keeps its **sources**: one per
+  exchange that states it (`path`, `anchor`), each with the exchange's date (the passage row's date, 18 §2), the
+  claim's own stated date when it parses as a date, and the night it was first seen. The fact's **evidence** is
+  the number of its sources. Restating a fact in another exchange adds a source; it never adds a fact.
+- **Dates.** A fact is ordered by its newest source's exchange date. A source without an exchange date is
+  undated; a fact whose sources are all undated sorts last and can neither replace nor be replaced (§3).
+- **Where.** `facts/ledger.json` in the state folder, written whole each night (temporary file, mode 600, rename).
+- **History is never lost to a bad night.** A source stays in the ledger when tonight cannot see its claim. It is
+  marked `removed` only when its note and exchange are still in the passage store, that exchange has key rows,
+  and none of them states the fact any more (its text was edited out). A store rebuilt without keys, a note that
+  cannot be read, or an exchange that is archived changes nothing in the ledger.
+- **Read time.** Archived exchanges (29 §1) and `removed` sources are left out; a fact with no source left is
+  not shown. With the switch on, a search hit whose note holds facts gets `facts`: at most 3, newest first,
+  each `{fact, date, source, evidence}` (`source` is `path#anchor` of its newest shown source; `date` is
+  that source's exchange date). The hit's text, excerpt and anchors are unchanged: facts never replace what was
+  said.
+
+## 3. Supersession and the `replaced` flag
+
+**Decision, not built.** The plan builds the labelling job (contradicting, refining, repeating) only if the
+knowledge-update questions still fail after the ledger. That cannot be measured until real claims and a checked
+slice exist, and the job itself needs cloud calls. A wrong `replaced` on a true fact is worse than no flag, so no
+rule of similarity sets it: `replaced` waits for the labelling job.
+
+## 4. Restatements and the archive
+
+**Normative.** Acceptance: `acceptance/slow_brain.yaml`. Code: `src/archive.rs`. Switch: `facts`.
+
+With the switch on, an exchange that states a fact with evidence 2 or more (stated again in another exchange) is
+never listed by the archive (29 §1). The count only protects; it never lists an exchange.
+
+## 5. The profile's focus by small checked edits
+
+**Normative.** Acceptance: `acceptance/slow_brain.yaml`. Code: `src/focus.rs`. Switch: `focus_edits`.
+
+With `focus_edits` on, the nightly focus call (28 §1, same sources, same seal and allowance) returns edits instead
+of a whole section: `{"edits": [{"op": "add" | "remove" | "replace", "old"?, "new"?, "source"}]}`.
+
+- **Checked.** An edit applies only when: its op is one of the three; `old` (remove, replace) is a whole line of
+  the current focus; `new` (add, replace) is one line of at most 240 characters; `source` is an approved note
+  (28 §2: exists, not `Claude/Inbox/`, not derived). At most 3 edits a night; the focus keeps at most 5 lines and
+  1,200 characters (an add beyond that is refused). Untouched lines and every other section stay byte-identical.
+- **Pinned reference.** `profile/reference.md` holds the profile as the owner last published it (`enigma-mcp
+  profile publish` writes it while `focus_edits` is on; the first edit night pins the published profile when
+  there is none). A night whose result would be more than 20% shorter than the reference is refused as a whole,
+  so small nightly shrinks cannot compound.
+- Each applied night keeps the previous build in `profile/history/` (28 §1) and appends one line per edit to
+  `profile/notices.log`.
+
+## 6. Similar notes on write
+
+**Normative.** Acceptance: `acceptance/slow_brain.yaml`. Code: `src/server.rs`. Switch: `similar_on_write`.
+
+With the switch on, `capture`, `log_session` and `upsert_concept` write first, exactly as today, then search the
+written content (04 §7, no `scope`) and append to their reply one line `Similar notes: {path}; {path}; {path}`
+naming at most 3 other notes. A search that fails or finds nothing adds nothing: the write's reply and its result
+never depend on it. With the switch off the reply is byte-identical to today's.
+
+## 7. Nightly self-test
+
+**Normative.** Acceptance: `acceptance/slow_brain.yaml`. Code: `src/selftest.rs`, `src/keys.rs`. Switch:
+`self_test`.
+
+Inside `enigma-night stages` and its one deadline, after the keys are embedded: at most **20** probes a night,
+from chat exchanges of notes whose passages changed since the last self-test (by note hash). A probe is the
+exchange's first key `question` when it has one, else the first 12 words the user said there. It is searched
+through the passage rows (22 §2 steps 1-3, the night's model server); the probe passes when its own note is among
+the first 10. A failed probe's exchange is queued in `selftest/queue.json` (`path#anchor`, date), at most once.
+Probes come only from the store, never from a question set, and are never written into the vault. With the
+switch on, the keys stage takes queued exchanges first and writes them new keys even when they have some; each
+leaves the queue once keyed.
+
+## 8. The association lane
+
+**Decision, not built.** It is built only if the multi-hop questions show misses the other lanes cannot fix; that
+slice does not exist yet. `context_bundle` already follows the graph a few hops.
