@@ -50,6 +50,15 @@ pub fn key_hash(model: &str, text: &str) -> String {
 /// A claim row with its exchange's date: (path, anchor, text, date).
 pub type Claim = (String, String, String, Option<String>);
 
+/// Makes the file with mode 600 when it is not there; one that exists keeps its mode and its bytes.
+fn owner_file(file: &Path) -> std::io::Result<()> {
+    let mut open = std::fs::OpenOptions::new();
+    open.append(true).create(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    open.open(file).map(drop)
+}
+
 // every statement names its columns: a newer build may have added some (19 §1)
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS passages (path TEXT NOT NULL, anchor TEXT NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL,
@@ -66,12 +75,19 @@ impl Store {
     pub fn open(state_dir: &Path) -> Result<Store> {
         let file = state_dir.join(FILE);
         crate::config::refuse_live(&file)?;
-        let fresh = !file.exists();
+        // made owner-only before SQLite writes: its -wal and -shm files take the mode this file has when they are made
+        owner_file(&file).map_err(|e| Error::io(&e, &file))?;
         let store = Store { db: Connection::open(&file).map_err(|e| Error::new(Kind::IoError, format!("{e}: {}", file.display())))?, file };
         // WAL: a day server may read while the night writes
         store.run(|db| db.execute_batch(&format!("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; {SCHEMA}")))?;
-        if fresh {
-            crate::config::owner_only(&store.file, 0o600).map_err(|e| Error::io(&e, &store.file))?;
+        for beside in ["-wal", "-shm"] {
+            // one left by a build that made the store with the default mode, still held by a running server
+            let mut name = store.file.clone().into_os_string();
+            name.push(beside);
+            match crate::config::owner_only(Path::new(&name), 0o600) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(Error::io(&e, Path::new(&name))),
+                _ => {}
+            }
         }
         Ok(store)
     }

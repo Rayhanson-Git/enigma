@@ -127,13 +127,19 @@ pub fn state_dir(vault_root: Option<&Path>) -> Result<PathBuf> {
             derived_state_dir(&root)?
         }
     };
-    refuse_live_tree(&dir)?;
-    let fresh = !dir.exists();
-    std::fs::create_dir_all(&dir).map_err(|e| Error::io(&e, &dir))?;
-    if fresh {
-        owner_only(&dir, 0o700).map_err(|e| Error::io(&e, &dir))?; // the state holds private note vectors
-    }
+    make_state_dir(&dir)?;
     Ok(dir)
+}
+
+/// Makes a state folder that is not there yet, owner-only: the state holds private note vectors and document text.
+pub fn make_state_dir(dir: &Path) -> Result<()> {
+    refuse_live_tree(dir)?;
+    let fresh = !dir.exists();
+    std::fs::create_dir_all(dir).map_err(|e| Error::io(&e, dir))?;
+    if fresh {
+        owner_only(dir, 0o700).map_err(|e| Error::io(&e, dir))?;
+    }
+    Ok(())
 }
 
 /// Limits a file or folder to its owner (no-op where the system has no such modes).

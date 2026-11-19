@@ -74,7 +74,9 @@ converter cannot be run for every hit, so an excerpt and a read come from what t
 
 - The rows and the texts of one document are written in one transaction and leave together: a document that
   left the vault (`remove_missing`), or whose bytes changed, has neither.
-- The text is kept in the state folder only, owner-only like the rest of `passages.db`.
+- The text is kept in the state folder only, owner-only like the rest of `passages.db`: the store file and
+  the two files SQLite keeps beside it (19 §1) have mode 600 from before the first unit is written, and a
+  state folder that `enigma-night` makes for `--state-dir` has mode 700, as the one of 01 §4 has.
 
 ## 5. In the night
 
@@ -169,3 +171,4 @@ document can never cause a cloud call either. The converters and the model serve
 | DC-25 | §8 |
 | DC-26 | §1, §6 |
 | DC-27 | §6 step 3, 22 §2 step 4 |
+| DC-28 | §4 |

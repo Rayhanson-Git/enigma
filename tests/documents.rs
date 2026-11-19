@@ -405,6 +405,17 @@ fn documents_dc_15_program() {
 }
 
 #[test]
+fn documents_dc_28() {
+    use std::os::unix::fs::PermissionsExt;
+    let (rig, vault) = (Rig::new(), doc_vault());
+    assert!(!rig.state.exists());
+    let said = night_program(&rig, &vault, Path::new("/no/such/converter"));
+    assert!(said.contains("embed: coverage text"), "{said}");
+    let mode = |file: &Path| std::fs::metadata(file).unwrap().permissions().mode() & 0o777;
+    assert_eq!((mode(&rig.state), mode(&rig.state.join("passages.db"))), (0o700, 0o600));
+}
+
+#[test]
 fn documents_dc_16() {
     let rig = Rig::new();
     let vault = tempfile::tempdir().unwrap();

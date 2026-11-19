@@ -116,8 +116,7 @@ fn links(vault: &Path, list: bool) -> Result<i32> {
 
 fn state_dir(vault: &Vault, given: Option<PathBuf>) -> Result<PathBuf> {
     let Some(dir) = given else { return enigma_mcp::config::state_dir(Some(&vault.root)) };
-    enigma_mcp::config::refuse_live_tree(&dir)?;
-    std::fs::create_dir_all(&dir).map_err(|e| enigma_mcp::error::Error::io(&e, &dir))?;
+    enigma_mcp::config::make_state_dir(&dir)?;
     Ok(dir)
 }
 

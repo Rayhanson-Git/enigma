@@ -122,7 +122,8 @@ divided by what this run embedded, rounded up). A health failure adds a line `em
 
 `enigma-night embed VAULT [--state-dir DIR] (--deadline EPOCH | --attended [--minutes N]) [--text-only]`
 
-- The state folder is `--state-dir`, else as 01 §4.
+- The state folder is `--state-dir`, else as 01 §4. Either one is made owner-only (mode 700) when it does not
+  exist yet; a folder that exists keeps its mode.
 - It runs only for the scheduled night, which hands down `--deadline` (seconds since the epoch), or with an
   explicit `--attended` (deadline: N minutes from now, default 55). With neither it prints why and exits 2.
 - The guard of 19 §3.5 runs for the whole run.

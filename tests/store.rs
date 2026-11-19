@@ -152,3 +152,21 @@ fn store_st_11() {
     s.set_meta("k", "w").unwrap();
     assert_eq!(s.meta("k").unwrap().as_deref(), Some("w"));
 }
+
+#[cfg(unix)]
+#[test]
+fn store_st_12() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |file: &std::path::Path| std::fs::metadata(file).unwrap_or_else(|e| panic!("{e}: {}", file.display())).permissions().mode() & 0o777;
+    let (d, mut s) = fresh();
+    let doc = [row("d1", "document", &window_hash("m", "d1"))];
+    s.replace_document("Docs/a.pdf", "h1", &doc, &["The account number.".to_string()], false).unwrap();
+    for name in ["passages.db", "passages.db-wal", "passages.db-shm"] {
+        assert_eq!(mode(&d.path().join(name)), 0o600, "{name}");
+    }
+    // a file left beside the store with another mode, held open by another connection
+    let wal = d.path().join("passages.db-wal");
+    std::fs::set_permissions(&wal, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let _again = Store::open(d.path()).unwrap();
+    assert_eq!(mode(&wal), 0o600);
+}
