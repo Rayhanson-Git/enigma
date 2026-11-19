@@ -295,8 +295,8 @@ fn ex_17_models() {
     }
     let want = std::env::var("EX17_WANT").unwrap();
     let (e, c) = want.split_once(',').unwrap();
-    assert!(Cli::extraction(None).unwrap().argv().unwrap().windows(2).any(|w| w == ["--model", e]));
-    assert!(Cli::consolidation(None).unwrap().argv().unwrap().windows(2).any(|w| w == ["--model", c]));
+    assert!(Cli::extraction(None, None).unwrap().argv().unwrap().windows(2).any(|w| w == ["--model", e]));
+    assert!(Cli::consolidation(None, None).unwrap().argv().unwrap().windows(2).any(|w| w == ["--model", c]));
 }
 
 #[test]
@@ -343,9 +343,9 @@ fn ex_20_empty() {
         return;
     }
     // an empty value is a value, not unset
-    let e = Cli::extraction(None).err().unwrap();
+    let e = Cli::extraction(None, None).err().unwrap();
     assert_eq!((e.kind, e.msg.as_str()), (Kind::ExtractorError, "Unknown backend: "));
-    for c in [Cli::extraction(Some("claude")).unwrap(), Cli::consolidation(Some("claude")).unwrap()] {
+    for c in [Cli::extraction(Some("claude"), None).unwrap(), Cli::consolidation(Some("claude"), None).unwrap()] {
         // on Windows the stand-in is a .cmd, so the command starts with cmd /c <path>
         assert_eq!(c.argv().unwrap()[if cfg!(windows) { 3 } else { 1 }..], ["-p", "--tools", "", "--strict-mcp-config"]);
     }

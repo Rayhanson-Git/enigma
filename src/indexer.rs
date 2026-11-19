@@ -199,8 +199,14 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
     };
     // the first extractor fault, and whether any note failed for a reason of its own (06 §4 step 10)
     let (mut extractor_fault, mut note_fault) = (None, false);
+    let mut run_failed: Option<Error> = None;
     for path in pending.iter().take(o.batch) {
         match index_note(v, path, ex, cache.as_ref(), now) {
+            // 24 §1 rule 7: a sign-in or CLI failure stops the batch and costs no note an attempt
+            Err(e) if e.kind == Kind::RunFailure => {
+                run_failed = Some(e);
+                break;
+            }
             Ok((a, retracted)) => {
                 c.entities_created += a.entities_created;
                 c.entities_merged += a.entities_merged;
@@ -236,6 +242,9 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
         }
     }
     m.save(state_dir)?;
+    if let Some(e) = run_failed {
+        return Err(e);
+    }
     if c.processed > 0 || !db.exists() {
         graph::rebuild(v, &db)?;
     }

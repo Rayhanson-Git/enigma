@@ -92,7 +92,7 @@ fn index_step(v: &Vault, st: &Path, deps: &Deps, apply: bool, now: &NaiveDateTim
     let ex: &dyn Extract = match deps.extractor {
         Some(e) => e,
         None => {
-            owned = Cli::extraction(None)?;
+            owned = Cli::extraction(None, Some(st))?;
             &owned
         }
     };
@@ -238,7 +238,7 @@ fn consolidate_step(v: &Vault, st: &Path, state: &mut Map<String, Value>, deps: 
     let backend: &dyn Complete = match deps.consolidator {
         Some(c) => c,
         None => {
-            owned = Cli::consolidation(None)?;
+            owned = Cli::consolidation(None, Some(st))?;
             &owned
         }
     };

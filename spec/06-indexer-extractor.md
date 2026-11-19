@@ -221,7 +221,8 @@ Note content:
   `codex` and `claude` exist; anything else, including the empty name, →
   ExtractorError `Unknown backend: {backend}` when the extractor is created.
   This is the only error raised at creation.
-- Base commands: codex → `codex exec`; claude → `claude -p`.
+- Base commands: codex → `codex exec`; claude → `claude -p`. With the switch `seal` on, the whole command
+  line, its folder, environment and time limit are those of 24 §1 instead.
 - The command line below is built at **each invocation** (§5.5), not when the
   extractor is created. Resolve the executable name on `PATH` (on Windows
   honouring `PATHEXT`) at that moment. Not found → ExtractorError

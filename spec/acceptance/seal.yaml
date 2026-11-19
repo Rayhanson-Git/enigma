@@ -1,0 +1,11 @@
+# Acceptance: the sealed cloud command (spec/24-rails.md §1). STUB = a program named claude (or codex) that
+# writes its arguments, its environment and its working folder's listing to a file and replies as told.
+cases:
+  - {id: SL-01, given: "seal on, claude_bin = STUB, model opus", when: "one extraction", then: "STUB's arguments are exactly the sealed claude line; its working folder was empty; its environment holds ENIGMA_CHILD=1, the two CLAUDE_CODE_DISABLE_* variables, SSL_CERT_FILE from the parent, and not ENIGMA_VAULT_PATH, ANTHROPIC_API_KEY or a planted PROFILE_MARKER variable"}
+  - {id: SL-02, given: "the parent's working folder holds a CLAUDE.md with the planted marker", then: "nothing STUB saw holds the marker"}
+  - {id: SL-03, given: "STUB replies {result: '{\"entities\": []}', modelUsage: {claude-opus-x: {}}}", then: "the extraction succeeds and calls.jsonl's last line has asked opus, used claude-opus-x, outcome ok"}
+  - {id: SL-04, given: "call_timeout 2 and a STUB that starts a background sleep and never exits", then: "after about 2 seconds the call is a timeout and neither STUB nor its background process is alive"}
+  - {id: SL-05, given: "STUB exits 1 with 'Not logged in · Please run /login'", when: "the indexer runs a batch of three notes", then: "the run is a RunFailure; no note has an attempt recorded; STUB ran once"}
+  - {id: SL-06, given: "STUB replies text that is not JSON", when: "the indexer runs", then: "a note's failure as before (an attempt is recorded), not a run failure"}
+  - {id: SL-07, given: "seal on, backend codex, no codex_home", then: "a RunFailure naming codex_home; nothing ran"}
+  - {id: SL-08, given: "seal off", then: "the command line is 06 §5.4 exactly"}

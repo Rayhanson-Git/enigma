@@ -18,6 +18,8 @@ pub enum Kind {
     EvalConfigError,
     ProvisionError,
     SyncError,
+    /// A sign-in or CLI failure of a cloud call: the run failed, not the note (24 §1 rule 7).
+    RunFailure,
     Internal,
 }
 

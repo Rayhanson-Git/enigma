@@ -5,6 +5,38 @@ Each part here is off until its switch (22 §1) turns it on, unless the section 
 
 ---
 
+## 1. The sealed cloud command
+
+**Normative.** Acceptance: `acceptance/seal.yaml` (SL cases). Code: `src/extractor.rs`. Switch: `seal`.
+
+The one function that builds the extractor's command (06 §5.4) builds a sealed one when `seal` is on, for every
+caller: the night, `index`, `consolidate`, and the server tools. The flag line is the one round 7 found in the
+CLIs' own help and documents; it is **unproven against a real login** until the cutover canary (26 §2) runs it.
+
+1. **An absolute program.** `claude_bin` or `codex_bin` (switches), else the program found on `PATH`; a path
+   that is not absolute → a run failure (rule 7), nothing runs.
+2. **Arguments.** claude: `-p --model {model} --safe-mode --restricted --strict-mcp-config --tools ""
+   --no-session-persistence --output-format json`. codex: `exec --sandbox read-only --skip-git-repo-check
+   --ephemeral --ignore-user-config --ignore-rules --cd {folder}`. `ENIGMA_EXTRACTOR_NO_TOOLS` is not read
+   under the seal: the tools are always off.
+3. **An empty working folder**, made for the call in the system's temporary folder and removed after it.
+4. **A clean environment.** Only these are passed on, when set: `HOME`, `USER`, `LOGNAME`, `LANG`, `TMPDIR`,
+   `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`,
+   `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (and their lower-case forms). `PATH` is `/usr/bin:/bin:/usr/sbin:/sbin`
+   with the program's own folder first. Added: `ENIGMA_CHILD=1`, `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`,
+   `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, and for codex `CODEX_HOME={codex_home}`. codex without `codex_home` → a
+   run failure: only a home of its own keeps the owner's `AGENTS.md` out (round 7).
+5. **Time.** The call may take `call_timeout` seconds (switch; default 120). At the deadline its whole process
+   group is killed (POSIX: the child starts its own group; elsewhere the child alone).
+6. **What answered.** claude's JSON reply gives the text (`result`) and the model that answered (the keys of
+   `modelUsage`). Each call appends `{at, backend, asked, used, ms, outcome}` to `calls.jsonl` in the state
+   folder; no prompt or reply text.
+7. **A run failure is not a note's failure.** A program that cannot start or is missing, a reply or error
+   text that speaks of logging in, signing in, authentication, a 401 or 403, an API key, a credit balance or a
+   usage limit, or a claude reply with `is_error` and such a text, is the error kind `RunFailure`. The indexer
+   then stops its batch, records **no** attempt for that note, saves what it finished, and fails the run, so
+   the night reports it (17 §3.2). A reply that is merely bad or slow stays a note's failure (06 §4).
+
 ## 2. Read guards
 
 **Normative.** Acceptance: `acceptance/guards.yaml` (GD cases). Code: `src/guards.rs`. Switch: `guards`.

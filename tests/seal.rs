@@ -1,0 +1,181 @@
+//! acceptance/seal.yaml
+#![cfg(unix)]
+mod common;
+use common::{bin, make_executable, write_file};
+use enigma_mcp::error::Kind;
+use enigma_mcp::extractor::{Cli, Extract};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+const MARKER: &str = "PLANTED-PROFILE-MARKER-7731";
+
+struct Stub {
+    dir: tempfile::TempDir,
+    state: tempfile::TempDir,
+}
+
+impl Stub {
+    fn new(name: &str) -> Stub {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().canonicalize().unwrap();
+        let script = format!(
+            r#"#!/bin/bash
+out="{out}"
+printf '%s\n' "$@" > "$out/args"
+env > "$out/env"
+ls -A > "$out/cwd"
+echo run >> "$out/runs"
+cat > "$out/stdin"
+case "$(cat "$out/mode" 2>/dev/null)" in
+  login) echo "Not logged in · Please run /login" >&2; exit 1 ;;
+  hang) sleep 600 & echo $! > "$out/bgpid"; echo $$ > "$out/pid"; wait ;;
+  bad) echo "not json at all" ;;
+  *) printf '%s' '{{"type":"result","is_error":false,"result":"{{\"entities\": [], \"relations\": []}}","modelUsage":{{"claude-opus-x":{{}}}}}}' ;;
+esac
+"#,
+            out = out.display()
+        );
+        let p = out.join(name);
+        std::fs::write(&p, script).unwrap();
+        make_executable(&p);
+        let state = tempfile::tempdir().unwrap();
+        Stub { dir, state }
+    }
+    fn program(&self, name: &str) -> PathBuf {
+        self.dir.path().canonicalize().unwrap().join(name)
+    }
+    fn file(&self, name: &str) -> String {
+        std::fs::read_to_string(self.dir.path().join(name)).unwrap_or_default()
+    }
+    fn mode(&self, m: &str) {
+        std::fs::write(self.dir.path().join("mode"), m).unwrap();
+    }
+    fn switches(&self, extra: Value) {
+        let mut v = json!({"seal": "on", "claude_bin": self.program("claude"), "codex_bin": self.program("codex")});
+        for (k, val) in extra.as_object().unwrap() {
+            v[k] = val.clone();
+        }
+        std::fs::write(self.state.path().join("switches.json"), v.to_string()).unwrap();
+    }
+    /// `enigma-mcp index` over a vault of three notes, with a planted environment.
+    fn index(&self) -> (i32, String) {
+        let vault = tempfile::tempdir().unwrap();
+        for n in ["A", "B", "C"] {
+            write_file(vault.path(), &format!("{n}.md"), &format!("# {n}\n\nbody {n}\n"));
+        }
+        let cwd = tempfile::tempdir().unwrap();
+        std::fs::write(cwd.path().join("CLAUDE.md"), MARKER).unwrap();
+        let o = Command::new(bin())
+            .args(["index", vault.path().to_str().unwrap(), "--backend", "claude", "--batch", "3"])
+            .current_dir(cwd.path())
+            .env("ENIGMA_STATE_DIR", self.state.path())
+            .env("ENIGMA_VAULT_PATH", vault.path())
+            .env("ENIGMA_EXTRACT_MODEL", "opus")
+            .env("SSL_CERT_FILE", "/etc/ssl/cert.pem")
+            .env("ANTHROPIC_API_KEY", "sk-test-not-real")
+            .env("PROFILE_MARKER", MARKER)
+            .output()
+            .unwrap();
+        (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stderr).into_owned())
+    }
+    fn failures(&self) -> Value {
+        let m: Value = serde_json::from_slice(&std::fs::read(self.state.path().join("manifest.json")).unwrap_or_default()).unwrap_or(json!({}));
+        m["failures"].clone()
+    }
+}
+
+#[test]
+fn seal_sl_01_and_02() {
+    let s = Stub::new("claude");
+    s.switches(json!({}));
+    let (code, err) = s.index();
+    assert_eq!(code, 0, "{err}");
+    let args: Vec<String> = s.file("args").lines().map(String::from).collect();
+    let want = ["-p", "--model", "opus", "--safe-mode", "--restricted", "--strict-mcp-config", "--tools", "", "--no-session-persistence", "--output-format", "json"];
+    assert_eq!(args, want);
+    assert_eq!(s.file("cwd"), "", "the working folder must be empty");
+    let env = s.file("env");
+    for want in ["ENIGMA_CHILD=1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "SSL_CERT_FILE=/etc/ssl/cert.pem"] {
+        assert!(env.lines().any(|l| l == want), "{want} missing:\n{env}");
+    }
+    for gone in ["ENIGMA_VAULT_PATH=", "ANTHROPIC_API_KEY=", "PROFILE_MARKER="] {
+        assert!(!env.lines().any(|l| l.starts_with(gone)), "{gone} leaked:\n{env}");
+    }
+    let seen = format!("{}{}{}{}", s.file("args"), env, s.file("cwd"), s.file("stdin"));
+    assert!(!seen.contains(MARKER));
+}
+
+#[test]
+fn seal_sl_03() {
+    let s = Stub::new("claude");
+    s.switches(json!({}));
+    let ex = Cli::extraction(Some("claude"), Some(s.state.path())).unwrap();
+    let x = ex.extract("A.md", "# A").unwrap();
+    assert!(x.entities.is_empty());
+    let log = std::fs::read_to_string(s.state.path().join("calls.jsonl")).unwrap();
+    let last: Value = serde_json::from_str(log.lines().last().unwrap()).unwrap();
+    assert_eq!((last["asked"].as_str(), last["used"].as_str(), last["outcome"].as_str()), (Some("haiku"), Some("claude-opus-x"), Some("ok")));
+}
+
+#[test]
+fn seal_sl_04() {
+    let s = Stub::new("claude");
+    s.switches(json!({"call_timeout": "2"}));
+    s.mode("hang");
+    let ex = Cli::extraction(Some("claude"), Some(s.state.path())).unwrap();
+    let clock = Instant::now();
+    let e = ex.extract("A.md", "# A").unwrap_err();
+    assert!(e.msg.contains("timed out"), "{}", e.msg);
+    assert!(clock.elapsed() < Duration::from_secs(6));
+    std::thread::sleep(Duration::from_millis(300));
+    for f in ["pid", "bgpid"] {
+        let pid: i32 = s.file(f).trim().parse().unwrap();
+        assert!(unsafe { libc::kill(pid, 0) } != 0, "{f} {pid} is still alive");
+    }
+}
+
+#[test]
+fn seal_sl_05() {
+    let s = Stub::new("claude");
+    s.switches(json!({}));
+    s.mode("login");
+    let (code, err) = s.index();
+    assert_ne!(code, 0);
+    assert!(err.contains("RunFailure") || err.contains("logged in"), "{err}");
+    assert_eq!(s.failures(), json!({}), "no attempt may be recorded");
+    assert_eq!(s.file("runs").lines().count(), 1);
+}
+
+#[test]
+fn seal_sl_06() {
+    let s = Stub::new("claude");
+    s.switches(json!({}));
+    s.mode("bad");
+    let ex = Cli::extraction(Some("claude"), Some(s.state.path())).unwrap();
+    let e = ex.extract("A.md", "# A").unwrap_err();
+    assert_eq!(e.kind, Kind::ExtractorError, "{}", e.msg);
+}
+
+#[test]
+fn seal_sl_07() {
+    let s = Stub::new("codex");
+    s.switches(json!({}));
+    let ex = Cli::extraction(Some("codex"), Some(s.state.path())).unwrap();
+    let e = ex.extract("A.md", "# A").unwrap_err();
+    assert_eq!(e.kind, Kind::RunFailure);
+    assert!(e.msg.contains("codex_home"), "{}", e.msg);
+    assert_eq!(s.file("runs"), "");
+}
+
+#[test]
+fn seal_sl_08() {
+    let s = Stub::new("claude");
+    std::fs::write(s.state.path().join("switches.json"), json!({"seal": "off"}).to_string()).unwrap();
+    let ex = Cli::new(Some("claude"), "haiku", Box::new(|_: &str| Some(PathBuf::from("/x/claude"))), Box::new(|_: &[String], _: &str| enigma_mcp::extractor::RunOutcome::SpawnError("x".into()))).unwrap();
+    assert_eq!(ex.argv().unwrap(), ["/x/claude", "-p", "--model", "haiku", "--tools", "", "--strict-mcp-config"]);
+    let ex = Cli::extraction(Some("claude"), Some(s.state.path())).unwrap();
+    assert!(!ex.argv().unwrap().contains(&"--safe-mode".to_string()));
+    let _ = Path::new("");
+}

@@ -413,7 +413,7 @@ fn index(vault: &Path, backend: Option<&str>, opts: indexer::Options, rebuild_on
         graph::rebuild(&v, &db)?;
         return Ok(json::compact(&serde_json::json!({"rebuilt": true, "db": db.to_string_lossy()})));
     }
-    let ex = extractor::Cli::extraction(backend)?;
+    let ex = extractor::Cli::extraction(backend, Some(&st))?;
     let emb = load_model()?;
     let counts = indexer::run(&v, &st, &ex, Some(&emb), &opts, &text::now())?;
     Ok(json::indented(&counts))
@@ -448,7 +448,7 @@ fn cleanup(vault: &Path, apply_repairs: bool, force: bool, apply_retirements: bo
 fn consolidate(vault: &Path, backend: Option<&str>, apply: bool) -> Result<String> {
     let v = Vault::open(vault)?;
     let st = guarded_state(&v)?;
-    let ex = extractor::Cli::consolidation(backend)?;
+    let ex = extractor::Cli::consolidation(backend, Some(&st))?;
     let _lock = if apply { Some(lock::acquire(&st)?) } else { None };
     let emb = load_model()?;
     Ok(json::indented(&consolidate::run(&v, &st, &ex, apply, &emb, &text::now())?))

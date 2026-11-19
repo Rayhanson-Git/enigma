@@ -160,6 +160,45 @@ pub struct Cli {
     model: String,
     which: Which,
     runner: Runner,
+    seal: Option<Seal>,
+}
+
+/// The settings of the sealed command (24 §1), read from the switches.
+#[derive(Debug, Clone)]
+pub struct Seal {
+    state: PathBuf,
+    claude_bin: Option<PathBuf>,
+    codex_bin: Option<PathBuf>,
+    codex_home: Option<PathBuf>,
+    timeout: u64,
+}
+
+impl Seal {
+    /// None when the switch `seal` is off.
+    pub fn from_switches(state: &std::path::Path) -> Option<Seal> {
+        let sw = crate::switches::Switches::load(state);
+        sw.on("seal").then(|| Seal {
+            state: state.to_path_buf(),
+            claude_bin: sw.path("claude_bin"),
+            codex_bin: sw.path("codex_bin"),
+            codex_home: sw.path("codex_home"),
+            timeout: sw.path("call_timeout").and_then(|p| p.to_string_lossy().trim().parse().ok()).filter(|t| *t > 0).unwrap_or(TIMEOUT_SECS),
+        })
+    }
+}
+
+const SEAL_KEEP: [&str; 13] = [
+    "HOME", "USER", "LOGNAME", "LANG", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+    "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
+];
+const SEAL_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+/// Texts that say the CLI could not sign in or may not run: a run failure, not the note's (24 §1 rule 7).
+static RUN_FAILURE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)not logged in|log ?in|sign ?in|authenticat|unauthori[sz]ed|\b40[13]\b|api key|credit balance|usage limit").expect("static regex")
+});
+
+fn run_failure(msg: impl Into<String>) -> Error {
+    Error::new(Kind::RunFailure, msg)
 }
 
 /// An extractor variable as given: an empty value is a value, not unset (D3).
@@ -174,11 +213,113 @@ impl Cli {
         if !["codex", "claude"].contains(&backend.as_str()) {
             return Err(err(format!("Unknown backend: {backend}")));
         }
-        Ok(Cli { backend, model: model.into(), which, runner })
+        Ok(Cli { backend, model: model.into(), which, runner, seal: None })
     }
 
-    /// The command line for one invocation (06 §5.4).
+    /// The same extractor, sealed when the switch `seal` is on in this state folder (24 §1).
+    pub fn sealed_by(mut self, state: Option<&std::path::Path>) -> Cli {
+        self.seal = state.and_then(Seal::from_switches);
+        self
+    }
+
+    /// The sealed program (24 §1 rule 1).
+    fn sealed_program(&self, seal: &Seal) -> Result<PathBuf> {
+        let b = self.backend.as_str();
+        let set = if b == "claude" { seal.claude_bin.clone() } else { seal.codex_bin.clone() };
+        let exe = set.or_else(|| (self.which)(b)).ok_or_else(|| run_failure(format!("{b} CLI not found")))?;
+        if !exe.is_absolute() {
+            return Err(run_failure(format!("the sealed command needs an absolute path to {b}, got {}", exe.display())));
+        }
+        Ok(exe)
+    }
+
+    /// The sealed command line (24 §1 rule 2); `folder` is the call's empty working folder.
+    pub fn sealed_argv(&self, seal: &Seal, folder: &std::path::Path) -> Result<Vec<String>> {
+        let mut argv = vec![self.sealed_program(seal)?.to_string_lossy().into_owned()];
+        if self.backend == "claude" {
+            argv.extend(["-p", "--model", &self.model, "--safe-mode", "--restricted", "--strict-mcp-config", "--tools", "", "--no-session-persistence", "--output-format", "json"].map(String::from));
+        } else {
+            argv.extend(["exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--cd"].map(String::from));
+            argv.push(folder.to_string_lossy().into_owned());
+        }
+        Ok(argv)
+    }
+
+    /// The sealed environment (24 §1 rule 4).
+    fn sealed_env(&self, seal: &Seal, exe: &std::path::Path) -> Result<Vec<(String, String)>> {
+        let mut env: Vec<(String, String)> = vec![];
+        for k in SEAL_KEEP {
+            for name in [k.to_string(), k.to_ascii_lowercase()] {
+                if let Ok(v) = std::env::var(&name) {
+                    env.push((name, v));
+                }
+            }
+        }
+        let dir = exe.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+        env.push(("PATH".into(), format!("{dir}:{SEAL_PATH}")));
+        env.extend([("ENIGMA_CHILD", "1"), ("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1"), ("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")].map(|(k, v)| (k.to_string(), v.to_string())));
+        if self.backend == "codex" {
+            let home = seal.codex_home.as_ref().ok_or_else(|| run_failure("sealed codex calls need the switch codex_home: only a home of its own keeps AGENTS.md out"))?;
+            env.push(("CODEX_HOME".into(), home.to_string_lossy().into_owned()));
+        }
+        Ok(env)
+    }
+
+    /// One sealed call (24 §1) → the reply text.
+    fn invoke_sealed(&self, seal: &Seal, prompt: &str) -> Result<String> {
+        let b = self.backend.clone();
+        let clock = Instant::now();
+        let folder = std::env::temp_dir().join(format!("enigma-seal-{}-{}", std::process::id(), clock.elapsed().as_nanos() ^ fastrand::u64(..) as u128));
+        std::fs::create_dir_all(&folder).map_err(|e| Error::io(&e, &folder))?;
+        let result = (|| {
+            let argv = self.sealed_argv(seal, &folder)?;
+            let env = self.sealed_env(seal, std::path::Path::new(&argv[0]))?;
+            let mut cmd = Command::new(&argv[0]);
+            cmd.args(&argv[1..]).env_clear().envs(env).current_dir(&folder);
+            match run_command(cmd, prompt, seal.timeout, true) {
+                RunOutcome::Timeout => Err(err(format!("{b} timed out after {}s", seal.timeout))),
+                RunOutcome::SpawnError(e) => Err(run_failure(format!("failed to run {b}: {e}"))),
+                RunOutcome::Exit { code: 0, stdout, .. } => self.read_sealed(&stdout),
+                RunOutcome::Exit { code, stdout, stderr } => {
+                    let text = format!("{stderr}\n{stdout}");
+                    let msg = format!("{b} exited {code}: {}", stderr_summary(&text));
+                    Err(if RUN_FAILURE.is_match(&text) { run_failure(msg) } else { err(msg) })
+                }
+            }
+        })();
+        let _ = std::fs::remove_dir_all(&folder);
+        let (used, outcome) = match &result {
+            Ok((_, used)) => (used.clone(), "ok".to_string()),
+            Err(e) => (None, format!("{:?}", e.kind)),
+        };
+        let line = serde_json::json!({"at": crate::text::now().format("%Y-%m-%d %H:%M:%S").to_string(), "backend": b, "asked": self.model, "used": used, "ms": clock.elapsed().as_millis() as u64, "outcome": outcome});
+        let log = seal.state.join("calls.jsonl");
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log) {
+            let _ = writeln!(f, "{line}");
+        }
+        result.map(|(text, _)| text)
+    }
+
+    /// The reply of a sealed call (24 §1 rule 6) → (text, the model that answered).
+    fn read_sealed(&self, stdout: &str) -> Result<(String, Option<String>)> {
+        if self.backend != "claude" {
+            return Ok((stdout.to_string(), None));
+        }
+        let Ok(v) = serde_json::from_str::<Value>(stdout.trim()) else { return Err(err(format!("claude reply is not JSON: {}", stderr_summary(stdout)))) };
+        let text = v.get("result").and_then(Value::as_str).unwrap_or_default().to_string();
+        if v.get("is_error").and_then(Value::as_bool).unwrap_or(false) {
+            let msg = format!("claude reported an error: {}", stderr_summary(&text));
+            return Err(if RUN_FAILURE.is_match(&text) { run_failure(msg) } else { err(msg) });
+        }
+        let used = v.get("modelUsage").and_then(Value::as_object).and_then(|m| m.keys().next().cloned());
+        Ok((text, used))
+    }
+
+    /// The command line for one invocation (06 §5.4; 24 §1 when sealed, shown with a placeholder folder).
     pub fn argv(&self) -> Result<Vec<String>> {
+        if let Some(seal) = &self.seal {
+            return self.sealed_argv(seal, std::path::Path::new("{folder}"));
+        }
         let backend = self.backend.as_str();
         let exe = (self.which)(backend).ok_or_else(|| err(format!("{backend} CLI not found on PATH")))?;
         let path = exe.to_string_lossy().into_owned();
@@ -202,19 +343,22 @@ impl Cli {
         Ok(argv)
     }
 
-    /// The extraction extractor (06 §5.8) with the real process runner.
-    pub fn extraction(backend: Option<&str>) -> Result<Cli> {
+    /// The extraction extractor (06 §5.8) with the real process runner, sealed when switched (24 §1).
+    pub fn extraction(backend: Option<&str>, state: Option<&std::path::Path>) -> Result<Cli> {
         let model = raw_var("ENIGMA_EXTRACT_MODEL").unwrap_or_else(|| "haiku".into());
-        Cli::new(backend, &model, which_box(), Box::new(run_process))
+        Ok(Cli::new(backend, &model, which_box(), Box::new(run_process))?.sealed_by(state))
     }
 
-    /// The consolidation extractor (06 §5.8).
-    pub fn consolidation(backend: Option<&str>) -> Result<Cli> {
+    /// The consolidation extractor (06 §5.8), sealed when switched (24 §1).
+    pub fn consolidation(backend: Option<&str>, state: Option<&std::path::Path>) -> Result<Cli> {
         let model = raw_var("ENIGMA_CONSOLIDATE_MODEL").unwrap_or_else(|| "sonnet".into());
-        Cli::new(backend, &model, which_box(), Box::new(run_process))
+        Ok(Cli::new(backend, &model, which_box(), Box::new(run_process))?.sealed_by(state))
     }
 
     fn invoke(&self, prompt: &str) -> Result<String> {
+        if let Some(seal) = &self.seal {
+            return self.invoke_sealed(seal, prompt);
+        }
         let b = &self.backend;
         match (self.runner)(&self.argv()?, prompt) {
             RunOutcome::Timeout => Err(err(format!("{b} timed out after {TIMEOUT_SECS}s"))),
@@ -289,7 +433,20 @@ pub fn run_process(argv: &[String], stdin: &str) -> RunOutcome {
 
 /// run_process with its own timeout in seconds.
 pub fn run_process_for(argv: &[String], stdin: &str, timeout_secs: u64) -> RunOutcome {
-    let mut child = match Command::new(&argv[0]).args(&argv[1..]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
+    let mut cmd = Command::new(&argv[0]);
+    cmd.args(&argv[1..]);
+    run_command(cmd, stdin, timeout_secs, false)
+}
+
+/// Runs a prepared command with the prompt on stdin; `group` starts it in its own process group, killed whole at the deadline.
+pub fn run_command(mut cmd: Command, stdin: &str, timeout_secs: u64, group: bool) -> RunOutcome {
+    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(unix)]
+    if group {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => return RunOutcome::SpawnError(e.to_string()),
     };
@@ -320,6 +477,11 @@ pub fn run_process_for(argv: &[String], stdin: &str, timeout_secs: u64) -> RunOu
         match child.try_wait() {
             Ok(Some(st)) => break st,
             Ok(None) if start.elapsed() >= Duration::from_secs(timeout_secs) => {
+                #[cfg(unix)]
+                if group {
+                    // the whole group: a CLI's own children must not outlive the call (24 §1 rule 5)
+                    unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
+                }
                 let _ = child.kill();
                 let _ = child.wait();
                 return RunOutcome::Timeout;

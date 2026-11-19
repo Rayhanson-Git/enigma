@@ -352,13 +352,13 @@ impl Server {
                 }
                 let st = state()?;
                 let _lock = lock::acquire(&st)?;
-                let ex = Cli::extraction(None)?;
+                let ex = Cli::extraction(None, Some(&st))?;
                 let o = indexer::Options { force: a.b("force"), ..Default::default() };
                 Ret::Obj(serde_json::to_value(indexer::run(&v, &st, &ex, Some(self.emb.as_ref()), &o, &now)?).unwrap_or_default())
             }
             "consolidate_graph" => {
-                let ex = Cli::consolidation(None)?;
                 let st = state()?;
+                let ex = Cli::consolidation(None, Some(&st))?;
                 let apply = a.b("apply");
                 let _lock = if apply {
                     refuse_apply("consolidate_graph(apply=true)", "enigma-mcp consolidate <vault> --apply")?;
