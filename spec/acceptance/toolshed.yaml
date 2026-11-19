@@ -1,0 +1,8 @@
+# Acceptance: the toolshed (spec/30-toolshed.md). Fixture vaults, the fake model server, fixture passage stores.
+cases:
+  - {id: TS-01, given: "a chat in the passage store, router off", when: "a plain search", then: "no hit has why; the hits equal those of a store without the switch"}
+  - {id: TS-02, given: "router shadow", then: "the hits and their order equal router off's; every hit has why naming the fused lanes that placed it"}
+  - {id: TS-03, given: "router on, the passage lane used", then: "why never names meaning; a note the night never read is still found (its small-model place rides in the passage lane)"}
+  - {id: TS-04, given: "router all", then: "the phrase lane is fused even when the words lane found notes; some hit's why names phrase"}
+  - {id: TS-05, given: "an exchange archived, router on", then: "no hit, anchor or excerpt from it under every mode"}
+  - {id: TS-06, given: "every V6 switch on", then: "the tool list is exactly the 25 names of 1.3.1, in order"}

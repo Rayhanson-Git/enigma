@@ -566,6 +566,7 @@ fn fused(
     with_lane: bool,
     archived: &HashSet<(String, String)>,
 ) -> Result<Vec<Value>> {
+    let sw = crate::switches::Switches::load(state_dir);
     let keyword: Vec<String> = rank(corpus, query, LANE_DEPTH).into_iter().map(|(r, _)| r).collect();
     let in_corpus: HashSet<&str> = corpus.iter().map(|(r, _)| r.as_str()).collect();
     // 24 §3: without the small model, search still answers from its other lanes and says so
@@ -583,22 +584,34 @@ fn fused(
     };
     let passage = if with_lane { crate::lane::run(&v.root, state_dir, query, &in_corpus, &sem, window, archived) } else { None };
     let used = passage.as_ref().filter(|o| o.mode == "on" && o.lane.is_some());
-    let mut lanes = vec![keyword, sem];
-    if let Some(lane) = used.and_then(|o| o.lane.clone()) {
-        lanes.push(lane);
+    // 30 §2: the router opens a lane only where it applies; `all` opens every lane for the gate's comparison
+    let router = sw.mode("router").to_string();
+    let passages = used.and_then(|o| o.lane.clone());
+    let words_empty = keyword.is_empty();
+    let mut lanes: Vec<(&str, Vec<String>)> = vec![("words", keyword)];
+    if !(router == "on" && passages.is_some()) {
+        lanes.push(("meaning", sem));
     }
-    if lanes[0].is_empty() {
-        lanes.push(substring_lane(corpus, query));
+    if let Some(lane) = passages {
+        lanes.push(("passages", lane));
     }
+    if words_empty || router == "all" {
+        lanes.push(("phrase", substring_lane(corpus, query)));
+    }
+    let fusion: Vec<Vec<String>> = lanes.iter().map(|(_, l)| l.clone()).collect();
     let texts: HashMap<&str, &str> = corpus.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
-    let mut hits: Vec<Value> = slice(rrf_weighted(&lanes, hit_weight), limit)
+    let mut hits: Vec<Value> = slice(rrf_weighted(&fusion, hit_weight), limit)
         .into_iter()
         .map(|rel| {
             let text = texts.get(rel.as_str()).copied().unwrap_or("");
-            match used.and_then(|o| o.anchors.get(&rel)).filter(|a| !a.is_empty()) {
+            let mut hit = match used.and_then(|o| o.anchors.get(&rel)).filter(|a| !a.is_empty()) {
                 Some(anchors) => json!({"path": rel, "excerpt": passage_excerpt(text, &rel, &anchors[0], query), "anchors": anchors}),
                 None => json!({"path": rel, "excerpt": excerpt(text, &rel, query)}),
+            };
+            if router != "off" {
+                hit["why"] = json!(lanes.iter().filter(|(_, l)| l.contains(&rel)).map(|(name, _)| *name).collect::<Vec<_>>());
             }
+            hit
         })
         .collect();
     let lane_notice = passage.filter(|o| o.mode == "on").and_then(|o| o.reason).map(|r| format!("meaning search over passages was not used: {r}"));
