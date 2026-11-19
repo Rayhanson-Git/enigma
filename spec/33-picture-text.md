@@ -318,6 +318,7 @@ Turning `picture_text` on lets no picture and no picture's text leave the Mac.
 | PT-27 | §5 steps 6 and 7 |
 | PT-28 | §6 (a bar is measured), §7 step 5 |
 | PT-29 | §1 (only a picture is read), §8 |
+| PT-30 | §5 step 1 (at most 50 pictures), step 6 (at most 3 anchors, best first) |
 
 The bars themselves are measured by the harness on the owner's side, and the question it asks of each picture is
 PT-01's; PT-28 checks only how a bar is judged from its counts.

@@ -1263,3 +1263,40 @@ fn picture_text_pt_29() {
     assert_eq!(store(&rig).picture_read("Pics/list.png").unwrap(), None);
     assert!(!runs(rig.dir.path()).iter().any(|run| run.contains("list.png")), "{:?}", runs(rig.dir.path()));
 }
+
+#[test]
+fn picture_text_pt_30() {
+    let asked = |f: &Fix| {
+        switches(f, opened(f, "0.5"));
+        let v = Vault::open(f.vault.path()).unwrap();
+        enigma_mcp::search::hybrid_with(&v, &f.rig.state, &common::FnEmb(common::keyword_vec), "anything", None, None, 500, &Hints::default()).unwrap()
+    };
+    // 51 pictures that count: the 50 best are found, the 51st is not
+    let mut f = Fix::new(&[("Notes/boat.md", "# Boat\n\nA note.\n")]);
+    for i in 0..51 {
+        write_file(f.vault.path(), &format!("Chats/c{i:02}.md"), &chat(&[&format!("Picture [p](../Pics/p{i:02}.png)"), "Fine."]));
+        write_file(f.vault.path(), &format!("Pics/p{i:02}.png"), &format!("png {i}"));
+    }
+    f.serve();
+    f.store_or("Notes/boat.md", &f.model(), &[], &AWAY);
+    for i in 0..51 {
+        store_picture(&f, &format!("Pics/p{i:02}.png"), &[("words in a picture", &[1.0, i as f32 * 0.01, 0.0, 0.0])]);
+    }
+    let hits = asked(&f);
+    let found: Vec<&str> = hits.iter().filter(|h| has_media(h)).map(|h| h["path"].as_str().unwrap()).collect();
+    assert_eq!((found.len(), found.contains(&"Chats/c50.md"), found.contains(&"Chats/c49.md")), (50, false, true), "{found:?}");
+    // a new conversation's anchors: those of its best pictures, at most 3, best first; picture n is in message 2n - 1
+    let turns: Vec<String> = (1..=5).flat_map(|n| [format!("Picture [p](../Pics/t{n}.png)"), "Fine.".to_string()]).collect();
+    let mut f = Fix::new(&[("Notes/boat.md", "# Boat\n\nA note.\n"), ("Chats/many.md", &chat(&turns.iter().map(String::as_str).collect::<Vec<_>>()))]);
+    f.serve();
+    f.store_or("Notes/boat.md", &f.model(), &[], &AWAY);
+    // vectors are made unit length: the larger the second value, the lower the score
+    for (n, away) in [(1, 0.3), (2, 0.1), (3, 0.4), (4, 0.0), (5, 0.2)] {
+        let rel = format!("Pics/t{n}.png");
+        write_file(f.vault.path(), &rel, &format!("png {n}"));
+        store_picture(&f, &rel, &[("words in a picture", &[1.0, away, 0.0, 0.0])]);
+    }
+    let hits = asked(&f);
+    let many = hits.iter().find(|h| h["path"] == "Chats/many.md").expect("the chat is found through its pictures");
+    assert_eq!((&many["anchors"], &many["media"]), (&json!(["t7", "t3", "t9"]), &json!("image")), "{hits:?}");
+}
