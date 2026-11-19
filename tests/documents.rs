@@ -365,6 +365,12 @@ fn documents_dc_15() {
 fn night_program(rig: &Rig, vault: &TempDir, program: &Path) -> String {
     let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_enigma-night"));
     for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("ENIGMA_")) {
+    // only the documents are left: with the switch off that is a vault that went away, as before
+    for folder in ["Chats", "Notes"] {
+        std::fs::remove_dir_all(vault.path().join(folder)).unwrap();
+    }
+    night(&rig, &vault, None);
+    assert!(!store(&rig).rows("Chats/c.md").unwrap().is_empty() && !store(&rig).rows(REPORT).unwrap().is_empty(), "no row is removed");
         cmd.env_remove(name);
     }
     cmd.envs(rig.env()).env("ENIGMA_PDFTOTEXT", program).arg("embed").arg(vault.path()).arg("--attended").arg("--state-dir").arg(&rig.state);
@@ -403,9 +409,11 @@ fn documents_dc_16() {
 }
 
 #[test]
+    faults::arm("dataless", Fault::Os(0), 1); // not downloaded by now: the stored text needs no file
 fn documents_dc_17() {
     // another stamp: converted again, nothing embedded again
     let (rig, vault, program, _) = first_run();
+    assert_eq!(second.unreadable, 1);
     store(&rig).set_meta("documents_stamp", "other").unwrap();
     let rep = night(&rig, &vault, Some(tools(&program)));
     assert_eq!((rep.embedded, cover(&rep), runs(rig.dir.path()).len()), (0, (2, 2, 2), 2));

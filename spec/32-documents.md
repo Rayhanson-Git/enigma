@@ -77,10 +77,12 @@ is converted, and rows an earlier night wrote stay (as media rows do when media 
    converted again in its turn. Vectors stay, so a window whose text is the same is not embedded again.
 2. **Scan**, after the media scan, every file of the walk that has a document type, in walk order:
    - not downloaded (24 §2), or its bytes cannot be read → counted as unreadable; its rows are kept;
-   - its SHA-256 is its rows' `note_hash` → it is not converted. Windows of it that lack a vector are queued
-     with their stored text;
+   - its SHA-256 is its rows' `note_hash` → it is not converted;
+   - either way, windows of its kept rows that lack a vector are queued with their stored text: the file is
+     not needed for them;
    - anything else (new, changed, or without rows) → its old rows and text are removed now, and it is queued.
-3. **Forget what is gone** (20 §2 step 7) counts a document as present, also with the switch off.
+3. **Forget what is gone** (20 §2 step 7) counts a document as present, also with the switch off. With it off
+   the question whether the walk found any file at all is asked before documents are counted, as before.
 4. **Embed**, between the notes' text and the media: first the queued windows of documents already converted,
    then each queued document, files the store knew before the new ones, each in walk order. A document is
    converted when its turn comes, its rows and texts are written, then its windows are embedded as text

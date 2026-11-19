@@ -378,23 +378,23 @@ impl Pass<'_> {
             if !on {
                 continue;
             }
+            let known = self.store.note_hash(rel)?;
             // hashing a file that is not downloaded would fetch it (24 §2)
             let hash = if crate::guards::dataless(abs) { None } else { file_sha256(abs).ok() };
-            let Some(hash) = hash else {
-                self.rep.unreadable += 1;
-                continue;
-            };
-            let known = self.store.note_hash(rel)?;
-            if known.as_deref() == Some(hash.as_str()) {
-                // converted already: only what the model still owes, from the stored text
-                let texts: HashMap<String, String> = self.store.document_texts(rel)?.into_iter().collect();
-                for row in self.store.missing(rel)? {
-                    if let Some(text) = texts.get(&row.anchor).filter(|_| queued.insert(row.hash.clone())) {
-                        windows.push((row.hash, helper::document(documents::title(rel), text)));
+            let hash = match hash {
+                Some(hash) if known.as_deref() != Some(hash.as_str()) => hash,
+                same_or_unread => {
+                    self.rep.unreadable += usize::from(same_or_unread.is_none());
+                    // its rows stay: only what the model still owes them, from the stored text
+                    let texts: HashMap<String, String> = self.store.document_texts(rel)?.into_iter().collect();
+                    for row in self.store.missing(rel)? {
+                        if let Some(text) = texts.get(&row.anchor).filter(|_| queued.insert(row.hash.clone())) {
+                            windows.push((row.hash, helper::document(documents::title(rel), text)));
+                        }
                     }
+                    continue;
                 }
-                continue;
-            }
+            };
             if known.is_some() {
                 // changed: its stored text is no longer what the file says, whatever its conversion gives tonight
                 self.store.replace_document(rel, &hash, &[], &[], false)?;
@@ -521,8 +521,10 @@ impl Pass<'_> {
         let texts = self.scan_notes(v, &mut present)?;
         let files = crate::search::walk_files(v, None, false)?;
         let media = self.scan_media(&files, &mut present)?;
+        // with documents switched off a vault left with only documents is still a vault that went away, as before
+        let walked = !present.is_empty();
         let (unit_texts, docs) = self.scan_documents(&files, &mut present)?;
-        if !present.is_empty() {
+        if walked || (self.o.documents.is_some() && !present.is_empty()) {
             // only here, after the complete walk; a walk that found nothing at all is a vault that went away
             self.store.remove_missing(&present)?;
         }
