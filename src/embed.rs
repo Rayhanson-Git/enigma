@@ -15,6 +15,34 @@ pub trait Embedder: Send + Sync {
     fn embed(&self, texts: &[&str]) -> Result<Vec<Vec<f64>>>;
 }
 
+/// The small model, loaded by the first call that embeds (24 §3); a failed load is tried again later.
+#[derive(Default)]
+pub struct Lazy {
+    model: std::sync::Mutex<Option<std::sync::Arc<Bge>>>,
+}
+
+impl Lazy {
+    pub fn new() -> Lazy {
+        Lazy::default()
+    }
+
+    fn get(&self) -> Result<std::sync::Arc<Bge>> {
+        let mut m = self.model.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(b) = m.as_ref() {
+            return Ok(b.clone());
+        }
+        let b = std::sync::Arc::new(Bge::load().map_err(|e| Error::new(Kind::Internal, format!("cannot load embedding model {MODEL}: {}", e.lines().next().unwrap_or_default())))?);
+        *m = Some(b.clone());
+        Ok(b)
+    }
+}
+
+impl Embedder for Lazy {
+    fn embed(&self, texts: &[&str]) -> Result<Vec<Vec<f64>>> {
+        self.get()?.embed(texts)
+    }
+}
+
 pub struct Bge {
     model: BertModel,
     tok: Tokenizer,

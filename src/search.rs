@@ -534,13 +534,20 @@ fn fused(
     with_lane: bool,
 ) -> Result<Vec<Value>> {
     let keyword: Vec<String> = rank(corpus, query, LANE_DEPTH).into_iter().map(|(r, _)| r).collect();
-    let vectors = note_vectors(v, state_dir, emb, unfiltered.then_some(corpus), true)?;
-    let q = emb.embed(&[query])?.into_iter().next().unwrap_or_default();
     let in_corpus: HashSet<&str> = corpus.iter().map(|(r, _)| r.as_str()).collect();
-    let mut sem: Vec<(String, f64)> =
-        vectors.into_iter().filter(|(r, _)| in_corpus.contains(r.as_str())).map(|(r, vec)| (r, cosine(&vec, &q))).collect();
-    sem.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-    let sem: Vec<String> = sem.into_iter().filter(|(_, s)| *s > 0.0).take(LANE_DEPTH).map(|(r, _)| r).collect();
+    // 24 §3: without the small model, search still answers from its other lanes and says so
+    let small = || -> Result<Vec<String>> {
+        let vectors = note_vectors(v, state_dir, emb, unfiltered.then_some(corpus), true)?;
+        let q = emb.embed(&[query])?.into_iter().next().unwrap_or_default();
+        let mut sem: Vec<(String, f64)> =
+            vectors.into_iter().filter(|(r, _)| in_corpus.contains(r.as_str())).map(|(r, vec)| (r, cosine(&vec, &q))).collect();
+        sem.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        Ok(sem.into_iter().filter(|(_, s)| *s > 0.0).take(LANE_DEPTH).map(|(r, _)| r).collect())
+    };
+    let (sem, small_notice) = match small() {
+        Ok(lane) => (lane, None),
+        Err(e) => (vec![], Some(format!("meaning search with the small model was not used: {}", e.msg))),
+    };
     let passage = if with_lane { crate::lane::run(&v.root, state_dir, query, &in_corpus, &sem, window) } else { None };
     let used = passage.as_ref().filter(|o| o.mode == "on" && o.lane.is_some());
     let mut lanes = vec![keyword, sem];
@@ -561,10 +568,10 @@ fn fused(
             }
         })
         .collect();
-    if let Some(o) = passage.filter(|o| o.mode == "on")
-        && let (Some(reason), Some(first)) = (o.reason, hits.first_mut())
-    {
-        first["notice"] = json!(format!("meaning search over passages was not used: {reason}"));
+    let lane_notice = passage.filter(|o| o.mode == "on").and_then(|o| o.reason).map(|r| format!("meaning search over passages was not used: {r}"));
+    let notices: Vec<String> = [small_notice, lane_notice].into_iter().flatten().collect();
+    if let (false, Some(first)) = (notices.is_empty(), hits.first_mut()) {
+        first["notice"] = json!(notices.join("; "));
     }
     Ok(hits)
 }

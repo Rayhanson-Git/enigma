@@ -289,13 +289,11 @@ fn evals(vault: Option<PathBuf>, golden: Option<PathBuf>, live: bool, as_json: b
 
 fn serve() -> ExitCode {
     let profile = config::profile();
-    let emb = match embed::Bge::load() {
-        Ok(m) => m,
-        Err(e) => {
-            eprintln!("enigma-mcp: cannot load embedding model {}: {}", embed::MODEL, e.lines().next().unwrap_or_default());
-            return ExitCode::from(1);
-        }
-    };
+    if std::env::var_os("RAYON_NUM_THREADS").is_none() {
+        // SAFETY: nothing else runs yet: no thread is started before the runtime below (24 §3: two threads per server)
+        unsafe { std::env::set_var("RAYON_NUM_THREADS", "2") };
+    }
+    let emb = embed::Lazy::new();
     let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
         Ok(rt) => rt,
         Err(e) => {

@@ -176,10 +176,10 @@ Loading:
   by `refs/main`.
 - If the files are absent and `HF_HUB_OFFLINE` is not truthy, Enigma MAY
   download them from the Hugging Face hub into that cache.
-- The server loads the model before it starts serving MCP requests (warm
-  start). If loading fails, the server writes one line to stderr starting
-  with `enigma-mcp: cannot load embedding model TaylorAI/bge-micro-v2: ` and
-  exits with status 1.
+- The server loads the model on the first call that embeds, not at start (24 §3). If loading fails, the
+  server keeps serving: search answers by keyword with a notice, and a tool that cannot work without the
+  model fails with a message starting `cannot load embedding model TaylorAI/bge-micro-v2: `. The model's
+  threads are capped at 2 unless `RAYON_NUM_THREADS` is set.
 - CLI commands that embed (index, librarian, organize, consolidate, evals)
   load the model when they first need it.
 

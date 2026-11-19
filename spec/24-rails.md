@@ -29,3 +29,17 @@ it look deleted. With `guards` on:
 5. **A short status.** `librarian_status` returns at most 2,048 bytes: `last_sweep`, `summary`, the numbers and
    flags of `health`, the names of the steps with `errors`, and the count of pending proposals. The full state
    stays in `librarian_state.json`.
+
+## 3. The small model, loaded late
+
+**Normative.** Acceptance: `acceptance/server.yaml` (SV-19, SV-21). Code: `src/embed.rs`, `src/main.rs`,
+`src/search.rs`. Not switched: it changes no answer while the model is there.
+
+Seventeen servers each loaded the small model at start, and a missing model made every server exit, so every
+Enigma tool disappeared from every agent. Now:
+
+1. The server starts without loading the model; the first call that embeds loads it once (01 §8).
+2. The model's CPU threads are capped at 2 (`RAYON_NUM_THREADS`, set by the server when it is unset).
+3. A model that cannot be loaded leaves the server running. `search_brain` and `context_bundle` answer from the
+   keyword lane (and the passage lane when it is on) and the first hit has `notice`:
+   `meaning search with the small model was not used: {reason}`. The loading is tried again on a later call.
