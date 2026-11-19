@@ -83,10 +83,13 @@ fn search_bm_07() {
         ("Ünï.md", "CAFÉ hive İstanbul \u{212a}9 ΣΟΦΟΣ 日本語 hive_9 count"),
         ("Empty.md", ""),
     ]);
-    let queries = ["varroa mites", "hive", "the the hive", "count COUNT varroa", "queen brood hive export", "k9 i", "same", "", "nothing here", "caf 9 hive"];
+    let mut queries: Vec<String> = ["varroa mites", "hive", "the the hive", "count COUNT varroa", "queen brood hive export", "k9 i", "same", "", "nothing here", "caf 9 hive"].map(String::from).into();
+    // long queries: few enough different words to be looked for one by one, just more than that, and hundreds
+    let have = ["varroa", "mites", "hive", "count", "queen", "brood", "the", "equal", "words", "about", "export", "9"];
+    queries.extend([15, 16, 17, 400].map(|n| long_query(&have, n)));
     let mut compared = 0;
     for corpus in [&docs[..], &docs[1..4], &docs[6..]] {
-        for q in queries {
+        for q in &queries {
             for limit in [50, 2] {
                 let plain = rank_plainly(corpus, q, limit);
                 let got: Vec<(String, u64)> = rank(corpus, q, limit).into_iter().map(|(rel, s)| (rel, s.to_bits())).collect();
@@ -95,7 +98,24 @@ fn search_bm_07() {
             }
         }
     }
-    assert!(compared > 60, "{compared} scores compared");
+    assert!(compared > 100, "{compared} scores compared");
+}
+
+#[test]
+fn search_bm_08() {
+    // 200 documents of 1,000 words out of 5,000; the long query asks for 2,000 different ones
+    let docs: Vec<(String, String)> = (0..200).map(|d| (format!("N{d}.md"), (0..1000).map(|i| format!("w{}", (d * 1000 + i) * 7919 % 5000)).collect::<Vec<_>>().join(" "))).collect();
+    let long = (0..2000).map(|i| format!("w{i}")).collect::<Vec<_>>().join(" ");
+    let best = |q: &str| {
+        let run = || {
+            let clock = std::time::Instant::now();
+            assert!(!rank(&docs, q, 50).is_empty());
+            clock.elapsed()
+        };
+        (0..3).map(|_| run()).min().unwrap()
+    };
+    let (three, many) = (best("w1 w2 w3"), best(&long));
+    assert!(many < three * 20, "three words {three:?}, 2,000 words {many:?}");
 }
 
 #[test]

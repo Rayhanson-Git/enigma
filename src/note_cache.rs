@@ -253,8 +253,8 @@ pub fn held(root: &Path, corpus: &[(String, String)]) -> Vec<Option<Arc<Note>>> 
     lock().held(root, corpus)
 }
 
-/// For rank (04 §4): each document's kept note with its words counted, and each query token's word number.
-pub fn counted(root: &Path, corpus: &[(String, String)], query: &[String]) -> (Vec<Option<Arc<Note>>>, Vec<Option<u32>>) {
+/// For rank (04 §4): each document's kept note with its words counted, and the word number of each of the query's tokens.
+pub fn counted(root: &Path, corpus: &[(String, String)], query: &[&str]) -> (Vec<Option<Arc<Note>>>, Vec<Option<u32>>) {
     let mut guard = lock();
     let c = &mut *guard;
     c.touch();
@@ -265,7 +265,7 @@ pub fn counted(root: &Path, corpus: &[(String, String)], query: &[String]) -> (V
         }
     }
     // numbers and notes come from one hold of the lock: a list that starts over later cannot mix with them
-    let ids = query.iter().map(|t| c.words.get_index_of(t.as_str()).map(|id| id as u32)).collect();
+    let ids = query.iter().map(|t| c.words.get_index_of(*t).map(|id| id as u32)).collect();
     (held, ids)
 }
 

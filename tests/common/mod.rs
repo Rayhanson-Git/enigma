@@ -48,6 +48,13 @@ pub fn vault_with(notes: &[(&str, &str)]) -> TempDir {
     d
 }
 
+/// A query of `n` different words, the words of `have` among words no note has, then three repeats.
+pub fn long_query(have: &[&str], n: usize) -> String {
+    let mut q: Vec<String> = (0..n).map(|i| if i % 2 == 0 && i / 2 < have.len() { have[i / 2].to_string() } else { format!("absent{i}") }).collect();
+    q.extend([have[0].to_string(), "absent1".to_string(), have[1].to_string()]);
+    q.join(" ")
+}
+
 pub fn open(d: &TempDir) -> Vault {
     Vault::open(d.path()).unwrap()
 }

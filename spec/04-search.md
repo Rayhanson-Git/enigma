@@ -86,6 +86,14 @@ letters split tokens.
 7. Keep scores strictly greater than 0; return the first limit
    `(rel, score)` pairs.
 
+**Cost.** rank needs tf and df only for the query's tokens, so no other
+token of a document is kept. Its work grows with the text of the corpus and
+with the length of the query, never with one times the other: a document's
+token is matched to the query's different tokens in one step however many
+there are (up to 16 are simply looked through), and a document's counts are
+held once per different token, not once per query token. The sum of step 5
+still runs over the query tokens in order and with repeats.
+
 Examples: in `{a.md: "the lighthouse grid pipeline ingests outage data",
 b.md: "an unrelated note about weather patterns"}` the query
 `lighthouse pipeline` returns `[a.md]` only; `zephyr` ranks a note containing

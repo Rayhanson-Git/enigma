@@ -116,46 +116,62 @@ const DELTA: f64 = 0.5;
 /// A note's title words count this many extra times: the title says what the note is about.
 pub(crate) const TITLE_WEIGHT: usize = 3;
 
+/// A query with more different tokens than this finds a document token among them by name, not one by one.
+const LOOKED_THROUGH: usize = 16;
+
+/// The query's different tokens in order, each query token's place among them, and a token's place by name.
+struct Asked<'a> {
+    distinct: Vec<&'a str>,
+    slots: Vec<usize>,
+    place: HashMap<&'a str, usize>,
+}
+
+impl<'a> Asked<'a> {
+    fn of(q: &'a [String]) -> Self {
+        let (mut distinct, mut place) = (Vec::new(), HashMap::new());
+        let mut slot = |token: &'a str| {
+            *place.entry(token).or_insert_with(|| {
+                distinct.push(token);
+                distinct.len() - 1
+            })
+        };
+        let slots = q.iter().map(|token| slot(token)).collect();
+        Asked { distinct, slots, place }
+    }
+
+    /// The place of a document's token among the query's different tokens: the work of rank must not grow with
+    /// the corpus times the query, so only a few are looked through.
+    fn slot(&self, token: &str) -> Option<usize> {
+        if self.distinct.len() > LOOKED_THROUGH { self.place.get(token).copied() } else { self.distinct.iter().position(|d| *d == token) }
+    }
+}
+
 /// rank(corpus, query, limit) (04 §4).
 pub fn rank(corpus: &[(String, String)], query: &str, limit: usize) -> Vec<(String, f64)> {
     if corpus.is_empty() {
         return vec![];
     }
     let q = tokenize(query);
-    let (distinct, slots) = distinct(&q);
-    let mut counts = vec![0; distinct.len()];
+    let asked = Asked::of(&q);
+    let mut counts = vec![0; asked.distinct.len()];
     let mut lens: Vec<f64> = Vec::with_capacity(corpus.len());
-    let mut tfs: Vec<usize> = Vec::with_capacity(corpus.len() * q.len());
+    let mut tfs: Vec<usize> = Vec::with_capacity(corpus.len() * counts.len());
     for (rel, text) in corpus {
-        lens.push(count_tokens(rel, text, &distinct, &mut counts) as f64);
-        tfs.extend(slots.iter().map(|slot| counts[*slot]));
+        lens.push(count_tokens(rel, text, &asked, &mut counts) as f64);
+        tfs.extend_from_slice(&counts);
     }
-    best(corpus, &lens, &tfs, q.len(), limit)
-}
-
-/// The query's different tokens in order, and for each query token its place among them.
-fn distinct(q: &[String]) -> (Vec<&str>, Vec<usize>) {
-    let mut distinct: Vec<&str> = Vec::new();
-    let mut slots = Vec::with_capacity(q.len());
-    for token in q {
-        let at = distinct.iter().position(|d| *d == token.as_str()).unwrap_or(distinct.len());
-        if at == distinct.len() {
-            distinct.push(token);
-        }
-        slots.push(at);
-    }
-    (distinct, slots)
+    best(corpus, &lens, &tfs, &asked.slots, limit)
 }
 
 /// One document's token count (04 §4 step 2: its text, and its title three more times) and, into `counts`, how
-/// often each of the query's tokens is among them. df is only asked for query tokens, so no other token is kept.
-fn count_tokens(rel: &str, text: &str, distinct: &[&str], counts: &mut [usize]) -> usize {
+/// often each of the query's different tokens is among them. df is only asked for query tokens, so no other token is kept.
+fn count_tokens(rel: &str, text: &str, asked: &Asked, counts: &mut [usize]) -> usize {
     counts.fill(0);
     let mut len = 0;
     for (part, weight) in [(text, 1), (stem_of(rel), TITLE_WEIGHT)] {
         for token in tokens(&part.to_lowercase()) {
             len += weight;
-            if let Some(slot) = distinct.iter().position(|d| *d == token) {
+            if let Some(slot) = asked.slot(token) {
                 counts[slot] += weight;
             }
         }
@@ -163,25 +179,31 @@ fn count_tokens(rel: &str, text: &str, distinct: &[&str], counts: &mut [usize]) 
     len
 }
 
-/// Steps 3 to 7 of 04 §4 over each document's length and its count of each query token (`width` per document).
-fn best(corpus: &[(String, String)], lens: &[f64], tfs: &[usize], width: usize, limit: usize) -> Vec<(String, f64)> {
+/// Steps 3 to 7 of 04 §4 over each document's length and its count of each different query token (a row per
+/// document); `slots` names each query token's count in a row, so the sum runs over the query tokens in order.
+fn best(corpus: &[(String, String)], lens: &[f64], tfs: &[usize], slots: &[usize], limit: usize) -> Vec<(String, f64)> {
     let n = corpus.len() as f64;
     let avgdl = lens.iter().sum::<f64>() / n;
-    let df: Vec<usize> = (0..width).map(|j| tfs.iter().skip(j).step_by(width).filter(|tf| **tf > 0).count()).collect();
+    let width = tfs.len() / corpus.len();
+    let mut df = vec![0usize; width];
+    for row in tfs.chunks(width.max(1)) {
+        df.iter_mut().zip(row).for_each(|(d, tf)| *d += usize::from(*tf > 0));
+    }
+    let idf: Vec<f64> = df.iter().map(|d| (n + 1.0).ln() - (*d as f64 + 0.5).ln()).collect();
     let mut scored: Vec<(String, f64)> = corpus
         .iter()
         .zip(lens)
         .enumerate()
         .map(|(i, ((rel, _), dl))| {
+            let row = &tfs[i * width..][..width];
             let mut score = 0.0;
-            for (j, dft) in df.iter().enumerate() {
-                let tf = tfs[i * width + j] as f64;
+            for slot in slots {
+                let tf = row[*slot] as f64;
                 if tf == 0.0 {
                     continue;
                 }
-                let idf = (n + 1.0).ln() - (*dft as f64 + 0.5).ln();
                 let c = tf / (1.0 - B + B * dl / avgdl);
-                score += idf * (K1 + 1.0) * (c + DELTA) / (K1 + c + DELTA);
+                score += idf[*slot] * (K1 + 1.0) * (c + DELTA) / (K1 + c + DELTA);
             }
             (rel.clone(), score)
         })
@@ -196,12 +218,12 @@ pub fn rank_kept(root: &Path, corpus: &[(String, String)], query: &str, limit: u
         return vec![];
     }
     let q = tokenize(query);
-    let (held, ids) = crate::note_cache::counted(root, corpus, &q);
-    let (distinct, slots) = distinct(&q);
-    let mut counts = vec![0; distinct.len()];
-    // per document its length, then each query token's count: from the kept note, else counted as rank does
+    let asked = Asked::of(&q);
+    let (held, ids) = crate::note_cache::counted(root, corpus, &asked.distinct);
+    let mut counts = vec![0; ids.len()];
+    // per document its length, then each different query token's count: from the kept note, else counted as rank does
     let mut lens: Vec<f64> = Vec::with_capacity(corpus.len());
-    let mut tfs: Vec<usize> = Vec::with_capacity(corpus.len() * q.len());
+    let mut tfs: Vec<usize> = Vec::with_capacity(corpus.len() * ids.len());
     for ((rel, text), note) in corpus.iter().zip(&held) {
         match note {
             Some(note) => {
@@ -209,12 +231,12 @@ pub fn rank_kept(root: &Path, corpus: &[(String, String)], query: &str, limit: u
                 tfs.extend(ids.iter().map(|id| id.map_or(0, |id| note.count(id))));
             }
             None => {
-                lens.push(count_tokens(rel, text, &distinct, &mut counts) as f64);
-                tfs.extend(slots.iter().map(|slot| counts[*slot]));
+                lens.push(count_tokens(rel, text, &asked, &mut counts) as f64);
+                tfs.extend_from_slice(&counts);
             }
         }
     }
-    best(corpus, &lens, &tfs, q.len(), limit)
+    best(corpus, &lens, &tfs, &asked.slots, limit)
 }
 
 // ---------------------------------------------------------------- vectors

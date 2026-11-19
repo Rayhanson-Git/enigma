@@ -213,9 +213,12 @@ fn search_cache_sc_02() {
     changed[3].1.push_str("\nzebra pilot harbour zebra\n");
     let half: Vec<(String, String)> = whole.iter().step_by(2).cloned().collect();
     let bits = |ranked: Vec<(String, f64)>| ranked.into_iter().map(|(rel, score)| (rel, score.to_bits())).collect::<Vec<_>>();
+    // long queries too: a count per different word, found by name once there are many (04 §4)
+    let have = ["zebra", "pilot", "harbour", "the", "freight", "budget", "grid", "tie", "crossing", "buoys"];
+    let long = [15, 16, 17, 400].map(|n| common::long_query(&have, n));
     let mut scored = 0;
     for corpus in [&whole, &changed, &half] {
-        for q in QUERIES {
+        for q in QUERIES.iter().copied().chain(long.iter().map(String::as_str)) {
             for limit in [50, 2] {
                 let plain = bits(search::rank(corpus, q, limit));
                 assert_eq!(bits(search::rank_kept(&v.root, corpus, q, limit)), plain, "{q:?}");
@@ -223,7 +226,7 @@ fn search_cache_sc_02() {
             }
         }
     }
-    assert!(scored > 100, "{scored} scores compared");
+    assert!(scored > 200, "{scored} scores compared");
 }
 
 #[test]
