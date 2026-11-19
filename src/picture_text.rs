@@ -1,0 +1,53 @@
+//! Picture text (33): the words inside a picture, read on this Mac by a program, and the units made of them.
+use crate::documents::{Failure, convert, shaped};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// The kind of a picture's text rows in the passage store.
+pub const KIND: &str = "picture_text";
+/// Version of the picture text rules; a change makes the night read every picture again (33 §4).
+pub const RULES: &str = "1";
+/// Characters of text taken from one picture (33 §1).
+pub const CAP: usize = 20_000;
+/// A picture whose text has fewer words has no text (33 §1).
+pub const MIN_WORDS: usize = 4;
+/// The words of a P2 question, and the fewest words a picture needs to get one (33 §6).
+pub const QUESTION_WORDS: usize = 6;
+pub const QUESTION_FROM: usize = 8;
+
+/// The reader (33 §1): the program and the languages it is told to read.
+#[derive(Debug, Clone)]
+pub struct Reader {
+    pub program: PathBuf,
+    pub langs: String,
+}
+
+impl Reader {
+    pub fn from_env() -> Reader {
+        let var = |name: &str, default: &str| crate::config::var(name).unwrap_or_else(|| default.into());
+        Reader { program: var("ENIGMA_TESSERACT", "tesseract").into(), langs: var("ENIGMA_TESSERACT_LANGS", "eng") }
+    }
+}
+
+/// The words of a text (33 §1): runs between white space that hold a letter or a digit.
+pub fn words(text: &str) -> Vec<&str> {
+    text.split_whitespace().filter(|run| run.chars().any(char::is_alphanumeric)).collect()
+}
+
+/// read(file, reader, limit) (33 §1): the picture's text; the empty text for a picture that has none.
+pub fn read(file: &Path, reader: &Reader, limit: Duration) -> Result<String, Failure> {
+    let bytes = convert(&reader.program, &[], file, &["stdout", "-l", &reader.langs], limit, CAP * 4)?;
+    let text = shaped(&bytes, CAP).text;
+    Ok(if words(&text).len() < MIN_WORDS { String::new() } else { text })
+}
+
+/// The P2 question of a picture (33 §6): six consecutive words of its text, from a place its bytes fix.
+/// `file_hash` is the SHA-256 of the picture's bytes in hex. None for a text of fewer than eight words.
+pub fn question(text: &str, file_hash: &str) -> Option<String> {
+    let words = words(text);
+    let first_byte = usize::from_str_radix(file_hash.get(..2)?, 16).ok()?;
+    (words.len() >= QUESTION_FROM).then(|| {
+        let start = first_byte % (words.len() - QUESTION_WORDS + 1);
+        words[start..start + QUESTION_WORDS].join(" ")
+    })
+}

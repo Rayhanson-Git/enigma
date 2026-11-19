@@ -134,6 +134,13 @@ redacted, or holds code, a password field, or ID-document words; held pictures s
 by their local vector only. The send list and the skip list are written to `gate/` in the state folder and
 nothing is sent before the owner has seen them (switch `captions` stays off until then).
 
+**The reader of 33 is not the gate's reader.** With `picture_text` on, a program reads the words inside each
+picture at night so that a plain search can find it (33). The gate does not look at that text and is not
+opened by it: a picture is cleared only when `gate/cleared.txt` names it, no program writes that file, and the
+switch `ocr`, which only words the gate's reason for holding a picture, keeps its meaning. So with `picture_text`
+on and whatever was read, nothing is cleared, the captions stage (only with `captions` on) still writes its
+lists and sends nothing, and no picture and no picture's text reaches a cloud stage (33 §8, PT-25).
+
 ## 8. Model pick
 
 **Normative.** Acceptance: `acceptance/pick.yaml` (PK cases). Code: `src/pick.rs`.

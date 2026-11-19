@@ -1,0 +1,12 @@
+# Acceptance: picture text (spec/33-picture-text.md). FAKE is the stand-in server of helper.yaml. READER is a
+# stand-in reader: a program that logs its arguments and then does what the case says (prints a text, fails,
+# waits, prints without end). No case runs the real tesseract except PT-06, which is skipped when the program
+# is not on this machine. Every picture is written by the test.
+cases:
+  - {id: PT-01, then: "words('The | tide ~ table: 7 — pm') are [The, tide, table:, 7, pm]; the words of a text of marks only are none. question() of a text of 7 words is none; of 8 words w0…w7 with a file hash starting 00 it is 'w0 w1 w2 w3 w4 w5', with 02 'w2 w3 w4 w5 w6 w7', with 03 (3 mod 3) again from w0; of 20 words with a hash starting ff (255 mod 15) it starts at w0"}
+  - {id: PT-02, given: "READER prints 'Gate 4\\r\\nBoarding at nine tonight' FF", when: "read(shot.png) with langs 'eng+deu'", then: "'Gate 4\\nBoarding at nine tonight'; READER was run once with exactly '{file} stdout -l eng+deu', the file's absolute path as one argument though it holds a space, its input closed"}
+  - {id: PT-03, then: "no program at that path → failed, and the failure names the program; READER exits 1 after printing text → failed; READER waits 30 seconds with a limit of 1 second → failed within 5 seconds and neither READER nor a program it started is left running"}
+  - {id: PT-04, then: "READER printing 'ab ' without end is stopped: the text is 20,000 characters, within its limit"}
+  - {id: PT-05, then: "READER printing 'one two three' gives the empty text (fewer than 4 words); 'one two three four' gives that text; '| ~ — . one two three' gives the empty text (marks are not words); READER printing nothing gives the empty text"}
+  - {id: PT-06, given: "the real tesseract (skipped when the program is missing) and a PNG the test draws: two lines of capitals in a 5 by 7 dot font", then: "the text has at least 4 words and holds TIDE and BLUE"}
+  - {id: PT-07, then: "picture_text is off with no switches.json and in the printed switches, and picture_text_min and picture_text_model are unset; 'enigma-mcp switch picture_text on' turns it on and leaves ocr off; 'enigma-mcp switch picture_text maybe' exits 2; 'switch picture_text_min 0.62' and 'switch picture_text_model m:abc' are kept as given, and 'switch picture_text_min unset' removes it"}

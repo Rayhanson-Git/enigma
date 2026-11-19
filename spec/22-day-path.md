@@ -39,6 +39,8 @@ cached between calls. One search reads it once and its lanes go by that reading.
 | `night_bin` | a path | unset | the `enigma-mcp` that delegation runs; unset = the server's own (24 §5). Never `enigma-night`: it has no `index` or `consolidate` |
 | `search_cache` | `off`, `on` | `off` | the per-note search cache (04 §9); keeps nothing on Windows |
 | `documents` | `off`, `on` | `off` | PDFs and other documents are embedded at night, found by `search_brain` and read by anchor (32) |
+| `picture_text` | `off`, `on` | `off` | the text inside each picture is read on this Mac at night and embedded (33); it is not `ocr`, and it opens nothing of the upload gate (27 §7) |
+| `picture_text_min`, `picture_text_model` | a non-empty string | unset | the calibrated lowest score of a picture's text in a plain search, and the model id it was measured on; with either unset a plain search does not use picture text (33 §6) |
 
 - No file: every key has its default.
 - A file that cannot be read, is not JSON, or is not a JSON object: every key has its default, and the problem

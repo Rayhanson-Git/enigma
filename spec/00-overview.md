@@ -44,6 +44,7 @@ purpose. "See 00 §X" in another file means a section of this file.
 | 28-profile-current.md | Release V4: the nightly current focus, proposals that wait seven nights, second ratings |
 | 29-archive-briefs.md | Release V5: the never-delete archive, the profile in onboard, repository briefs |
 | 32-documents.md | PDFs and other documents: their text taken out at night, embedded, found and read |
+| 33-picture-text.md | Pictures found by the words inside them: read on this Mac at night, embedded, and their conversation found |
 | acceptance/*.yaml | Normative behavioural cases |
 
 Normative words: MUST, MUST NOT, SHOULD, MAY. Acceptance cases are normative

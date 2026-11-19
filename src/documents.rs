@@ -150,8 +150,8 @@ fn stop(child: &mut Child) -> std::io::Result<ExitStatus> {
     child.wait()
 }
 
-/// What the converter printed, at most BYTES + 1 bytes of it (32 §2 steps 1 to 3 and 6).
-fn convert(program: &Path, before: &[&str], file: &Path, after: &[&str], limit: Duration) -> Result<Vec<u8>, Failure> {
+/// What the converter printed, at most `max` + 1 bytes of it (32 §2 steps 1 to 3 and 6).
+pub(crate) fn convert(program: &Path, before: &[&str], file: &Path, after: &[&str], limit: Duration, max: usize) -> Result<Vec<u8>, Failure> {
     let name = program.display().to_string();
     let mut cmd = Command::new(program);
     cmd.args(before).arg(file).args(after).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -163,13 +163,13 @@ fn convert(program: &Path, before: &[&str], file: &Path, after: &[&str], limit: 
     let mut reader = Some(std::thread::spawn(move || {
         let mut bytes = Vec::new();
         if let Some(out) = out {
-            let _ = out.take(BYTES as u64 + 1).read_to_end(&mut bytes);
+            let _ = out.take(max as u64 + 1).read_to_end(&mut bytes);
         }
         bytes
     }));
     let (mut bytes, clock) = (None, Instant::now());
     // until it has ended, or has written more than is taken: stopped there, and what was read is the text
-    while !ended(&mut child) && bytes.as_ref().is_none_or(|b: &Vec<u8>| b.len() <= BYTES) {
+    while !ended(&mut child) && bytes.as_ref().is_none_or(|b: &Vec<u8>| b.len() <= max) {
         if clock.elapsed() >= limit {
             let _ = stop(&mut child);
             return Err(Failure::Failed(format!("{name} was still running after {} s", limit.as_secs())));
@@ -189,7 +189,7 @@ fn convert(program: &Path, before: &[&str], file: &Path, after: &[&str], limit: 
         return Err(Failure::Failed(format!("{name} left its output open after {} s", limit.as_secs())));
     };
     // stopped at the cap, its exit says nothing: the closed pipe or this code ended it
-    if !status.success() && bytes.len() <= BYTES {
+    if !status.success() && bytes.len() <= max {
         return Err(Failure::Failed(format!("{name} failed: {status}")));
     }
     Ok(bytes)
@@ -209,15 +209,20 @@ fn read(file: &Path) -> Result<Vec<u8>, Failure> {
 /// text(file, type, tools, limit) (32 §2).
 pub fn text(file: &Path, kind: Type, tools: &Tools, limit: Duration) -> Result<Text, Failure> {
     let bytes = match kind {
-        Type::Pdf => convert(&tools.pdftotext, &["-enc", "UTF-8", "-q"], file, &["-"], limit)?,
-        Type::Rich => convert(&tools.textutil, &["-convert", "txt", "-stdout", "-noload", "-nostore"], file, &[], limit)?,
+        Type::Pdf => convert(&tools.pdftotext, &["-enc", "UTF-8", "-q"], file, &["-"], limit, BYTES)?,
+        Type::Rich => convert(&tools.textutil, &["-convert", "txt", "-stdout", "-noload", "-nostore"], file, &[], limit, BYTES)?,
         Type::Text => read(file)?,
     };
-    let taken = &bytes[..bytes.len().min(BYTES)];
+    Ok(shaped(&bytes, CAP))
+}
+
+/// The text of what was read (32 §2 step 5), at most `cap` characters; `cut` when there was more.
+pub(crate) fn shaped(bytes: &[u8], cap: usize) -> Text {
+    let taken = &bytes[..bytes.len().min(cap * 4)];
     let text = crate::text::normalize_newlines(&crate::text::decode_lenient(taken)).replace('\u{c}', "\n\n");
     let text = crate::text::strip(&text);
-    Ok(match text.char_indices().nth(CAP) {
+    match text.char_indices().nth(cap) {
         Some((end, _)) => Text { text: text[..end].to_string(), cut: true },
-        None => Text { text: text.to_string(), cut: bytes.len() > BYTES },
-    })
+        None => Text { text: text.to_string(), cut: bytes.len() > cap * 4 },
+    }
 }
