@@ -25,7 +25,9 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   as today. `both` runs both lanes on a note and keeps the union of their entities and relations (by casefolded
   name and type).
 - **Who may use Codex.** The Codex lane is used for a note only when `seal` is on, `codex_home` is set, the
-  note is not sensitive (§1), and the lane is not halted. Otherwise the note goes to Claude; with Claude not
+  Codex preflight has recorded a pass in `codex-preflight.json` (a planted secret not returned, an empty tool
+  list; the preflight itself is not built yet, so Codex stays off), the note is not sensitive (§1), and the lane
+  is not halted. Text for Codex is redacted inside the one command builder, whoever calls it. Otherwise the note goes to Claude; with Claude not
   allowed either (`extractor_lane` is `codex` only), the note waits and costs no attempt.
 - **Usage limits are their own outcome.** A failing call whose last stderr line, or a claude reply with
   `is_error`, speaks of a usage limit, a rate limit, a quota, `429` or "too many requests" is the error kind
@@ -70,7 +72,8 @@ never starts the re-read or a backlog.
   `seq`, `text`, `hash` (19 §1 window hash of `{model id}` and `key: {text}`). Vectors share the `vectors` table.
   `passages` rows, anchors, coverage and `remove_missing` are unchanged; keys of a path that leaves `passages`
   are removed with it. The value rating is kept in `keys` as field `value`, never embedded.
-- **Night.** The embedding step (20) also embeds every key without a vector, as text windows.
+- **Embedding.** Right after the keys stage, the stage runner embeds every key without a vector with the night's
+  model server (text load), as documents titled `search key`.
 - **Search.** With the switch `search_keys` on, a key row scores like a passage row of its `(path, anchor)`; the
   passage keeps its anchor and its raw excerpt (22 §2 step 6): a key never replaces what was said.
 - **Pass bar, set before measuring:** with keys on, first place and top 3 on the known-chat and drafted sets
@@ -85,6 +88,8 @@ never starts the re-read or a backlog.
   (the switch `embed_minutes`, default 10), at the daily allowance (§2) or when its queue is empty. The EG2
   embedding (20) stays the night script's own next step; the stage runner embeds only the new search keys. It prints one progress line per stage: done, left, and nights needed at today's pace.
   A manual run is the same command and shares the allowance; `enigma-night`'s night lock keeps two from running.
+- **Both cloud stages refuse** unless `seal` is on (and, for the re-read, `extractor_lane` is set): no unsealed
+  or default-lane call ever reads every note. The re-read holds the caretaker lock while it writes entity notes.
 - **The re-read** (switch `reread`, off): every note of kind `chat`, `note` or `session` is read once more,
   packed by exchange (units of 22 §4 joined up to 6,000 characters). It refuses to start unless the switch
   `reread_snapshot` names an existing folder (the pinned snapshot, 17 §3.1). Each reply is stored whole in

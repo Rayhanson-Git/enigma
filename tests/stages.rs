@@ -30,7 +30,7 @@ fn setup(snapshot: bool) -> (tempfile::TempDir, tempfile::TempDir, tempfile::Tem
     let d = vault_with(&[("A.md", "# A\n\nalpha\n"), ("B.md", "# B\n\nbeta\n")]);
     let st = tempfile::tempdir().unwrap();
     let snap = tempfile::tempdir().unwrap();
-    let mut sw = json!({"reread": "on"});
+    let mut sw = json!({"reread": "on", "seal": "on", "extractor_lane": "claude"});
     if snapshot {
         sw["reread_snapshot"] = json!(snap.path());
     }
@@ -87,4 +87,18 @@ fn stages_sg_05() {
     let d = tempfile::tempdir().unwrap();
     let o = std::process::Command::new(env!("CARGO_BIN_EXE_enigma-night")).args(["stages", d.path().to_str().unwrap()]).env_remove("ENIGMA_VAULT_PATH").output().unwrap();
     assert_eq!(o.status.code(), Some(2));
+}
+
+#[test]
+fn stages_sg_06_and_07() {
+    let (d, st, snap) = setup(true);
+    let v = Vault::open(d.path()).unwrap();
+    let ex = Inventor { calls: AtomicUsize::new(0), per_pack: 1 };
+    std::fs::write(st.path().join("switches.json"), json!({"reread": "on", "reread_snapshot": snap.path()}).to_string()).unwrap();
+    let e = enigma_mcp::stages::reread(&v, st.path(), &ex, later(), &common::now()).unwrap_err();
+    assert!(e.msg.contains("seal"), "{}", e.msg);
+    std::fs::write(st.path().join("switches.json"), json!({"reread": "on", "seal": "on", "extractor_lane": "claude", "reread_snapshot": snap.path()}).to_string()).unwrap();
+    let _held = enigma_mcp::lock::acquire(st.path()).unwrap();
+    assert!(enigma_mcp::stages::reread(&v, st.path(), &ex, later(), &common::now()).is_err());
+    assert_eq!(ex.calls.load(Ordering::SeqCst), 0);
 }

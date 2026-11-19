@@ -66,9 +66,13 @@ fn load(file: &Path) -> Value {
 /// reread(v, state, extractor, deadline, now) (27 §6) → its progress line.
 pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, now: &NaiveDateTime) -> Result<String> {
     let sw = Switches::load(state);
+    if !sw.on("seal") || sw.path("extractor_lane").is_none() {
+        return Err(Error::vault("the re-read needs the seal on and extractor_lane set: no unsealed or default-lane call reads every note"));
+    }
     if sw.path("reread_snapshot").is_none_or(|p| !p.is_dir()) {
         return Err(Error::vault("the re-read needs reread_snapshot to name the pinned snapshot folder"));
     }
+    let _lock = crate::lock::acquire(state)?; // entity notes are written: one caretaker at a time
     let dir = state.join(DIR);
     std::fs::create_dir_all(dir.join("replies")).map_err(|e| Error::io(&e, &dir))?;
     let file = dir.join("state.json");
@@ -109,6 +113,7 @@ pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, n
                 stop = Some(e.msg);
                 break;
             }
+            Err(e) if e.kind == Kind::Deferred => calls -= 1, // no lane read it: not a call
             Err(_) => {} // a bad reply: the pack comes back next night
         }
     }

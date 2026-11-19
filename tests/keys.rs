@@ -53,6 +53,7 @@ impl Complete for Stub {
 #[test]
 fn keys_ky_03() {
     let f = Fix::new(&[("Chats/C.md", &three_chat())]);
+    std::fs::write(f.rig.state.join("switches.json"), r#"{"seal": "on"}"#).unwrap();
     let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
     let stub = Stub(AtomicUsize::new(0));
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
@@ -64,4 +65,21 @@ fn keys_ky_03() {
     assert_eq!(s.keys_missing().unwrap().len(), 5, "three contexts and the two shared questions, one vector per text; the value is not embedded");
     let p = enigma_mcp::keys::stage(&v, &f.rig.state, "m", &stub, later).unwrap();
     assert_eq!(p.calls, 0);
+}
+
+#[test]
+fn keys_ky_04() {
+    // stage, then embed with the model server, then search: keys found without a hand-planted vector
+    let mut f = Fix::new(&[("X.md", &three_chat()), ("Y.md", &chat(&["boats", "ships"]))]);
+    f.serve();
+    f.store_or("X.md", &f.model(), &[], &AWAY);
+    f.store("Y.md", &f.model(), &[("t1", &NEAR)]);
+    std::fs::write(f.rig.state.join("switches.json"), r#"{"seal": "on"}"#).unwrap();
+    let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    enigma_mcp::keys::stage(&v, &f.rig.state, &f.model(), &Stub(AtomicUsize::new(0)), later).unwrap();
+    let n = enigma_mcp::keys::embed_missing(&f.rig.state, f.helper.as_ref().unwrap(), later).unwrap();
+    assert!(n > 0);
+    std::fs::write(f.rig.state.join("switches.json"), json!({"search_lane": "on", "search_keys": "on", "seal": "on"}).to_string()).unwrap();
+    assert_eq!(f.search("zebra", None)[0]["path"], "X.md", "the fake server embeds every key at the query: X's keys now win");
 }

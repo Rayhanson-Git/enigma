@@ -46,6 +46,9 @@ fn rows(item: &Value, model: &str) -> Vec<(String, String, String)> {
 
 /// stage(v, state, model, complete, deadline) (27 §6): keys for the chat exchanges that have none, pack by pack.
 pub fn stage(v: &Vault, state: &Path, model: &str, complete: &dyn Complete, deadline: SystemTime) -> Result<Progress> {
+    if !crate::switches::Switches::load(state).on("seal") {
+        return Err(Error::vault("the keys stage needs the seal on"));
+    }
     let mut store = Store::open(state)?;
     let keyed = store.keyed()?;
     let mut todo: Vec<(String, String, String)> = vec![]; // (path, anchor, text)

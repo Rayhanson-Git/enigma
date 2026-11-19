@@ -111,7 +111,8 @@ fn index_step(v: &Vault, st: &Path, deps: &Deps, apply: bool, now: &NaiveDateTim
             }
         };
         // 27 §2: a spent allowance or a resting lane ends the night's indexing cleanly
-        if n(&c, "remaining") == 0 || c.get("stopped").is_some() {
+        // a round that read nothing (every note waits for a resting lane) would only repeat itself
+        if n(&c, "remaining") == 0 || c.get("stopped").is_some() || n(&c, "processed") + n(&c, "failed") == 0 {
             return Ok(Value::Object(t));
         }
         totals = Some(t);

@@ -150,10 +150,23 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
             }
         };
         lines.push(line);
+        // 27 §5: the new keys get their vectors now, with the night's model server
+        if let Ok(s) = helper::Settings::from_env() {
+            let embedded = helper::start(&state, &s, helper::Load::Text, until).map_err(|f| f.to_string()).and_then(|h| {
+                let n = enigma_mcp::keys::embed_missing(&state, &h, until).map_err(|e| e.msg);
+                h.stop();
+                n
+            });
+            lines.push(match embedded {
+                Ok(n) => format!("keys embedded: {n}"),
+                Err(why) => format!("keys not embedded: {why}"),
+            });
+        }
     }
     if sw.on("captions") {
-        let store = enigma_mcp::store::Store::open(&state)?;
-        let pictures: Vec<String> = store.files()?.into_iter().map(|(p, _, _)| p).filter(|p| enigma_mcp::passages::kind(p, None) == enigma_mcp::passages::Kind::Media && !p.ends_with(".wav")).collect();
+        let rows = enigma_mcp::lane::snapshot(&state).unwrap_or_default();
+        let mut pictures: Vec<String> = rows.iter().filter(|r| r.kind == "image").map(|r| r.path.clone()).collect();
+        pictures.dedup();
         lines.push(enigma_mcp::stages::gate_lists(&state, &pictures).unwrap_or_else(|e| format!("captions: {}", e.msg)));
     }
     for l in &lines {
