@@ -46,7 +46,7 @@ fn fake_for(path: &str) -> Fake {
 }
 
 fn opts(batch: usize, force: bool, retry: bool) -> Options {
-    Options { batch, force, retry_failures: retry }
+    Options { batch, force, retry_failures: retry, changed_today: false }
 }
 
 fn go(d: &tempfile::TempDir, st: &Path, ex: &Fake, o: &Options) -> Counts {

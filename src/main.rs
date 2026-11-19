@@ -36,6 +36,9 @@ enum Cmd {
         retry_failures: bool,
         #[arg(long)]
         rebuild_only: bool,
+        /// Only notes changed today (27 §3)
+        #[arg(long)]
+        changed_today: bool,
     },
     /// Merge duplicate graph entities (dry run by default)
     Consolidate {
@@ -461,9 +464,9 @@ fn index(vault: &Path, backend: Option<&str>, opts: indexer::Options, rebuild_on
         graph::rebuild(&v, &db)?;
         return Ok(json::compact(&serde_json::json!({"rebuilt": true, "db": db.to_string_lossy()})));
     }
-    let ex = extractor::Cli::extraction(backend, Some(&st))?;
+    let ex = enigma_mcp::lanes::extractor(backend, &st)?;
     let emb = load_model()?;
-    let counts = indexer::run(&v, &st, &ex, Some(&emb), &opts, &text::now())?;
+    let counts = indexer::run(&v, &st, ex.as_ref(), Some(&emb), &opts, &text::now())?;
     Ok(json::indented(&counts))
 }
 
@@ -522,8 +525,8 @@ fn main() -> ExitCode {
     };
     match cli.cmd {
         None => serve(),
-        Some(Cmd::Index { vault, backend, batch, force, retry_failures, rebuild_only }) => {
-            let opts = indexer::Options { batch: batch.unwrap_or(indexer::DEFAULT_BATCH), force, retry_failures };
+        Some(Cmd::Index { vault, backend, batch, force, retry_failures, rebuild_only, changed_today }) => {
+            let opts = indexer::Options { batch: batch.unwrap_or(indexer::DEFAULT_BATCH), force, retry_failures, changed_today };
             report(index(&vault, backend.as_deref(), opts, rebuild_only))
         }
         Some(Cmd::Consolidate { vault, backend, apply }) => report(consolidate(&vault, backend.as_deref(), apply)),

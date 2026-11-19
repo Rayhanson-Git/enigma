@@ -142,7 +142,7 @@ pub fn pending_notes(m: &Manifest, scan: &IndexMap<String, String>) -> (Vec<Stri
     (pending, benched)
 }
 
-#[derive(Debug, Clone, Copy, Default, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct Counts {
     pub processed: i64,
     pub entities_created: i64,
@@ -153,17 +153,29 @@ pub struct Counts {
     pub failed: i64,
     pub skipped: i64,
     pub remaining: i64,
+    /// Notes no lane could read this run; they wait and cost no attempt (27 §2).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub waiting: i64,
+    /// Why the batch ended early: a spent allowance or a resting lane (27 §2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<String>,
+}
+
+fn is_zero(n: &i64) -> bool {
+    *n == 0
 }
 
 pub struct Options {
     pub batch: usize,
     pub force: bool,
     pub retry_failures: bool,
+    /// Only notes whose file changed on the local day (27 §3).
+    pub changed_today: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { batch: DEFAULT_BATCH, force: false, retry_failures: false }
+        Options { batch: DEFAULT_BATCH, force: false, retry_failures: false, changed_today: false }
     }
 }
 
@@ -190,7 +202,14 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
         m.failures.clear();
     }
     let scan = scan_notes(v)?;
-    let (pending, skipped) = if o.force { (scan.keys().cloned().collect(), 0) } else { pending_notes(&m, &scan) };
+    let (mut pending, skipped) = if o.force { (scan.keys().cloned().collect(), 0) } else { pending_notes(&m, &scan) };
+    if o.changed_today {
+        let today = chrono::Local::now().date_naive();
+        let changed = |rel: &String| {
+            std::fs::metadata(v.root.join(rel)).and_then(|m| m.modified()).is_ok_and(|t| chrono::DateTime::<chrono::Local>::from(t).date_naive() == today)
+        };
+        pending.retain(changed);
+    }
     let mut c = Counts { skipped, remaining: pending.len().saturating_sub(o.batch) as i64, ..Default::default() };
     let db = state_dir.join("graph.db");
     let cache = match db.exists() {
@@ -214,6 +233,13 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
                 run_failed = Some(e);
                 break;
             }
+            // 27 §2: a spent allowance or a resting lane ends the batch cleanly; no attempt is used
+            Err(e) if matches!(e.kind, Kind::CapReached | Kind::UsageLimit) => {
+                let left = pending.len().min(o.batch).saturating_sub((c.processed + c.failed + c.waiting) as usize);
+                c.stopped = Some(if e.kind == Kind::CapReached { format!("{}; {left} notes wait", e.msg) } else { e.msg });
+                break;
+            }
+            Err(e) if e.kind == Kind::Deferred => c.waiting += 1,
             Ok((a, retracted)) => {
                 c.entities_created += a.entities_created;
                 c.entities_merged += a.entities_merged;

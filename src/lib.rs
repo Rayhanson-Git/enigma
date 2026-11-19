@@ -15,6 +15,7 @@ pub mod helper;
 pub mod hooks;
 pub mod indexer;
 pub mod json;
+pub mod lanes;
 pub mod lane;
 pub mod librarian;
 pub mod lock;

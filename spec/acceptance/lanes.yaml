@@ -1,0 +1,11 @@
+# Acceptance: lanes, allowance and budgets (spec/27-powerhouse.md §2, §3). Stand-in claude and codex programs;
+# seal on; codex_home set unless a case says otherwise. NOTES = three plain notes A, B, C.
+cases:
+  - {id: LN-01, given: "extractor_lane both", when: "one note is extracted", then: "the entities of both stand-ins are kept, once each"}
+  - {id: LN-02, given: "extractor_lane both and a note holding an AKIA key", then: "codex never runs for it; claude does"}
+  - {id: LN-03, given: "extractor_lane codex and no codex_home", when: "index runs over NOTES", then: "codex never runs, no attempt is recorded, the run exits 0"}
+  - {id: LN-04, given: "extractor_lane codex; codex fails with 'You have hit your usage limit' on stderr", when: "index runs over NOTES", then: "exit 0 with an alert line; codex ran once; no attempt recorded; allowance.json halts codex until next Monday"}
+  - {id: LN-05, given: "claude fails with a usage limit", then: "claude is halted until tomorrow; the call is UsageLimit, not RunFailure"}
+  - {id: LN-06, given: "daily_calls 2", when: "index runs over NOTES, then again", then: "2 notes done, 'cap reached: 2 of 2 calls today; 1 notes wait', exit 0, no attempt for the third; the second run makes no call"}
+  - {id: LN-07, given: "daily_calls 3", when: "8 threads reserve a call at once", then: "exactly 3 succeed"}
+  - {id: LN-08, given: "two pending notes, one last changed yesterday", when: "index --changed-today", then: "only the other is processed; the old one stays pending"}

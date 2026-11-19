@@ -32,7 +32,7 @@ fn delegation_dl_01() {
     let r = m.call("index_brain", json!({}));
     assert_eq!(serde_json::from_str::<serde_json::Value>(&texts(&r).join("")).unwrap(), json!({"delegated": true}), "{r}");
     let vault = d.path().canonicalize().unwrap();
-    assert_eq!(read(&rig, "args"), format!("index\n{}\n", vault.display()));
+    assert_eq!(read(&rig, "args"), format!("index\n{}\n--changed-today\n", vault.display()));
     let env = read(&rig, "env");
     assert!(env.lines().any(|l| l == "ENIGMA_CHILD=1"));
     assert!(env.lines().any(|l| l == format!("ENIGMA_STATE_DIR={}", st.path().display())), "{env}");

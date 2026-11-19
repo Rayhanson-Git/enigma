@@ -194,8 +194,22 @@ const SEAL_KEEP: [&str; 13] = [
 const SEAL_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 /// Texts that say the CLI could not sign in or may not run: a run failure, not the note's (24 §1 rule 7).
 static RUN_FAILURE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)not logged in|log ?in|sign ?in|authenticat|unauthori[sz]ed|\b40[13]\b|api key|credit balance|usage limit").expect("static regex")
+    Regex::new(r"(?i)not logged in|log ?in|sign ?in|authenticat|unauthori[sz]ed|\b40[13]\b|api key|credit balance").expect("static regex")
 });
+/// Texts that say a usage or rate limit was hit: the lane rests, the run goes on (27 §2).
+static USAGE_LIMIT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)usage limit|rate limit|quota|\b429\b|too many requests").expect("static regex"));
+
+/// The kind of a failing call from the CLI's own last stderr line or error text (24 §1 rule 7, 27 §2).
+fn classify(text: &str, msg: String) -> Error {
+    if USAGE_LIMIT.is_match(text) {
+        Error::new(Kind::UsageLimit, msg)
+    } else if RUN_FAILURE.is_match(text) {
+        run_failure(msg)
+    } else {
+        err(msg)
+    }
+}
 
 fn run_failure(msg: impl Into<String>) -> Error {
     Error::new(Kind::RunFailure, msg)
@@ -284,7 +298,7 @@ impl Cli {
                     let msg = format!("{b} exited {code}: {}", stderr_summary(&format!("{stderr}\n{stdout}")));
                     // the CLI's own last stderr line only: a note or a reply may mention a login (24 §1 rule 7)
                     let last = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("");
-                    Err(if RUN_FAILURE.is_match(last) { run_failure(msg) } else { err(msg) })
+                    Err(classify(last, msg))
                 }
             }
         })();
@@ -310,7 +324,7 @@ impl Cli {
         let text = v.get("result").and_then(Value::as_str).unwrap_or_default().to_string();
         if v.get("is_error").and_then(Value::as_bool).unwrap_or(false) {
             let msg = format!("claude reported an error: {}", stderr_summary(&text));
-            return Err(if RUN_FAILURE.is_match(&text) { run_failure(msg) } else { err(msg) });
+            return Err(classify(&text, msg));
         }
         let used = v.get("modelUsage").and_then(Value::as_object).and_then(|m| m.keys().next().cloned());
         Ok((text, used))
@@ -348,6 +362,12 @@ impl Cli {
     pub fn extraction(backend: Option<&str>, state: Option<&std::path::Path>) -> Result<Cli> {
         let model = raw_var("ENIGMA_EXTRACT_MODEL").unwrap_or_else(|| "haiku".into());
         Ok(Cli::new(backend, &model, which_box(), Box::new(run_process))?.sealed_by(state))
+    }
+
+    /// One lane's extractor (27 §2): claude with the extraction model, codex with its own default; sealed when switched.
+    pub fn for_lane(lane: &str, state: &std::path::Path) -> Result<Cli> {
+        let model = if lane == "claude" { raw_var("ENIGMA_EXTRACT_MODEL").unwrap_or_else(|| "haiku".into()) } else { String::new() };
+        Ok(Cli::new(Some(lane), &model, which_box(), Box::new(run_process))?.sealed_by(Some(state)))
     }
 
     /// The consolidation extractor (06 §5.8), sealed when switched (24 §1).

@@ -1,7 +1,7 @@
 # Acceptance: delegation (spec/24-rails.md §5). The mini vault served over stdio; STUB = a night_bin that records its
 # arguments and environment and prints {"delegated": true}.
 cases:
-  - {id: DL-01, given: "delegation on, night_bin STUB", when: "index_brain()", then: "the result is {delegated: true}; STUB got 'index {vault}' and ENIGMA_CHILD=1 and the state folder"}
+  - {id: DL-01, given: "delegation on, night_bin STUB", when: "index_brain()", then: "the result is {delegated: true}; STUB got 'index {vault} --changed-today' and ENIGMA_CHILD=1 and the state folder"}
   - {id: DL-02, given: "delegation on", when: "consolidate_graph(apply=true) and index_brain(force=true)", then: "STUB got 'consolidate {vault} --apply' and 'index {vault} --force'"}
   - {id: DL-03, given: "delegation off", when: "index_brain()", then: "STUB never ran"}
   - {id: DL-04, given: "delegation on and a STUB that exits 1 after printing 'boom' on stderr", when: "index_brain()", then: "a tool error 'delegated index failed: boom'"}

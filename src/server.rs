@@ -367,12 +367,12 @@ impl Server {
                 }
                 let st = state()?;
                 if crate::switches::call_on("delegation") {
-                    return Ok(Ret::Obj(delegate(&v, &st, "index", a.b("force").then_some("--force"))?));
+                    return Ok(Ret::Obj(delegate(&v, &st, "index", Some(if a.b("force") { "--force" } else { "--changed-today" }))?));
                 }
                 let _lock = lock::acquire(&st)?;
-                let ex = Cli::extraction(None, Some(&st))?;
+                let ex = crate::lanes::extractor(None, &st)?;
                 let o = indexer::Options { force: a.b("force"), ..Default::default() };
-                Ret::Obj(serde_json::to_value(indexer::run(&v, &st, &ex, Some(self.emb.as_ref()), &o, &now)?).unwrap_or_default())
+                Ret::Obj(serde_json::to_value(indexer::run(&v, &st, ex.as_ref(), Some(self.emb.as_ref()), &o, &now)?).unwrap_or_default())
             }
             "consolidate_graph" => {
                 let st = state()?;

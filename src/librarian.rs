@@ -92,8 +92,8 @@ fn index_step(v: &Vault, st: &Path, deps: &Deps, apply: bool, now: &NaiveDateTim
     let ex: &dyn Extract = match deps.extractor {
         Some(e) => e,
         None => {
-            owned = Cli::extraction(None, Some(st))?;
-            &owned
+            owned = crate::lanes::extractor(None, st)?;
+            owned.as_ref()
         }
     };
     let mut totals: Option<Map<String, Value>> = None;
@@ -104,13 +104,14 @@ fn index_step(v: &Vault, st: &Path, deps: &Deps, apply: bool, now: &NaiveDateTim
             None => round,
             Some(mut t) => {
                 for (k, val) in round {
-                    let next = if k == "remaining" || k == "skipped" { val } else { json!(n(&Value::Object(t.clone()), &k) + val.as_i64().unwrap_or(0)) };
+                    let next = if k == "remaining" || k == "skipped" || !val.is_number() { val } else { json!(n(&Value::Object(t.clone()), &k) + val.as_i64().unwrap_or(0)) };
                     t.insert(k, next);
                 }
                 t
             }
         };
-        if n(&c, "remaining") == 0 {
+        // 27 §2: a spent allowance or a resting lane ends the night's indexing cleanly
+        if n(&c, "remaining") == 0 || c.get("stopped").is_some() {
             return Ok(Value::Object(t));
         }
         totals = Some(t);
