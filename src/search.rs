@@ -443,8 +443,8 @@ impl Hints {
     }
 
     fn check(&self) -> Result<()> {
-        if let Some(s) = self.scope.as_deref().filter(|s| !matches!(*s, "chats" | "media")) {
-            return Err(Error::vault(format!("scope must be 'chats' or 'media', got {}", crate::text::quote_str(s))));
+        if let Some(s) = self.scope.as_deref().filter(|s| !matches!(*s, "chats" | "media" | "archive")) {
+            return Err(Error::vault(format!("scope must be 'chats', 'media' or 'archive', got {}", crate::text::quote_str(s))));
         }
         for (name, d) in [("after", &self.after), ("before", &self.before)] {
             let shaped = |d: &str| d.len() == 10 && d.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() });
@@ -499,6 +499,20 @@ pub fn hybrid_with(
     hints: &Hints,
 ) -> Result<Vec<Value>> {
     hints.check()?;
+    let archived = crate::archive::archived(v);
+    if hints.scope.as_deref() == Some("archive") {
+        // 29 §1: archived exchanges on purpose, by their words
+        let units = crate::archive::units(v, &archived);
+        let texts: HashMap<&str, &str> = units.iter().map(|(id, t)| (id.as_str(), t.as_str())).collect();
+        return Ok(slice(rank(&units, query, LANE_DEPTH), limit)
+            .into_iter()
+            .filter_map(|(id, _)| {
+                let (path, anchor) = id.rsplit_once('#')?;
+                let ex: String = texts.get(id.as_str()).map(|t| excerpt(t, path, query)).unwrap_or_default();
+                Some(json!({"path": path, "anchors": [anchor], "excerpt": ex, "archived": true}))
+            })
+            .collect());
+    }
     let mut corpus = candidates(v, tags, folder)?;
     let window = hints.window();
     if hints.scope.is_some() {
@@ -506,6 +520,18 @@ pub fn hybrid_with(
     }
     if let Some(w) = window {
         corpus.retain(|(r, t)| dated(r, t, w));
+    }
+    let raw = corpus.clone();
+    if !archived.is_empty() {
+        // 29 §1: the keyword lanes and excerpts read each note without its archived exchanges
+        corpus = corpus
+            .into_iter()
+            .filter_map(|(r, t)| {
+                let seen = crate::archive::view(&r, &t, &archived);
+                let emptied = seen.len() != t.len() && crate::passages::turn_dates(&seen).is_empty() && !crate::passages::turn_dates(&t).is_empty();
+                (!emptied).then_some((r, seen))
+            })
+            .collect();
     }
     if corpus.is_empty() {
         return Ok(vec![]);
@@ -516,13 +542,13 @@ pub fn hybrid_with(
             Ok(hits) => return Ok(slice(hits, limit)),
             Err(reason) => reason,
         };
-        let mut hits = fused(v, state_dir, emb, query, &corpus, unfiltered, limit, window, false)?;
+        let mut hits = fused(v, state_dir, emb, query, &corpus, &raw, unfiltered, limit, window, false, &archived)?;
         if let Some(first) = hits.first_mut() {
             first["notice"] = json!(format!("media search was not used: {reason}"));
         }
         return Ok(hits);
     }
-    fused(v, state_dir, emb, query, &corpus, unfiltered, limit, window, true)
+    fused(v, state_dir, emb, query, &corpus, &raw, unfiltered, limit, window, true, &archived)
 }
 
 /// The lanes of 04 §7 and 22 §2 over one corpus, fused.
@@ -533,16 +559,18 @@ fn fused(
     emb: &dyn Embedder,
     query: &str,
     corpus: &[(String, String)],
+    raw: &[(String, String)],
     unfiltered: bool,
     limit: i64,
     window: Option<(&str, &str)>,
     with_lane: bool,
+    archived: &HashSet<(String, String)>,
 ) -> Result<Vec<Value>> {
     let keyword: Vec<String> = rank(corpus, query, LANE_DEPTH).into_iter().map(|(r, _)| r).collect();
     let in_corpus: HashSet<&str> = corpus.iter().map(|(r, _)| r.as_str()).collect();
     // 24 §3: without the small model, search still answers from its other lanes and says so
     let small = || -> Result<Vec<String>> {
-        let vectors = note_vectors(v, state_dir, emb, unfiltered.then_some(corpus), true)?;
+        let vectors = note_vectors(v, state_dir, emb, unfiltered.then_some(raw), true)?;
         let q = emb.embed(&[query])?.into_iter().next().unwrap_or_default();
         let mut sem: Vec<(String, f64)> =
             vectors.into_iter().filter(|(r, _)| in_corpus.contains(r.as_str())).map(|(r, vec)| (r, cosine(&vec, &q))).collect();
@@ -553,7 +581,7 @@ fn fused(
         Ok(lane) => (lane, None),
         Err(e) => (vec![], Some(format!("meaning search with the small model was not used: {}", e.msg))),
     };
-    let passage = if with_lane { crate::lane::run(&v.root, state_dir, query, &in_corpus, &sem, window) } else { None };
+    let passage = if with_lane { crate::lane::run(&v.root, state_dir, query, &in_corpus, &sem, window, archived) } else { None };
     let used = passage.as_ref().filter(|o| o.mode == "on" && o.lane.is_some());
     let mut lanes = vec![keyword, sem];
     if let Some(lane) = used.and_then(|o| o.lane.clone()) {

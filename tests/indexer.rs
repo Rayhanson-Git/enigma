@@ -71,7 +71,7 @@ fn indexer_ix_02() {
     write_file(d.path(), "Claude/Librarian.md", "l");
     let scan = scan_notes(&open(&d)).unwrap();
     assert!(!scan.contains_key("Claude/Organizer.md") && !scan.contains_key("Claude/Librarian.md"));
-    assert_eq!(CARETAKER_NOTES, ["Claude/Organizer.md", "Claude/Librarian.md"]);
+    assert_eq!(CARETAKER_NOTES, ["Claude/Organizer.md", "Claude/Librarian.md", "Claude/Archive.md"]);
 }
 
 #[test]

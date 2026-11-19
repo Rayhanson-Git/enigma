@@ -13,7 +13,7 @@ enum Shape {
 const ON_OFF: &[&str] = &["off", "on"];
 
 /// Every key, in the order of 22 §1; the first value of a mode is its default.
-const KEYS: [(&str, Shape); 39] = [
+const KEYS: [(&str, Shape); 41] = [
     ("search_lane", Shape::Mode(&["off", "shadow", "on"])),
     ("query_server", Shape::Mode(ON_OFF)),
     ("pulse", Shape::Mode(ON_OFF)),
@@ -51,6 +51,8 @@ const KEYS: [(&str, Shape); 39] = [
     ("profile_refresh", Shape::Mode(ON_OFF)),
     ("second_rating", Shape::Mode(ON_OFF)),
     ("timebound_sections", Shape::List),
+    ("onboard_personal", Shape::Mode(ON_OFF)),
+    ("onboard_agents", Shape::List),
     ("night_home", Shape::Path),
     ("night_bin", Shape::Path),
 ];

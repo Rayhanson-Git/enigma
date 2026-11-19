@@ -280,6 +280,15 @@ fn refuse_apply(what: &str, cli: &str) -> Result<()> {
     Ok(())
 }
 
+/// The personal profile for onboard (29 §2): only for listed agents, in a server that is not a child or OpenClaw's.
+fn onboard_profile(v: &Vault) -> Option<String> {
+    let st = config::state_dir(Some(&v.root)).ok()?;
+    let sw = crate::switches::Switches::load(&st);
+    let clean = config::var("ENIGMA_CHILD").is_none() && !std::env::vars_os().any(|(k, _)| k.to_string_lossy().starts_with("OPENCLAW"));
+    let listed = sw.list("onboard_agents").contains(&config::agent_name());
+    (sw.on("onboard_personal") && clean && listed).then(|| crate::profile::published(&st)).flatten()
+}
+
 /// Runs a maintenance command in the night program as a child (24 §5) → its JSON output.
 fn delegate(v: &Vault, st: &std::path::Path, command: &str, flag: Option<&str>) -> Result<Value> {
     const LIMIT_SECS: u64 = 20 * 60;
@@ -478,6 +487,12 @@ impl Server {
             "tools": CHEAT_SHEET,
             "graph": graph,
         }))
+        .map(|mut o: Value| {
+            if let Some(p) = onboard_profile(v) {
+                o["personal_profile"] = json!(p);
+            }
+            o
+        })
     }
 
     /// One tools/call, rendered per 02 §3.

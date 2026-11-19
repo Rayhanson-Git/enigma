@@ -215,7 +215,7 @@ pub fn day_settings(sw: &Switches) -> Option<helper::Settings> {
 }
 
 /// run(...) (22 §2): None when the lane is off; otherwise the lane, or the reason it was not used.
-pub fn run(root: &Path, state: &Path, query: &str, corpus: &HashSet<&str>, small: &[String], window: Option<(&str, &str)>) -> Option<Outcome> {
+pub fn run(root: &Path, state: &Path, query: &str, corpus: &HashSet<&str>, small: &[String], window: Option<(&str, &str)>, archived: &HashSet<(String, String)>) -> Option<Outcome> {
     let sw = Switches::load(state);
     let mode = sw.mode("search_lane").to_string();
     if mode == "off" {
@@ -228,6 +228,10 @@ pub fn run(root: &Path, state: &Path, query: &str, corpus: &HashSet<&str>, small
         let rows = snapshot(state)?;
         let keys = sw.on("search_keys");
         let hits = rank(&rows, &model, &q, |r| {
+            // 29 §1: an archived exchange never scores, its passage rows and keys alike
+            if archived.contains(&(r.path.clone(), r.anchor.split('.').next().unwrap_or(&r.anchor).to_string())) {
+                return false;
+            }
             if r.kind == KEY {
                 return keys && window.is_none();
             }

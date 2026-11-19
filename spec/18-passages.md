@@ -17,7 +17,7 @@ vault-relative with `/` separators; `text` is the note text when it is known. Th
 | # | Rule | Kind |
 |---|---|---|
 | 1 | the path does not end in `.md` (00 §2) | `media` |
-| 2 | the path is `Claude/Evals.md`, `Claude/Organizer.md` or `Claude/Librarian.md`; or a folder in the path is named `dreaming`, `skills` or `snapshots`; or the file is named `DREAMS.md`; or its name starts with `Attachment Inventory` | `derived` |
+| 2 | the path is `Claude/Evals.md`, `Claude/Organizer.md`, `Claude/Librarian.md` or `Claude/Archive.md` (since rules version 3, 29 §1); or a folder in the path is named `dreaming`, `skills` or `snapshots`; or the file is named `DREAMS.md`; or its name starts with `Attachment Inventory` | `derived` |
 | 3 | the path starts with `Claude/Graph/` | `entity` |
 | 4 | the file is named `CLAUDE.md`, `AGENTS.md`, `SOUL.md`, or is `Claude/README.md` | `instruction` |
 | 5 | `text` is given and holds two or more turn headings (§2) | `chat` |

@@ -25,7 +25,7 @@ normative statement of its load, save and rename rules.
   file fails the operation with InvalidData (never silently reset). A missing or null `hashes` /
   `failures` key becomes an empty map. A failure value that is a plain string
   `s` becomes `{"error": s, "attempts": 1}`. Entries for the *caretaker notes*
-  `Claude/Organizer.md` and `Claude/Librarian.md` are dropped from both maps.
+  `Claude/Organizer.md`, `Claude/Librarian.md` and `Claude/Archive.md` (29 §1) are dropped from both maps.
 - **Save**: written to `manifest.json.tmp` beside it, then renamed over it (the
   rename under the lock retry rule of 03 §5.1), in the format of 16 §6, so a
   crash never leaves a half-written manifest. Map

@@ -13,7 +13,7 @@ use std::path::Path;
 
 pub const DEFAULT_BATCH: usize = 25;
 const MAX_ATTEMPTS: i64 = 3;
-pub const CARETAKER_NOTES: [&str; 2] = ["Claude/Organizer.md", "Claude/Librarian.md"];
+pub const CARETAKER_NOTES: [&str; 3] = ["Claude/Organizer.md", "Claude/Librarian.md", "Claude/Archive.md"];
 const DEFAULT_IGNORE: [&str; 1] = ["copilot"];
 
 #[derive(Debug, Clone, Serialize, PartialEq)]

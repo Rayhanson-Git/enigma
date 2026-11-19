@@ -1,0 +1,36 @@
+# 29 — Release V5: the archive, the profile in onboard, repository briefs
+
+Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance: `acceptance/archive.yaml` (AR cases),
+`acceptance/briefs.yaml` (BF cases).
+
+## 1. The archive
+
+Nothing is ever deleted: an archived exchange stays in its note and in the passage store; it is only left out of
+normal search, at read time.
+
+- **The list** is `Claude/Archive.md`, one line per archived exchange: `- [ ] [[{path without .md}#{anchor}]]
+  {YYYY-MM-DD}`. No word of the exchange is written there. A ticked line (`- [x]`) restores the exchange. The
+  list is derived (18 §1 rule 2; passage rules version 3) and a caretaker note: never extracted, never embedded.
+- **Ticks** are read from the list and from any conflict copy beside it (a file in `Claude/` whose name starts
+  with `Archive` and ends `.md`): a tick in any copy restores. Regenerating keeps every existing line and tick.
+- **Who is listed** (`enigma-mcp archive VAULT [--apply]`): a chat exchange whose first-family value (27 §5) and
+  second-family value (28 §3) are both 2 or lower, or that the owner approved in `archive-approved.txt` in the
+  state folder (one `path#anchor` a line: the path without the Codex lane). Never: an exchange of a profile
+  source (`Claude/Concepts/Harvey*`), an instruction or root guide (kind `instruction`), `Claude/Decisions.md`,
+  or an exchange whose text names a well-connected entity (10 or more mentions in the graph cache). A list that
+  would archive more than 10% of all chat exchanges is refused and nothing changes. Without `--apply` the
+  command prints the new lines and changes nothing (the first list is shown before anything is hidden).
+- **The filter.** An archived exchange's passage rows, key rows and media whose parent it is never score in the
+  passage lane; the keyword and substring lanes and excerpts read the note without its archived exchanges. The
+  note's own small-model vector still carries the whole note (it is keyed by the note's bytes); a note that is
+  only archived exchanges is left out of search altogether.
+- **`scope=archive`** finds archived exchanges on purpose, by their words: each hit is the note, the anchor and an
+  excerpt, with `archived: true`.
+- Entity lookup, related notes and context bundles count mentions per note, not per exchange: an archived
+  exchange's mentions still count there until a re-read (27 §6) records which exchange a mention came from.
+
+## 2. The profile in onboard
+
+With the switch `onboard_personal` on, a published profile, and a server whose own environment has no
+`ENIGMA_CHILD` and no `OPENCLAW*` variable and whose `ENIGMA_AGENT_NAME` is in the switch `onboard_agents`
+(default empty), `onboard` adds `personal_profile`. This is Desktop chat's only channel. Anything else: no field.

@@ -42,6 +42,7 @@ purpose. "See 00 §X" in another file means a section of this file.
 | 26-cutover.md | Release V2's cutover: the binary swap, canaries, the stale-server gate and rollback |
 | 27-powerhouse.md | Release V3: redaction, lanes and budgets, media by meaning, search keys, the stage runner and re-read, the upload gate, model pick |
 | 28-profile-current.md | Release V4: the nightly current focus, proposals that wait seven nights, second ratings |
+| 29-archive-briefs.md | Release V5: the never-delete archive, the profile in onboard, repository briefs |
 | acceptance/*.yaml | Normative behavioural cases |
 
 Normative words: MUST, MUST NOT, SHOULD, MAY. Acceptance cases are normative

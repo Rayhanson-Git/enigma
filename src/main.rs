@@ -175,6 +175,12 @@ enum Cmd {
         #[arg(long)]
         check: bool,
     },
+    /// The archive list: show the new lines, or write them with --apply (29 §1)
+    Archive {
+        vault: PathBuf,
+        #[arg(long)]
+        apply: bool,
+    },
     /// Drawer counts, the attended retraction and its undo (24 §4)
     Shed {
         vault: PathBuf,
@@ -202,9 +208,9 @@ enum Cmd {
     },
 }
 
-const SUBCOMMANDS: [&str; 20] = [
+const SUBCOMMANDS: [&str; 21] = [
     "index", "consolidate", "organize", "librarian", "cleanup", "sheets", "recall", "evals", "index-nightly",
-    "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "schedule", "provision", "switch", "profile", "shed", "reach",
+    "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "schedule", "provision", "switch", "profile", "shed", "reach", "archive",
 ];
 
 fn usage_error(e: clap::Error) -> ExitCode {
@@ -623,6 +629,27 @@ fn main() -> ExitCode {
         }
         Some(Cmd::Switch { vault, name, value }) => switch(vault, name, value),
         Some(Cmd::Profile { action, file }) => profile(&action, file),
+        Some(Cmd::Archive { vault, apply }) => {
+            let run = || -> Result<Vec<String>> {
+                let v = Vault::open(&vault)?;
+                let st = guarded_state(&v)?;
+                enigma_mcp::archive::propose(&v, &st, apply, &text::now().format("%Y-%m-%d").to_string())
+            };
+            match run() {
+                Ok(lines) => {
+                    println!("{} new line(s){}", lines.len(), if apply { ", written" } else { " (not written: pass --apply)" });
+                    for l in lines {
+                        println!("{l}");
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(e) if e.kind.is(Kind::InvalidArgument) => {
+                    eprintln!("enigma-mcp archive: {}", e.msg);
+                    ExitCode::from(2)
+                }
+                Err(e) => fail(e, 1),
+            }
+        }
         Some(Cmd::Shed { vault, retract, expect, undo, apply }) => shed(&vault, retract, expect, undo, apply),
         Some(Cmd::Reach { apply, .. }) => match config::state_dir(None).and_then(|st| enigma_mcp::reach::check(&st, apply)) {
             Ok((report, code)) => {
