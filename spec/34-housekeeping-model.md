@@ -1,0 +1,214 @@
+# 34 — Housekeeping on the Google model: what is measured before anything moves
+
+Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance: `acceptance/housekeeping.yaml` (HM cases).
+Code: `src/housekeeping.rs` (the reader), `src/housekeeping_check.rs` (the measurement), `src/switches.rs`,
+`src/consolidate.rs` (a threshold parameter). Harness: `examples/housekeeping_check.rs`.
+Switches: `organizer_model` and `merge_model` (`off`, `propose`, `on`; default `off`, 22 §1), each with the
+settings of §5.
+
+Two housekeeping jobs still compare vectors of the old small model (01 §8): the organizer's neighbour vote
+(09 §2) and the choice of entity merge candidates (07 §2.3, the Librarian's consolidate step 08 §3.5). In
+release 2.0 they move to the Google model, whose vectors the night already keeps in the passage store (19 §1,
+20). This file fixes how, and fixes the bars a job must meet first, before anything is measured.
+
+**Phase A (this build) measures and acts on nothing.** The switches exist, a reader reads the store, and a
+harness counts. No organizer vote, no merge candidate, no cache and no file changes, whatever the switches
+say (HM-02). **Phase B** wires a job, and only a job whose bar (§8) was met on the owner's copy; until then a
+job's switch does nothing. With no switch file every answer and every file is exactly what it was.
+
+---
+
+## 1. The two switches
+
+| Switch | Job | Values |
+|---|---|---|
+| `organizer_model` | the organizer's neighbour vote (09 §2, §3) | `off`, `propose`, `on` |
+| `merge_model` | the entity vectors that choose merge candidates (07 §2.2–§2.5; `consolidate::run` and the Librarian's consolidate step) | `off`, `propose`, `on` |
+
+One key per job: a job can be watched in `propose` while the other is `on`, and a build that wires the second
+job never turns it on by itself. `off` is today's code path, untouched. What `propose` and `on` do is §7; in
+phase A neither is read by any code that acts.
+
+## 2. Where the vectors come from
+
+`enigma-mcp` only **reads** the passage store. It never talks to the model server for housekeeping and never
+writes the store; only `enigma-night` writes it (20). The reader opens `passages.db` read-only, never creates
+it, and never changes a file in the state folder (HM-06).
+
+- **The model.** The store's model id is the one in its own stamp: the meta key `stamp` is
+  `{model id}|{MAX_CHARS}|{passage rules}` (20 §2 step 5), and the model id is what stands before the last two
+  `|`. No store, or a store without a stamp → no model. The day path's settings (`eg2_*`, `ENIGMA_EG2_*`) are not
+  consulted: a long-lived server need not know them, and the stamp says which model wrote the vectors.
+- **Rows.** A file's rows are its rows in `passages` except those of kind `picture_text` (33 §3), in `seq`
+  order, each with its vector by window hash, if any.
+- **One length.** The vectors used in one comparison all have one length: the length of the first vector of
+  the model met in path order. A row whose vector has another length counts as a row without a vector.
+- **A note's vector** exists only when every one of its rows has a vector of the store's model and that
+  length, and the SHA-256 of the file's bytes now equals the rows' `note_hash` (what the night read). Then it is:
+  - **mean**: the mean of its rows' vectors, widened to f64;
+  - **first**: the vector of its first row.
+  Otherwise the note has none: a row without a vector is **incomplete**, changed bytes are **stale**. The note
+  vector of the organizer is the **mean**.
+- **Streamed.** The rows are read once, ordered by path and `seq`, and only for the files asked for, keeping
+  one running sum per note. Nothing is cached between calls.
+
+## 3. Coverage
+
+Of the files asked for, the reader counts: **covered** (a vector), **stale**, **incomplete**, **without rows**
+(no row, though the night would give it one), and **outside** (no row, and the night gives it none: its kind
+is not embedded (18 §1) or its split has no passage). Coverage is covered of the counted, where the counted are
+all files asked for except those outside. A file that cannot be read is counted and not covered.
+
+`COVERAGE_FLOOR` = 0.90. For the organizer the files are the filed candidates (09 §3: candidates in a taxonomy
+folder); for merges they are the live entity notes (07 §1).
+
+## 4. Entity vectors
+
+Every entity note under `Claude/Graph/` is a note of kind `entity` and already has rows in the store. Two
+**stored shapes** are measured: the entity note's **first** row and the **mean** of its rows (§2), keyed by
+the entity path without `.md` (07 §1). No night step embeds an entity's identity text in this phase. Such a
+step is built only if neither stored shape meets the entity bar (§8.2), and then by a spec of its own, inside
+the night's pass after its self-check, not with a server start of its own.
+
+## 5. Measured settings beside the switches
+
+A threshold measured on one model means nothing on another. So no measured value is a constant in code: each
+is a setting in `switches.json` beside its switch, with the model id it was measured on (the pattern of
+`picture_text_min` and `picture_text_model`, 22 §1, 33 §6).
+
+| Setting | Holds |
+|---|---|
+| `organizer_model_min` | the vote share needed to move a filed or unfiled note in the new space (§8.1) |
+| `organizer_model_id` | the model id it was measured on |
+| `merge_model_min` | the cosine needed for a candidate pair in the new space (§8.2) |
+| `merge_model_shape` | `first` or `mean` (§4) |
+| `merge_model_id` | the model id they were measured on |
+
+A job uses the new space only when its settings are present, readable (a number; a known shape) and its
+recorded model id equals the store's (§2). The harness prints the values to record; recording them is the
+owner's act, and the only record that a bar passed.
+
+## 6. Ready, not ready, unavailable
+
+Each run of a job decides its space once, at its start, and uses it for every comparison of that run. Never
+two vector spaces in one comparison, one ranking or one cache file: the new vectors live only in
+`passages.db`; `fallback_embeddings.json` and `entity_vectors.json` are written by the old model only, as
+today.
+
+- **Unavailable**: there is no passage store, or the store holds no vector at all (other systems, where the
+  model server cannot run). Today's old-model behaviour runs in full.
+- **Not ready**: the store has vectors but no model stamp; or the job's settings are missing or unreadable;
+  or the recorded model id differs from the store's; or coverage (§3) is under `COVERAGE_FLOOR`. The job
+  proposes nothing and acts on nothing that run, and says why. It does **not** fall back to the old model:
+  a night that dips would otherwise act with the other space.
+- **Ready**: everything else. The job runs in the new space.
+
+## 7. The modes once a job is wired (phase B)
+
+Only a job whose bar was met is wired. Then, with its switch:
+
+- `off`: today's code path, untouched.
+- `propose`: the job runs in the new space when ready and acts on nothing: no note moves and no merge is
+  applied. Would-be moves and would-be merges are reported under their own key; an explicit apply ends with a
+  plain message, never a quiet no-op.
+- `on`: the job acts in the new space when ready, under the brakes it has today (09 §3, 07 §5).
+
+The space, its reason and its counts are carried into the job's result, the stored summary and its report
+line, so a job that sits not ready is seen. The details are fixed in phase B, with the measured values.
+
+## 8. The bars
+
+**Written before anything was measured.** Nothing in this file was measured on a real vault; the owner's side
+runs the harness (§10) on a copy, and measured numbers live outside the repository. Both spaces are always
+judged on the **common set**: the items that have a vector in both spaces, so a space cannot pass by lacking
+vectors. Coverage is a bar of its own. A bar with nothing to judge is **not measured**, and a bar that is not
+measured is not met.
+
+### 8.1 Organizer
+
+Leave-one-out over the **filed candidates** of the common set: each is classified (09 §2) against every
+other filed note of the common set, and its own folder (the first segment of its path) is the truth. The old
+space is `search::note_vectors` with the small model, not persisted; the new space is the mean note vector
+(§2). Old is judged at `VOTE_THRESHOLD` (0.7), tested as the sweep tests it (`share >= 0.7` is confident).
+
+Counts at a threshold T: **agree** (the winner is its own folder, whatever the share), **confident right**
+(share ≥ T and agree), **confident wrong** (share ≥ T, a winner, not its own folder: the filed notes an
+applying sweep would move out of their folder), **low** (share < T and not agree), **none** (no winner),
+**few** (confident votes resting on fewer than 3 neighbours).
+
+1. **Coverage** of filed candidates in the new space ≥ 0.90.
+2. **Agreement**: agree(new) ≥ agree(old).
+3. **Safety**: confident wrong(new, T) ≤ confident wrong(old, 0.7).
+4. **Use**: confident right(new, T) ≥ 0.9 × confident right(old, 0.7), in whole counts:
+   10 × right(new) ≥ 9 × right(old).
+5. **Neighbours**: few(new, T) = 0. Where it is not 0, the new-space vote takes a minimum of 3 neighbours (a
+   vote on fewer has no winner), and bars 2 to 4 at that T are judged with that minimum; it is then part of
+   the wired vote.
+
+T is the smallest value in 0.70, 0.71, … 0.95 at which bars 2 to 5 hold. None, or bar 1 not met → the
+organizer is not wired.
+
+### 8.2 Entities
+
+No person labels pairs, and no name is printed. **Positive pairs** come from what the graph itself records as
+the same thing: two live entity notes (07 §1) of the same type whose casefolded names (the file stem and every
+alias) share one. The graph made such a pair when a name became one note's alias after another note had been
+created under it (05 §2.5, §2.7). Merge stubs (07 §4) are not used: a merge overwrote the duplicate's aliases
+and summary, so nothing of it is left to compare. Known bias, not the same in both spaces: the shared name is in
+both identity texts of the old space, while the store holds a note's body under its own name as title (19 §3.3)
+and no frontmatter, so an alias reaches the new space only where the body repeats it. Positives are easier
+than an unknown duplicate for the old space more than for the new; the floor below is set with that in mind.
+
+The old space is `consolidate::compute_entity_vectors` with the small model, not persisted; the new spaces are
+the two stored shapes (§4). Each space is blocked over the common set as a full pass would block it (slice =
+all, 07 §2.3–§2.5) at a threshold T: **pairs**, **clusters** (of two or more), **components above
+`MAX_CLUSTER`** (before they are cut), **batches** (cloud calls of a full pass), and **found** (positives that
+are candidate pairs). Old is judged at `SIM_THRESHOLD` (0.85).
+
+**Sampled by rank, not by threshold**: besides, for each space, the harness counts the positives that are
+**within reach**: one side among the other's `K_NEIGHBORS` nearest of its type, at no threshold at all.
+
+1. **Enough positives**: at least 30 positive pairs in the common set. Fewer → the entity bar is **not
+   measured** and the merge job is not wired.
+2. **Coverage** of live entities in the new space ≥ 0.90.
+3. **Recall**: found(new, T) ≥ found(old, 0.85) and found(new, T) ≥ 0.60 × positives.
+4. **Volume**: batches(new, T) ≤ 1.5 × batches(old, 0.85), in whole counts 2 × new ≤ 3 × old; and components
+   above `MAX_CLUSTER`, new ≤ old.
+
+For each shape, T is the largest value in 0.50, 0.51, … 0.99 at which bar 3 holds; bar 4 is then judged at
+that T (a smaller T only adds pairs). A shape passes when bars 1 to 4 hold. Of the passing shapes, the one with
+fewer batches at its T wins; a tie goes to `first`. None passes → the merge job is not wired.
+
+## 9. What ships
+
+Per job, only if its bar is met: the job is wired in phase B with the measured settings of §5 recorded. A job
+whose bar is not met, or not measured, stays on the old model, and the report says so in those words.
+
+## 10. The harness
+
+`examples/housekeeping_check.rs`, run on a copy of the vault (with `.smart-env`, so the old baseline is
+today's, 04 §5) and a copy of its state folder after a completed night. It loads the small model; it never
+starts or asks the model server. It prints counts and times only: never a name, a path, a folder or a line
+of text, and a failure only as a fixed sentence. It writes nothing into either copy.
+
+- `housekeeping_check notes VAULT STATE`: the store's model; coverage of filed candidates (§3 counts); the
+  milliseconds of the store read; the old row at 0.7; the new rows for every T of §8.1, with and without the
+  minimum of 3 neighbours; the chosen T, each bar and the verdict.
+- `housekeeping_check entities VAULT STATE`: the store's model; live entities, coverage, merge stubs; positive
+  pairs in the common set; the old row at 0.85 and, per shape, the rows for every T of §8.2; positives within
+  reach per space; each shape's T, its bars, and the winning shape or the verdict `not wired`.
+
+## 11. Acceptance map
+
+| Cases | Section |
+|---|---|
+| HM-01 | §1, §5, 22 §1 |
+| HM-02 | phase A: nothing acts |
+| HM-03…HM-07 | §2, §3, §4 |
+| HM-08 | the threshold parameter of 07 §2.3, §2.4 |
+| HM-09 | §8.2 (positive pairs) |
+| HM-10, HM-11 | §8.1, §8.2 (how a bar is judged from its counts) |
+| HM-12 | §10 |
+
+The bars themselves are measured by the harness on the owner's side; HM-10 and HM-11 check only how a verdict is
+reached from counts.
