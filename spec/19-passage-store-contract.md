@@ -100,7 +100,9 @@ A required variable that is unset is a `pin` fault naming it. The **model id** i
 ### 3.2 start(state, settings, load, deadline)
 
 `load` is `text` (queries) or `full` (the night: text, images, audio, video). Both use the same text weights,
-so a query vector and a night vector are comparable.
+so a query vector and a night vector are comparable. A start holds `helper.start.lock` in the state folder
+while it runs, waiting for it until the deadline (still held then → a `start` fault, nothing started): a
+query's start under way (22 §3 step 3) is never stopped by it and never runs beside it.
 
 1. **Pins.** The SHA-256 of every file to be loaded is computed and compared with its pin (hex, case ignored).
    A missing file, a missing pin or a mismatch is a `pin` fault. Nothing is started.
@@ -143,8 +145,10 @@ Media takes no prefix.
 ### 3.4 stop, stop_leftover(state)
 
 The server's process group gets SIGTERM; if the server is still alive after 5 seconds, SIGKILL. The lock is
-removed. `stop_leftover` does the same from the lock file alone and reports whether there was one. In this
-release the night is the only owner, so stopping an attached helper stops the server too.
+removed when it still names this server: once this one died, a query may have started and recorded its own
+(22 §3), which is left running and recorded. `stop_leftover` does the same from the lock file alone and
+reports whether there was one. In this release the night is the only owner, so stopping an attached helper
+stops the server too.
 
 ### 3.5 guard(state, deadline)
 

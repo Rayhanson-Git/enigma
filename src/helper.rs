@@ -245,8 +245,26 @@ pub struct Helper {
     state: PathBuf,
 }
 
-/// start(state, settings, load, deadline) (19 §3.2).
+/// start(state, settings, load, deadline) (19 §3.2): under helper.start.lock, waited for until the deadline.
 pub fn start(state: &Path, s: &Settings, load: Load, deadline: SystemTime) -> Res<Helper> {
+    let at = state.join(START_LOCK);
+    let failed = |e: std::io::Error| Failure { fault: Fault::Start, msg: format!("{e}: {}", at.display()) };
+    std::fs::create_dir_all(state).map_err(failed)?;
+    let turn = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&at).map_err(failed)?;
+    // a query's start under way is never stopped by this one, nor run beside it (22 §3 step 3)
+    loop {
+        match turn.try_lock() {
+            Ok(()) => break,
+            Err(std::fs::TryLockError::WouldBlock) if SystemTime::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
+            Err(std::fs::TryLockError::WouldBlock) => return fail(Fault::Start, format!("a query's start held {} until the deadline", at.display())),
+            Err(std::fs::TryLockError::Error(e)) => return Err(failed(e)),
+        }
+    }
+    start_held(state, s, load, deadline)
+}
+
+/// start with helper.start.lock already held by the caller.
+fn start_held(state: &Path, s: &Settings, load: Load, deadline: SystemTime) -> Res<Helper> {
     check_pin(&s.model, &s.model_sha256)?;
     let media = match (load, &s.mmproj, &s.mmproj_sha256) {
         (Load::Text, ..) => None,
@@ -345,7 +363,10 @@ impl Helper {
     /// stop (19 §3.4).
     pub fn stop(self) {
         stop_group(self.pid);
-        let _ = std::fs::remove_file(self.state.join(LOCK));
+        // once this server died, a query may have recorded its own: that lock stays
+        if read_lock(&self.state).is_some_and(|l| l.pid == self.pid) {
+            let _ = std::fs::remove_file(self.state.join(LOCK));
+        }
     }
 }
 
@@ -462,7 +483,7 @@ fn start_in_background(state: &Path, s: &Settings) {
         if f.try_lock().is_err() || recorded_alive(&state) || night_busy(&state) {
             return;
         }
-        if let Err(e) = start(&state, &s, Load::Text, SystemTime::now() + READY_WITHIN) {
+        if let Err(e) = start_held(&state, &s, Load::Text, SystemTime::now() + READY_WITHIN) {
             FAILED.lock().unwrap_or_else(|e| e.into_inner()).insert(fail_key(&state, &s), (std::time::Instant::now(), e.to_string()));
         }
     });

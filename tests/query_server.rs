@@ -12,8 +12,8 @@ fn ask(rig: &Rig, s: Option<&Settings>) -> Result<(String, Vec<f32>), String> {
     helper::query_or_start(&rig.state, s, "q", BUDGET)
 }
 
-fn done(rig: &Rig) {
-    helper::stop_leftover(&rig.state);
+fn done(rig: &Rig) -> bool {
+    helper::stop_leftover(&rig.state)
 }
 
 #[test]
@@ -125,4 +125,50 @@ fn query_server_qs_08() {
     assert_eq!(rig.starts().len(), 1);
     settled(&rig);
     done(&rig);
+}
+
+#[test]
+fn query_server_qs_09() {
+    let rig = Rig::new();
+    std::fs::create_dir_all(&rig.state).unwrap();
+    let held = std::fs::File::create(rig.state.join(helper::START_LOCK)).unwrap();
+    held.lock().unwrap();
+    let clock = Instant::now();
+    match helper::start(&rig.state, &rig.settings, Load::Full, SystemTime::now() + Duration::from_millis(500)) {
+        Ok(h) => {
+            h.stop();
+            panic!("the night started a server while a query's start held the lock");
+        }
+        Err(e) => assert_eq!(e.fault, helper::Fault::Start, "{e}"),
+    }
+    assert!(clock.elapsed() < Duration::from_millis(1500), "{:?}", clock.elapsed());
+    assert!(rig.starts().is_empty());
+    std::thread::scope(|sc| {
+        let night = sc.spawn(|| helper::start(&rig.state, &rig.settings, Load::Full, SystemTime::now() + Duration::from_secs(30)));
+        std::thread::sleep(Duration::from_secs(1));
+        let waited = rig.starts().is_empty() && !rig.state.join("helper.lock").exists();
+        held.unlock().unwrap();
+        let h = night.join().unwrap().unwrap();
+        assert_eq!(rig.starts().len(), 1);
+        h.stop();
+        assert!(waited, "nothing starts while a query's start holds the lock");
+    });
+}
+
+#[test]
+fn query_server_qs_10() {
+    let rig = Rig::new();
+    let night = helper::start(&rig.state, &rig.settings, Load::Text, SystemTime::now() + Duration::from_secs(30)).unwrap();
+    std::process::Command::new("/bin/kill").args(["-9", &night.pid.to_string()]).status().unwrap();
+    assert!(ask(&rig, Some(&rig.settings)).is_ok(), "the query starts its own server");
+    let ours = rig.server_pid();
+    settled(&rig);
+    night.stop();
+    let lock = std::fs::read(rig.state.join("helper.lock")).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+    let running = common::fake_server::alive(ours);
+    if !done(&rig) {
+        let _ = std::process::Command::new("/bin/kill").arg(ours.to_string()).status(); // the lock was lost: stop it all the same
+    }
+    assert_eq!(lock.map(|l| l["pid"].clone()), Some(json!(ours)), "helper.lock still names the query's server");
+    assert!(running);
 }

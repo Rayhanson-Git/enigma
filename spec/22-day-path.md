@@ -103,9 +103,11 @@ query vector and a night vector are comparable. Its settings for the day path ar
    its process is not the recorded server), the query starts a text-load server (19 §3.2) in the background
    and waits for it within its own budget (4 seconds, §2 step 1). Not ready in time → the lane is not used
    (`the model server is starting`); the start goes on, so a later search attaches.
-3. **Never two starts.** A start holds `helper.start.lock` in the state folder (an OS lock, never waited for) and
-   checks again, inside the lock, that no live server is recorded. A query that cannot take the lock waits for
-   the recorded server like any other.
+3. **Never two starts.** A query's start holds `helper.start.lock` in the state folder (an OS lock it never
+   waits for) and checks again, inside the lock, that no live server is recorded. A query that cannot take the
+   lock waits for the recorded server like any other. Every other start (19 §3.2: the night's) waits for that
+   lock until its deadline and holds it while it starts, so a query's start under way is never stopped by it
+   and never runs beside it: the night then attaches to that server or replaces it.
 4. **The night first.** While the night's `embed.lock` is held (20 §2 step 1), no query starts a server (`the
    night is using the model`).
 5. **A query never stops a server.** A recorded server that is alive but loading, busy or slow is waited for
