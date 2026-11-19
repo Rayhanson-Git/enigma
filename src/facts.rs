@@ -77,7 +77,8 @@ fn turn(anchor: &str) -> u64 {
 /// The text hash of each exchange of a note as it is now, or None when the note cannot be read.
 fn current_texts(v: &Vault, rel: &str) -> Option<HashMap<String, String>> {
     let text = crate::guards::read(&v.root.join(rel)).ok().flatten()?;
-    Some(crate::passages::split(rel, &text, crate::night_embed::MAX_CHARS).into_iter().map(|p| (p.anchor, crate::store::sha256_hex(p.text.as_bytes()))).collect())
+    // the whole exchange, as the keys stage hashed it (31 §2)
+    Some(crate::keys::exchanges(rel, &text).into_iter().map(|p| (p.anchor, crate::store::sha256_hex(p.text.as_bytes()))).collect())
 }
 
 fn save(state: &Path, facts: &[Fact]) -> Result<()> {

@@ -41,12 +41,29 @@ fn keys_ky_02() {
     assert_eq!(first("off")["path"], "Y.md");
 }
 
+fn answer(prompt: &str) -> Value {
+    let anchors: Vec<&str> = prompt.lines().filter_map(|l| l.strip_prefix("--- exchange ").and_then(|r| r.strip_suffix(" ---"))).collect();
+    json!({"exchanges": anchors.iter().map(|a| json!({"anchor": a, "context": format!("context of {a}"), "questions": ["q1?", "q2?"], "value": 4})).collect::<Vec<_>>()})
+}
+
 struct Stub(AtomicUsize);
 impl Complete for Stub {
     fn complete_json(&self, prompt: &str) -> Result<Value> {
         self.0.fetch_add(1, Ordering::SeqCst);
-        let anchors: Vec<&str> = prompt.lines().filter_map(|l| l.strip_prefix("--- exchange ").and_then(|r| r.strip_suffix(" ---"))).collect();
-        Ok(json!({"exchanges": anchors.iter().map(|a| json!({"anchor": a, "context": format!("context of {a}"), "questions": ["q1?", "q2?"], "value": 4})).collect::<Vec<_>>()}))
+        Ok(answer(prompt))
+    }
+}
+
+/// Keeps every prompt it was given.
+struct Prompts(std::sync::Mutex<String>);
+impl Complete for Prompts {
+    fn complete_json(&self, prompt: &str) -> Result<Value> {
+        self.0.lock().unwrap().push_str(prompt);
+        let mut reply = answer(prompt);
+        for item in reply["exchanges"].as_array_mut().unwrap() {
+            item["claims"] = json!([format!("2026-01-01: claim of {}", item["anchor"].as_str().unwrap())]);
+        }
+        Ok(reply)
     }
 }
 
@@ -82,4 +99,23 @@ fn keys_ky_04() {
     assert!(n > 0);
     std::fs::write(f.rig.state.join("switches.json"), json!({"search_lane": "on", "search_keys": "on", "seal": "on"}).to_string()).unwrap();
     assert_eq!(f.search("zebra", None)[0]["path"], "X.md", "the fake server embeds every key at the query: X's keys now win");
+}
+
+#[test]
+fn keys_ky_05() {
+    // 27 §5: the model reads the whole exchange, not its first window
+    let long = format!("{}the ferry leaves from zanzibar", "word ".repeat(500));
+    let text = chat(&["a short question", &long, "What about buoys", "Buoys float."]);
+    let f = Fix::new(&[("Chats/C.md", &text)]);
+    std::fs::write(f.rig.state.join("switches.json"), r#"{"seal": "on", "facts": "on"}"#).unwrap();
+    let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
+    let seen = Prompts(Default::default());
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    enigma_mcp::keys::stage(&v, &f.rig.state, "m", &seen, later).unwrap();
+    assert!(seen.0.lock().unwrap().contains("zanzibar"), "the answer's last part reached the model");
+    let window = enigma_mcp::passages::split("Chats/C.md", &text, enigma_mcp::night_embed::MAX_CHARS).into_iter().find(|p| p.anchor == "t3").unwrap();
+    let hashes = Store::open(&f.rig.state).unwrap().passage_hashes().unwrap();
+    assert_eq!(hashes[&("Chats/C.md".to_string(), "t3".to_string())], enigma_mcp::store::sha256_hex(window.text.as_bytes()), "a one-window exchange keeps its hash: nothing is keyed again");
+    enigma_mcp::facts::build(&v, &f.rig.state, "2026-11-19").unwrap();
+    assert!(enigma_mcp::facts::load(&f.rig.state).iter().any(|x| x.fact == "claim of t1"), "the ledger reads the same whole text the keys stage hashed");
 }

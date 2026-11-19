@@ -4,3 +4,4 @@ cases:
   - {id: KY-02, given: "note X whose passages point away from the query but whose t3 key points to it, and note Y with a passage near it", then: "search_keys on: X first with anchor t3 and the raw passage as excerpt; off: Y first"}
   - {id: KY-03, given: "a chat of three exchanges and a completer that answers keys for each anchor it is given", when: "the keys stage runs twice", then: "first run: keys stored for t1, t3, t5 (value kept, not embedded); second run makes no call"}
   - {id: KY-04, given: "the keys stage, then embed_missing with the model server", then: "search with search_keys on finds the keyed note with no vector planted by hand"}
+  - {id: KY-05, given: "a chat whose t1 answer runs past one window, a word only in its last part, a dated claim per exchange, facts on", when: "the keys stage, then the ledger", then: "the call's text holds that word; t3, which fits one window, keeps the passage hash of its window; t1's claim is in the ledger"}

@@ -44,6 +44,11 @@ fn rows(item: &Value, model: &str) -> Vec<(String, String, String)> {
     out.into_iter().map(|(f, t)| (f, t.clone(), window_hash(model, &format!("key: {t}")))).collect()
 }
 
+/// The exchanges of a chat, each whole (27 §5): uncut, so one that fits a window keeps that window's text.
+pub fn exchanges(rel: &str, text: &str) -> Vec<crate::passages::Passage> {
+    crate::passages::split(rel, text, usize::MAX).into_iter().filter(|p| p.anchor.starts_with('t')).collect()
+}
+
 /// stage(v, state, model, complete, deadline) (27 §6): keys for the chat exchanges that have none, pack by pack.
 pub fn stage(v: &Vault, state: &Path, model: &str, complete: &dyn Complete, deadline: SystemTime) -> Result<Progress> {
     let sw = crate::switches::Switches::load(state);
@@ -63,10 +68,7 @@ pub fn stage(v: &Vault, state: &Path, model: &str, complete: &dyn Complete, dead
         if crate::passages::kind(&rel, Some(&text)) != crate::passages::Kind::Chat {
             continue;
         }
-        for p in crate::passages::split(&rel, &text, crate::night_embed::MAX_CHARS) {
-            if !p.anchor.starts_with('t') || p.anchor.contains('.') {
-                continue;
-            }
+        for p in exchanges(&rel, &text) {
             if queued.contains(&format!("{rel}#{}", p.anchor)) {
                 first.push((rel.clone(), p.anchor, p.text));
             } else {

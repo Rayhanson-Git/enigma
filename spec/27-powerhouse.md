@@ -74,7 +74,9 @@ never starts the re-read or a backlog.
 `src/night_embed.rs`.
 
 - **What.** Per exchange, written by the picked model from what the user and the assistant said: one situating
-  sentence, two or three questions the exchange answers, name aliases, a value rating 1-5 and dated claims.
+  sentence, two or three questions the exchange answers, name aliases, a value rating 1-5 and dated claims. The
+  model reads the whole exchange, however many windows (18 §4) it spans: its text is the exchange's passage
+  text (18 §2) uncut, so an exchange that fits one window reads exactly its window.
 - **Where.** Table `keys` in `passages.db`: `path`, `anchor`, `field` (`context`, `question`, `alias`, `claim`),
   `seq`, `text`, `hash` (19 §1 window hash of `{model id}` and `key: {text}`). Vectors share the `vectors` table.
   `passages` rows, anchors, coverage and `remove_missing` are unchanged; keys of a path that leaves `passages`
@@ -111,7 +113,8 @@ never starts the re-read or a backlog.
   after each applied pack (temporary file, rename), so a run that ends early or is killed never bills an applied
   pack again. A reply that cannot be applied leaves its pack for the next night and the run goes on; a second one
   in the same run stops the stage with `re-read stopped: {error}`, so a vault that cannot be written costs two calls.
-- **Keys** (switch `keys_stage`): per pack, one call returns the keys of §5 for each exchange; stored as §5.
+- **Keys** (switch `keys_stage`): per pack (whole exchanges joined up to 6,000 characters; a longer exchange is a
+  pack of its own), one call returns the keys of §5 for each exchange; stored as §5.
 - **Captions** (switch `captions`): only pictures the upload gate cleared (§7); with none cleared it does nothing.
 
 ## 7. The upload gate

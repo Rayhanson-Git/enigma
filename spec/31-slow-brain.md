@@ -43,8 +43,8 @@ data folder, never in this spec.
   all undated sorts last and can neither replace nor be replaced (§3). Hits show the date's first 10 characters.
 - **Where.** `facts/ledger.json` in the state folder, written whole each night (temporary file synced to disk,
   mode 600, rename). A ledger that exists but cannot be read or parsed stops the stage and is left untouched.
-- **Edits.** The keys stage records, as key row `passage`, the SHA-256 of the exchange's text it keyed (never
-  embedded, never scored). With `facts` on, it keys again an exchange whose text no longer matches. The ledger
+- **Edits.** The keys stage records, as key row `passage`, the SHA-256 of the exchange's text it keyed (the whole
+  exchange, 27 §5; never embedded, never scored), and the ledger compares it with the same text. With `facts` on, it keys again an exchange whose text no longer matches. The ledger
   does not count a claim whose exchange's text has changed since it was keyed: until the exchange is keyed
   again its source is `removed`, so text the owner edited out is never shown.
 - **History is never lost to a bad night.** A source stays in the ledger when tonight cannot see its claim. It is
