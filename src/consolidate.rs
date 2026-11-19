@@ -12,9 +12,9 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-const SIM_THRESHOLD: f64 = 0.85;
+pub const SIM_THRESHOLD: f64 = 0.85;
 pub const K_NEIGHBORS: usize = 5;
-const MAX_CLUSTER: usize = 10;
+pub const MAX_CLUSTER: usize = 10;
 pub const SLICE_SIZE: usize = 200;
 pub const MAX_ENTITIES_PER_CALL: usize = 40;
 
@@ -108,6 +108,11 @@ pub fn prune_entity_vectors(state_dir: &Path, live: &[String]) -> Result<usize> 
 
 /// Candidate pairs (07 §2.3); k is K_NEIGHBORS outside tests.
 pub fn candidate_pairs(slice: &[Ent], all: &[Ent], vecs: &HashMap<String, Vec<f64>>, k: usize) -> BTreeSet<(String, String)> {
+    candidate_pairs_at(slice, all, vecs, k, SIM_THRESHOLD)
+}
+
+/// Candidate pairs at another threshold, for measuring a model (34 §8.2).
+pub fn candidate_pairs_at(slice: &[Ent], all: &[Ent], vecs: &HashMap<String, Vec<f64>>, k: usize, threshold: f64) -> BTreeSet<(String, String)> {
     let mut pairs = BTreeSet::new();
     for s in slice {
         let Some(sv) = vecs.get(&s.path) else { continue };
@@ -115,7 +120,7 @@ pub fn candidate_pairs(slice: &[Ent], all: &[Ent], vecs: &HashMap<String, Vec<f6
             .iter()
             .filter(|o| o.ty == s.ty && o.path != s.path)
             .filter_map(|o| vecs.get(&o.path).map(|ov| (cosine(sv, ov), o.path.as_str())))
-            .filter(|(c, _)| *c >= SIM_THRESHOLD)
+            .filter(|(c, _)| *c >= threshold)
             .collect();
         near.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then_with(|| b.1.cmp(a.1)));
         for (_, p) in near.into_iter().take(k) {
@@ -128,6 +133,25 @@ pub fn candidate_pairs(slice: &[Ent], all: &[Ent], vecs: &HashMap<String, Vec<f6
 
 /// Clusters of paths (07 §2.4 steps 1–3).
 pub fn clusters(pairs: &BTreeSet<(String, String)>) -> Vec<Vec<String>> {
+    let mut out = Vec::new();
+    for g in components(pairs) {
+        let n = g.len();
+        if n <= MAX_CLUSTER {
+            out.push(g);
+            continue;
+        }
+        let k = n.div_ceil(MAX_CLUSTER);
+        let (base, extra) = (n / k, n % k);
+        let mut it = g.into_iter();
+        for i in 0..k {
+            out.push(it.by_ref().take(base + usize::from(i < extra)).collect());
+        }
+    }
+    out
+}
+
+/// The connected components of the pairs before any is cut (07 §2.4 steps 1–2), sorted.
+pub fn components(pairs: &BTreeSet<(String, String)>) -> Vec<Vec<String>> {
     let mut parent: BTreeMap<String, String> = BTreeMap::new();
     fn find(p: &mut BTreeMap<String, String>, x: &str) -> String {
         let up = p.get(x).cloned().unwrap_or_else(|| x.to_string());
@@ -158,26 +182,17 @@ pub fn clusters(pairs: &BTreeSet<(String, String)>) -> Vec<Vec<String>> {
         g
     }).collect();
     groups.sort_by(|a, b| a[0].cmp(&b[0]));
-    let mut out = Vec::new();
-    for g in groups {
-        let n = g.len();
-        if n <= MAX_CLUSTER {
-            out.push(g);
-            continue;
-        }
-        let k = n.div_ceil(MAX_CLUSTER);
-        let (base, extra) = (n / k, n % k);
-        let mut it = g.into_iter();
-        for i in 0..k {
-            out.push(it.by_ref().take(base + usize::from(i < extra)).collect());
-        }
-    }
-    out
+    groups
 }
 
 /// candidate_clusters (07 §2.4).
 pub fn candidate_clusters(slice: &[Ent], all: &[Ent], vecs: &HashMap<String, Vec<f64>>) -> Vec<Vec<Ent>> {
-    clusters(&candidate_pairs(slice, all, vecs, K_NEIGHBORS))
+    candidate_clusters_at(slice, all, vecs, SIM_THRESHOLD)
+}
+
+/// Candidate clusters at another threshold, for measuring a model (34 §8.2).
+pub fn candidate_clusters_at(slice: &[Ent], all: &[Ent], vecs: &HashMap<String, Vec<f64>>, threshold: f64) -> Vec<Vec<Ent>> {
+    clusters(&candidate_pairs_at(slice, all, vecs, K_NEIGHBORS, threshold))
         .into_iter()
         .map(|c| c.iter().filter_map(|p| all.iter().find(|e| e.path == *p).cloned()).collect::<Vec<_>>())
         .filter(|c| c.len() >= 2)

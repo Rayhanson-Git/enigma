@@ -252,3 +252,39 @@ fn housekeeping_hm_02() {
     assert!(runs[0].0[1]["moved"].as_array().is_some_and(|m| !m.is_empty()), "the fixture moves a note");
     assert_eq!(runs[0].0[2]["applied"], true, "the fixture applies a merge");
 }
+
+// ---------------------------------------------------------------- blocking at any threshold
+
+fn ent(path: &str, ty: &str) -> Ent {
+    Ent { name: path.into(), ty: ty.into(), path: path.into(), aliases: vec![], summary: String::new() }
+}
+
+#[test]
+fn housekeeping_hm_08() {
+    use consolidate::*;
+    // 24 people on a slow arc, so near ones pass 0.85 and far ones do not; 3 organizations
+    let mut ents: Vec<Ent> = (0..24).map(|i| ent(&format!("p{i:02}"), "person")).collect();
+    ents.extend((0..3).map(|i| ent(&format!("o{i}"), "organization")));
+    let vecs: std::collections::HashMap<String, Vec<f64>> =
+        ents.iter().enumerate().map(|(i, e)| (e.path.clone(), vec![(i as f64 * 0.1).cos(), (i as f64 * 0.1).sin()])).collect();
+    let today = candidate_pairs(&ents, &ents, &vecs, K_NEIGHBORS);
+    assert_eq!(today, candidate_pairs_at(&ents, &ents, &vecs, K_NEIGHBORS, SIM_THRESHOLD));
+    assert_eq!(candidate_clusters(&ents, &ents, &vecs), candidate_clusters_at(&ents, &ents, &vecs, SIM_THRESHOLD));
+    let comps = components(&today);
+    assert!(comps.iter().any(|c| c.len() > MAX_CLUSTER), "the fixture has a component above the cap");
+    let cut: Vec<Vec<String>> = comps.iter().flat_map(|c| clusters(&c.windows(2).map(|w| (w[0].clone(), w[1].clone())).collect())).collect();
+    assert_eq!(clusters(&today), cut);
+    let any = candidate_pairs_at(&ents, &ents, &vecs, K_NEIGHBORS, f64::NEG_INFINITY);
+    for e in &ents {
+        let mut near: Vec<&Ent> = ents.iter().filter(|o| o.ty == e.ty && o.path != e.path).collect();
+        near.sort_by(|a, b| search_cos(&vecs, e, b).total_cmp(&search_cos(&vecs, e, a)).then_with(|| b.path.cmp(&a.path)));
+        for o in near.into_iter().take(K_NEIGHBORS) {
+            let pair = if e.path < o.path { (e.path.clone(), o.path.clone()) } else { (o.path.clone(), e.path.clone()) };
+            assert!(any.contains(&pair));
+        }
+    }
+}
+
+fn search_cos(vecs: &std::collections::HashMap<String, Vec<f64>>, a: &Ent, b: &Ent) -> f64 {
+    enigma_mcp::search::cosine(&vecs[&a.path], &vecs[&b.path])
+}
