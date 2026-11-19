@@ -23,7 +23,7 @@ impl Rig {
         for (name, reply) in [("claude", REPLY_CLAUDE), ("codex", REPLY_CODEX)] {
             let out = r.dir.path().canonicalize().unwrap();
             let script = format!(
-                "#!/bin/bash\necho run >> \"{o}/{name}.runs\"\ncat > /dev/null\nm=\"$(cat \"{o}/{name}.mode\" 2>/dev/null)\"\nif [ \"$m\" = limit ]; then echo \"Error: You have hit your usage limit\" >&2; exit 1; fi\nif [ \"$m\" = jsonlimit ]; then printf '%s' '{{\"type\":\"result\",\"is_error\":true,\"result\":\"Claude AI usage limit reached|1700000000\"}}'; exit 1; fi\nprintf '%s' '{reply}'\n",
+                "#!/bin/bash\necho run >> \"{o}/{name}.runs\"\ncat > /dev/null\nm=\"$(cat \"{o}/{name}.mode\" 2>/dev/null)\"\nif [ \"$m\" = limit ]; then echo \"Error: You have hit your usage limit\" >&2; exit 1; fi\nif [ \"$m\" = jsonlimit ]; then printf '%s' '{{\"type\":\"result\",\"is_error\":true,\"result\":\"Claude AI usage limit reached|1700000000\"}}'; exit 1; fi\nif [ \"$m\" = prose ]; then printf '%s' '{{\"type\":\"result\",\"is_error\":false,\"result\":\"no json here\",\"modelUsage\":{{\"m\":{{}}}}}}'; exit 0; fi\nprintf '%s' '{reply}'\n",
                 o = out.display()
             );
             std::fs::write(out.join(name), script).unwrap();
@@ -201,4 +201,27 @@ fn lanes_ln_10() {
     assert_eq!(ex.extract("A.md", "# A").unwrap_err().kind, Kind::UsageLimit);
     let tomorrow = (chrono::Local::now().date_naive() + chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
     assert_eq!(r.allowance()["halts"]["claude"], json!(tomorrow));
+}
+
+#[test]
+fn lanes_ln_11() {
+    // the retry after a reply that is not JSON is a call of its own: with no room left it is not made
+    let r = Rig::new();
+    r.switches(json!({"extractor_lane": "claude", "daily_calls": "1"}));
+    r.mode("claude", "prose");
+    let ex = lanes::extractor(None, r.state.path()).unwrap();
+    assert_eq!(ex.extract("A.md", "# A").unwrap_err().kind, Kind::CapReached);
+    assert_eq!(r.runs("claude"), 1);
+    assert_eq!(r.allowance()["used"], json!(1));
+}
+
+#[test]
+fn lanes_ln_12() {
+    let r = Rig::new();
+    r.switches(json!({"extractor_lane": "claude", "daily_calls": "3"}));
+    r.mode("claude", "prose");
+    let ex = lanes::extractor(None, r.state.path()).unwrap();
+    assert_eq!(ex.extract("A.md", "# A").unwrap_err().kind, Kind::ExtractorError);
+    assert_eq!(r.runs("claude"), 2);
+    assert_eq!(r.allowance()["used"], json!(2));
 }

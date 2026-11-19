@@ -161,6 +161,8 @@ pub struct Cli {
     which: Which,
     runner: Runner,
     seal: Option<Seal>,
+    /// The state folder whose allowance (27 §2) counts the retry; the caller reserves the first call.
+    allowance: Option<PathBuf>,
 }
 
 /// The settings of the sealed command (24 §1), read from the switches.
@@ -227,7 +229,7 @@ impl Cli {
         if !["codex", "claude"].contains(&backend.as_str()) {
             return Err(err(format!("Unknown backend: {backend}")));
         }
-        Ok(Cli { backend, model: model.into(), which, runner, seal: None })
+        Ok(Cli { backend, model: model.into(), which, runner, seal: None, allowance: None })
     }
 
     /// The same extractor, sealed when the switch `seal` is on in this state folder (24 §1).
@@ -377,7 +379,8 @@ impl Cli {
     /// One lane's extractor (27 §2): claude with the extraction model, codex with its own default; sealed when switched.
     pub fn for_lane(lane: &str, state: &std::path::Path) -> Result<Cli> {
         let model = if lane == "claude" { raw_var("ENIGMA_EXTRACT_MODEL").unwrap_or_else(|| "haiku".into()) } else { String::new() };
-        Ok(Cli::new(Some(lane), &model, which_box(), Box::new(run_process))?.sealed_by(Some(state)))
+        let cli = Cli::new(Some(lane), &model, which_box(), Box::new(run_process))?.sealed_by(Some(state));
+        Ok(Cli { allowance: Some(state.to_path_buf()), ..cli })
     }
 
     /// The consolidation extractor (06 §5.8), sealed when switched (24 §1).
@@ -415,6 +418,10 @@ impl Complete for Cli {
             return Ok(v);
         }
         let again = format!("{prompt}\n\nYour previous reply was not valid JSON. Reply with ONLY the JSON object.");
+        // 27 §2: the retry is a cloud call of its own
+        if let Some(state) = &self.allowance {
+            crate::lanes::reserve(state, &self.backend)?;
+        }
         match parse_reply(&self.invoke(&again)?) {
             Ok(v) => Ok(v),
             Err(Ok(detail)) => Err(err(format!("invalid JSON after retry: {detail}"))),

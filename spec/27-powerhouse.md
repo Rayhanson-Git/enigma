@@ -38,7 +38,8 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   usage limit halts the Codex lane until the next Monday; a Claude one until the next day.
 - **One daily allowance.** The switch `daily_calls` (a whole number) caps the cloud calls of one local day,
   counted in `allowance.json` in the state folder, shared by the night, manual runs and the server. A call is
-  reserved under an OS lock on `allowance.lock` **before** it starts. With the cap reached the call is not made:
+  reserved under an OS lock on `allowance.lock` **before** it starts; the one retry after a reply that is not JSON
+  (06 §5.7) is a call of its own and is reserved the same way. With the cap reached the call is not made:
   the error kind `CapReached` ends the batch cleanly, costs no attempt, and the run exits 0 with the line
   `cap reached: {used} of {cap} calls today; {n} notes wait`. Unset → no cap.
 - **Weekly Codex budget.** The switch `codex_week_calls` caps Codex calls from Monday to Sunday the same way.
