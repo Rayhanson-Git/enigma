@@ -226,6 +226,11 @@ fn cut(text: &str, max: usize, separators: &[&str]) -> Vec<String> {
     out
 }
 
+/// The windows of a unit's text (18 §4 step 4): at most `max` characters each, stripped, empty ones dropped.
+pub fn windows(text: &str, max: usize) -> Vec<String> {
+    cut(strip(text), max.max(1), &["\n\n", "\n"]).iter().map(|p| strip(p).to_string()).filter(|p| !p.is_empty()).collect()
+}
+
 /// The dates of a chat's turn headings (18 §2), in order.
 pub fn turn_dates(text: &str) -> Vec<&str> {
     TURN.captures_iter(text).filter_map(|c| c.get(3).map(|m| m.as_str())).collect()
@@ -318,11 +323,9 @@ pub fn split(path: &str, text: &str, max_chars: usize) -> Vec<Passage> {
         let times = seen.entry(anchor.clone()).or_default();
         *times += 1;
         let anchor = if *times == 1 { anchor } else { format!("{anchor}~{times}") };
-        let pieces = cut(strip(&text), max, &["\n\n", "\n"]);
-        let windows = pieces.iter().map(|p| strip(p)).filter(|p| !p.is_empty());
-        for (k, window) in windows.enumerate() {
+        for (k, window) in windows(&text, max).into_iter().enumerate() {
             let anchor = if k == 0 { anchor.clone() } else { format!("{anchor}.{}", k + 1) };
-            out.push(Passage { anchor, date: date.clone(), text: window.to_string() });
+            out.push(Passage { anchor, date: date.clone(), text: window });
         }
     }
     out

@@ -7,6 +7,7 @@ pub mod code;
 pub mod config;
 pub mod consolidate;
 pub mod conventions;
+pub mod documents;
 pub mod embed;
 pub mod error;
 pub mod evals;
