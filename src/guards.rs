@@ -29,15 +29,20 @@ pub fn skipped() -> usize {
 
 /// Is the file a dataless iCloud file (its bytes are not on this Mac)?
 pub fn dataless(abs: &Path) -> bool {
+    std::fs::symlink_metadata(abs).is_ok_and(|m| dataless_file(&m))
+}
+
+/// The same from a file's metadata already at hand.
+pub fn dataless_file(m: &std::fs::Metadata) -> bool {
     #[cfg(target_os = "macos")]
     {
         use std::os::macos::fs::MetadataExt;
         const SF_DATALESS: u32 = 0x4000_0000;
-        std::fs::symlink_metadata(abs).is_ok_and(|m| m.st_flags() & SF_DATALESS != 0)
+        m.st_flags() & SF_DATALESS != 0
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = abs;
+        let _ = m;
         false
     }
 }
@@ -54,6 +59,14 @@ pub fn read(abs: &Path) -> Result<Option<String>> {
     }
     SKIPPED.fetch_add(1, Ordering::SeqCst);
     Ok(None)
+}
+
+/// read for a walked note of a tool that only reads: its kept text while the note cache has it (04 §9 rule 7).
+pub fn read_walked(root: &Path, abs: &Path, rel: &str) -> Result<Option<String>> {
+    match crate::note_cache::reuse(root, abs, rel) {
+        Some(text) => Ok(Some(text)),
+        None => read(abs),
+    }
 }
 
 /// Does the guarded read of this file fail? (Counts nothing.)

@@ -130,7 +130,7 @@ static TASK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\s\x1c-\x1f]*[-*]
 pub fn list_tasks(v: &Vault, include_done: bool, folder: Option<&str>) -> Result<Vec<Value>> {
     let mut out = Vec::new();
     for (abs, rel) in crate::search::walk(v, folder)? {
-        let Some(text) = crate::guards::read(&abs)? else { continue };
+        let Some(text) = crate::guards::read_walked(&v.root, &abs, &rel)? else { continue };
         out.extend(tasks_of(&rel, &text, include_done));
     }
     Ok(out)

@@ -1,0 +1,359 @@
+//! The per-note search cache (04 §9): a note's text, word counts and content hash, kept while its file is the same.
+use crate::error::Result;
+use indexmap::IndexSet;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant, UNIX_EPOCH};
+
+/// The note text one process keeps; a note that does not fit is read each time, as without the cache.
+pub const MAX_TEXT: usize = 64 << 20;
+/// The vaults one process keeps notes of: a server has one, a test run has many.
+const MAX_ROOTS: usize = 4;
+/// The word list is counted each time it has doubled, never below this many words.
+const MIN_WORDS: usize = 50_000;
+/// A run of the phrase that more listed words than this could complete narrows nothing.
+const MAX_FITS: usize = 32;
+/// Without a search for this long, everything kept is dropped: an idle server gives the memory back.
+pub const IDLE: Duration = Duration::from_secs(15 * 60);
+
+/// A file's identity: modified time (ns), size, and where the system has them change time (ns), device and inode.
+type Stamp = (u128, u64, i128, u64, u64);
+
+fn stamp_of(m: &std::fs::Metadata) -> Option<Stamp> {
+    let ns = m.modified().ok()?.duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // the change time moves with a permission change, which the modified time does not see
+        Some((ns, m.len(), i128::from(m.ctime()) * 1_000_000_000 + i128::from(m.ctime_nsec()), m.dev(), m.ino()))
+    }
+    #[cfg(not(unix))]
+    Some((ns, m.len(), 0, 0, 0))
+}
+
+/// The identity of a note the cache may answer for; None when it must be read as before (gone, or not downloaded: 24 §2).
+fn stamp(abs: &Path) -> Option<Stamp> {
+    let link = std::fs::symlink_metadata(abs).ok()?;
+    let target = if link.file_type().is_symlink() { std::fs::metadata(abs).ok()? } else { link.clone() };
+    (!crate::guards::dataless_file(&link) && !crate::guards::dataless_file(&target)).then(|| stamp_of(&target)).flatten()
+}
+
+/// A note's token counts of 04 §4 step 2 (text and weighted title): (word number, count) by word number, and their sum.
+struct Words {
+    tf: Box<[(u32, u32)]>,
+    len: usize,
+}
+
+/// One kept note. Never changed once made; its word counts are filled in under the cache lock only.
+pub struct Note {
+    stamp: Stamp,
+    text: String,
+    words: OnceLock<Words>,
+    hash: OnceLock<String>,
+}
+
+impl Note {
+    /// content_hash of the text (04 §5), worked out once.
+    pub fn hash(&self) -> &str {
+        self.hash.get_or_init(|| crate::search::content_hash(&self.text))
+    }
+
+    /// dl of 04 §4: the note's token count; 0 before its words are counted.
+    pub fn tokens(&self) -> usize {
+        self.words.get().map_or(0, |w| w.len)
+    }
+
+    /// tf of 04 §4 for a listed word.
+    pub fn count(&self, word: u32) -> usize {
+        let Some(w) = self.words.get() else { return 0 };
+        w.tf.binary_search_by_key(&word, |(id, _)| *id).map_or(0, |i| w.tf[i].1 as usize)
+    }
+}
+
+#[derive(Default)]
+struct Cache {
+    roots: HashMap<PathBuf, HashMap<String, Arc<Note>>>,
+    /// Every word of a kept note; a word's number is its place here.
+    words: IndexSet<Box<str>>,
+    bytes: usize,
+    /// The word list's size when its words in use were last counted.
+    counted: usize,
+    /// The last search that used the cache, and whether a thread is waiting to drop it when idle.
+    used: Option<Instant>,
+    watched: bool,
+}
+
+static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Default::default);
+
+fn lock() -> MutexGuard<'static, Cache> {
+    CACHE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The token counts of one note, its new words added to the list.
+fn count_words(rel: &str, text: &str, list: &mut IndexSet<Box<str>>) -> Words {
+    let mut counts: HashMap<u32, u32> = HashMap::new();
+    for (part, weight) in [(text, 1), (crate::search::stem_of(rel), crate::search::TITLE_WEIGHT as u32)] {
+        for token in crate::search::tokens(&part.to_lowercase()) {
+            let id = list.get_index_of(token).unwrap_or_else(|| list.insert_full(token.into()).0);
+            *counts.entry(id as u32).or_insert(0) += weight;
+        }
+    }
+    let mut tf: Vec<(u32, u32)> = counts.into_iter().collect();
+    tf.sort_unstable();
+    Words { len: tf.iter().map(|(_, n)| *n as usize).sum(), tf: tf.into() }
+}
+
+impl Cache {
+    /// Drops everything kept; the idle watch goes on.
+    fn clear(&mut self) {
+        *self = Cache { used: self.used, watched: self.watched, ..Cache::default() };
+    }
+
+    /// Notes that a search used the cache now; the first use starts the thread that drops it when idle.
+    fn touch(&mut self) {
+        self.used = Some(Instant::now());
+        if std::mem::replace(&mut self.watched, true) {
+            return;
+        }
+        let watch = || loop {
+            std::thread::sleep(IDLE / 15);
+            let mut c = lock();
+            if c.used.is_none_or(|t| t.elapsed() >= IDLE) {
+                c.clear();
+                c.watched = false;
+                return;
+            }
+        };
+        self.watched = std::thread::Builder::new().name("note-cache-idle".into()).spawn(watch).is_ok();
+    }
+
+    fn put(&mut self, root: &Path, rel: &str, stamp: Stamp, text: &str) {
+        self.touch();
+        if !self.roots.contains_key(root) && self.roots.len() >= MAX_ROOTS {
+            self.clear();
+        }
+        let notes = self.roots.entry(root.to_path_buf()).or_default();
+        if let Some(old) = notes.remove(rel) {
+            self.bytes -= old.text.len();
+        }
+        if self.bytes + text.len() <= MAX_TEXT {
+            self.bytes += text.len();
+            notes.insert(rel.to_string(), Arc::new(Note { stamp, text: text.to_string(), words: OnceLock::new(), hash: OnceLock::new() }));
+        }
+    }
+
+    /// The kept note of each (rel, text), where the cache holds this very text.
+    fn held(&self, root: &Path, corpus: &[(String, String)]) -> Vec<Option<Arc<Note>>> {
+        let Some(notes) = self.roots.get(root) else { return vec![None; corpus.len()] };
+        corpus.iter().map(|(rel, text)| notes.get(rel).filter(|n| n.text == *text).cloned()).collect()
+    }
+
+    /// Bounds the word list (04 §9): counted each time it has doubled; with under half its words in use, all is dropped.
+    fn trim(&mut self, min: usize) {
+        if self.words.len() < min.max(2 * self.counted) {
+            return;
+        }
+        let mut used = vec![false; self.words.len()];
+        for w in self.roots.values().flat_map(|notes| notes.values()).filter_map(|n| n.words.get()) {
+            w.tf.iter().for_each(|(id, _)| used[*id as usize] = true);
+        }
+        if 2 * used.iter().filter(|u| **u).count() < self.words.len() {
+            self.clear();
+        } else {
+            self.counted = self.words.len();
+        }
+    }
+
+    /// Per run of `a-z0-9` in a lowercased phrase: the listed words a line holding the phrase must have one of.
+    fn fits(&self, phrase: &str) -> Vec<Vec<u32>> {
+        let bytes = phrase.as_bytes();
+        let word = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+        let (mut out, mut i) = (vec![], 0);
+        while i < bytes.len() {
+            let start = i;
+            while i < bytes.len() && word(bytes[i]) {
+                i += 1;
+            }
+            if i == start {
+                i += 1;
+                continue;
+            }
+            // a run inside the phrase is a whole token of the line; at an edge it may be part of a longer one
+            let (run, open, close) = (&phrase[start..i], start == 0, i == bytes.len());
+            let ids: Vec<u32> = match (open, close) {
+                (false, false) => self.words.get_index_of(run).map(|id| id as u32).into_iter().collect(),
+                _ => {
+                    let fit = |w: &str| match (open, close) {
+                        (true, true) => w.contains(run),
+                        (true, false) => w.ends_with(run),
+                        _ => w.starts_with(run),
+                    };
+                    self.words.iter().enumerate().filter(|(_, w)| fit(w)).map(|(id, _)| id as u32).take(MAX_FITS + 1).collect()
+                }
+            };
+            if ids.len() <= MAX_FITS {
+                out.push(ids);
+            }
+        }
+        out
+    }
+}
+
+/// A walked note's text: the kept one while its file is the same, else `read` (the read of today: its error, its skip), then kept.
+pub fn read(root: &Path, abs: &Path, rel: &str, read: impl FnOnce(&Path) -> Result<Option<String>>) -> Result<Option<String>> {
+    let Some(st) = stamp(abs) else { return read(abs) };
+    let kept = lock().roots.get(root).and_then(|notes| notes.get(rel)).filter(|n| n.stamp == st).cloned();
+    if let Some(n) = kept {
+        return Ok(Some(n.text.clone()));
+    }
+    // stamped before the read: a write in between only costs one more read later
+    let text = read(abs)?;
+    if let Some(t) = &text {
+        lock().put(root, rel, st, t);
+    }
+    Ok(text)
+}
+
+/// A walked note's kept text for a tool that only reads (04 §9 rule 7): None when this call does not use the
+/// cache, or the note is not kept, or its file changed. Keeps nothing.
+pub fn reuse(root: &Path, abs: &Path, rel: &str) -> Option<String> {
+    if !crate::switches::call_on("search_cache") {
+        return None;
+    }
+    let st = stamp(abs)?;
+    let kept = lock().roots.get(root)?.get(rel).filter(|n| n.stamp == st).cloned()?;
+    Some(kept.text.clone())
+}
+
+/// Drops everything kept when no search used the cache for `idle` (04 §9 rule 6).
+pub fn drop_idle(idle: Duration) {
+    let mut c = lock();
+    if c.used.is_none_or(|t| t.elapsed() >= idle) {
+        c.clear();
+    }
+}
+
+/// After a walk of the whole vault: the notes that were not walked are dropped (04 §9).
+pub fn keep(root: &Path, walked: &[String]) {
+    let mut guard = lock();
+    let c = &mut *guard;
+    let Some(notes) = c.roots.get_mut(root) else { return };
+    let seen: HashSet<&str> = walked.iter().map(String::as_str).collect();
+    let before = notes.len();
+    notes.retain(|rel, _| seen.contains(rel.as_str()));
+    if notes.len() != before {
+        c.bytes = c.roots.values().flat_map(|notes| notes.values()).map(|n| n.text.len()).sum();
+    }
+    c.trim(MIN_WORDS);
+}
+
+/// The kept note of each (rel, text), where the cache holds this very text (compared byte for byte).
+pub fn held(root: &Path, corpus: &[(String, String)]) -> Vec<Option<Arc<Note>>> {
+    lock().held(root, corpus)
+}
+
+/// For rank (04 §4): each document's kept note with its words counted, and each query token's word number.
+pub fn counted(root: &Path, corpus: &[(String, String)], query: &[String]) -> (Vec<Option<Arc<Note>>>, Vec<Option<u32>>) {
+    let mut guard = lock();
+    let c = &mut *guard;
+    c.touch();
+    let held = c.held(root, corpus);
+    for ((rel, _), note) in corpus.iter().zip(&held) {
+        if let Some(n) = note {
+            n.words.get_or_init(|| count_words(rel, &n.text, &mut c.words));
+        }
+    }
+    // numbers and notes come from one hold of the lock: a list that starts over later cannot mix with them
+    let ids = query.iter().map(|t| c.words.get_index_of(t.as_str()).map(|id| id as u32)).collect();
+    (held, ids)
+}
+
+/// For the phrase lane: false only where no line of a document can hold the lowercased phrase, going by its words.
+pub fn may_hold(root: &Path, corpus: &[(String, String)], phrase: &str) -> Vec<bool> {
+    let (held, fits) = {
+        let c = lock();
+        (c.held(root, corpus), c.fits(phrase))
+    };
+    let has = |w: &Words, ids: &[u32]| ids.iter().any(|id| w.tf.binary_search_by_key(id, |(word, _)| *word).is_ok());
+    held.iter().map(|n| n.as_ref().and_then(|n| n.words.get()).is_none_or(|w| fits.iter().all(|ids| has(w, ids)))).collect()
+}
+
+/// What is kept now: (notes, bytes of text, listed words, word counts).
+pub fn size() -> (usize, usize, usize, usize) {
+    let c = lock();
+    let notes = || c.roots.values().flat_map(|notes| notes.values());
+    (notes().count(), c.bytes, c.words.len(), notes().filter_map(|n| n.words.get()).map(|w| w.tf.len()).sum())
+}
+
+/// Is this note of this vault kept?
+pub fn holds(root: &Path, rel: &str) -> bool {
+    lock().roots.get(root).is_some_and(|notes| notes.contains_key(rel))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn note(c: &mut Cache, rel: &str, text: &str) {
+        c.put(Path::new("/v"), rel, (0, 0, 0, 0, 0), text);
+        let n = c.roots[Path::new("/v")][rel].clone();
+        n.words.get_or_init(|| count_words(rel, text, &mut c.words));
+    }
+
+    #[test]
+    fn counts_text_and_weighted_title() {
+        let mut c = Cache::default();
+        note(&mut c, "Dir/Grid Plan.md", "The grid, the GRID!");
+        let n = &c.roots[Path::new("/v")]["Dir/Grid Plan.md"];
+        let id = |w: &str| c.words.get_index_of(w).unwrap() as u32;
+        assert_eq!((n.count(id("grid")), n.count(id("the")), n.count(id("plan")), n.tokens()), (5, 2, 3, 10));
+    }
+
+    #[test]
+    fn word_list_starts_over_when_half_is_unused() {
+        let mut c = Cache::default();
+        note(&mut c, "a.md", "one two three four five six");
+        note(&mut c, "b.md", "seven");
+        c.trim(0);
+        assert_eq!((c.counted, c.words.len()), (9, 9));
+        c.put(Path::new("/v"), "a.md", (1, 0, 0, 0, 0), "one");
+        c.trim(0); // not doubled since the last count: left alone
+        assert_eq!(c.words.len(), 9);
+        c.counted = 4;
+        c.trim(0); // 9 listed, 2 in use
+        assert!(c.words.is_empty() && c.roots.is_empty() && c.bytes == 0);
+    }
+
+    #[test]
+    fn a_fifth_vault_drops_the_others_and_the_text_cap_holds() {
+        let mut c = Cache::default();
+        for root in ["/1", "/2", "/3", "/4", "/5"] {
+            c.put(Path::new(root), "n.md", (0, 0, 0, 0, 0), "text");
+        }
+        assert_eq!((c.roots.len(), c.bytes), (1, 4));
+        c.bytes = MAX_TEXT;
+        c.put(Path::new("/5"), "big.md", (0, 0, 0, 0, 0), "x");
+        assert!(!c.roots[Path::new("/5")].contains_key("big.md"));
+    }
+
+    #[test]
+    fn clearing_keeps_the_idle_watch() {
+        let mut c = Cache { watched: true, used: Some(Instant::now()), ..Cache::default() };
+        note(&mut c, "a.md", "one");
+        c.clear();
+        assert!(c.watched && c.used.is_some() && c.roots.is_empty() && c.words.is_empty());
+    }
+
+    #[test]
+    fn phrase_runs_name_the_words_a_line_must_have() {
+        let mut c = Cache::default();
+        note(&mut c, "a.md", "postgres postgresql replica");
+        let id = |w: &str| c.words.get_index_of(w).unwrap() as u32;
+        let none: Vec<u32> = vec![];
+        assert_eq!(c.fits("gres"), [vec![id("postgres"), id("postgresql")]]);
+        assert_eq!(c.fits("the postgres replica"), [none.clone(), vec![id("postgres")], vec![id("replica")]]);
+        assert_eq!(c.fits("café!"), [none]);
+        assert!(c.fits("日本").is_empty());
+    }
+}

@@ -29,6 +29,7 @@ The fake embedder used in caretaker tests maps a text to [len(text), 0.0] (deter
 | notes.yaml, tasks.yaml, multi_agent.yaml | 03-vault-rules, 02-tools |
 | locking.yaml | 03-vault-rules, 14-cli |
 | search.yaml (bm25, helpers, hybrid, embeddings, smart-connections) | 04-search |
+| search_cache.yaml | 04-search §9 |
 | graph.yaml (query, cache, graphstore) | 05-graph |
 | indexer.yaml, extractor.yaml | 06-indexer-extractor |
 | consolidate.yaml, blocking.yaml | 07-consolidate |

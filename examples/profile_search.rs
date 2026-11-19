@@ -40,5 +40,14 @@ fn main() -> Res<()> {
     println!("  archive list          {:8.1} ms", ms(n, |_| enigma_mcp::archive::archived(&v).len()));
     println!("  switch file (x1)      {:8.2} ms", ms(n * 10, |_| Switches::load(state).problems.len()));
     println!("  corpus clone          {:8.1} ms", ms(n, |_| corpus.clone().len()));
+    // 22 §2 step 6: the excerpt of one anchored hit, over the long chats
+    let chats: Vec<&(String, String)> = corpus.iter().filter(|(r, t)| enigma_mcp::passages::kind(r, Some(t)) == enigma_mcp::passages::Kind::Chat).collect();
+    if !chats.is_empty() {
+        println!("  passage excerpt (x1)  {:8.2} ms", ms(chats.len(), |i| search::passage_excerpt(&chats[i].1, &chats[i].0, "t41", &qs[i % n]).len()));
+    }
+    let (notes, text, words, counts) = enigma_mcp::note_cache::size();
+    println!("note cache (04 §9): {notes} notes, {:.1} MB of text, {words} words, {counts} counts", text as f64 / 1e6);
+    let rss = std::process::Command::new("/bin/ps").args(["-o", "rss=", "-p", &std::process::id().to_string()]).output()?;
+    println!("resident memory {} MB", String::from_utf8_lossy(&rss.stdout).trim().parse::<u64>().unwrap_or(0) / 1024);
     Ok(())
 }

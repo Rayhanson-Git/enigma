@@ -69,9 +69,26 @@ fn tags_match(meta: &[(Y, Y)], tags: &[String]) -> bool {
 
 /// candidates(tags, folder) (04 §3): (rel, text) in walk order.
 pub fn candidates(v: &Vault, tags: Option<&[String]>, folder: Option<&str>) -> Result<Vec<(String, String)>> {
+    candidates_by(v, tags, folder, |abs, _| crate::guards::read(abs))
+}
+
+/// The same with each note read through the note cache (04 §9); a walk of the whole vault drops the notes that left it.
+fn candidates_kept(v: &Vault, tags: Option<&[String]>, folder: Option<&str>) -> Result<Vec<(String, String)>> {
+    let walked = std::cell::RefCell::new(Vec::new());
+    let out = candidates_by(v, tags, folder, |abs, rel| {
+        walked.borrow_mut().push(rel.to_string());
+        crate::note_cache::read(&v.root, abs, rel, crate::guards::read)
+    })?;
+    if folder.is_none_or(|f| f.is_empty()) {
+        crate::note_cache::keep(&v.root, &walked.into_inner());
+    }
+    Ok(out)
+}
+
+fn candidates_by(v: &Vault, tags: Option<&[String]>, folder: Option<&str>, read: impl Fn(&Path, &str) -> Result<Option<String>>) -> Result<Vec<(String, String)>> {
     let mut out = Vec::new();
     for (abs, rel) in walk(v, folder)? {
-        let Some(text) = crate::guards::read(&abs)? else { continue };
+        let Some(text) = read(&abs, &rel)? else { continue };
         if let Some(t) = tags.filter(|t| !t.is_empty())
             && !tags_match(&parse(&text)?, t)
         {
@@ -85,34 +102,26 @@ pub fn candidates(v: &Vault, tags: Option<&[String]>, folder: Option<&str>) -> R
 // ------------------------------------------------------------------ BM25L
 
 pub fn tokenize(text: &str) -> Vec<String> {
-    let lower = text.to_lowercase();
-    lower.split(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit())).filter(|t| !t.is_empty()).map(String::from).collect()
+    tokens(&text.to_lowercase()).map(String::from).collect()
+}
+
+/// The tokens of an already lowercased text.
+pub(crate) fn tokens(lower: &str) -> impl Iterator<Item = &str> {
+    lower.split(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit())).filter(|t| !t.is_empty())
 }
 
 const K1: f64 = 1.5;
 const B: f64 = 0.75;
 const DELTA: f64 = 0.5;
 /// A note's title words count this many extra times: the title says what the note is about.
-const TITLE_WEIGHT: usize = 3;
+pub(crate) const TITLE_WEIGHT: usize = 3;
 
 /// rank(corpus, query, limit) (04 §4).
 pub fn rank(corpus: &[(String, String)], query: &str, limit: usize) -> Vec<(String, f64)> {
     if corpus.is_empty() {
         return vec![];
     }
-    let docs: Vec<HashMap<String, usize>> = corpus
-        .iter()
-        .map(|(rel, t)| {
-            let mut tf = HashMap::new();
-            for tok in tokenize(t) {
-                *tf.entry(tok).or_insert(0) += 1;
-            }
-            for tok in tokenize(stem_of(rel)) {
-                *tf.entry(tok).or_insert(0) += TITLE_WEIGHT;
-            }
-            tf
-        })
-        .collect();
+    let docs: Vec<HashMap<String, usize>> = corpus.iter().map(|(rel, t)| token_counts(rel, t)).collect();
     let lens: Vec<f64> = docs.iter().map(|d| d.values().sum::<usize>() as f64).collect();
     let n = corpus.len() as f64;
     let avgdl = lens.iter().sum::<f64>() / n;
@@ -134,9 +143,72 @@ pub fn rank(corpus: &[(String, String)], query: &str, limit: usize) -> Vec<(Stri
                 if tf == 0.0 {
                     continue;
                 }
-                let idf = (n + 1.0).ln() - (dft as f64 + 0.5).ln();
-                let c = tf / (1.0 - B + B * dl / avgdl);
-                score += idf * (K1 + 1.0) * (c + DELTA) / (K1 + c + DELTA);
+                score += term_score(n, dft, tf, *dl, avgdl);
+            }
+            (rel.clone(), score)
+        })
+        .collect();
+    scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    scored.into_iter().filter(|(_, s)| *s > 0.0).take(limit).collect()
+}
+
+/// A document's token counts (04 §4 step 2): its text, and its title three more times.
+fn token_counts(rel: &str, text: &str) -> HashMap<String, usize> {
+    let mut tf = HashMap::new();
+    for tok in tokenize(text) {
+        *tf.entry(tok).or_insert(0) += 1;
+    }
+    for tok in tokenize(stem_of(rel)) {
+        *tf.entry(tok).or_insert(0) += TITLE_WEIGHT;
+    }
+    tf
+}
+
+/// One query token's part of a document's score (04 §4 step 5).
+fn term_score(n: f64, df: usize, tf: f64, dl: f64, avgdl: f64) -> f64 {
+    let idf = (n + 1.0).ln() - (df as f64 + 0.5).ln();
+    let c = tf / (1.0 - B + B * dl / avgdl);
+    idf * (K1 + 1.0) * (c + DELTA) / (K1 + c + DELTA)
+}
+
+/// rank over a corpus of walked notes with the note cache (04 §9): the scores of rank, bit for bit.
+pub fn rank_kept(root: &Path, corpus: &[(String, String)], query: &str, limit: usize) -> Vec<(String, f64)> {
+    if corpus.is_empty() {
+        return vec![];
+    }
+    let q = tokenize(query);
+    let (held, ids) = crate::note_cache::counted(root, corpus, &q);
+    // per document its length, then each query token's count: from the kept note, else counted as rank does
+    let mut lens: Vec<f64> = Vec::with_capacity(corpus.len());
+    let mut tfs: Vec<usize> = Vec::with_capacity(corpus.len() * q.len());
+    for ((rel, text), note) in corpus.iter().zip(&held) {
+        match note {
+            Some(note) => {
+                lens.push(note.tokens() as f64);
+                tfs.extend(ids.iter().map(|id| id.map_or(0, |id| note.count(id))));
+            }
+            None => {
+                let d = token_counts(rel, text);
+                lens.push(d.values().sum::<usize>() as f64);
+                tfs.extend(q.iter().map(|t| d.get(t).copied().unwrap_or(0)));
+            }
+        }
+    }
+    let n = corpus.len() as f64;
+    let avgdl = lens.iter().sum::<f64>() / n;
+    let df: Vec<usize> = (0..q.len()).map(|j| tfs.iter().skip(j).step_by(q.len()).filter(|tf| **tf > 0).count()).collect();
+    let mut scored: Vec<(String, f64)> = corpus
+        .iter()
+        .zip(&lens)
+        .enumerate()
+        .map(|(i, ((rel, _), dl))| {
+            let mut score = 0.0;
+            for (j, dft) in df.iter().enumerate() {
+                let tf = tfs[i * q.len() + j] as f64;
+                if tf == 0.0 {
+                    continue;
+                }
+                score += term_score(n, *dft, tf, *dl, avgdl);
             }
             (rel.clone(), score)
         })
@@ -293,21 +365,34 @@ pub fn fallback_path(state_dir: &Path) -> PathBuf {
     state_dir.join("fallback_embeddings.json")
 }
 
-fn whole_vault(v: &Vault) -> Result<Vec<(String, String)>> {
-    walk(v, None)?.into_iter().map(|(abs, rel)| Ok((rel, read_lenient(&abs)?))).collect()
+fn whole_vault(v: &Vault, kept: bool) -> Result<Vec<(String, String)>> {
+    // 04 §9: with the note cache the same read and the same error, asked only for a note it does not hold
+    let lenient = |abs: &Path| read_lenient(abs).map(Some);
+    let read = |abs: &Path, rel: &str| if kept { crate::note_cache::read(&v.root, abs, rel, lenient).map(Option::unwrap_or_default) } else { read_lenient(abs) };
+    let out: Vec<(String, String)> = walk(v, None)?.into_iter().map(|(abs, rel)| read(&abs, &rel).map(|text| (rel, text))).collect::<Result<_>>()?;
+    if kept {
+        crate::note_cache::keep(&v.root, &out.iter().map(|(rel, _)| rel.clone()).collect::<Vec<_>>());
+    }
+    Ok(out)
 }
 
 /// partition(): the known vectors in order plus the stale (rel, text) list.
 type Vectors = Vec<(String, Vec<f64>)>;
 
-fn partition(v: &Vault, state_dir: &Path, texts: &[(String, String)]) -> (Vectors, Vec<(String, String)>, Cache) {
+fn partition(v: &Vault, state_dir: &Path, texts: &[(String, String)], kept: bool) -> (Vectors, Vec<(String, String)>, Cache) {
     let sc = smart_vectors(&v.root);
     let cache = load_cache(&fallback_path(state_dir));
+    // 04 §9: a kept note's hash is worked out once, not on every search
+    let held = if kept { crate::note_cache::held(&v.root, texts) } else { vec![] };
     let (mut known, mut stale) = (Vec::new(), Vec::new());
-    for (rel, text) in texts {
+    for (i, (rel, text)) in texts.iter().enumerate() {
+        let same = |e: &&Entry| match held.get(i).and_then(Option::as_ref) {
+            Some(note) => e.hash == note.hash(),
+            None => e.hash == content_hash(text),
+        };
         if let Some(s) = sc.get(rel).filter(|s| s.fresh) {
             known.push((rel.clone(), s.vec.clone()));
-        } else if let Some(e) = cache.get(rel).filter(|e| e.hash == content_hash(text)) {
+        } else if let Some(e) = cache.get(rel).filter(same) {
             known.push((rel.clone(), e.vec.clone()));
         } else {
             stale.push((rel.clone(), text.clone()));
@@ -324,11 +409,16 @@ pub fn note_vectors(
     texts: Option<&[(String, String)]>,
     persist: bool,
 ) -> Result<Vectors> {
+    note_vectors_by(v, state_dir, emb, texts, persist, crate::switches::call_on("search_cache"))
+}
+
+/// note_vectors, with the note cache of 04 §9 when `kept`.
+fn note_vectors_by(v: &Vault, state_dir: &Path, emb: &dyn Embedder, texts: Option<&[(String, String)]>, persist: bool, kept: bool) -> Result<Vectors> {
     let owned;
     let texts = match texts {
         Some(t) => t,
         None => {
-            owned = whole_vault(v)?;
+            owned = whole_vault(v, kept)?;
             &owned
         }
     };
@@ -336,7 +426,7 @@ pub fn note_vectors(
     // the same notes twice nor overwrite each other's new cache entries
     static VECTORS: Mutex<()> = Mutex::new(());
     let _guard = VECTORS.lock().unwrap_or_else(|e| e.into_inner());
-    let (mut known, stale, mut cache) = partition(v, state_dir, texts);
+    let (mut known, stale, mut cache) = partition(v, state_dir, texts, kept);
     if !stale.is_empty() {
         let refs: Vec<&str> = stale.iter().map(|(_, t)| t.as_str()).collect();
         let vecs = emb.embed(&refs)?;
@@ -353,8 +443,8 @@ pub fn note_vectors(
 
 /// stale_notes(): read-only, never embeds or writes.
 pub fn stale_notes(v: &Vault, state_dir: &Path) -> Result<Vec<String>> {
-    let texts = whole_vault(v)?;
-    Ok(partition(v, state_dir, &texts).1.into_iter().map(|(rel, _)| rel).collect())
+    let texts = whole_vault(v, false)?;
+    Ok(partition(v, state_dir, &texts, false).1.into_iter().map(|(rel, _)| rel).collect())
 }
 
 // ----------------------------------------------------------------- hybrid
@@ -389,7 +479,7 @@ pub fn rrf_weighted(lanes: &[Vec<String>], weight: impl Fn(&str) -> f64) -> Vec<
     items.into_iter().map(|(s, _)| s.to_string()).collect()
 }
 
-fn stem_of(rel: &str) -> &str {
+pub(crate) fn stem_of(rel: &str) -> &str {
     let last = rel.rsplit('/').next().unwrap_or(rel);
     let cut = last.char_indices().rev().nth(2).map_or(0, |(i, _)| i);
     &last[..cut]
@@ -429,6 +519,20 @@ fn substring_lane(corpus: &[(String, String)], query: &str, depth: usize) -> Vec
         .filter(|(rel, text)| stem_of(rel).to_lowercase().contains(&ql) || split_lines(text).iter().any(|l| l.to_lowercase().contains(&ql)))
         .take(depth)
         .map(|(rel, _)| rel.clone())
+        .collect()
+}
+
+/// substring_lane with the note cache (04 §9 rule 4): a kept note whose words rule the phrase out is not read line by line.
+fn substring_lane_kept(root: &Path, corpus: &[(String, String)], query: &str, depth: usize) -> Vec<String> {
+    let ql = query.to_lowercase();
+    let may = crate::note_cache::may_hold(root, corpus, &ql);
+    let mut sorted: Vec<(&(String, String), bool)> = corpus.iter().zip(may).collect();
+    sorted.sort_by(|a, b| a.0.0.cmp(&b.0.0));
+    sorted
+        .into_iter()
+        .filter(|((rel, text), may)| stem_of(rel).to_lowercase().contains(&ql) || (*may && split_lines(text).iter().any(|l| l.to_lowercase().contains(&ql))))
+        .take(depth)
+        .map(|((rel, _), _)| rel.clone())
         .collect()
 }
 
@@ -503,7 +607,8 @@ pub fn hybrid_with(
     limit: i64,
     hints: &Hints,
 ) -> Result<Vec<Value>> {
-    hints.check(crate::switches::Switches::load(state_dir).on("code_memory"))?;
+    let sw = crate::switches::Switches::load(state_dir);
+    hints.check(sw.on("code_memory"))?;
     let archived = crate::archive::archived(v);
     if hints.scope.as_deref() == Some("archive") {
         // 29 §1: archived exchanges on purpose, by their words
@@ -518,7 +623,7 @@ pub fn hybrid_with(
             })
             .collect());
     }
-    let mut corpus = candidates(v, tags, folder)?;
+    let mut corpus = if sw.on("search_cache") { candidates_kept(v, tags, folder)? } else { candidates(v, tags, folder)? };
     let window = hints.window();
     // 30 §5: the notes that mention a listed repository's files
     let code = (hints.scope.as_deref() == Some("code")).then(|| crate::code::by_note(state_dir, &archived));
@@ -584,11 +689,13 @@ fn fused(
     archived: &HashSet<(String, String)>,
 ) -> Result<Vec<Value>> {
     let sw = crate::switches::Switches::load(state_dir);
-    let keyword: Vec<String> = rank(corpus, query, LANE_DEPTH).into_iter().map(|(r, _)| r).collect();
+    let kept = sw.on("search_cache"); // 04 §9
+    let ranked = if kept { rank_kept(&v.root, corpus, query, LANE_DEPTH) } else { rank(corpus, query, LANE_DEPTH) };
+    let keyword: Vec<String> = ranked.into_iter().map(|(r, _)| r).collect();
     let in_corpus: HashSet<&str> = corpus.iter().map(|(r, _)| r.as_str()).collect();
     // 24 §3: without the small model, search still answers from its other lanes and says so
     let small = || -> Result<Vec<String>> {
-        let vectors = note_vectors(v, state_dir, emb, unfiltered.then_some(raw), true)?;
+        let vectors = note_vectors_by(v, state_dir, emb, unfiltered.then_some(raw), true, kept)?;
         let q = emb.embed(&[query])?.into_iter().next().unwrap_or_default();
         let mut sem: Vec<(String, f64)> =
             vectors.into_iter().filter(|(r, _)| in_corpus.contains(r.as_str())).map(|(r, vec)| (r, cosine(&vec, &q))).collect();
@@ -613,10 +720,11 @@ fn fused(
         lanes.push(("passages", lane));
     }
     // bar 2b: the phrase lane is in path order, so the router opens it only when it is short
+    let lane = |depth: usize| if kept { substring_lane_kept(&v.root, corpus, query, depth) } else { substring_lane(corpus, query, depth) };
     let phrase = if words_empty || router == "all" {
-        Some(substring_lane(corpus, query, LANE_DEPTH))
+        Some(lane(LANE_DEPTH))
     } else if router == "on" {
-        Some(substring_lane(corpus, query, SELECTIVE + 1)).filter(|l| l.len() <= SELECTIVE)
+        Some(lane(SELECTIVE + 1)).filter(|l| l.len() <= SELECTIVE)
     } else {
         None
     };
@@ -689,7 +797,7 @@ pub fn query_notes(v: &Vault, project: Option<&str>, tags: Option<&[String]>, fo
     let mut out = Vec::new();
     let tags = tags.filter(|t| !t.is_empty());
     for (abs, rel) in walk(v, folder)? {
-        let meta = parse(&read_lenient(&abs)?)?;
+        let meta = parse(&crate::note_cache::reuse(&v.root, &abs, &rel).map_or_else(|| read_lenient(&abs), Ok)?)?;
         if let Some(p) = project {
             let have = get(&meta, "project").map(display).unwrap_or_default();
             if casefold(&have) != casefold(p) {
@@ -728,7 +836,7 @@ pub fn backlinks(v: &Vault, path: &str) -> Result<Vec<String>> {
         if abs == target {
             continue;
         }
-        let text = read_lenient(&abs)?;
+        let text = crate::note_cache::reuse(&v.root, &abs, &rel).map_or_else(|| read_lenient(&abs), Ok)?;
         let hit = WIKILINK.captures_iter(&text).any(|c| casefold(strip(&c[1]).rsplit('/').next().unwrap_or("")) == want);
         if hit {
             out.push(rel);
