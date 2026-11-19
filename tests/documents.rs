@@ -633,3 +633,77 @@ fn documents_dc_24() {
     assert_eq!(lanes(json!({"search_lane": "on", "router": "on", "documents": "on", "search_keys": "on"})), "words, meaning, passages with keys and documents; router on; scopes chats, media, archive");
     assert_eq!(lanes(json!({"router": "on", "documents": "on"})), "words, meaning; router on; scopes chats, media, archive");
 }
+
+// ------------------------------------------------------------------ nothing leaves this machine
+
+const NOTEMARK: &str = "NOTEMARK-7731";
+const DOCMARK: &str = "DOCMARK-9942";
+const CLAUDE_REPLY: &str = r#"{"type":"result","is_error":false,"result":"{\"entities\": [], \"relations\": [], \"exchanges\": [], \"focus\": []}","modelUsage":{"m":{}}}"#;
+
+/// A command with no ENIGMA_ variable of this process.
+fn clean(program: &str) -> std::process::Command {
+    let mut cmd = std::process::Command::new(program);
+    for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("ENIGMA_")) {
+        cmd.env_remove(name);
+    }
+    cmd.stdin(std::process::Stdio::null());
+    cmd
+}
+
+#[test]
+fn documents_dc_25() {
+    let f = Fix::new(&[
+        ("Chats/sea.md", &chat(&[&format!("{NOTEMARK} how does a windlass work"), "It winds the chain."])),
+        ("Claude/Sessions/2026-11-18 log.md", &format!("# Log\n\n{NOTEMARK} we fixed the windlass.\n")),
+        ("Notes/plan.md", &format!("# Plan\n\n{NOTEMARK} ship it.\n")),
+        ("Docs/secret.txt", &format!("{DOCMARK} the account number is in this file.\n")),
+        ("Docs/secret.pdf", "%PDF secret"),
+    ]);
+    let stand = tempfile::tempdir().unwrap();
+    let dir = stand.path().canonicalize().unwrap();
+    // the night stores both documents' text in the state folder
+    let program = conv(&dir, &format!("echo '{DOCMARK} from the scanned contract.'"));
+    assert_eq!(cover(&night(&f.rig, &f.vault, Some(tools(&program)))), (2, 2, 2));
+    for path in ["Docs/secret.txt", "Docs/secret.pdf"] {
+        assert!(store(&f.rig).document_texts(path).unwrap()[0].1.contains(DOCMARK), "{path}");
+    }
+    // a claude that records every argument and prompt it is given
+    let log = dir.join("prompts.log");
+    let script = format!("#!/bin/bash\n{{ printf '%s\\n' \"$@\"; cat; echo; }} >> \"{}\"\nprintf '%s' '{CLAUDE_REPLY}'\n", log.display());
+    let claude = stub_program(&dir, "claude", &script, "");
+    enigma_mcp::profile::publish(&f.rig.state, "# Profile\n\n## Current focus\n- Boats.\n").unwrap();
+    let snapshot = tempfile::tempdir().unwrap();
+    let mut sw = json!({"seal": "on", "claude_bin": claude, "extractor_lane": "claude", "reread_snapshot": snapshot.path(), "documents": "on", "search_lane": "on"});
+    for stage in ["reread", "keys_stage", "search_keys", "profile_refresh", "facts", "second_rating", "repo_briefs", "code_memory", "captions", "self_test"] {
+        sw[stage] = json!("on");
+    }
+    switches(&f, sw);
+    let (vault, state) = (f.vault.path().to_str().unwrap(), f.rig.state.to_str().unwrap());
+    let stages = clean(env!("CARGO_BIN_EXE_enigma-night")).args(["stages", vault, "--state-dir", state, "--attended", "--minutes", "30"]).envs(f.rig.env()).output().unwrap();
+    let said = format!("{}{}", String::from_utf8_lossy(&stages.stdout), String::from_utf8_lossy(&stages.stderr));
+    assert!(stages.status.success() && said.contains("re-read: ") && said.contains("keys: ") && said.contains("self-test: "), "{said}");
+    let index = clean(common::bin()).args(["index", vault]).env("ENIGMA_VAULT_PATH", vault).env("ENIGMA_STATE_DIR", state).env("ENIGMA_EXTRACTOR", "claude").output().unwrap();
+    assert!(index.status.success(), "{}{}", String::from_utf8_lossy(&index.stdout), String::from_utf8_lossy(&index.stderr));
+    let prompts = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(prompts.contains(NOTEMARK), "the stand-in was called with the notes' text: {said}\n{prompts}");
+    assert!(prompts.matches("\n-p\n").count() + usize::from(prompts.starts_with("-p\n")) >= 4, "the focus, the re-read, the keys stage and the index each called it: {said}");
+    assert!(!prompts.contains(DOCMARK) && !prompts.contains("secret"), "no document text and no document name in any prompt or argument");
+    assert!(!said.contains(DOCMARK));
+}
+
+#[test]
+fn documents_dc_25_self_test() {
+    let mut f = Fix::new(&[("Chats/sea.md", &chat(&["How does a windlass work in a storm", "It winds the chain."]))]);
+    f.serve();
+    f.store("Chats/sea.md", &f.model(), &[("t1", &NEAR)]);
+    // twelve documents nearer the probe than the chat itself: ranked, they would push it out of the first ten
+    for i in 0..12 {
+        let rel = format!("Docs/d{i}.txt");
+        write_file(f.vault.path(), &rel, &format!("document {i}"));
+        store_doc(&f, &rel, &[("a unit", &Q)]);
+    }
+    let v = Vault::open(f.vault.path()).unwrap();
+    let later = SystemTime::now() + Duration::from_secs(60);
+    let line = enigma_mcp::selftest::run(&v, &f.rig.state, f.helper.as_ref().unwrap(), later, "2026-11-19").unwrap();
+    assert!(line.starts_with("self-test: 1 probe(s), 0 missed"), "{line}");
+}
