@@ -14,10 +14,10 @@ data folder, never in this spec.
   in his chats and sessions and checked by the owner in one sitting. They are not drafted in this release: the
   ledger has nothing real to answer them with until the keys stage (27 §5) has run on his notes, which waits for
   his yes to the cloud calls.
-- **Bar 1 (exit test 1).** The plan states no pass rate. The default proposed here, for the owner to confirm
+- **Bar 1 (exit test 1).** Plan v7.1 states no pass rate. The default proposed here, for the owner to confirm
   before it is measured: on at least **75%** of the knowledge-update questions the newer fact comes first among
-  the facts of the hits. 75% is the other side of the plan's trigger for building supersession (25% or more of
-  the slice still failing). The `replaced` flag is the supersession job's (§3); without it, exit test 1 cannot
+  the facts of the hits. The number is borrowed from an older round's trigger for building claims (25% or
+  more of a knowledge-update slice still failing); v7.1 itself sets none. The `replaced` flag is the supersession job's (§3); without it, exit test 1 cannot
   pass, and it is reported as such.
 - **Bar 2.** The ledger and the self-test make no cloud call: a recording stand-in on `PATH` sees none.
 - **Bar 3.** No note's bytes change because of any V7 stage, on a clone of the vault copy.
@@ -54,8 +54,9 @@ data folder, never in this spec.
   it comes back. A store rebuilt without keys, a note that cannot be read, or an exchange that is archived
   changes nothing in the ledger.
 - **Read time.** Archived exchanges (29 §1) and `removed` sources are left out; a fact with no source left is
-  not shown. With the switch on, a search hit whose note holds facts gets `facts`: at most 3, newest first,
-  each `{fact, date, source, evidence}` (`source` is `path#anchor` of its newest shown source; `date` is
+  not shown. With the switch on, a search hit whose note holds facts gets `facts`: at most 3, first the facts
+  stated in the exchanges the hit points at (its anchors, in their order), then the note's other facts newest
+  first, each `{fact, date, source, evidence}` (`source` is `path#anchor` of its newest shown source; `date` is
   that source's exchange date). The hit's text, excerpt and anchors are unchanged: facts never replace what was
   said.
 

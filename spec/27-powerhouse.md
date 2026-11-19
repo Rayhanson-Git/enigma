@@ -72,7 +72,8 @@ never starts the re-read or a backlog.
 - **Where.** Table `keys` in `passages.db`: `path`, `anchor`, `field` (`context`, `question`, `alias`, `claim`),
   `seq`, `text`, `hash` (19 §1 window hash of `{model id}` and `key: {text}`). Vectors share the `vectors` table.
   `passages` rows, anchors, coverage and `remove_missing` are unchanged; keys of a path that leaves `passages`
-  are removed with it. The value rating is kept in `keys` as field `value`, never embedded.
+  are removed with it. The value rating is kept in `keys` as field `value`, never embedded. The same holds for
+  the second family's `value2` (28 §3) and the keyed-text hash `passage` (31 §2): never embedded, never scored.
 - **Embedding.** Right after the keys stage, the stage runner embeds every key without a vector with the night's
   model server (text load), as documents titled `search key`.
 - **Search.** With the switch `search_keys` on, a key row scores like a passage row of its `(path, anchor)`; the

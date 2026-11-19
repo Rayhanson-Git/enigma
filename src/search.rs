@@ -641,10 +641,11 @@ fn fused(
         .collect();
     if sw.on("facts") {
         // 31 §2: the dated facts a hit's note states, beside what was said, never instead of it
-        let per = crate::facts::by_note(state_dir, archived);
+        let per = crate::facts::all_by_note(state_dir, archived);
         for hit in &mut hits {
-            if let Some(f) = hit["path"].as_str().and_then(|p| per.get(p)) {
-                hit["facts"] = json!(f);
+            if let Some(list) = hit["path"].as_str().and_then(|p| per.get(p)) {
+                let anchors: Vec<&str> = hit["anchors"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+                hit["facts"] = json!(crate::facts::for_hit(list, &anchors));
             }
         }
     }

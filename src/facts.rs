@@ -171,9 +171,32 @@ pub fn restated(state: &Path) -> HashSet<(String, String)> {
         .collect()
 }
 
+/// A note's facts newest first, each with the exchanges of that note that state it.
+pub type NoteFacts = HashMap<String, Vec<(Value, Vec<String>)>>;
+
 /// The facts of each note as hits show them (31 §2 read time), newest first, at most SHOWN.
 pub fn by_note(state: &Path, archived: &HashSet<(String, String)>) -> HashMap<String, Vec<Value>> {
-    let mut per: HashMap<String, Vec<(When, Value)>> = HashMap::new();
+    all_by_note(state, archived).into_iter().map(|(n, list)| (n, list.into_iter().take(SHOWN).map(|(v, _)| v).collect())).collect()
+}
+
+/// The facts a hit shows (31 §2): those its anchors point at first, in their order, then the newest; at most SHOWN.
+pub fn for_hit(list: &[(Value, Vec<String>)], anchors: &[&str]) -> Vec<Value> {
+    let mut picked: Vec<usize> = vec![];
+    for a in anchors.iter().map(|a| base(a)) {
+        for (i, (_, at)) in list.iter().enumerate() {
+            if at.iter().any(|x| x == a) && !picked.contains(&i) {
+                picked.push(i);
+            }
+        }
+    }
+    let rest: Vec<usize> = (0..list.len()).filter(|i| !picked.contains(i)).collect();
+    picked.extend(rest);
+    picked.into_iter().take(SHOWN).map(|i| list[i].0.clone()).collect()
+}
+
+/// Every note's facts with their stating exchanges, newest first.
+pub fn all_by_note(state: &Path, archived: &HashSet<(String, String)>) -> NoteFacts {
+    let mut per: HashMap<String, Vec<(When, Value, Vec<String>)>> = HashMap::new();
     for f in load(state) {
         let shown = visible(&f, archived);
         // the newest dated source speaks for the fact; an undated fact sorts last
@@ -182,13 +205,14 @@ pub fn by_note(state: &Path, archived: &HashSet<(String, String)>) -> HashMap<St
         let v = json!({"fact": f.fact, "date": day, "source": format!("{}#{}", newest.path, newest.anchor), "evidence": shown.len()});
         let notes: HashSet<&str> = shown.iter().map(|s| s.path.as_str()).collect();
         for n in notes {
-            per.entry(n.to_string()).or_default().push((when(newest), v.clone()));
+            let at: Vec<String> = shown.iter().filter(|s| s.path == n).map(|s| base(&s.anchor).to_string()).collect();
+            per.entry(n.to_string()).or_default().push((when(newest), v.clone(), at));
         }
     }
     per.into_iter()
         .map(|(note, mut list)| {
             list.sort_by(|a, b| b.0.cmp(&a.0));
-            (note, list.into_iter().take(SHOWN).map(|(_, v)| v).collect())
+            (note, list.into_iter().map(|(_, v, at)| (v, at)).collect())
         })
         .collect()
 }

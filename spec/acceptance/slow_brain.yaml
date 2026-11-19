@@ -22,3 +22,6 @@ cases:
   - {id: SB-20, given: "a focus written with '* ' marks and a blank line before the next section", when: "a replace given with its '- ' mark and an add", then: "the untouched line and the blank line keep their bytes; new lines are '- {new}'"}
   - {id: SB-21, given: "a reference three times the profile", then: "a night with no edit is not refused; a ticked proposal is held with a notice; a publish with focus_edits off removes the reference"}
   - {id: SB-22, given: "the model server fails on one probe", then: "the line says it stopped, progress is written, and the next night probes what was left"}
+  - {id: SB-23, given: "search_keys on; an exchange archived whose key row matches the query best", then: "no hit points at it; unarchived, it is found by its key"}
+  - {id: SB-24, given: "facts on; a chat of 30 exchanges with one fact each; the query found t5", then: "the hit's first fact is t5's, though 25 later exchanges hold newer facts"}
+  - {id: SB-25, given: "key rows question, value2 and passage, each with a vector", then: "only the question row is embedded when missing and only it scores"}

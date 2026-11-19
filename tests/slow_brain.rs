@@ -106,10 +106,11 @@ fn slow_brain_sb_04() {
     let pilot = enigma_mcp::facts::load(&f.rig.state).into_iter().find(|x| x.fact.contains("pilot")).unwrap();
     assert!(pilot.sources.iter().any(|x| x.anchor == "t5" && x.removed), "{pilot:?}");
     set(&f, json!({"search_lane": "on", "facts": "on"}));
-    assert_eq!(hit_facts(&f)[0]["source"], "Chats/Sea.md#t3", "the buoys fact is now newest");
+    let pilot_source = |f: &Fix| hit_facts(f).into_iter().find(|x| x["fact"].as_str().unwrap().contains("pilot")).map(|x| x["source"].clone());
+    assert_eq!(pilot_source(&f), Some(json!("Chats/Sea.md#t1")), "t5's source is removed");
     claims(&f, "Chats/Sea.md", "t5", &["2026-01-03: the HARBOUR pilot is Ana"]);
     build(&f);
-    assert_eq!(hit_facts(&f)[0]["source"], "Chats/Sea.md#t5", "stated again: back");
+    assert_eq!(pilot_source(&f), Some(json!("Chats/Sea.md#t5")), "stated again: back");
 }
 
 #[test]
@@ -586,4 +587,59 @@ fn slow_brain_sb_22() {
     f.rig.behave(json!({"fixed": Q}));
     let next = self_test(&f);
     assert!(next.starts_with("self-test: 3 probe(s), 3 missed"), "Z's exchanges probed the next night: {next}");
+}
+
+#[test]
+fn slow_brain_sb_23() {
+    // archived exchanges' search keys never score (29 §1, with keys)
+    let mut f = Fix::new(&[("Chats/Sea.md", &three_chat())]);
+    f.serve();
+    f.store("Chats/Sea.md", &f.model(), &[]);
+    let hash = enigma_mcp::store::window_hash(&f.model(), "key: pilot");
+    let s = Store::open(&f.rig.state).unwrap();
+    s.put_vector(&hash, &f.model(), &Q).unwrap();
+    drop(s);
+    Store::open(&f.rig.state).unwrap().put_keys("Chats/Sea.md", "t5", &[("question".into(), "pilot".into(), hash)]).unwrap();
+    set(&f, json!({"search_lane": "on", "search_keys": "on"}));
+    let anchors = |f: &Fix| f.search("pilot", None).iter().flat_map(|h| h["anchors"].as_array().cloned().unwrap_or_default()).filter_map(|a| a.as_str().map(String::from)).collect::<Vec<_>>();
+    assert_eq!(anchors(&f).first().map(String::as_str), Some("t5"), "found by its key");
+    common::write_file(f.vault.path(), "Claude/Archive.md", "- [ ] [[Chats/Sea#t5]] 2026-11-19\n");
+    assert!(!anchors(&f).contains(&"t5".to_string()), "archived: its key never scores");
+}
+
+#[test]
+fn slow_brain_sb_24() {
+    let mut text = String::from("# Long\n\n");
+    for i in 0..30 {
+        text.push_str(&format!("### {}. User - 2026-02-{:02} 10:00:00\n\ntopic {i}\n\n### {}. Assistant - 2026-02-{:02} 10:00:05\n\nanswer {i}\n\n", 2 * i + 1, i % 28 + 1, 2 * i + 2, i % 28 + 1));
+    }
+    let mut f = Fix::new(&[("Chats/Long.md", &text)]);
+    f.serve();
+    f.store("Chats/Long.md", &f.model(), &[("t9", &Q)]);
+    for i in 0..30 {
+        claims(&f, "Chats/Long.md", &format!("t{}", 2 * i + 1), &[&format!("fact of exchange {i}")]);
+    }
+    build(&f);
+    set(&f, json!({"search_lane": "on", "facts": "on"}));
+    let hits = f.search("topic", None);
+    let hit = hits.iter().find(|h| h["path"] == "Chats/Long.md").unwrap();
+    assert_eq!(hit["anchors"][0], "t9", "{hit}");
+    assert_eq!(hit["facts"][0]["fact"], "fact of exchange 4", "the exchange the hit points at comes first: {hit}");
+    assert_eq!(hit["facts"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn slow_brain_sb_25() {
+    let f = Fix::new(&[("Chats/Sea.md", &three_chat())]);
+    f.store("Chats/Sea.md", "m:0", &[]);
+    let mut s = Store::open(&f.rig.state).unwrap();
+    s.put_keys("Chats/Sea.md", "t1", &[("question".into(), "q".into(), "hq".into()), ("value2".into(), "1".into(), "hv".into()), ("passage".into(), "abc".into(), "hp".into())]).unwrap();
+    let missing: Vec<String> = s.keys_missing().unwrap().into_iter().map(|(h, _)| h).collect();
+    assert_eq!(missing, ["hq"], "only the question is embedded");
+    for h in ["hq", "hv", "hp"] {
+        s.put_vector(h, "m:0", &Q).unwrap();
+    }
+    drop(s);
+    let rows = enigma_mcp::lane::snapshot(&f.rig.state).unwrap();
+    assert_eq!(rows.iter().filter(|r| r.kind == enigma_mcp::lane::KEY).count(), 1, "only the question scores");
 }
