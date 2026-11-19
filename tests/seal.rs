@@ -32,6 +32,7 @@ case "$(cat "$out/mode" 2>/dev/null)" in
   login) echo "Not logged in · Please run /login" >&2; exit 1 ;;
   hang) sleep 600 & echo $! > "$out/bgpid"; echo $$ > "$out/pid"; wait ;;
   bad) echo "not json at all" ;;
+  noisy) echo "please log in to the portal"; echo boom >&2; exit 1 ;;
   *) printf '%s' '{{"type":"result","is_error":false,"result":"{{\"entities\": [], \"relations\": []}}","modelUsage":{{"claude-opus-x":{{}}}}}}' ;;
 esac
 "#,
@@ -178,4 +179,13 @@ fn seal_sl_08() {
     let ex = Cli::extraction(Some("claude"), Some(s.state.path())).unwrap();
     assert!(!ex.argv().unwrap().contains(&"--safe-mode".to_string()));
     let _ = Path::new("");
+}
+
+#[test]
+fn seal_sl_09() {
+    let s = Stub::new("claude");
+    s.switches(json!({}));
+    s.mode("noisy");
+    let ex = Cli::extraction(Some("claude"), Some(s.state.path())).unwrap();
+    assert_eq!(ex.extract("A.md", "# A").unwrap_err().kind, Kind::ExtractorError);
 }

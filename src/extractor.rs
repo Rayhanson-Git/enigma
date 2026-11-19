@@ -281,9 +281,10 @@ impl Cli {
                 RunOutcome::SpawnError(e) => Err(run_failure(format!("failed to run {b}: {e}"))),
                 RunOutcome::Exit { code: 0, stdout, .. } => self.read_sealed(&stdout),
                 RunOutcome::Exit { code, stdout, stderr } => {
-                    let text = format!("{stderr}\n{stdout}");
-                    let msg = format!("{b} exited {code}: {}", stderr_summary(&text));
-                    Err(if RUN_FAILURE.is_match(&text) { run_failure(msg) } else { err(msg) })
+                    let msg = format!("{b} exited {code}: {}", stderr_summary(&format!("{stderr}\n{stdout}")));
+                    // the CLI's own last stderr line only: a note or a reply may mention a login (24 §1 rule 7)
+                    let last = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("");
+                    Err(if RUN_FAILURE.is_match(last) { run_failure(msg) } else { err(msg) })
                 }
             }
         })();

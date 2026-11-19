@@ -31,9 +31,11 @@ CLIs' own help and documents; it is **unproven against a real login** until the 
 6. **What answered.** claude's JSON reply gives the text (`result`) and the model that answered (the keys of
    `modelUsage`). Each call appends `{at, backend, asked, used, ms, outcome}` to `calls.jsonl` in the state
    folder; no prompt or reply text.
-7. **A run failure is not a note's failure.** A program that cannot start or is missing, a reply or error
-   text that speaks of logging in, signing in, authentication, a 401 or 403, an API key, a credit balance or a
-   usage limit, or a claude reply with `is_error` and such a text, is the error kind `RunFailure`. The indexer
+7. **A run failure is not a note's failure.** A program that cannot start or is missing, a failing exit whose
+   last non-empty stderr line speaks of logging in, signing in, authentication, a 401 or 403, an API key, a
+   credit balance or a usage limit, or a claude reply with `is_error` and such a text, is the error kind
+   `RunFailure`. Only that last stderr line is read, never the reply or the note: a note that mentions a login
+   must not stop every night's batch. The indexer
    then stops its batch, records **no** attempt for that note, saves what it finished, and fails the run, so
    the night reports it (17 §3.2). A reply that is merely bad or slow stays a note's failure (06 §4).
 

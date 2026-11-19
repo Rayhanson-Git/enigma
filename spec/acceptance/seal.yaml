@@ -9,3 +9,4 @@ cases:
   - {id: SL-06, given: "STUB replies text that is not JSON", when: "the indexer runs", then: "a note's failure as before (an attempt is recorded), not a run failure"}
   - {id: SL-07, given: "seal on, backend codex, no codex_home", then: "a RunFailure naming codex_home; nothing ran"}
   - {id: SL-08, given: "seal off", then: "the command line is 06 §5.4 exactly"}
+  - {id: SL-09, given: "STUB exits 1 printing 'please log in to the portal' (note text) on stdout and 'boom' on stderr", then: "a note's failure (ExtractorError), not a RunFailure"}
