@@ -69,8 +69,8 @@ it look deleted. With `guards` on:
 **Normative.** Acceptance: `acceptance/server.yaml` (SV-19, SV-21). Code: `src/embed.rs`, `src/main.rs`,
 `src/search.rs`. Not switched: it changes no answer while the model is there.
 
-Seventeen servers each loaded the small model at start, and a missing model made every server exit, so every
-Enigma tool disappeared from every agent. Now:
+Every server loaded the small model at start, and a missing model made every server exit, so every Enigma
+tool disappeared from every agent. Now:
 
 1. The server starts without loading the model; the first call that embeds loads it once (01 §8).
 2. The model's CPU threads are capped at 2 (`RAYON_NUM_THREADS`, set by the server when it is unset).

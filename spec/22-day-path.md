@@ -10,7 +10,7 @@ Passages and anchors are 18 and 19; the night that fills the store is 20.
 **Normative.** Acceptance: `acceptance/switches.yaml` (SW cases). Code: `src/switches.rs`.
 
 Every part this release adds is off until it is switched on, and it is switched by a file, not by a restart:
-sixteen long-lived servers and the hook read their environment from five harness configurations, so an
+many long-lived servers and the hook read their environment from several harness configurations, so an
 environment variable cannot turn a part on without restarting them all. `switches.json` lives in the state
 folder (16 §1). It is read on every call that uses a switch (a tool call, a hook run, a night run); nothing is
 cached between calls.
