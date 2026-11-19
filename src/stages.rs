@@ -63,6 +63,12 @@ fn load(file: &Path) -> Value {
     std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(json!({}))
 }
 
+/// The re-read's progress, written whole (temporary file, rename): a kill never leaves half a file (27 §6).
+fn save(file: &Path, st: &Value) -> Result<()> {
+    let tmp = file.with_extension(format!("json.{}.tmp", std::process::id()));
+    std::fs::write(&tmp, crate::json::indented(st)).and_then(|_| std::fs::rename(&tmp, file)).map_err(|e| Error::io(&e, file))
+}
+
 /// reread(v, state, extractor, deadline, now) (27 §6) → its progress line.
 pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, now: &NaiveDateTime) -> Result<String> {
     let sw = Switches::load(state);
@@ -79,11 +85,12 @@ pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, n
     let mut st = load(&file);
     if st.get("entities_at_start").is_none() {
         st["entities_at_start"] = json!(graph_shape(v).0);
+        save(&file, &st)?;
     }
     let start = st["entities_at_start"].as_u64().unwrap_or(0) as f64;
     let mut done: BTreeSet<String> = st["done"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
     let all = packs(v)?;
-    let (mut calls, mut stop) = (0usize, None::<String>);
+    let (mut calls, mut stop, mut unapplied) = (0usize, None::<String>, false);
     let todo: Vec<&(String, String, String)> = all.iter().filter(|(id, _, _)| !done.contains(id)).collect();
     for (id, note, text) in todo {
         if SystemTime::now() >= deadline {
@@ -113,8 +120,19 @@ pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, n
                     "relations": x.relations.iter().map(|r| json!({"from": r.from, "rel": r.rel, "to": r.to})).collect::<Vec<_>>()});
                 let name = crate::store::sha256_hex(id.as_bytes());
                 std::fs::write(dir.join("replies").join(format!("{name}.json")), crate::json::indented(&reply)).map_err(|e| Error::io(&e, &dir))?;
-                crate::graph::apply(v, note, &x, now)?;
-                done.insert(id.clone());
+                match crate::graph::apply(v, note, &x, now) {
+                    Ok(_) => {
+                        done.insert(id.clone());
+                        st["done"] = json!(done);
+                        save(&file, &st)?;
+                    }
+                    // the pack comes back next night; a second failure means the vault cannot be written: stop
+                    Err(e) if unapplied => {
+                        stop = Some(format!("re-read stopped: {e}"));
+                        break;
+                    }
+                    Err(_) => unapplied = true,
+                }
             }
             Err(e) if matches!(e.kind, Kind::CapReached | Kind::UsageLimit | Kind::RunFailure) => {
                 if e.kind == Kind::CapReached {
@@ -127,8 +145,6 @@ pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, n
             Err(_) => {} // a bad reply: the pack comes back next night
         }
     }
-    st["done"] = json!(done);
-    std::fs::write(&file, crate::json::indented(&st)).map_err(|e| Error::io(&e, &file))?;
     let left = all.len() - all.iter().filter(|(id, _, _)| done.contains(id)).count();
     let pace = if calls == 0 { String::from("unknown") } else { left.div_ceil(calls).to_string() };
     Ok(format!("re-read: {calls} packs this run, {left} of {} left, nights needed at this pace: {pace}{}", all.len(), stop.map_or(String::new(), |s| format!(" ({s})"))))

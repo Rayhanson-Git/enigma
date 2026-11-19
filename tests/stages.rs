@@ -130,3 +130,47 @@ fn stages_sg_08_and_09() {
     let line = enigma_mcp::stages::reread(&Vault::open(d.path()).unwrap(), st.path(), &Refused, later(), &common::now()).unwrap();
     assert!(line.starts_with("re-read: 0 packs this run"), "{line}");
 }
+
+/// Replies of an entity type the graph has no folder for, so applying them fails; the first `good` calls are fine.
+struct Unappliable {
+    calls: AtomicUsize,
+    good: usize,
+    state: std::path::PathBuf,
+    saved_at_second: AtomicUsize,
+}
+
+impl Extract for Unappliable {
+    fn extract(&self, _path: &str, _content: &str) -> Result<Extraction> {
+        let n = self.calls.fetch_add(1, Ordering::SeqCst);
+        if n == 1 {
+            let st: serde_json::Value = std::fs::read(self.state.join("reread/state.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+            self.saved_at_second.store(st["done"].as_array().map_or(0, Vec::len), Ordering::SeqCst);
+        }
+        let ty = if n < self.good { "topic" } else { "planet" };
+        Ok(Extraction { entities: vec![Entity { name: format!("Thing {n}"), ty: ty.into(), aliases: vec![], summary: String::new() }], relations: vec![] })
+    }
+}
+
+#[test]
+fn stages_sg_10() {
+    let (d, st, _snap) = setup(true);
+    let v = Vault::open(d.path()).unwrap();
+    let ex = Unappliable { calls: AtomicUsize::new(0), good: 1, state: st.path().to_path_buf(), saved_at_second: AtomicUsize::new(0) };
+    let line = enigma_mcp::stages::reread(&v, st.path(), &ex, later(), &common::now()).unwrap();
+    assert!(line.starts_with("re-read: 2 packs this run, 1 of 2 left"), "{line}");
+    assert_eq!(ex.saved_at_second.load(Ordering::SeqCst), 1, "the first pack was saved as done before the next call");
+    let again = Inventor { calls: AtomicUsize::new(0), per_pack: 1 };
+    let line = enigma_mcp::stages::reread(&v, st.path(), &again, later(), &common::now()).unwrap();
+    assert!(line.starts_with("re-read: 1 packs this run, 0 of 2 left"), "{line}");
+    assert_eq!(again.calls.load(Ordering::SeqCst), 1, "only the pack that was not applied is read again");
+}
+
+#[test]
+fn stages_sg_11() {
+    let (d, st, _snap) = setup(true);
+    write_file(d.path(), "C.md", "# C\n\ngamma\n");
+    let ex = Unappliable { calls: AtomicUsize::new(0), good: 0, state: st.path().to_path_buf(), saved_at_second: AtomicUsize::new(0) };
+    let line = enigma_mcp::stages::reread(&Vault::open(d.path()).unwrap(), st.path(), &ex, later(), &common::now()).unwrap();
+    assert!(line.contains("(re-read stopped: "), "{line}");
+    assert_eq!(ex.calls.load(Ordering::SeqCst), 2);
+}
