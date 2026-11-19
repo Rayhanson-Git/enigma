@@ -310,3 +310,20 @@ fn vault_symlink_into_human_area_is_quarantined() {
     assert!(e.msg.contains("outside Claude/"), "{}", e.msg);
     assert!(!d.path().join("Projects/x.md").exists());
 }
+
+#[test]
+fn vault_va_26() {
+    let d = tempfile::tempdir().unwrap();
+    let cases: [(&[u8], &str); 5] = [
+        (b"a\r\nb\rc\n", "a\nb\nc\n"),
+        (b"caf\xff\xfe\xc3\xa9\r\n", "caf\u{e9}\n"),
+        (b"\xef\xbb\xbfx\n", "\u{feff}x\n"),
+        (b"plain \xc3\xa9\n", "plain \u{e9}\n"),
+        (b"", ""),
+    ];
+    for (bytes, text) in cases {
+        let file = d.path().join("n.md");
+        fs::write(&file, bytes).unwrap();
+        assert_eq!(enigma_mcp::vault::read_lenient(&file).unwrap(), text);
+    }
+}
