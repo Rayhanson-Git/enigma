@@ -315,6 +315,14 @@ pub struct Server {
 }
 
 impl Server {
+    /// 31 §6: after a write, up to 3 other notes like what was written; a search that fails adds nothing.
+    fn with_similar(&self, v: &Vault, state: Option<std::path::PathBuf>, written: String, content: &str) -> String {
+        let Some(state) = state.filter(|s| crate::switches::Switches::load(s).on("similar_on_write")) else { return written };
+        let hits = search::hybrid(v, &state, self.emb.as_ref(), content, None, None, 4).unwrap_or_default();
+        let others: Vec<&str> = hits.iter().filter_map(|h| h["path"].as_str()).filter(|p| *p != written).take(3).collect();
+        if others.is_empty() { written } else { format!("{written}\nSimilar notes: {}", others.join("; ")) }
+    }
+
     pub fn new(profile: Profile, emb: Arc<dyn Embedder>) -> Self {
         Server { profile, emb }
     }
@@ -349,10 +357,14 @@ impl Server {
             "read_note" => Ret::Str(reader::read(&v, a.s("path"), a.os("anchor"), a.0.get("offset").and_then(Value::as_i64))?),
             "log_session" => {
                 let tags = a.list("tags").unwrap_or_default();
-                Ret::Str(notes::log_session(&v, a.s("title"), a.s("content"), a.s("project"), &tags, &now, &config::agent_name())?)
+                let written = notes::log_session(&v, a.s("title"), a.s("content"), a.s("project"), &tags, &now, &config::agent_name())?;
+                Ret::Str(self.with_similar(&v, state().ok(), written, a.s("content")))
             }
-            "capture" => Ret::Str(notes::capture(&v, a.s("content"), &now)?),
-            "upsert_concept" => Ret::Str(notes::upsert_concept(&v, a.s("name"), a.s("content"), &now, &config::agent_name())?),
+            "capture" => Ret::Str(self.with_similar(&v, state().ok(), notes::capture(&v, a.s("content"), &now)?, a.s("content"))),
+            "upsert_concept" => {
+                let written = notes::upsert_concept(&v, a.s("name"), a.s("content"), &now, &config::agent_name())?;
+                Ret::Str(self.with_similar(&v, state().ok(), written, a.s("content")))
+            }
             "write_note" => {
                 v.write(a.s("path"), a.s("content"), a.b("overwrite"), a.b("confirm_outside_claude"))?;
                 Ret::Str(a.s("path").to_string())

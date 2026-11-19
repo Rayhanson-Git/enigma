@@ -174,3 +174,42 @@ fn slow_brain_sb_07() {
     assert!(out.contains("facts: 2 fact(s) from 3 source(s)"), "{out} {}", String::from_utf8_lossy(&o.stderr));
     assert!(!calls.exists(), "no cloud call");
 }
+
+// ------------------------------------------------------------- similar notes on write
+
+fn texts(r: &Value) -> String {
+    r["content"].as_array().unwrap().iter().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn slow_brain_sb_08() {
+    let d = common::vault_with(&[("Projects/Freight.md", "# Freight rates\n\nfreight rates rose at the harbour this spring\n")]);
+    let state = tempfile::tempdir().unwrap();
+    let mut m = common::Mcp::vault(d.path(), state.path(), &[]);
+    let off = texts(&m.call("capture", json!({"content": "freight rates rose again"})));
+    assert!(off.starts_with("Claude/Inbox/") && !off.contains('\n'), "{off}");
+    std::fs::write(state.path().join("switches.json"), json!({"similar_on_write": "on"}).to_string()).unwrap();
+    for (tool, args) in [
+        ("capture", json!({"content": "freight rates rose again"})),
+        ("log_session", json!({"title": "Freight check", "content": "freight rates rose again", "project": "harbour"})),
+        ("upsert_concept", json!({"name": "Freight", "content": "freight rates rose again"})),
+    ] {
+        let reply = texts(&m.call(tool, args));
+        let (written, similar) = reply.split_once('\n').unwrap_or_else(|| panic!("{tool}: {reply}"));
+        assert!(d.path().join(written).is_file(), "{tool}: {written}");
+        assert!(similar.starts_with("Similar notes: ") && similar.contains("Projects/Freight.md"), "{tool}: {similar}");
+        assert!(!similar.contains(written), "{tool}: never the note just written");
+    }
+    m.close();
+}
+
+#[test]
+fn slow_brain_sb_09() {
+    let d = common::vault_with(&[("Projects/Freight.md", "# Freight\n\nfreight rates\n")]);
+    let state = tempfile::tempdir().unwrap();
+    std::fs::write(state.path().join("switches.json"), "{not json").unwrap();
+    let mut m = common::Mcp::vault(d.path(), state.path(), &[]);
+    let reply = texts(&m.call("capture", json!({"content": "freight rates"})));
+    assert!(reply.starts_with("Claude/Inbox/") && !reply.contains('\n'), "{reply}");
+    m.close();
+}

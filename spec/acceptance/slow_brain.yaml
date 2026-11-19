@@ -7,3 +7,5 @@ cases:
   - {id: SB-05, given: "a fact from a note whose passages have no date and one from a dated exchange", then: "the undated fact comes after the dated one"}
   - {id: SB-06, given: "facts on; an exchange rated low by both families whose fact is stated again in another exchange", when: "archive", then: "it is not listed; with facts off it is"}
   - {id: SB-07, given: "facts on, a recording stand-in claude and codex on PATH", when: "enigma-night stages", then: "a facts line and zero calls"}
+  - {id: SB-08, given: "a vault with a note about freight rates; similar_on_write off, then on", when: "capture, log_session and upsert_concept write about freight rates", then: "off: each reply is exactly the written path; on: the path, then one line 'Similar notes: ...' naming the freight note and never the written note itself; the writes are the same either way"}
+  - {id: SB-09, given: "a switch file that is not JSON", when: "capture", then: "the write succeeds and its reply is the path alone (a broken switch file leaves the part off)"}
