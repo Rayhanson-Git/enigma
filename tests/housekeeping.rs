@@ -201,7 +201,7 @@ fn housekeeping_hm_07() {
     assert_eq!(mean.coverage(), (2, 2));
 }
 
-// ---------------------------------------------------------------- phase A acts on nothing
+// ---------------------------------------------------------------- with the switches off nothing changes
 
 /// "orbit" only → [1,0]; "recipe" only → [0,1]; both or neither → [0.7,0.7] (as tests/organizer.rs).
 fn cluster(t: &str) -> Vec<f64> {
@@ -249,8 +249,10 @@ fn housekeeping_hm_02() {
             let (d, st) = (organizer_vault(), tempfile::tempdir().unwrap());
             if switched {
                 seed(d.path(), st.path(), "02 - Orbit/CubeSat.md", &[Some((M, X))], None);
-                let sw = json!({"organizer_model": "on", "organizer_model_min": "0.5", "organizer_model_id": M,
-                    "merge_model": "on", "merge_model_min": "0.5", "merge_model_shape": "first", "merge_model_id": M});
+                let mut sw = json!({"organizer_model": "off", "merge_model": "off"});
+                for (k, v) in organizer_set().as_object().unwrap().iter().chain(merge_set().as_object().unwrap()) {
+                    sw[k] = v.clone();
+                }
                 std::fs::write(st.path().join("switches.json"), sw.to_string()).unwrap();
             }
             let v = open(&d);
@@ -263,6 +265,7 @@ fn housekeeping_hm_02() {
         })
         .collect();
     assert_eq!(runs[0], runs[1]);
+    assert!(runs[0].0.iter().all(|r| r.get("vectors").is_none()), "no key vectors with the switches off");
     assert!(runs[0].0[1]["moved"].as_array().is_some_and(|m| !m.is_empty()), "the fixture moves a note");
     assert_eq!(runs[0].0[2]["applied"], true, "the fixture applies a merge");
 }
@@ -824,4 +827,189 @@ fn housekeeping_hm_16() {
     assert_eq!(usable(st.path(), Ok(M)), Ok(M.to_string()));
     assert_eq!(usable(st.path(), Ok("m:other")), Err("the settings were measured on another model".into()));
     assert_eq!(usable(st.path(), Err(missing("merge_model_k"))), Err(missing("merge_model_k")), "the store's reasons come first, then the settings'");
+}
+
+// ---------------------------------------------------------------- phase B: the organizer in the new space
+
+/// The small model's stand-in: counts its calls and fails on every one.
+#[derive(Default)]
+struct NeverAsk(std::sync::atomic::AtomicUsize);
+
+impl enigma_mcp::embed::Embedder for NeverAsk {
+    fn embed(&self, _: &[&str]) -> enigma_mcp::error::Result<Vec<Vec<f64>>> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Err(enigma_mcp::error::Error::vault("the small model was asked"))
+    }
+}
+
+impl NeverAsk {
+    fn asked(&self) -> usize {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+const LOOSE: &[f32] = &[0.9, 0.1, 0.0];
+
+/// Three Orbit notes, two Kitchen notes and a stray Orbit-like note filed in Kitchen, and a root note near Orbit,
+/// each with one passage in the store.
+fn phase_b_vault() -> (tempfile::TempDir, tempfile::TempDir) {
+    let (d, st) = (vault_with(&[]), tempfile::tempdir().unwrap());
+    let notes: [(&str, &[f32]); 7] = [
+        ("02 - Orbit/Probe Ops.md", X),
+        ("02 - Orbit/CubeSat.md", X),
+        ("02 - Orbit/Relay.md", X),
+        ("05 - Kitchen/Levain.md", Y),
+        ("05 - Kitchen/Bread.md", Y),
+        ("05 - Kitchen/Stray.md", X),
+        ("Loose Orbit Note.md", LOOSE),
+    ];
+    for (rel, vector) in notes {
+        write_file(d.path(), rel, &format!("# {rel}\n\nWords.\n"));
+        seed(d.path(), st.path(), rel, &[Some((M, vector))], None);
+    }
+    (d, st)
+}
+
+/// The organizer's settings of HM-18 and the given mode, with `extra` laid over them.
+fn organizer_switches(st: &Path, mode: &str, extra: Value) {
+    let mut sw = with(&organizer_set(), "organizer_model", mode);
+    for (k, v) in [("organizer_model_shape", "first"), ("organizer_model_k", "5"), ("organizer_model_centred", "no"), ("organizer_model_neighbours", "1"), ("organizer_model_min", "0.6")] {
+        sw[k] = json!(v);
+    }
+    for (k, v) in extra.as_object().unwrap() {
+        if v.is_null() {
+            sw.as_object_mut().unwrap().remove(k);
+        } else {
+            sw[k] = v.clone();
+        }
+    }
+    std::fs::write(st.join("switches.json"), sw.to_string()).unwrap();
+}
+
+fn organize(d: &tempfile::TempDir, st: &Path, emb: &NeverAsk, apply: bool) -> Value {
+    enigma_mcp::organizer::run(&open(d), st, emb, apply, None, &now()).unwrap()
+}
+
+fn moves(r: &Value, key: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = r[key].as_array().unwrap().iter().map(|m| (m["from"].as_str().unwrap().into(), m["to_folder"].as_str().unwrap().into())).collect();
+    out.sort();
+    out
+}
+
+fn both_moves() -> Vec<(String, String)> {
+    vec![("05 - Kitchen/Stray.md".into(), "02 - Orbit".into()), ("Loose Orbit Note.md".into(), "02 - Orbit".into())]
+}
+
+#[test]
+fn housekeeping_hm_17() {
+    let cases: [(&str, Value, &str); 4] = [
+        ("no store", json!({}), "no passage store"),
+        ("a setting missing", json!({"organizer_model_k": null}), "organizer_model_k is missing or unreadable"),
+        ("another model", json!({"organizer_model_id": "m:other"}), "the settings were measured on another model"),
+        ("coverage", json!({}), "coverage is under the floor"),
+    ];
+    for mode in ["on", "propose"] {
+        for (case, extra, reason) in &cases {
+            let (d, st) = if *case == "no store" { (phase_b_vault().0, tempfile::tempdir().unwrap()) } else { phase_b_vault() };
+            organizer_switches(st.path(), mode, extra.clone());
+            if *case == "coverage" {
+                write_file(d.path(), "02 - Orbit/Relay.md", "# changed since the night\n");
+            }
+            let (vault, state) = (files(d.path(), &[]), files(st.path(), &[]));
+            let emb = NeverAsk::default();
+            for apply in [false, true] {
+                let r = organize(&d, st.path(), &emb, apply);
+                let mut want = json!({"moved": [], "proposals": [], "skipped": [], "cache_rebuilt": false, "vectors": {"mode": mode, "ready": false, "reason": reason}});
+                if *case == "coverage" {
+                    want["vectors"]["covered"] = json!(5);
+                    want["vectors"]["counted"] = json!(6);
+                }
+                if mode == "propose" && apply {
+                    want["message"] = json!("organizer_model is propose: nothing was moved and no suggestion was written; set it to on to act");
+                }
+                assert_eq!(r, want, "{mode} {case} apply {apply}");
+            }
+            assert_eq!((files(d.path(), &[]), files(st.path(), &[])), (vault, state), "{mode} {case}: nothing changes");
+            assert_eq!(emb.asked(), 0, "{mode} {case}");
+        }
+    }
+}
+
+#[test]
+fn housekeeping_hm_18() {
+    let (d, st) = phase_b_vault();
+    organizer_switches(st.path(), "propose", json!({}));
+    let (vault, state) = (files(d.path(), &[]), files(st.path(), &[]));
+    let emb = NeverAsk::default();
+    for apply in [false, true] {
+        let r = organize(&d, st.path(), &emb, apply);
+        assert_eq!(r["moved"], json!([]), "{r}");
+        assert_eq!(moves(&r, "would_move"), both_moves(), "{r}");
+        assert_eq!(r["vectors"], json!({"mode": "propose", "ready": true, "covered": 6, "counted": 6}));
+        assert_eq!(r["cache_rebuilt"], false);
+        assert_eq!(r.get("message").is_some(), apply, "{r}");
+        if apply {
+            assert_eq!(r["message"], "organizer_model is propose: nothing was moved and no suggestion was written; set it to on to act");
+        }
+    }
+    assert_eq!((files(d.path(), &[]), files(st.path(), &[])), (vault, state), "nothing moves and nothing is written");
+    assert_eq!(emb.asked(), 0);
+}
+
+#[test]
+fn housekeeping_hm_19() {
+    let (d, st) = phase_b_vault();
+    let lane = json!({"note_lane": "on"});
+    organizer_switches(st.path(), "on", lane.clone());
+    let emb = NeverAsk::default();
+    let vault = files(d.path(), &[]);
+    let dry = organize(&d, st.path(), &emb, false);
+    assert_eq!(moves(&dry, "moved"), both_moves(), "{dry}");
+    assert!(dry.get("would_move").is_none() && dry.get("message").is_none());
+    assert_eq!(files(d.path(), &[]), vault, "a dry run moves nothing");
+    let r = organize(&d, st.path(), &emb, true);
+    assert_eq!(moves(&r, "moved"), both_moves(), "{r}");
+    assert_eq!((&r["cache_rebuilt"], &r["vectors"]), (&json!(true), &json!({"mode": "on", "ready": true, "covered": 6, "counted": 6})));
+    assert!(d.path().join("02 - Orbit/Stray.md").is_file() && d.path().join("02 - Orbit/Loose Orbit Note.md").is_file());
+    assert!(!st.path().join("fallback_embeddings.json").exists(), "the new path writes no vector cache");
+    enigma_mcp::mover::undo_move(&open(&d), st.path(), "02 - Orbit/Stray.md", &now()).unwrap();
+    assert!(d.path().join("05 - Kitchen/Stray.md").is_file(), "journaled: undo brings it back");
+    // the recorded minimum and the recorded fewest neighbours are the ones used
+    let (d, st) = phase_b_vault();
+    organizer_switches(st.path(), "on", with(&lane, "organizer_model_min", "0.75"));
+    let r = organize(&d, st.path(), &emb, false);
+    assert_eq!(moves(&r, "moved"), vec![both_moves()[0].clone()], "{r}");
+    let loose = &r["proposals"][0];
+    assert_eq!((&loose["path"], &loose["suggested"], &loose["reason"]), (&json!("Loose Orbit Note.md"), &json!("02 - Orbit"), &json!("low confidence")));
+    assert!((loose["share"].as_f64().unwrap() - 0.73).abs() < 0.01, "{loose}");
+    organizer_switches(st.path(), "on", with(&lane, "organizer_model_neighbours", "3"));
+    let r = organize(&d, st.path(), &emb, false);
+    let levain = r["skipped"].as_array().unwrap().iter().find(|s| s["path"] == "05 - Kitchen/Levain.md").unwrap();
+    assert_eq!(levain["reason"], "no vector or no labeled neighbors", "one neighbour under a minimum of 3");
+    assert_eq!(emb.asked(), 0);
+}
+
+#[test]
+fn housekeeping_hm_20() {
+    let (d, st) = explore_vault(true);
+    let v = open(&d);
+    let labelled = enigma_mcp::organizer::organized(&v, &enigma_mcp::organizer::taxonomy(&v).unwrap()).unwrap();
+    let cands = enigma_mcp::organizer::candidates(&v, &labelled).unwrap();
+    assert_eq!(cands, labelled);
+    let (means, rows) = enigma_mcp::housekeeping::note_rows(d.path(), st.path(), M, &labelled).unwrap();
+    for (shape, k, centred) in [("first", "5", "yes"), ("mean", "10", "no")] {
+        let sw = loaded(&with(&with(&with(&with(&organizer_set(), "organizer_model_shape", shape), "organizer_model_k", k), "organizer_model_centred", centred), "organizer_model_neighbours", "1"));
+        let space = enigma_mcp::housekeeping_jobs::note_space(d.path(), st.path(), &sw, &labelled, &cands).unwrap();
+        let method = Method { shape: if shape == "first" { NoteShape::First } else { NoteShape::Mean }, k: k.parse().unwrap(), centred: centred == "yes", weighted: false };
+        let harness = &hx::cast_grid(&labelled, &labelled, &rows, &means.vectors, &[method])[0];
+        let product: Vec<Cast> = labelled
+            .iter()
+            .map(|c| {
+                let (winner, share, neighbours) = space.classify(c);
+                (winner.map(|w| w == c.split('/').next().unwrap()), share, neighbours.len())
+            })
+            .collect();
+        assert_eq!(&product, harness, "{shape} {k} {centred}");
+        assert!(product.iter().any(|c| c.0 == Some(false)), "the traitors vote for the other folder");
+    }
 }

@@ -123,16 +123,42 @@ today, and the new path writes neither.
 
 ## 7. The modes once a job is wired (phase B)
 
-Only a job whose bar was met is wired. Then, with its switch:
+Both jobs are wired in phase B, by the owner's decision (§9, "The owner's acceptance"). With its switch:
 
-- `off`: today's code path, untouched.
-- `propose`: the job runs in the new space when ready and acts on nothing: no note moves and no merge is
-  applied. Would-be moves and would-be merges are reported under their own key; an explicit apply ends with a
-  plain message, never a quiet no-op.
+- `off`: today's code path, untouched (§6).
+- `propose`: the job runs in the new space when ready and acts on nothing: no note moves, no suggestion is
+  written, no merge is applied, and no state of the old path changes. The organizer reports would-be moves under
+  `would_move` (`moved` stays empty); the merge job reports would-be merges under `would_merge` (`proposed` stays
+  empty). A run asked to apply (`organize`, `organize_vault` with `apply`, the Librarian's sweep,
+  `consolidate --apply`, `consolidate_graph` with `apply`) ends with `message`, a plain sentence saying that the
+  switch is `propose` and nothing was moved or merged: never a quiet no-op.
 - `on`: the job acts in the new space when ready, under the brakes it has today (09 §3, 07 §5).
 
-The space, its reason and its counts are carried into the job's result, the stored summary and its report
-line, so a job that sits not ready is seen. The details are fixed in phase B, with the measured values.
+With the switch not `off`, every result of the job carries `vectors`: `mode` (`propose` or `on`), `ready`
+(true or false), `reason` (only when not ready, a phrase of §6), and `covered` and `counted` (§3) once the
+coverage was read. The Librarian keeps `vectors` in the step's stored summary, so `librarian_status` shows it,
+and adds it to the step's report line (08 §7.1). With the switch `off` no result has the key.
+
+### 7.1 The organizer's vote in the new space
+
+The vote of 09 §2 with the recorded method (§5), cast by the harness's own code
+(`housekeeping_explore::tally`), so that the vote measured is the vote that moves notes:
+
+1. Each filed note with a vector (§2) in the shape `organizer_model_shape` is a neighbour; a filed note without
+   one is none. Coverage (§3) is of the filed notes; the unfiled candidates at the vault's root are read beside
+   them and are not counted.
+2. The candidate's vector is scored against every other neighbour by cosine (as `search::cosine`). With
+   `organizer_model_centred` `yes`, each score is first lessened by the mean of the candidate's scores.
+3. Scores above 0 are kept, the `organizer_model_k` highest vote, and each folder (the first segment of the
+   path) sums its scores, folders plain. The winner is the folder with the highest sum, the first met on a tie;
+   its share is that sum over the sum of all. A vote resting on fewer than `organizer_model_neighbours` filed
+   notes has no winner.
+4. The rest is 09 §3 with `organizer_model_min` in place of `VOTE_THRESHOLD`: the same skips, proposals,
+   duplicate stems, sheet links, move cap, journal, undo and suggestions block. A candidate with no vector or no
+   winner is skipped as `no vector or no labeled neighbors`.
+
+The new path neither reads nor writes `fallback_embeddings.json` for the vote and never asks the old model for
+it. After moves with `note_lane` off, the refresh of search's own vectors (35 §2) runs as today.
 
 ## 8. The bars
 

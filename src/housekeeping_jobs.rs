@@ -1,7 +1,10 @@
 //! The two housekeeping jobs on the Google model (34 §5–§7): their measured settings, read at the start of a run,
 //! and whether the passage store may be used. Nothing here is a measured value: every number comes from the switch file.
 use crate::housekeeping::{self, Shape};
+use crate::housekeeping_explore::{Method, NoteShape, tally};
 use crate::switches::Switches;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 /// The organizer's method (34 §5), as recorded beside `organizer_model`.
@@ -93,4 +96,75 @@ pub fn usable(state: &Path, settings: Result<&str, String>) -> Result<String, St
         return Err("the settings were measured on another model".into());
     }
     Ok(model)
+}
+
+/// What a run with its switch not `off` carries as `vectors` (34 §7).
+pub fn vectors(mode: &str, reason: Option<&str>, coverage: Option<(usize, usize)>) -> Value {
+    let mut out = json!({"mode": mode, "ready": reason.is_none()});
+    if let Some(r) = reason {
+        out["reason"] = json!(r);
+    }
+    if let Some((covered, counted)) = coverage {
+        out["covered"] = json!(covered);
+        out["counted"] = json!(counted);
+    }
+    out
+}
+
+/// The sentence that ends a run asked to apply while its switch is `propose` (34 §7).
+pub fn propose_message(switch: &str, what: &str) -> String {
+    format!("{switch} is propose: nothing was {what}; set it to on to act")
+}
+
+// ---------------------------------------------------------------- the organizer (34 §7.1)
+
+/// The filed notes as neighbours in the new space, for one run.
+pub struct NoteSpace {
+    pub settings: OrganizerSettings,
+    /// the filed notes with a vector, in filed-note order, each with its vector and norm
+    filed: Vec<String>,
+    single: Vec<(Vec<f64>, f64)>,
+    /// every candidate's vector, filed or not
+    vectors: HashMap<String, Vec<f64>>,
+    pub coverage: (usize, usize),
+}
+
+/// The new space of one organizer run, or `vectors` saying why it is not ready (34 §6).
+pub fn note_space(root: &Path, state: &Path, sw: &Switches, labelled: &[String], cands: &[String]) -> Result<NoteSpace, Value> {
+    let mode = sw.mode("organizer_model");
+    let settings = organizer_settings(sw);
+    let model = usable(state, settings.as_ref().map(|s| s.id.as_str()).map_err(Clone::clone)).map_err(|r| vectors(mode, Some(&r), None))?;
+    let settings = settings.expect("usable checked the settings");
+    let unreadable = |_| vectors(mode, Some("the passage store cannot be read"), None);
+    let filed = housekeeping::note_vectors(root, state, &model, labelled, settings.shape).map_err(unreadable)?;
+    let coverage = filed.coverage();
+    if !filed.covered_enough() {
+        return Err(vectors(mode, Some("coverage is under the floor"), Some(coverage)));
+    }
+    let set: HashSet<&String> = labelled.iter().collect();
+    let roots: Vec<String> = cands.iter().filter(|c| !set.contains(c)).cloned().collect();
+    // shortcut: the root candidates are a second pass over the store; fold them into the first if it shows in time
+    let mut all = if roots.is_empty() { HashMap::new() } else { housekeeping::note_vectors(root, state, &model, &roots, settings.shape).map_err(unreadable)?.vectors };
+    let neighbours: Vec<String> = labelled.iter().filter(|p| filed.vectors.contains_key(*p)).cloned().collect();
+    let single = neighbours.iter().map(|p| (filed.vectors[p].clone(), crate::housekeeping_explore::norm(&filed.vectors[p]))).collect();
+    all.extend(filed.vectors);
+    Ok(NoteSpace { settings, filed: neighbours, single, vectors: all, coverage })
+}
+
+impl NoteSpace {
+    /// classify (09 §2) with the recorded method: the winning folder, its share and the neighbours that voted.
+    pub fn classify(&self, path: &str) -> (Option<String>, f64, Vec<String>) {
+        let Some(me) = self.vectors.get(path) else { return (None, 0.0, vec![]) };
+        let skip = self.filed.iter().position(|p| p == path);
+        let scores = crate::housekeeping_explore::scores_against(&(me.clone(), crate::housekeeping_explore::norm(me)), &self.single, skip);
+        let folder_of: Vec<&str> = self.filed.iter().map(|p| p.split('/').next().unwrap_or_default()).collect();
+        let s = &self.settings;
+        let shape = if s.shape == Shape::First { NoteShape::First } else { NoteShape::Mean };
+        let method = Method { shape, k: s.k, centred: s.centred, weighted: false };
+        let (winner, share, voters) = tally(&[scores], &folder_of, &HashMap::new(), "", method);
+        if voters.len() < s.neighbours {
+            return (None, 0.0, vec![]);
+        }
+        (winner.map(String::from), share, voters.into_iter().map(|i| self.filed[i].clone()).collect())
+    }
 }
