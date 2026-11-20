@@ -407,6 +407,31 @@ pub fn health(v: &Vault, st: &Path, state: &Map<String, Value>, steps: &Map<Stri
     h
 }
 
+/// A summary with the step's `vectors` and its would-be count, when the step has them (08 §6, 34 §7).
+fn with_model(mut stored: Value, val: &Value, would: &str) -> Value {
+    if let Some(w) = val.get(would).and_then(Value::as_array) {
+        stored[would] = json!(w.len());
+    }
+    if let Some(x) = val.get("vectors") {
+        stored["vectors"] = x.clone();
+    }
+    stored
+}
+
+/// The end of the organize or consolidate report line with the step's `vectors` (08 §7.1, 34 §7).
+fn model_line(val: &Value, would: &str, verb: &str) -> String {
+    let Some(x) = val.get("vectors") else { return String::new() };
+    let mode = x["mode"].as_str().unwrap_or_default();
+    if x["ready"] != json!(true) {
+        return format!("; Google model {mode}: not ready ({})", x["reason"].as_str().unwrap_or_default());
+    }
+    let mut out = format!("; Google model {mode}: covered {} of {}", n(x, "covered"), n(x, "counted"));
+    if let Some(w) = val.get(would).and_then(Value::as_array) {
+        out.push_str(&format!(", {verb} {}", w.len()));
+    }
+    out
+}
+
 /// The per-step summary stored in the state (08 §6).
 pub fn summary(steps: &Map<String, Value>) -> Map<String, Value> {
     let pick = |v: &Value, keys: &[&str]| -> Value {
@@ -426,7 +451,7 @@ pub fn summary(steps: &Map<String, Value>) -> Map<String, Value> {
         } else {
             match name.as_str() {
                 "index" => pick(val, &["processed", "failed", "remaining", "pending"]),
-                "organize" => json!({"moved": len(val, "moved"), "proposals": len(val, "proposals"), "skipped": len(val, "skipped")}),
+                "organize" => with_model(json!({"moved": len(val, "moved"), "proposals": len(val, "proposals"), "skipped": len(val, "skipped")}), val, "would_move"),
                 "cleanup" => {
                     let keys = ["retracted_notes", "fixed_relations", "removed_relations", "flattened_stubs", "retired_stubs", "pruned_cache_keys", "pending_retirements"];
                     let mut c = pick(val, &keys);
@@ -436,7 +461,7 @@ pub fn summary(steps: &Map<String, Value>) -> Map<String, Value> {
                 }
                 "consolidate" => {
                     let skipped = val.get("skipped_batches").cloned().unwrap_or(json!(0));
-                    json!({"ran": val["ran"], "reason": val["reason"], "proposed": len(val, "proposed"), "skipped_batches": skipped})
+                    with_model(json!({"ran": val["ran"], "reason": val["reason"], "proposed": len(val, "proposed"), "skipped_batches": skipped}), val, "would_merge")
                 }
                 _ => val.clone(),
             }
@@ -506,7 +531,7 @@ pub fn report_section(result: &Value, now: &NaiveDateTime) -> String {
     let len = |v: &Value, k: &str| v[k].as_array().map_or(0, Vec::len);
     out.push(match &s["organize"] {
         Value::Null => "- organize: FAILED".into(),
-        o => format!("- organize: moved {}, proposals {}, skipped {}", len(o, "moved"), len(o, "proposals"), len(o, "skipped")),
+        o => format!("- organize: moved {}, proposals {}, skipped {}{}", len(o, "moved"), len(o, "proposals"), len(o, "skipped"), model_line(o, "would_move", "would move")),
     });
     out.push(match &s["cache"] {
         Value::Null => "- cache: FAILED".into(),
@@ -540,8 +565,10 @@ pub fn report_section(result: &Value, now: &NaiveDateTime) -> String {
     }
     out.push(match &s["consolidate"] {
         Value::Null => "- consolidate: FAILED".into(),
-        k if k["ran"] == json!(true) => format!("- consolidate: ran ({}) \u{2014} {} merge proposals", k["reason"].as_str().unwrap_or_default(), len(k, "proposed")),
-        k => format!("- consolidate: skipped ({})", k["reason"].as_str().unwrap_or_default()),
+        k if k["ran"] == json!(true) => {
+            format!("- consolidate: ran ({}) \u{2014} {} merge proposals{}", k["reason"].as_str().unwrap_or_default(), len(k, "proposed"), model_line(k, "would_merge", "would merge"))
+        }
+        k => format!("- consolidate: skipped ({}){}", k["reason"].as_str().unwrap_or_default(), model_line(k, "would_merge", "would merge")),
     });
     let h = &result["health"];
     let int_or = |v: &Value| v.as_i64().unwrap_or(-1);

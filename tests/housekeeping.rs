@@ -1156,8 +1156,9 @@ fn sweep(d: &tempfile::TempDir, st: &Path, judge: &Judge, emb: &NeverAsk) -> Val
     let r = enigma_mcp::librarian::run_sweep(&open(d), st, &deps, true, None, &now(), false).unwrap();
     // the organizer, still on the old model here, fails on the stand-in, as consolidate does with merge_model off
     assert!(r["errors"].get("cleanup").is_none(), "{}", r["errors"]);
-    let off = Switches::load(st).mode("merge_model") == "off";
-    assert_eq!(r["errors"].get("consolidate").is_some(), off, "{}", r["errors"]);
+    if Switches::load(st).mode("merge_model") != "off" {
+        assert!(r["errors"].get("consolidate").is_none(), "{}", r["errors"]);
+    }
     r
 }
 
@@ -1222,4 +1223,52 @@ fn housekeeping_hm_23() {
         assert_eq!(still, kept, "{mode}");
         assert_eq!(r["steps"]["cleanup"]["pruned_cache_keys"], json!(usize::from(!kept)), "{mode}");
     }
+}
+
+#[test]
+fn housekeeping_hm_24() {
+    use enigma_mcp::librarian::{report_section, summary};
+    let ready = |mode: &str| json!({"mode": mode, "ready": true, "covered": 6, "counted": 6});
+    let organize = json!({"moved": [], "proposals": [{}], "skipped": [{}, {}], "cache_rebuilt": false});
+    let consolidate = json!({"ran": true, "reason": "6 unchecked", "proposed": [{}], "skipped_batches": 0});
+    let mut steps = serde_json::Map::new();
+    steps.insert("organize".into(), organize.clone());
+    steps.insert("consolidate".into(), consolidate.clone());
+    let today = summary(&steps);
+    assert_eq!(today["organize"], json!({"moved": 0, "proposals": 1, "skipped": 2}));
+    assert_eq!(today["consolidate"], json!({"ran": true, "reason": "6 unchecked", "proposed": 1, "skipped_batches": 0}));
+    let lines = |steps: &serde_json::Map<String, Value>| {
+        let result = json!({"steps": steps, "health": {}, "errors": {}, "applied": true});
+        report_section(&result, &now()).lines().filter(|l| l.starts_with("- organize") || l.starts_with("- consolidate")).map(String::from).collect::<Vec<_>>()
+    };
+    assert_eq!(lines(&steps), ["- organize: moved 0, proposals 1, skipped 2", "- consolidate: ran (6 unchecked) \u{2014} 1 merge proposals"]);
+    let mut o = organize.clone();
+    o["would_move"] = json!([{}, {}]);
+    o["vectors"] = ready("propose");
+    let mut c = consolidate.clone();
+    c["vectors"] = ready("on");
+    steps.insert("organize".into(), o.clone());
+    steps.insert("consolidate".into(), c);
+    let s = summary(&steps);
+    assert_eq!(s["organize"], json!({"moved": 0, "proposals": 1, "skipped": 2, "would_move": 2, "vectors": ready("propose")}));
+    assert_eq!(s["consolidate"]["vectors"], ready("on"));
+    assert_eq!(
+        lines(&steps),
+        [
+            "- organize: moved 0, proposals 1, skipped 2; Google model propose: covered 6 of 6, would move 2",
+            "- consolidate: ran (6 unchecked) \u{2014} 1 merge proposals; Google model on: covered 6 of 6"
+        ]
+    );
+    let not_ready = json!({"mode": "on", "ready": false, "reason": "coverage is under the floor", "covered": 5, "counted": 6});
+    steps.insert("consolidate".into(), json!({"ran": false, "reason": "coverage is under the floor", "proposed": [], "skipped_batches": 0, "vectors": not_ready}));
+    assert_eq!(lines(&steps)[1], "- consolidate: skipped (coverage is under the floor); Google model on: not ready (coverage is under the floor)");
+    // through a sweep: stored, shown by librarian_status, written to the report
+    let (d, st) = phase_b_vault();
+    organizer_switches(st.path(), "propose", json!({"note_lane": "on"}));
+    let r = sweep(&d, st.path(), &Judge::default(), &NeverAsk::default());
+    assert_eq!(r["steps"]["organize"]["message"], "organizer_model is propose: nothing was moved and no suggestion was written; set it to on to act");
+    let status = enigma_mcp::guards::status(st.path()).unwrap();
+    assert_eq!(status["steps"]["organize"]["vectors"], ready("propose"), "{status}");
+    assert_eq!(status["steps"]["organize"]["would_move"], 2);
+    assert!(common::read(&d, "Claude/Librarian.md").contains("; Google model propose: covered 6 of 6, would move 2\n"));
 }

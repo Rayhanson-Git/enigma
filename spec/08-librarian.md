@@ -202,6 +202,9 @@ it (LK-05). The CLI refuses an applying first sweep (14 §2).
 | cleanup | null, or the subset of `retracted_notes, fixed_relations, removed_relations, flattened_stubs, retired_stubs, pruned_cache_keys, pending_retirements` present, followed by `auto_repair` (absent → `false`) and `pending_repairs` (absent → null) |
 | consolidate | null, or `{ran, reason, proposed: count, skipped_batches}` (`skipped_batches` absent → 0) |
 
+With the step value holding `vectors` (34 §7: its switch is not `off`), organize's and consolidate's stored summaries also
+keep `vectors` as it is, and `would_move` (organize) or `would_merge` (consolidate) as a count when the value has it.
+
 A step value lacking a defaulted key is summarised with the default, never
 reported as an error.
 
@@ -237,6 +240,10 @@ Each line ends with LF; `{x}` are integers unless noted.
    `{reason}` is the step value's `reason` text echoed verbatim; the report
    never interprets it (a sweep produces only the four reasons of §3.5, but
    the formatter accepts any text, which LB-24 relies on).
+   With `vectors` in the organize or consolidate value (34 §7), its line (3 or 7) ends with
+   `; Google model {mode}: not ready ({reason})` when `ready` is false, else with
+   `; Google model {mode}: covered {covered} of {counted}`, followed by `, would move {n}` (organize) or
+   `, would merge {n}` (consolidate) when the value has `would_move` or `would_merge`.
 8. health (one line, segments joined by ` | `):
    `- health: stale_embeddings {a} {m} | manifest_drift {b} {m} |
    orphaned_entities {c} {m} | cache_consistency {m} | invalid_sheet_rows {d} {m}
