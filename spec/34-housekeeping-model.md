@@ -11,10 +11,11 @@ Two housekeeping jobs still compare vectors of the old small model (01 §8): the
 release 2.0 they move to the Google model, whose vectors the night already keeps in the passage store (19 §1,
 20). This file fixes how, and fixes the bars a job must meet first, before anything is measured.
 
-**Phase A (this build) measures and acts on nothing.** The switches exist, a reader reads the store, and a
-harness counts. No organizer vote, no merge candidate, no cache and no file changes, whatever the switches
-say (HM-02). **Phase B** wires a job, and only a job whose bar (§8) was met on the owner's copy; until then a
-job's switch does nothing. With no switch file every answer and every file is exactly what it was.
+**Phase A** measured and acted on nothing: the switches, a reader of the store and a harness that counts.
+**Phase B** (this build) wires both jobs behind their switches, off by default (§7). It was to wire only a job
+whose bar (§8) was met on the owner's copy; the owner chose to release both on the Google model all the same
+(§9, "The owner's acceptance"). With no switch file, and with both switches off, every answer and every file is
+exactly what it was (HM-02).
 
 ---
 
@@ -276,8 +277,21 @@ fewer batches at its T wins; a tie goes to `first`. None passes → the merge jo
 
 ## 9. What ships
 
-Per job, only if its bar is met: the job is wired in phase B with the measured settings of §5 recorded. A job
-whose bar is not met, or not measured, stays on the old model, and the report says so in those words.
+Both jobs are wired in phase B (§7), each behind its switch, off by default, and each acting only with the
+settings of §5 recorded by the owner from the harness's lines (§10): the organizer's vote with the method of
+§7.1, the merge candidates with the rule of §7.2. The released 2.0 setup runs on the Google model only, with
+`note_lane` on and both switches set (§7.4); the old small model does no housekeeping work there. A job whose
+settings are not recorded, or were recorded on another model, is not ready and acts on nothing (§6); it never
+falls back to the old model while its switch is set. With its switch off a job stays on the old model, exactly
+as before.
+
+### The owner's acceptance
+
+On 19 November 2026 the owner saw the measurements taken with the harness on his copy. The organizer missed the
+bars of §8.1 by small margins, and the merge candidates missed the bars of §8.2 on volume. He chose to release
+2.0 with the Google model only, both jobs included, with the methods he chose from the measurements and recorded
+as settings. The bars of §8 stay as written, unchanged, for any later measurement. The measured results are in
+the owner's status file, not in this repository.
 
 ## 10. The harness
 
@@ -315,13 +329,24 @@ owned by this user, whose process has ended. A running check's copy, a link and 
 | Cases | Section |
 |---|---|
 | HM-01 | §1, §5, 22 §1 |
-| HM-02 | phase A: nothing acts |
+| HM-02 | §6: with the switches off, today's results and files |
 | HM-03…HM-07 | §2, §3, §4 |
 | HM-08 | the threshold parameter of 07 §2.3, §2.4 |
 | HM-09 | §8.2 (positive pairs) |
 | HM-10, HM-11 | §8.1, §8.2 (how a bar is judged from its counts) |
 | HM-12 | §10 |
 | HM-13 | §8.1, §8.2 (the counts themselves) |
+| HM-14, HM-15 | §10 (the explore commands) |
+| HM-16 | §5, §6 (the settings as a job reads them, and the store's reasons) |
+| HM-17…HM-19 | §6, §7, §7.1 (the organizer: not ready, propose, on) |
+| HM-20 | §7.1 (the product's vote is the harness's) |
+| HM-21 | §6, §7, §7.2 (the merge job: not ready, propose, on) |
+| HM-22 | §7.2 (the product's candidate rule is the harness's, whole and by slice) |
+| HM-23 | §7.3 (the Librarian's own state for the new space) |
+| HM-24 | §7, 08 §6, §7.1 (summary, status and report lines) |
+| HM-25 | §7.4 (the small model is never asked or loaded in the released setup) |
+| HM-26 | §10 (the settings to record) |
 
 The bars themselves are measured by the harness on the owner's side; HM-10 and HM-11 check only how a verdict is
-reached from counts, and HM-13 how the counts are taken from votes and candidate pairs.
+reached from counts, and HM-13 how the counts are taken from votes and candidate pairs. No case holds a number
+measured on a real vault.

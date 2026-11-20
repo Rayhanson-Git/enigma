@@ -45,7 +45,7 @@ purpose. "See 00 §X" in another file means a section of this file.
 | 29-archive-briefs.md | Release V5: the never-delete archive, the profile in onboard, repository briefs |
 | 32-documents.md | PDFs and other documents: their text taken out at night, embedded, found and read |
 | 33-picture-text.md | Pictures found by the words inside them: read on this Mac at night, embedded, and their conversation found |
-| 34-housekeeping-model.md | Housekeeping on the Google model: the organizer's vote and merge candidates, measured against bars before anything moves |
+| 34-housekeeping-model.md | Housekeeping on the Google model: the organizer's vote and merge candidates, measured against bars, then wired behind their switches with the owner's recorded settings |
 | 35-note-lane.md | Search without the small model: the meaning lane from the passage store |
 | acceptance/*.yaml | Normative behavioural cases |
 

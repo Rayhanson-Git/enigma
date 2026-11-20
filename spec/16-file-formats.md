@@ -407,7 +407,9 @@ one sweep:
 
 (Shown compacted; the real file uses the indented layout of §3.3 throughout,
 and the `"...": "..."` members stand for the full key sets of 08. With `note_lane` on, `stale_embeddings` is
-the string `"not applicable"`, 35 §3.)
+the string `"not applicable"`, 35 §3. With `merge_model` not `off`, `consolidation` also holds the block `google`
+of 34 §7.3, and the organize and consolidate summaries may hold `vectors` and a `would_move` or `would_merge`
+count, 08 §6.)
 
 ## 8. organizer_journal.jsonl
 

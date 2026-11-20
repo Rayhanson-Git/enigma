@@ -13,14 +13,21 @@
   meaning search, and the first note says so in one notice. The release runs on the Google model only, by the
   owner's decision; he accepted that this misses the written marks by small margins, and the marks stay as
   written. With the switch off nothing changes.
-- **Housekeeping on the Google model: the measuring parts only** (spec 34; switches `organizer_model` and
-  `merge_model`, off by default, with their measured settings). Nothing acts yet: the organizer's vote and the
-  choice of merge candidates still use the old small model, whatever the switches say. What exists is a
-  read-only reader of the passage store (a note's vector is the mean of its stored passages, used only when
-  every passage has a vector of the store's model and the file is unchanged since the night) and
-  `examples/housekeeping_check.rs`, which measures both jobs against bars written before anything was
-  measured, on a vault copy, counts only. A job is wired later only if its bar is met. The `librarian`,
-  `organize`, `consolidate` and `index` commands still load the old model as before.
+- **Housekeeping on the Google model** (spec 34; switches `organizer_model` and `merge_model`, `off`, `propose`
+  or `on`, off by default, each with its measured settings). With a switch set, its job reads the Google model's
+  vectors from the passage store and never the old small model: the organizer votes with the recorded method
+  (note shape, how many neighbours, centred or raw scores, the fewest neighbours and the share needed), and the
+  merge job pairs each entity with its nearest of its type by the recorded rule (shape, how many, minimum
+  cosine, mutual or not). Both use the very code the measuring harness ran. `propose` reports `would_move` or
+  `would_merge` and acts on nothing; `on` acts with today's caps, journal, undo, judge and rules. A job without
+  its settings, measured on another model, or with too few vectors is not ready: it acts on nothing that run,
+  never falls back to the old model, and says why in its result, in `librarian_status` and in the Librarian's
+  report line. The Librarian keeps the new space's consolidation state apart (`consolidation.google`). With
+  `note_lane` and both switches set, the `organize`, `consolidate` and `librarian` commands do not load the old
+  model; otherwise they load it as before. `examples/housekeeping_check.rs` prints the `enigma-mcp switch` lines
+  that record a chosen method. The owner saw the measurements and chose to release with the Google model only,
+  though the organizer missed the written bars by small margins and the merge candidates on volume; the bars
+  stay as written. With both switches off nothing changes.
 - **Pictures found by the words inside them** (spec 33; switch `picture_text`, off by default). At night a
   program on this Mac (`tesseract`; `ENIGMA_TESSERACT`, `ENIGMA_TESSERACT_LANGS`) reads the text inside each
   picture; the text is embedded as units of the picture and kept owner-only in the state folder, like a
