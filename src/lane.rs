@@ -349,7 +349,7 @@ pub struct Outcome {
     /// the pictures whose text counts in this search, best first (33 §5)
     pub pictures: Vec<PictureHit>,
     pub reason: Option<String>,
-    /// the query's model and vector from the model server, when it gave them (read by the toolshed check only)
+    /// the query's model and vector from the model server, when it gave them (the note lane of 35 and the toolshed check)
     pub query: Option<(String, Vec<f32>)>,
 }
 

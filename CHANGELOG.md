@@ -2,6 +2,15 @@
 
 ## Unreleased (2.0 beta)
 
+- **Search without the small model** (spec 35; switch `note_lane`, off by default). With the switch on, the
+  `meaning` lane and the places of the notes the passage ranking did not place come from the passage store: a
+  note scores the mean of its stored passages, as the night read it, against the query vector the passage lane
+  already has. `search_brain`, `context_bundle` and similar notes on write never ask the old small model then,
+  never load it and write no vector cache. A note written or changed since the night has no meaning place until
+  the next night (its words still find it); without the Google model's query vector or its store there is no
+  meaning search, and the first note says so in one notice. The release runs on the Google model only, by the
+  owner's decision; he accepted that this misses the written marks by small margins, and the marks stay as
+  written. With the switch off nothing changes.
 - **Housekeeping on the Google model: the measuring parts only** (spec 34; switches `organizer_model` and
   `merge_model`, off by default, with their measured settings). Nothing acts yet: the organizer's vote and the
   choice of merge candidates still use the old small model, whatever the switches say. What exists is a

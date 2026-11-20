@@ -1,0 +1,43 @@
+# 35 — Search without the small model: the note lane from the passage store
+
+Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance: `acceptance/note_lane.yaml` (NL cases).
+Code: `src/lane.rs` (`note_lane`), `src/search.rs`. Switch: `note_lane` (`off`, `on`; default `off`, 22 §1).
+
+The released 2.0 setup runs on the Google model (EmbeddingGemma 2) only: the old small model (`src/embed.rs`,
+04 §5) does no work there. The owner decided this on 19 Nov 2026, after he saw the toolshed check's store arms
+(30 §1, TS-18) measured on a vault copy. He accepted that the Google-only methods miss the written marks by
+small margins; the marks stay in the specs as written, and the measured numbers stay in the data folder.
+
+With `note_lane` off every answer and every file is exactly as before this section.
+
+## 1. The note lane
+
+Wherever search asks the small model's note lane (04 §5), a search with `note_lane` on uses the **note lane**
+instead: the `meaning` lane where the router opens it (30 §2; always under `off`, `shadow` and `all`), and the
+places of the candidates the passage ranking did not place (22 §2 step 4). Its name in `why` stays `meaning`.
+
+1. **Query vector.** The vector the passage lane already got for this search from the model server (22 §2 step
+   1). The note lane never embeds anything itself.
+2. **Rows.** The rows of the passage store (19 §1) that the passage lane may score in a plain search: the query
+   vector's model and length, a passage of a note (no key, media, document or picture-text row), not of an
+   archived exchange (29 §1), of a candidate note of this search (04 §3) whose bytes now have the rows'
+   `note_hash`. A note with no such row gets no place from this lane; it can still be found by its words.
+3. **Scores.** A row scores the dot product of its vector and the query vector scaled to unit length; a note
+   scores the **mean** of its rows' scores. Notes with a score above zero are ranked by score, then by path, and
+   the lane keeps at most 50 (the small-model lane's depth).
+4. **The small model is never asked.** With the switch on, no search, `context_bundle` or `similar_on_write`
+   (31 §6) works out note vectors with the small model, embeds the query with it, or loads it, whatever the
+   router, the scope, the filters or the search cache.
+5. **No query vector, no meaning search.** When this search has no query vector (the passage lane is off or
+   was not run, the model server gave none) or the store cannot be read (there is none, it is unreadable), there
+   is no `meaning` lane and no place is taken from it: the search answers from its words (and the phrase lane
+   by the router's rule), and the first note has one `notice`: `meaning search was not used: {reason}`. It
+   stands instead of the passage lane's notice (22 §2 step 7), whose reason is the same. Search never falls
+   back to the small model while the switch is on.
+
+**What this means for a note.** A note written or changed since the night has no fresh row, so it has no
+meaning place until the next night has read it; it is found by its words meanwhile. A system without the
+Google model (no model server, no store) has no meaning search at all with this switch on.
+
+**Measured and product alike.** The toolshed check's `mean of passages` arm calls this lane; its other two
+shapes (the best and the first passage) are measured only.

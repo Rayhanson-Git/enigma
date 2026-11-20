@@ -46,7 +46,7 @@ With no `scope`, search fuses lanes (04 §7, 22 §2). The lanes, by name:
 | Lane | What it ranks |
 |---|---|
 | `words` | the keyword lane (04 §4) |
-| `meaning` | the small model's note lane (04 §5) |
+| `meaning` | the small model's note lane (04 §5); with `note_lane` on, the note lane from the passage store (35) |
 | `passages` | the passage lane (22 §2), keys included (27 §5) |
 | `phrase` | the substring lane (04 §7) |
 

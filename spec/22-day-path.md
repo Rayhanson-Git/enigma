@@ -43,6 +43,7 @@ cached between calls. One search reads it once and its lanes go by that reading.
 | `picture_text_min`, `picture_text_model` | a non-empty string | unset | the calibrated lowest score of a picture's text in a plain search, and the model id it was measured on; with either unset a plain search does not use picture text (33 §6) |
 | `organizer_model`, `merge_model` | `off`, `propose`, `on` | `off` | the organizer's vote and the choice of merge candidates on the Google model's stored vectors (34); a job's key does nothing until that job is wired |
 | `organizer_model_min`, `organizer_model_neighbours`, `organizer_model_id`; `merge_model_min`, `merge_model_shape`, `merge_model_id` | a non-empty string | unset | each job's measured setting and the model id it was measured on (34 §5) |
+| `note_lane` | `off`, `on` | `off` | search's meaning lane comes from the passage store and the small model is never asked (35) |
 
 - No file: every key has its default.
 - A file that cannot be read, is not JSON, or is not a JSON object: every key has its default, and the problem
@@ -85,6 +86,7 @@ lane is computed beside today's keyword and note lanes, from the passage store t
    place, a passage place first when both give the same place. Only fresh notes keep anchors. The lane keeps
    its first 50 notes. A document (32 §6) takes none of these places: the notes, their places, their
    anchors and which of them are fresh are exactly what they are in a search that returns no document.
+   With `note_lane` on, the note lane of 35 stands where the small-model lane stands here.
 5. **Fusion.** `on`: the lanes are fused as in 04 §7 (keyword, small model, passages, and the substring lane
    when the keyword lane is empty), with the same weights. `shadow`: the lane is computed and logged, and the
    result is exactly today's. No document stands in a fused lane: the notes are fused alone and a document

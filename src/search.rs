@@ -852,7 +852,9 @@ fn searched(
         };
         let (mut hits, placed) = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, false, &archived, None, None, meaning)?;
         if let Some(first) = hits.first_mut() {
-            first["notice"] = json!(format!("media search was not used: {reason}"));
+            // 35 §1 step 5: the note lane's notice stays beside this one
+            let meaning = first.get("notice").and_then(Value::as_str).filter(|_| sw.on("note_lane")).map(|n| format!("; {n}")).unwrap_or_default();
+            first["notice"] = json!(format!("media search was not used: {reason}{meaning}"));
         }
         return Ok((hits, placed));
     }
@@ -908,19 +910,32 @@ fn fused(
         sem.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
         Ok(sem.into_iter().filter(|(_, s)| *s > 0.0).take(LANE_DEPTH).map(|(r, _)| r).collect())
     };
+    // 35 §1: the note lane from the passage store, against the query vector of this search's passage lane
+    let note_lane = sw.on("note_lane");
+    let from_store = |q: std::result::Result<(&str, &[f32]), String>| -> std::result::Result<Vec<String>, String> {
+        let (model, q) = q?;
+        Ok(crate::lane::note_lane(&v.root, &crate::lane::snapshot(state_dir)?, archived, model, q, &in_corpus, crate::lane::Shape::Mean).0)
+    };
     // 30 §2: worked out once, and only when a lane uses a place of it; never asked, it reports nothing
     let asked: std::cell::OnceCell<std::result::Result<Vec<String>, String>> = Default::default();
-    let sem = |q: Option<(&str, &[f32])>| {
+    let sem = |q: std::result::Result<(&str, &[f32]), String>| {
         asked
             .get_or_init(|| match meaning {
-                Some(lane) => Ok(lane(q, &in_corpus)),
+                Some(lane) => Ok(lane(q.ok(), &in_corpus)),
+                None if note_lane => from_store(q).map_err(|reason| format!("meaning search was not used: {reason}")),
                 None => small().map_err(|e| format!("meaning search with the small model was not used: {}", e.msg)),
             })
             .as_deref()
             .unwrap_or_default()
     };
-    let in_lane = |model: &str, q: &[f32]| sem(Some((model, q)));
+    let in_lane = |model: &str, q: &[f32]| sem(Ok((model, q)));
     let passage = if with_lane { crate::lane::run(&v.root, state_dir, sw, query, &in_corpus, &in_lane, window, archived, documents, pictures) } else { None };
+    // the query vector this search has, or why it has none (35 §1 step 5)
+    let vector = match &passage {
+        Some(o) => o.query.as_ref().map(|(m, q)| (m.as_str(), q.as_slice())).ok_or_else(|| o.reason.clone().unwrap_or_else(|| "the model server gave no query vector".into())),
+        None if with_lane => Err(format!("the passage lane is {}", sw.mode("search_lane"))),
+        None => Err("the passage lane is not run in this search".into()),
+    };
     let used = passage.as_ref().filter(|o| o.mode == "on" && o.lane.is_some());
     // 30 §2: the router opens a lane only where it applies; `all` opens every lane for the gate's comparison
     let router = sw.mode("router").to_string();
@@ -932,7 +947,7 @@ fn fused(
     let words_empty = keyword.is_empty();
     let mut lanes: Vec<(&str, Vec<String>)> = vec![("words", keyword)];
     if !(router == "on" && passages.is_some()) {
-        lanes.push(("meaning", sem(passage.as_ref().and_then(|o| o.query.as_ref()).map(|(m, q)| (m.as_str(), q.as_slice()))).to_vec()));
+        lanes.push(("meaning", sem(vector).to_vec()));
     }
     if let Some(lane) = passages {
         lanes.push(("passages", lane));
@@ -1001,8 +1016,9 @@ fn fused(
             }
         }
     }
-    let lane_notice = passage.filter(|o| o.mode == "on").and_then(|o| o.reason).map(|r| format!("meaning search over passages was not used: {r}"));
     let small_notice = asked.get().and_then(|lane| lane.as_ref().err().cloned());
+    // 35 §1 step 5: with the note lane, one notice says meaning search was not used; the passage lane's has its reason
+    let lane_notice = passage.filter(|o| o.mode == "on" && !(note_lane && small_notice.is_some())).and_then(|o| o.reason).map(|r| format!("meaning search over passages was not used: {r}"));
     let notices: Vec<String> = [small_notice, lane_notice].into_iter().flatten().collect();
     if let (false, Some(first)) = (notices.is_empty(), notice_hit(&mut hits, &put)) {
         first["notice"] = json!(notices.join("; "));

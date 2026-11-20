@@ -963,6 +963,11 @@ fn documents_dc_32() {
     settings.push((and(&and(&lane, "facts", "on"), "router", "on"), &small));
     settings.push((lane.clone(), &none));
     settings.push((and(&lane, "router", "on"), &none));
+    // 35: the note lane from the store in place of the small model, which is never asked
+    for router in ["off", "shadow", "on", "all"] {
+        settings.push((and(&and(&lane, "router", router), "note_lane", "on"), &none));
+    }
+    settings.push((and(&and(&and(&lane, "router", "on"), "note_lane", "on"), "search_cache", "on"), &none));
     let limits = [1, 3, 10, 20, -3];
     let (mut turn, mut held, mut pushed, mut led, mut alone, mut facts, mut unanchored) = (0, 0, 0, 0, 0, 0, 0);
     for (sw, emb) in &settings {

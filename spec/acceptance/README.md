@@ -51,4 +51,5 @@ The fake embedder used in caretaker tests maps a text to [len(text), 0.0] (deter
 | documents.yaml (document types, converters, the night, search, privacy) | 32-documents |
 | picture_text.yaml (the reader, the switch, the night, search, the order, privacy) | 33-picture-text |
 | housekeeping.yaml (the switches, the store reader, the bars, the harness) | 34-housekeeping-model |
+| note_lane.yaml (the note lane, the small model never asked) | 35-note-lane |
 | attachments.yaml (links, inventory, sort, undo) | 21-attachment-sort |
