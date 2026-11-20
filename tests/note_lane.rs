@@ -158,6 +158,14 @@ fn note_lane_nl_04() {
         check(&f, json!({"search_lane": "on", "note_lane": "on", "router": router}), "there is no passage store yet");
     }
     std::fs::rename(f.rig.state.join("away.db"), f.rig.state.join(enigma_mcp::store::FILE)).unwrap();
+    // a store that cannot be read: written aside and renamed over it, so it is another file
+    std::fs::rename(f.rig.state.join(enigma_mcp::store::FILE), f.rig.state.join("away.db")).unwrap();
+    std::fs::write(f.rig.state.join("bad.db"), "not a database, not even close to one, and longer than a header").unwrap();
+    std::fs::rename(f.rig.state.join("bad.db"), f.rig.state.join(enigma_mcp::store::FILE)).unwrap();
+    for router in ["off", "on", "all"] {
+        check(&f, json!({"search_lane": "on", "note_lane": "on", "router": router}), "the passage store cannot be read");
+    }
+    std::fs::rename(f.rig.state.join("away.db"), f.rig.state.join(enigma_mcp::store::FILE)).unwrap();
     f.helper.take().unwrap().stop();
     for router in ["off", "on", "all"] {
         check(&f, json!({"search_lane": "on", "note_lane": "on", "router": router}), "");

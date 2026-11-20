@@ -827,6 +827,12 @@ fn housekeeping_hm_16() {
     assert_eq!(usable(st.path(), Ok(M)), Ok(M.to_string()));
     assert_eq!(usable(st.path(), Ok("m:other")), Err("the settings were measured on another model".into()));
     assert_eq!(usable(st.path(), Err(missing("merge_model_k"))), Err(missing("merge_model_k")), "the store's reasons come first, then the settings'");
+    let st = tempfile::tempdir().unwrap();
+    std::fs::write(st.path().join(enigma_mcp::store::FILE), "not a database").unwrap();
+    let before = tree(st.path());
+    assert_eq!(usable(st.path(), Ok(M)), Err("the passage store cannot be read".into()));
+    assert_eq!(usable(st.path(), Err(missing("merge_model_k"))), Err("the passage store cannot be read".into()), "ahead of a setting");
+    assert_eq!(tree(st.path()), before, "an unreadable store is left as it was");
 }
 
 // ---------------------------------------------------------------- phase B: the organizer in the new space
@@ -902,8 +908,9 @@ fn both_moves() -> Vec<(String, String)> {
 
 #[test]
 fn housekeeping_hm_17() {
-    let cases: [(&str, Value, &str); 4] = [
+    let cases: [(&str, Value, &str); 5] = [
         ("no store", json!({}), "no passage store"),
+        ("unreadable", json!({"organizer_model_k": null}), "the passage store cannot be read"),
         ("a setting missing", json!({"organizer_model_k": null}), "organizer_model_k is missing or unreadable"),
         ("another model", json!({"organizer_model_id": "m:other"}), "the settings were measured on another model"),
         ("coverage", json!({}), "coverage is under the floor"),
@@ -914,6 +921,9 @@ fn housekeeping_hm_17() {
             organizer_switches(st.path(), mode, extra.clone());
             if *case == "coverage" {
                 write_file(d.path(), "02 - Orbit/Relay.md", "# changed since the night\n");
+            }
+            if *case == "unreadable" {
+                std::fs::write(st.path().join(enigma_mcp::store::FILE), "not a database").unwrap();
             }
             let (vault, state) = (files(d.path(), &[]), files(st.path(), &[]));
             let emb = NeverAsk::default();
