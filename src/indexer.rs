@@ -281,7 +281,8 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
     if c.processed > 0 || !db.exists() {
         graph::rebuild(v, &db)?;
     }
-    if let Some(emb) = emb {
+    // 35 §2: with the note lane, search never reads these vectors, so none is worked out for it
+    if let Some(emb) = emb.filter(|_| !crate::switches::Switches::load(state_dir).on("note_lane")) {
         // notes that cannot be read are left out; their failures are in the manifest
         let texts: Vec<(String, String)> =
             crate::search::walk(v, None)?.into_iter().filter_map(|(abs, rel)| crate::vault::read_lenient(&abs).ok().map(|t| (rel, t))).collect();

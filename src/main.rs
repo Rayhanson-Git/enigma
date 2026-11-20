@@ -488,8 +488,9 @@ fn index(vault: &Path, backend: Option<&str>, opts: indexer::Options, rebuild_on
         return Ok(json::compact(&serde_json::json!({"rebuilt": true, "db": db.to_string_lossy()})));
     }
     let ex = enigma_mcp::lanes::extractor(backend, &st)?;
-    let emb = load_model()?;
-    let counts = indexer::run(&v, &st, ex.as_ref(), Some(&emb), &opts, &text::now())?;
+    // 35 §2: the model is loaded only for the precompute, which the note lane leaves out
+    let emb = if switches::Switches::load(&st).on("note_lane") { None } else { Some(load_model()?) };
+    let counts = indexer::run(&v, &st, ex.as_ref(), emb.as_ref().map(|e| e as &dyn embed::Embedder), &opts, &text::now())?;
     Ok(json::indented(&counts))
 }
 

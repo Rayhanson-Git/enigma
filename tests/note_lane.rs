@@ -203,3 +203,76 @@ fn note_lane_nl_05() {
     }
     assert!(decided > 0, "the note lane decides some places");
 }
+
+/// An extractor that finds nothing.
+struct Nothing;
+
+impl enigma_mcp::extractor::Extract for Nothing {
+    fn extract(&self, _: &str, _: &str) -> enigma_mcp::error::Result<enigma_mcp::graph::Extraction> {
+        Ok(Default::default())
+    }
+}
+
+/// "orbit" only → [1,0]; "recipe" only → [0,1]; both or neither → [0.7,0.7] (as acceptance/organizer.yaml).
+fn cluster(t: &str) -> Vec<f64> {
+    match (t.contains("orbit"), t.contains("recipe")) {
+        (true, false) => vec![1.0, 0.0],
+        (false, true) => vec![0.0, 1.0],
+        _ => vec![0.7, 0.7],
+    }
+}
+
+#[test]
+fn note_lane_nl_06() {
+    let note_lane = |st: &std::path::Path, on: &str| std::fs::write(st.join("switches.json"), json!({"note_lane": on}).to_string()).unwrap();
+    // the index step
+    let d = common::mini_vault();
+    let st = tempfile::tempdir().unwrap();
+    note_lane(st.path(), "on");
+    let emb = NeverAsk::default();
+    let opts = enigma_mcp::indexer::Options::default();
+    enigma_mcp::indexer::run(&common::open(&d), st.path(), &Nothing, Some(&emb), &opts, &common::now()).unwrap();
+    assert_eq!(emb.0.load(Ordering::SeqCst), 0, "the index step never asks the small model");
+    assert!(!search::fallback_path(st.path()).exists());
+    note_lane(st.path(), "off");
+    assert!(enigma_mcp::indexer::run(&common::open(&d), st.path(), &Nothing, Some(&emb), &opts, &common::now()).is_err(), "off: it asks as before");
+    // the organizer's refresh after a move
+    for (on, kept) in [("on", false), ("off", true)] {
+        let d = common::vault_with(&[
+            ("02 - Orbit/Probe Ops.md", "orbit telemetry anomaly research"),
+            ("02 - Orbit/CubeSat.md", "orbit conference cubesat"),
+            ("02 - Orbit/Signals.md", "orbit lstm telemetry"),
+            ("05 - Kitchen/Levain.md", "recipe starter flour"),
+            ("05 - Kitchen/Pho.md", "recipe broth noodles"),
+            ("Loose Orbit Note.md", "orbit transfer telemetry note"),
+        ]);
+        let st = tempfile::tempdir().unwrap();
+        note_lane(st.path(), on);
+        let r = enigma_mcp::organizer::run(&common::open(&d), st.path(), &common::FnEmb(cluster), true, None, &common::now()).unwrap();
+        assert_eq!(r["cache_rebuilt"], true, "{on}: {r}");
+        let cache = search::load_cache(&search::fallback_path(st.path()));
+        assert_eq!(cache.contains_key("02 - Orbit/Loose Orbit Note.md"), kept, "{on}: {:?}", cache.keys().collect::<Vec<_>>());
+    }
+    // enigma-mcp index with no small model on disk
+    let fake = common::fake_codex_dir();
+    let empty = tempfile::tempdir().unwrap();
+    for (on, ok) in [("on", true), ("off", false)] {
+        let d = common::mini_vault();
+        let st = tempfile::tempdir().unwrap();
+        note_lane(st.path(), on);
+        let mut cmd = std::process::Command::new(common::bin());
+        for (k, _) in std::env::vars().filter(|(k, _)| k.starts_with("ENIGMA_")) {
+            cmd.env_remove(k);
+        }
+        let o = cmd
+            .args(["index", d.path().to_str().unwrap()])
+            .env("ENIGMA_STATE_DIR", st.path())
+            .env("PATH", common::sandbox_path(fake.path()))
+            .env("HF_HUB_CACHE", empty.path())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&o.stderr);
+        assert_eq!(o.status.success(), ok, "{on}: {said}");
+        assert!(ok || said.contains("cannot load embedding model"), "{on}: {said}");
+    }
+}

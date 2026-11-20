@@ -41,3 +41,14 @@ Google model (no model server, no store) has no meaning search at all with this 
 
 **Measured and product alike.** The toolshed check's `mean of passages` arm calls this lane; its other two
 shapes (the best and the first passage) are measured only.
+
+## 2. Nothing works out small-model vectors for search
+
+With `note_lane` on, the work that exists only to feed the small-model lane of search is left out; with it off
+everything below runs as before.
+
+- **The index step** (06 §4) works out no note vectors after indexing and writes no `fallback_embeddings.json`
+  for it; `enigma-mcp index` does not load the small model.
+- **The organizer's refresh after a move** (09 §3, 30 §2) works out no note vectors; `cache_rebuilt` still says
+  that the graph was rebuilt. The organizer's own vote (09 §2) and consolidation's entity vectors (07 §2.2) are
+  not search and are unchanged here (34 moves them).

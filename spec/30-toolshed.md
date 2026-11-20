@@ -72,7 +72,7 @@ With no `scope`, search fuses lanes (04 §7, 22 §2). The lanes, by name:
   {reason}` (24 §3) is given only by a search that asked the small model and got no answer: under `on`, a
   search whose passage lane needed no place from it has no such notice, whatever state the model is in.
 - **Nobody waits for a search to fill the vector cache.** The organizer (09 §3) and the index step (06) work
-  out the note vectors they need themselves and write the cache; `stale_embeddings` (08 §4) only counts, and
+  out the note vectors they need themselves and write the cache (with `note_lane` on, only for their own use: 35 §2); `stale_embeddings` (08 §4) only counts, and
   consolidation keeps its own cache of entity vectors (07 §2.2).
 
 **Results** (vault copy, `examples/toolshed_check.rs`; numbers in `eval/results-v6-router-*.txt`):
