@@ -289,6 +289,15 @@ of text, and a failure only as a fixed sentence. It writes nothing into either c
 removed afterwards, since reading through a `-wal` rewrites the `-shm` file beside it (§2). A STATE that a
 staged build refuses (01 §10) is never read, copied or opened, with or without a `-wal` beside the store: each
 check prints only `the state folder is refused as a live path`.
+Each check ends, for its chosen method, with the settings to record, one line each in the order of §5:
+`settings to record: enigma-mcp switch {setting} {value}`, the threshold with two decimals and the model id
+the store's. `notes` and `entities` print them when their verdict is met, for their own method (the mean, the 10
+nearest, raw scores, folders plain; each entity's `K_NEIGHBORS` nearest at the threshold, not mutual). The
+explore commands print them for the calibration half's best method whether or not it meets the bars, since the
+owner may choose it all the same (§9). A method the jobs do not read (a shape other than first or mean, folders
+weighted, a rule with no minimum cosine) gives one line `settings to record: none; …` saying why.
+Recording them, with these exact commands, is the owner's act.
+
 A run stopped before it could remove its copy (an interrupt or a kill) leaves it behind, so each check first
 removes the leftovers of earlier runs: folders of the temporary folder named `enigma-housekeeping-<pid>-…`,
 owned by this user, whose process has ended. A running check's copy, a link and anything else are kept.

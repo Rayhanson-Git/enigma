@@ -381,6 +381,7 @@ pub fn explore_notes(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<String>
     } else {
         format!("no method meets the bars on the calibration half; best {}", at_label(&label, best.at, best.min3))
     });
+    out.extend(organizer_record(grid[best.method], best.at, best.min3, &model));
     let report = votes(&of_half(&casts[best.method], &halves, 1), hundredths(best.at), if best.min3 { FEW } else { 0 });
     out.push(hc::vote_line(&format!("report half: old at {VOTE_THRESHOLD:.2}"), old_rows[1]));
     out.push(hc::vote_line(&format!("report half: {}", at_label(&label, best.at, best.min3)), report));
@@ -571,6 +572,7 @@ pub fn explore_entities(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<Stri
     }
     let label = grid[best.rule].label();
     out.push(if best.meets { format!("calibration half: best {label}; it meets every entity bar") } else { format!("no rule meets the bars on the calibration half; best {label}") });
+    out.extend(merge_record(grid[best.rule], &model));
     let (b, pairs, reach) = &rows[best.rule];
     let report = Blocking { found: found(pairs, &halves[1]), ..*b };
     out.push(old_line(1));
@@ -578,4 +580,44 @@ pub fn explore_entities(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<Stri
     let on_report = (halves[1].len() >= MIN_POSITIVES).then(|| entity_bars_hold(halves[1].len(), coverage_ok, old_rows[1], report));
     out.push(format!("report half: the entity bars are {}", hc::met(on_report)));
     out
+}
+
+// ---------------------------------------------------------------- the settings to record (34 §5, §10)
+
+/// The `enigma-mcp switch` lines that record an organizer method at a threshold (34 §5), in its order; a shape the
+/// organizer does not read gives one line saying so. Fixed words, numbers and the store's model id only.
+pub fn organizer_record(m: Method, at: u32, min3: bool, model: &str) -> Vec<String> {
+    let shape = match m.shape {
+        NoteShape::First => "first",
+        NoteShape::Mean => "mean",
+        _ => return vec![format!("settings to record: none; the organizer reads only the first or mean shape, not {}", m.shape.name())],
+    };
+    if m.weighted {
+        return vec!["settings to record: none; the organizer counts folders plain, not weighted".into()];
+    }
+    record(&[
+        ("organizer_model_min", format!("{:.2}", hundredths(at))),
+        ("organizer_model_neighbours", (if min3 { FEW } else { 1 }).to_string()),
+        ("organizer_model_shape", shape.into()),
+        ("organizer_model_k", m.k.to_string()),
+        ("organizer_model_centred", (if m.centred { "yes" } else { "no" }).into()),
+        ("organizer_model_id", model.into()),
+    ])
+}
+
+/// The `enigma-mcp switch` lines that record a merge-candidate rule (34 §5); a rule with no minimum cosine gives one
+/// line saying it cannot be recorded.
+pub fn merge_record(r: Rule, model: &str) -> Vec<String> {
+    let Some(min) = r.min else { return vec!["settings to record: none; the merge job needs a minimum cosine, and this rule has none".into()] };
+    record(&[
+        ("merge_model_min", format!("{:.2}", hundredths(min))),
+        ("merge_model_shape", r.shape.name().into()),
+        ("merge_model_k", r.k.to_string()),
+        ("merge_model_mutual", (if r.mutual { "yes" } else { "no" }).into()),
+        ("merge_model_id", model.into()),
+    ])
+}
+
+fn record(pairs: &[(&str, String)]) -> Vec<String> {
+    pairs.iter().map(|(k, v)| format!("settings to record: enigma-mcp switch {k} {v}")).collect()
 }

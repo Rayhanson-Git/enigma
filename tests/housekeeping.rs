@@ -1272,3 +1272,43 @@ fn housekeeping_hm_24() {
     assert_eq!(status["steps"]["organize"]["would_move"], 2);
     assert!(common::read(&d, "Claude/Librarian.md").contains("; Google model propose: covered 6 of 6, would move 2\n"));
 }
+
+// ---------------------------------------------------------------- phase B: the settings the harness prints
+
+/// Runs the printed `enigma-mcp switch` lines into a fresh state folder.
+fn recorded(lines: &[String]) -> tempfile::TempDir {
+    let st = tempfile::tempdir().unwrap();
+    for l in lines.iter().filter_map(|l| l.strip_prefix("settings to record: enigma-mcp switch ")) {
+        let (k, v) = l.split_once(' ').unwrap();
+        let (code, _) = switch(st.path(), &[k, v]);
+        assert_eq!(code, 0, "{l}");
+    }
+    st
+}
+
+#[test]
+fn housekeeping_hm_26() {
+    for traitors in [false, true] {
+        let (d, st) = explore_vault(traitors);
+        let lines = hx::explore_notes(&open(&d), st.path(), &FnEmb(cluster));
+        let record: Vec<String> = lines.iter().filter(|l| l.starts_with("settings to record: ")).cloned().collect();
+        let k = if traitors { "10" } else { "5" };
+        let want: Vec<String> = [("organizer_model_min", "0.70"), ("organizer_model_neighbours", "1"), ("organizer_model_shape", "mean"), ("organizer_model_k", k), ("organizer_model_centred", "no"), ("organizer_model_id", M)]
+            .iter()
+            .map(|(k, v)| format!("settings to record: enigma-mcp switch {k} {v}"))
+            .collect();
+        assert_eq!(record, want, "{traitors}");
+        let back = organizer_settings(&Switches::load(recorded(&record).path())).unwrap();
+        assert_eq!(back, OrganizerSettings { min: 0.70, neighbours: 1, shape: Shape::Mean, k: k.parse().unwrap(), centred: false, id: M.into() });
+    }
+    let rule = hx::Rule { shape: Shape::Mean, k: 2, min: Some(90), mutual: true };
+    let back = merge_settings(&Switches::load(recorded(&hx::merge_record(rule, M)).path())).unwrap();
+    assert_eq!(back, MergeSettings { min: 0.9, shape: Shape::Mean, k: 2, mutual: true, id: M.into() });
+    let none = |lines: Vec<String>| lines.len() == 1 && lines[0].starts_with("settings to record: none; ");
+    assert!(none(hx::merge_record(hx::Rule { min: None, ..rule }, M)));
+    assert!(none(hx::organizer_record(Method { shape: NoteShape::First3, k: 5, centred: true, weighted: false }, 70, false, M)));
+    assert!(none(hx::organizer_record(Method { shape: NoteShape::First, k: 5, centred: true, weighted: true }, 70, false, M)));
+    let (d, st) = pair_vault(70, false);
+    let lines = hx::explore_entities(&open(&d), st.path(), &FnEmb(numbered));
+    assert_eq!(line_with(&lines, "settings to record: "), "settings to record: none; the merge job needs a minimum cosine, and this rule has none");
+}

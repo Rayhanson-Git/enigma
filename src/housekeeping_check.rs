@@ -230,14 +230,14 @@ pub fn check_notes(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<String> {
     out.push(format!("bar coverage: {}", met(Some(new.covered_enough()))));
     out.push(match (verdict.met, verdict.at) {
         (None, _) => "verdict: not measured; the organizer stays on the old model".into(),
-        (Some(true), Some(h)) => format!(
-            "verdict: met at {:.2}; record organizer_model_min {:.2}, organizer_model_neighbours {} and organizer_model_id {model}",
-            hundredths(h),
-            hundredths(h),
-            if verdict.min3 { FEW } else { 1 }
-        ),
+        (Some(true), Some(h)) => format!("verdict: met at {:.2}; record the settings below", hundredths(h)),
         _ => format!("verdict: not met{}; the organizer stays on the old model", verdict.at.map_or(String::from(" at any threshold"), |h| format!(" (bars 2 to 5 hold from {:.2}, coverage does not)", hundredths(h)))),
     });
+    if let (Some(true), Some(h)) = (verdict.met, verdict.at) {
+        // the vote of this check is today's: the mean, the 10 nearest, raw scores, folders plain
+        let today = crate::housekeeping_explore::Method { shape: crate::housekeeping_explore::NoteShape::Mean, k: 10, centred: false, weighted: false };
+        out.extend(crate::housekeeping_explore::organizer_record(today, h, verdict.min3, &model));
+    }
     out
 }
 
@@ -435,13 +435,13 @@ pub fn check_entities(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<String
     out.push(format!("bar coverage: {}", met(Some(mean.covered_enough()))));
     out.push(match entity_verdict(pos.len(), mean.coverage(), old_row, &rows) {
         (Verdict { met: None, .. }, _) => not_wired.into(),
-        (Verdict { at: Some(h), .. }, Some(shape)) => format!(
-            "verdict: met with {} at {:.2}; record merge_model_min {:.2}, merge_model_shape {} and merge_model_id {model}",
-            shape.name(),
-            hundredths(h),
-            hundredths(h),
-            shape.name()
-        ),
+        (Verdict { at: Some(h), .. }, Some(shape)) => {
+            // the blocking of this check is today's: each entity's K_NEIGHBORS nearest at the threshold, not mutual
+            let rule = crate::housekeeping_explore::Rule { shape, k: K_NEIGHBORS, min: Some(h), mutual: false };
+            out.push(format!("verdict: met with {} at {:.2}; record the settings below", shape.name(), hundredths(h)));
+            out.extend(crate::housekeeping_explore::merge_record(rule, &model));
+            return out;
+        }
         _ => "verdict: not met; the merge job stays on the old model".into(),
     });
     out
