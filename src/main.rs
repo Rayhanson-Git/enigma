@@ -247,8 +247,8 @@ fn librarian(vault: &Path, dry_run: bool, max_moves: Option<i64>, auto_cleanup: 
             return Ok(None);
         }
         let _lock = if dry_run { None } else { Some(lock::acquire(&st)?) };
-        let emb = load_model()?;
-        let deps = librarian::Deps { extractor: None, consolidator: None, emb: &emb };
+        let emb = small_model(&st, &["note_lane", "organizer_model", "merge_model"])?;
+        let deps = librarian::Deps { extractor: None, consolidator: None, emb: emb.as_ref() };
         let auto = auto_cleanup || config::truthy("ENIGMA_AUTO_CLEANUP");
         librarian::run_sweep(&v, &st, &deps, !dry_run, max_moves, &text::now(), auto).map(Some)
     };
@@ -478,6 +478,14 @@ fn load_model() -> Result<embed::Bge> {
     embed::Bge::load().map_err(|e| Error::new(Kind::Internal, format!("cannot load embedding model {}: {e}", embed::MODEL)))
 }
 
+/// The small model for a command: loaded now, so a missing model fails before anything moves, unless every switch
+/// named is set so that no path of the command asks it (34 §7.4); then it is never loaded.
+fn small_model(st: &Path, switches: &[&str]) -> Result<Box<dyn embed::Embedder>> {
+    let sw = switches::Switches::load(st);
+    let google_only = switches.iter().all(|k| if *k == "note_lane" { sw.on(k) } else { sw.mode(k) != "off" });
+    Ok(if google_only { Box::new(embed::Lazy::new()) } else { Box::new(load_model()?) })
+}
+
 /// enigma-mcp index (14 §2).
 fn index(vault: &Path, backend: Option<&str>, opts: indexer::Options, rebuild_only: bool) -> Result<String> {
     let v = Vault::open(vault)?;
@@ -500,8 +508,8 @@ fn organize(vault: &Path, dry_run: bool) -> Result<String> {
     let v = Vault::open(vault)?;
     let st = guarded_state(&v)?;
     let _lock = if dry_run { None } else { Some(lock::acquire(&st)?) };
-    let emb = load_model()?;
-    Ok(json::indented(&organizer::run(&v, &st, &emb, !dry_run, None, &text::now())?))
+    let emb = small_model(&st, &["note_lane", "organizer_model"])?;
+    Ok(json::indented(&organizer::run(&v, &st, emb.as_ref(), !dry_run, None, &text::now())?))
 }
 
 /// enigma-mcp cleanup (12 §9).
@@ -526,8 +534,8 @@ fn consolidate(vault: &Path, backend: Option<&str>, apply: bool) -> Result<Strin
     let st = guarded_state(&v)?;
     let ex = extractor::Cli::consolidation(backend, Some(&st))?;
     let _lock = if apply { Some(lock::acquire(&st)?) } else { None };
-    let emb = load_model()?;
-    Ok(json::indented(&consolidate::run(&v, &st, &ex, apply, &emb, &text::now())?))
+    let emb = small_model(&st, &["merge_model"])?;
+    Ok(json::indented(&consolidate::run(&v, &st, &ex, apply, emb.as_ref(), &text::now())?))
 }
 
 fn report(r: Result<String>) -> ExitCode {

@@ -195,6 +195,16 @@ The top-level keys of `consolidation` and `entity_vectors.json` are not read or 
 - The health count `pending_proposals` (08 §4) reads the stored `consolidation.google.pending_proposals` instead
   of `consolidation.pending_proposals` while `merge_model` is not `off`.
 
+### 7.4 The small model in the released setup
+
+The released setup runs on the Google model only: `note_lane` `on` (35) and `organizer_model` and `merge_model`
+not `off`. Then no path of `organize_vault`, the organizer, `consolidate`, `consolidate_graph`, the index step
+or the Librarian's sweep asks the small model, ready or not, and the commands do not load it:
+`enigma-mcp organize` when `note_lane` is on and `organizer_model` is not `off`, `enigma-mcp consolidate` when
+`merge_model` is not `off` (and so `consolidate_graph`, which runs it as a child under `delegation`), and
+`enigma-mcp librarian` when all three hold. Otherwise each loads it at its start as today, so a missing model
+fails the command before any note moves. The server loads it only on a first call that asks it.
+
 ## 8. The bars
 
 **Written before anything was measured.** Nothing in this file was measured on a real vault; the owner's side
