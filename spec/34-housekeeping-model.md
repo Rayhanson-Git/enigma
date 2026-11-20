@@ -101,17 +101,24 @@ owner's act, and the only record that a bar passed.
 
 ## 6. Ready, not ready, unavailable
 
-Each run of a job decides its space once, at its start, and uses it for every comparison of that run. Never
-two vector spaces in one comparison, one ranking or one cache file: the new vectors live only in
+Each run of a job decides its space once, at its start, from its switch, and uses it for every comparison of that
+run. Never two vector spaces in one comparison, one ranking or one cache file: the new vectors live only in
 `passages.db`; `fallback_embeddings.json` and `entity_vectors.json` are written by the old model only, as
-today.
+today, and the new path writes neither.
 
+- **Off**: the switch is `off`. Today's code runs, whatever the store holds; neither the store nor the settings
+  of §5 are read.
 - **Unavailable**: there is no passage store, or the store holds no vector at all (other systems, where the
-  model server cannot run). Today's old-model behaviour runs in full.
-- **Not ready**: the store has vectors but no model stamp; or the job's settings are missing or unreadable;
-  or the recorded model id differs from the store's; or coverage (§3) is under `COVERAGE_FLOOR`. The job
-  proposes nothing and acts on nothing that run, and says why. It does **not** fall back to the old model:
-  a night that dips would otherwise act with the other space.
+  model server cannot run). With the switch `off` this is today's old-model behaviour in full; with the switch
+  `propose` or `on` it is not ready, below, and says so.
+- **Not ready** (switch `propose` or `on`): no store; a store with no vector, or with vectors but no model stamp,
+  or that cannot be read; a setting of §5 missing or unreadable; the recorded model id not the store's; or
+  coverage (§3) under `COVERAGE_FLOOR`. The job proposes nothing and acts on nothing that run, writes no state of
+  its own, and says why. It does **not** fall back to the old model: a night that dips would otherwise act with
+  the other space. The reason is one of these fixed phrases, checked in this order: `no passage store`,
+  `the passage store holds no vector`, `the passage store has no model stamp`, `the passage store cannot be read`,
+  `{setting} is missing or unreadable` (the first such setting in the order of §5), `the settings were measured
+  on another model`, `coverage is under the floor`.
 - **Ready**: everything else. The job runs in the new space.
 
 ## 7. The modes once a job is wired (phase B)

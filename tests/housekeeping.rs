@@ -748,3 +748,80 @@ fn housekeeping_hm_15_rules_and_pick() {
     assert_eq!(hx::pick_rule(29, true, old, &rows), Some(hx::RulePick { rule: 2, meets: false }), "29 positives: nothing meets, the most found");
     assert_eq!(hx::half("a"), usize::from(enigma_mcp::store::sha256_hex(b"a").as_bytes()[0]) % 2);
 }
+
+// ---------------------------------------------------------------- phase B: the settings as a job reads them
+
+use enigma_mcp::housekeeping_jobs::{MergeSettings, OrganizerSettings, merge_settings, organizer_settings, usable};
+
+fn organizer_set() -> Value {
+    json!({"organizer_model_min": "0.8", "organizer_model_neighbours": "3", "organizer_model_shape": "first",
+        "organizer_model_k": "5", "organizer_model_centred": "yes", "organizer_model_id": M})
+}
+
+fn merge_set() -> Value {
+    json!({"merge_model_min": "0.9", "merge_model_shape": "mean", "merge_model_k": "2", "merge_model_mutual": "yes", "merge_model_id": M})
+}
+
+fn loaded(sw: &Value) -> Switches {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("switches.json"), sw.to_string()).unwrap();
+    Switches::load(d.path())
+}
+
+fn without(sw: &Value, key: &str) -> Value {
+    let mut sw = sw.clone();
+    sw.as_object_mut().unwrap().remove(key);
+    sw
+}
+
+fn with(sw: &Value, key: &str, value: &str) -> Value {
+    let mut sw = sw.clone();
+    sw[key] = json!(value);
+    sw
+}
+
+#[test]
+fn housekeeping_hm_16() {
+    let o = organizer_settings(&loaded(&organizer_set())).unwrap();
+    assert_eq!(o, OrganizerSettings { min: 0.8, neighbours: 3, shape: Shape::First, k: 5, centred: true, id: M.into() });
+    let m = merge_settings(&loaded(&merge_set())).unwrap();
+    assert_eq!(m, MergeSettings { min: 0.9, shape: Shape::Mean, k: 2, mutual: true, id: M.into() });
+    let missing = |key: &str| format!("{key} is missing or unreadable");
+    for key in SETTINGS.iter().filter(|k| k.starts_with("organizer")) {
+        assert_eq!(organizer_settings(&loaded(&without(&organizer_set(), key))), Err(missing(key)));
+    }
+    for key in SETTINGS.iter().filter(|k| k.starts_with("merge")) {
+        assert_eq!(merge_settings(&loaded(&without(&merge_set(), key))), Err(missing(key)));
+    }
+    assert_eq!(organizer_settings(&loaded(&json!({}))), Err(missing("organizer_model_min")), "the first in the order of 34 §5");
+    for (key, bad) in [
+        ("organizer_model_min", "0"),
+        ("organizer_model_min", "1.5"),
+        ("organizer_model_min", "NaN"),
+        ("organizer_model_min", "most"),
+        ("organizer_model_neighbours", "2"),
+        ("organizer_model_shape", "median"),
+        ("organizer_model_k", "0"),
+        ("organizer_model_k", "five"),
+        ("organizer_model_centred", "maybe"),
+    ] {
+        assert_eq!(organizer_settings(&loaded(&with(&organizer_set(), key, bad))), Err(missing(key)), "{key} {bad}");
+    }
+    for (key, bad) in [("merge_model_min", "0"), ("merge_model_k", "6"), ("merge_model_shape", "median"), ("merge_model_mutual", "maybe")] {
+        assert_eq!(merge_settings(&loaded(&with(&merge_set(), key, bad))), Err(missing(key)), "{key} {bad}");
+    }
+    assert_eq!(organizer_settings(&loaded(&with(&organizer_set(), "organizer_model_min", "1"))).unwrap().min, 1.0);
+    // the store
+    let st = tempfile::tempdir().unwrap();
+    assert_eq!(usable(st.path(), Ok(M)), Err("no passage store".into()));
+    assert!(tree(st.path()).is_empty(), "no passages.db is made");
+    Store::open(st.path()).unwrap().set_meta("stamp", &format!("{M}|1800|3")).unwrap();
+    assert_eq!(usable(st.path(), Ok(M)), Err("the passage store holds no vector".into()));
+    let st = tempfile::tempdir().unwrap();
+    Store::open(st.path()).unwrap().put_vector("h", M, X).unwrap();
+    assert_eq!(usable(st.path(), Ok(M)), Err("the passage store has no model stamp".into()));
+    Store::open(st.path()).unwrap().set_meta("stamp", &format!("{M}|1800|3")).unwrap();
+    assert_eq!(usable(st.path(), Ok(M)), Ok(M.to_string()));
+    assert_eq!(usable(st.path(), Ok("m:other")), Err("the settings were measured on another model".into()));
+    assert_eq!(usable(st.path(), Err(missing("merge_model_k"))), Err(missing("merge_model_k")), "the store's reasons come first, then the settings'");
+}

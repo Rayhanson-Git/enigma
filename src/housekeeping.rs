@@ -82,11 +82,17 @@ fn uri_path(file: &Path) -> String {
 
 /// The model id of the store's stamp (34 §2); None with no store or no stamp.
 pub fn store_model(state: &Path) -> Result<Option<String>, String> {
+    Ok(store_state(state)?.and_then(|(_, model)| model))
+}
+
+/// None with no store; else whether it holds any vector, and the model id of its stamp (34 §2, §6).
+pub fn store_state(state: &Path) -> Result<Option<(bool, Option<String>)>, String> {
     let Some(db) = open(state)? else { return Ok(None) };
-    let stamp: Option<String> =
-        db.query_row("SELECT value FROM meta WHERE key = 'stamp'", [], |r| r.get(0)).optional().map_err(|e| format!("the passage store cannot be read: {e}"))?;
+    let bad = |e: rusqlite::Error| format!("the passage store cannot be read: {e}");
+    let stamp: Option<String> = db.query_row("SELECT value FROM meta WHERE key = 'stamp'", [], |r| r.get(0)).optional().map_err(bad)?;
+    let any: bool = db.query_row("SELECT EXISTS (SELECT 1 FROM vectors)", [], |r| r.get(0)).map_err(bad)?;
     // {model}|{MAX_CHARS}|{rules}: the model id is what stands before the last two bars
-    Ok(stamp.and_then(|s| s.rsplitn(3, '|').nth(2).map(String::from)))
+    Ok(Some((any, stamp.and_then(|s| s.rsplitn(3, '|').nth(2).map(String::from)))))
 }
 
 /// One file's rows as they stream past.
