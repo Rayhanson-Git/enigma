@@ -43,6 +43,7 @@ Blocks that appear over time:
 | `consolidation.pending_proposals` | merges proposed by the last pass |
 | `consolidation.last_pass` | second stamp |
 | `consolidation.backstop_last_advance` | second stamp; absent until the first applying sweep |
+| `consolidation.google` | the same keys for the merge candidates of the Google model, with its `model` and `mode` (`would_merge` in place of `pending_proposals` in `propose`); only while `merge_model` is not `off` (34 §7.3) |
 | `cleanup.pending_retirements` | orphan records (12 §6) |
 | `cleanup.last_pass` | second stamp |
 
@@ -155,6 +156,8 @@ entities this sweep just unsupported.
    marker = now; attach the block to the state.
 9. Return `{ran: true, reason, proposed, skipped_batches: skipped}`.
 
+With `merge_model` not `off`, the step uses the Google model's candidates and its own block (34 §7.3).
+
 A batch with zero clusters makes no LLM call, so an unchanged vault costs
 nothing (LB-15) and one edited entity costs one call (LB-16).
 
@@ -169,7 +172,7 @@ Run after the steps, each isolated: a failing check's value becomes
 | `manifest_drift` | `{deleted_but_tracked: sorted(manifest hashes keys − scanned paths), present_but_untracked: sorted(scanned − hashes keys)}` (failures are not "tracked" here) |
 | `orphaned_entities` | graph.db missing → `[]`; else distinct (entity_path, note_path) mention rows (first-occurrence row order) whose `{vault}/{note_path}.md` is not a file → `[{entity, missing_note}]` |
 | `cache_consistency` | md = number of gathered entities; db missing → `{db_entities: null, md_entities: md, consistent: md == 0}`; else `{db_entities: rows in entities, md_entities: md, consistent: equal}` |
-| `pending_proposals` | number of organize proposals (0 if the step failed) + (consolidate ran → its proposed count; else the stored `consolidation.pending_proposals` count) |
+| `pending_proposals` | number of organize proposals (0 if the step failed) + (consolidate ran → its proposed count; else the stored `consolidation.pending_proposals` count, or `consolidation.google.pending_proposals` while `merge_model` is not `off`, 34 §7.3) |
 | `invalid_sheet_rows` | rows failing required validation over all discovered sheets (10 §9) |
 | `pending_retirements` | length of `cleanup.pending_retirements` in the state |
 | `sweep_errors` | copy of the errors map |

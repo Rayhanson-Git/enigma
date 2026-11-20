@@ -1139,3 +1139,87 @@ fn housekeeping_hm_22() {
         assert!(mine.len() < whole.len() && mine.iter().all(|p| whole.contains(p)));
     }
 }
+
+// ---------------------------------------------------------------- phase B: the Librarian's consolidate step
+
+/// Extracts nothing.
+struct Nothing;
+
+impl enigma_mcp::extractor::Extract for Nothing {
+    fn extract(&self, _: &str, _: &str) -> enigma_mcp::error::Result<enigma_mcp::graph::Extraction> {
+        Ok(enigma_mcp::graph::Extraction::default())
+    }
+}
+
+fn sweep(d: &tempfile::TempDir, st: &Path, judge: &Judge, emb: &NeverAsk) -> Value {
+    let deps = enigma_mcp::librarian::Deps { extractor: Some(&Nothing), consolidator: Some(judge), emb };
+    let r = enigma_mcp::librarian::run_sweep(&open(d), st, &deps, true, None, &now(), false).unwrap();
+    // the organizer, still on the old model here, fails on the stand-in, as consolidate does with merge_model off
+    assert!(r["errors"].get("cleanup").is_none(), "{}", r["errors"]);
+    let off = Switches::load(st).mode("merge_model") == "off";
+    assert_eq!(r["errors"].get("consolidate").is_some(), off, "{}", r["errors"]);
+    r
+}
+
+fn librarian_state(st: &Path) -> Value {
+    serde_json::from_slice(&std::fs::read(st.join("librarian_state.json")).unwrap()).unwrap()
+}
+
+#[test]
+fn housekeeping_hm_23() {
+    let emb = NeverAsk::default();
+    let old = json!({"checked_hash": {"Claude/Graph/People/Quillmarsh 0": "h"}, "cursor": "Claude/Graph/People/Quillmarsh 0", "pending_proposals": [{"type": "person"}, {"type": "person"}]});
+    let people: BTreeSet<String> = (0..3).flat_map(|i| [format!("Claude/Graph/People/Quillmarsh {i}"), format!("Claude/Graph/People/Brambleton {i}")]).collect();
+    for mode in ["on", "propose"] {
+        let (d, st) = pair_vault(3, false);
+        merge_switches(st.path(), mode, json!({"note_lane": "on"}));
+        let state = json!({"last_sweep": null, "steps": {}, "health": {}, "errors": {}, "consolidation": old});
+        std::fs::write(st.path().join("librarian_state.json"), state.to_string()).unwrap();
+        let judge = Judge::default();
+        let r = sweep(&d, st.path(), &judge, &emb);
+        let c = &r["steps"]["consolidate"];
+        assert_eq!((&c["ran"], &c["reason"], &c["vectors"]["ready"]), (&json!(true), &json!("6 unchecked"), &json!(true)), "{mode}: {c}");
+        let (proposed, would) = (c["proposed"].as_array().unwrap().len(), c.get("would_merge").map(|w| w.as_array().unwrap().len()));
+        assert_eq!((proposed, would), if mode == "on" { (1, None) } else { (0, Some(1)) }, "{mode}: {c}");
+        let cons = &librarian_state(st.path())["consolidation"];
+        for key in ["checked_hash", "cursor", "pending_proposals"] {
+            assert_eq!(cons[key], old[key], "{mode}: the old space's {key} is left as it was");
+        }
+        let google = &cons["google"];
+        let checked: BTreeSet<String> = google["checked_hash"].as_object().unwrap().keys().cloned().collect();
+        assert_eq!(checked, people, "{mode}");
+        assert_eq!((&google["model"], &google["mode"]), (&json!(M), &json!(mode)));
+        let key = if mode == "on" { "pending_proposals" } else { "would_merge" };
+        assert_eq!(google[key].as_array().unwrap().len(), 1, "{mode}: {google}");
+        // a second sweep finds nothing to check; the health count reads the google block
+        let r = sweep(&d, st.path(), &judge, &emb);
+        assert_eq!(r["steps"]["consolidate"]["reason"], "nothing to check", "{mode}");
+        assert_eq!(r["health"]["pending_proposals"], json!(if mode == "on" { 1 } else { 0 }), "{mode}: not the old space's 2");
+        assert_eq!(judge.calls(), 1, "{mode}");
+        // another mode recorded: the block is begun again
+        merge_switches(st.path(), if mode == "on" { "propose" } else { "on" }, json!({"note_lane": "on"}));
+        assert_eq!(sweep(&d, st.path(), &judge, &emb)["steps"]["consolidate"]["reason"], "6 unchecked", "{mode}");
+        assert!(!st.path().join("entity_vectors.json").exists());
+    }
+    // not ready: no judge, no state change
+    let (d, st) = pair_vault(3, false);
+    merge_switches(st.path(), "on", json!({"note_lane": "on"}));
+    write_file(d.path(), MERGED, "---\nentity: person\naliases: []\n---\n\n# Brambleton 0\n\nChanged.\n");
+    let judge = Judge::default();
+    let r = sweep(&d, st.path(), &judge, &emb);
+    assert_eq!((&r["steps"]["consolidate"]["ran"], &r["steps"]["consolidate"]["reason"]), (&json!(false), &json!("coverage is under the floor")));
+    assert!(librarian_state(st.path())["consolidation"].get("google").is_none());
+    assert_eq!(judge.calls(), 0);
+    // cleanup prunes the google block only while merge_model is not off
+    for (mode, kept) in [("on", false), ("off", true)] {
+        let (d, st) = pair_vault(3, false);
+        merge_switches(st.path(), mode, json!({"note_lane": "on"}));
+        let google = json!({"checked_hash": {"Claude/Graph/People/Gone": "h"}, "model": M, "mode": "on"});
+        let state = json!({"last_sweep": null, "steps": {}, "health": {}, "errors": {}, "consolidation": {"google": google}});
+        std::fs::write(st.path().join("librarian_state.json"), state.to_string()).unwrap();
+        let r = sweep(&d, st.path(), &Judge::default(), &emb);
+        let still = librarian_state(st.path())["consolidation"]["google"]["checked_hash"].get("Claude/Graph/People/Gone").is_some();
+        assert_eq!(still, kept, "{mode}");
+        assert_eq!(r["steps"]["cleanup"]["pruned_cache_keys"], json!(usize::from(!kept)), "{mode}");
+    }
+}

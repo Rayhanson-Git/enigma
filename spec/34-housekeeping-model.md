@@ -178,6 +178,23 @@ The candidate rule recorded in §5, computed by the harness's own code (`houseke
 A run with no live entity has nothing to compare and returns as today. The new path neither reads nor writes
 `entity_vectors.json` and never asks the old model.
 
+### 7.3 The Librarian's consolidate step in the new space
+
+With `merge_model` `propose` or `on`, step 3.5 of 08 runs as written there with the rule of §7.2 for
+`candidate_clusters`, and keeps its own state: the block `consolidation.google` of the Librarian's state, with its
+own `checked_hash`, `cursor`, `last_pass`, `backstop_last_advance`, the `model` and `mode` it was made with, and
+`pending_proposals` (`on`) or `would_merge` (`propose`). A block made with another model or mode is begun again.
+The top-level keys of `consolidation` and `entity_vectors.json` are not read or written by this path.
+
+- Not ready: `{ran: false, reason: <the phrase of §6>, proposed: [], skipped_batches: 0, vectors}`; no judge is
+  asked and no state changes.
+- Ready: the step's result as 08 §3.5 with `vectors`; in `propose` its merges are under `would_merge` and
+  `proposed` is empty. The Librarian never merges (08 §3.5), in either mode.
+- Cleanup's pruning (08 §3.4 step 3) also prunes `consolidation.google`'s `checked_hash`, only while
+  `merge_model` is not `off`, so `pruned_cache_keys` is today's with the switch off.
+- The health count `pending_proposals` (08 §4) reads the stored `consolidation.google.pending_proposals` instead
+  of `consolidation.pending_proposals` while `merge_model` is not `off`.
+
 ## 8. The bars
 
 **Written before anything was measured.** Nothing in this file was measured on a real vault; the owner's side

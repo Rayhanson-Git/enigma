@@ -193,6 +193,12 @@ fn cleanup_step(v: &Vault, st: &Path, state: &mut Map<String, Value>, apply: boo
         && !cb.is_empty()
     {
         pruned += cleanup::prune_checked_hash(cb, &live_set);
+        // 34 §7.3: the Google model's block only while its switch is not off, so off prunes as today
+        if crate::switches::Switches::load(st).mode("merge_model") != "off"
+            && let Some(Value::Object(google)) = cb.get_mut(GOOGLE)
+        {
+            pruned += cleanup::prune_checked_hash(google, &live_set);
+        }
     }
     if pending.is_null() && ret["suspect_mass_deletion"] == json!(true) {
         pending = pending_repairs(v, st, now)?;
@@ -217,7 +223,65 @@ fn consolidate_step(v: &Vault, st: &Path, state: &mut Map<String, Value>, deps: 
     if ents.is_empty() {
         return Ok(json!({"ran": false, "reason": "no entities", "proposed": [], "skipped_batches": 0}));
     }
-    let mut block: Map<String, Value> = state.get("consolidation").and_then(Value::as_object).cloned().unwrap_or_default();
+    let sw = crate::switches::Switches::load(st);
+    let mode = sw.mode("merge_model");
+    if mode == "off" {
+        let block: Map<String, Value> = state.get("consolidation").and_then(Value::as_object).cloned().unwrap_or_default();
+        let all = &ents;
+        let prepare = || -> Result<_> {
+            let vecs = consolidate::compute_entity_vectors(st, all, deps.emb, apply)?;
+            Ok(move |slice: &[consolidate::Ent]| consolidate::candidate_clusters(slice, all, &vecs))
+        };
+        let (out, block) = consolidation_pass(st, &ents, block, deps, apply, now, "pending_proposals", prepare)?;
+        if let Some(b) = block {
+            state.insert("consolidation".into(), Value::Object(b));
+        }
+        return Ok(out);
+    }
+    // 34 §7.3: the Google model's candidates, with a state block of their own
+    let space = match crate::housekeeping_jobs::merge_space(&v.root, st, &sw, &ents) {
+        Ok(space) => space,
+        Err(vectors) => return Ok(json!({"ran": false, "reason": vectors["reason"], "proposed": [], "skipped_batches": 0, "vectors": vectors})),
+    };
+    let id = json!(space.settings.id);
+    let block: Map<String, Value> = state
+        .get("consolidation")
+        .and_then(|c| c.get(GOOGLE))
+        .and_then(Value::as_object)
+        .filter(|b| b.get("model") == Some(&id) && b.get("mode") == Some(&json!(mode)))
+        .cloned()
+        .unwrap_or_default();
+    let key = if mode == "propose" { "would_merge" } else { "pending_proposals" };
+    let (mut out, block) = consolidation_pass(st, &ents, block, deps, apply, now, key, || Ok(|slice: &[consolidate::Ent]| space.clusters(slice, &ents)))?;
+    if let Some(mut b) = block {
+        b.insert("model".into(), id);
+        b.insert("mode".into(), json!(mode));
+        obj_mut(state, "consolidation").insert(GOOGLE.into(), Value::Object(b));
+    }
+    if mode == "propose" {
+        out["would_merge"] = out["proposed"].take();
+        out["proposed"] = json!([]);
+    }
+    out["vectors"] = crate::housekeeping_jobs::vectors(mode, None, Some(space.coverage));
+    Ok(out)
+}
+
+/// The state block of the Google model's merge candidates, inside `consolidation` (34 §7.3).
+pub const GOOGLE: &str = "google";
+
+/// Steps 2–9 of 08 §3.5 on one space's block; `prepare` gives the space's clusters of a slice. The block comes
+/// back when the state should hold it; the merges proposed are stored under `key`.
+#[allow(clippy::too_many_arguments)]
+fn consolidation_pass<F: Fn(&[consolidate::Ent]) -> Vec<Vec<consolidate::Ent>>>(
+    st: &Path,
+    ents: &[consolidate::Ent],
+    mut block: Map<String, Value>,
+    deps: &Deps,
+    apply: bool,
+    now: &NaiveDateTime,
+    key: &str,
+    prepare: impl FnOnce() -> Result<F>,
+) -> Result<(Value, Option<Map<String, Value>>)> {
     let checked: HashMap<String, String> = block
         .get("checked_hash")
         .and_then(Value::as_object)
@@ -225,17 +289,18 @@ fn consolidate_step(v: &Vault, st: &Path, state: &mut Map<String, Value>, deps: 
         .unwrap_or_default();
     let cursor = block.get("cursor").and_then(Value::as_str).map(String::from);
     let due = backstop_due(block.get("backstop_last_advance"), now)?;
-    let vecs = consolidate::compute_entity_vectors(st, &ents, deps.emb, apply)?;
-    let (slice, new_cursor, used) = consolidate::select_slice(&ents, &checked, cursor.as_deref(), SLICE_SIZE, due);
+    let clusters = prepare()?;
+    let (slice, new_cursor, used) = consolidate::select_slice(ents, &checked, cursor.as_deref(), SLICE_SIZE, due);
     let stamp = json!(second_stamp(now));
     if slice.is_empty() {
+        let mut keep = None;
         if apply && !block.contains_key("backstop_last_advance") {
             block.insert("backstop_last_advance".into(), stamp);
-            state.insert("consolidation".into(), Value::Object(block));
+            keep = Some(block);
         }
-        return Ok(json!({"ran": false, "reason": "nothing to check", "proposed": [], "skipped_batches": 0}));
+        return Ok((json!({"ran": false, "reason": "nothing to check", "proposed": [], "skipped_batches": 0}), keep));
     }
-    let batches = consolidate::batch_clusters(consolidate::candidate_clusters(&slice, &ents, &vecs), MAX_ENTITIES_PER_CALL);
+    let batches = consolidate::batch_clusters(clusters(&slice), MAX_ENTITIES_PER_CALL);
     let owned;
     let backend: &dyn Complete = match deps.consolidator {
         Some(c) => c,
@@ -244,9 +309,10 @@ fn consolidate_step(v: &Vault, st: &Path, state: &mut Map<String, Value>, deps: 
             &owned
         }
     };
-    let (merges, skipped) = consolidate::adjudicate(backend, &batches, &ents);
+    let (merges, skipped) = consolidate::adjudicate(backend, &batches, ents);
     let proposed: Vec<Value> = merges.iter().map(|m| json!({"type": m.ty, "canonical": m.canonical, "duplicates": m.duplicates})).collect();
     let reason = if used { format!("backstop ({})", slice.len()) } else { format!("{} unchecked", slice.len()) };
+    let mut keep = None;
     if apply {
         let mut checked: Map<String, Value> = checked.into_iter().map(|(k, v)| (k, json!(v))).collect();
         for e in &slice {
@@ -254,14 +320,14 @@ fn consolidate_step(v: &Vault, st: &Path, state: &mut Map<String, Value>, deps: 
         }
         block.insert("checked_hash".into(), Value::Object(checked));
         block.insert("cursor".into(), new_cursor.map_or(Value::Null, Value::String));
-        block.insert("pending_proposals".into(), Value::Array(proposed.clone()));
+        block.insert(key.into(), Value::Array(proposed.clone()));
         block.insert("last_pass".into(), stamp.clone());
         if used || !block.contains_key("backstop_last_advance") {
             block.insert("backstop_last_advance".into(), stamp);
         }
-        state.insert("consolidation".into(), Value::Object(block));
+        keep = Some(block);
     }
-    Ok(json!({"ran": true, "reason": reason, "proposed": proposed, "skipped_batches": skipped}))
+    Ok((json!({"ran": true, "reason": reason, "proposed": proposed, "skipped_batches": skipped}), keep))
 }
 
 /// stale_embeddings while the note lane is on (35 §3).
@@ -325,7 +391,11 @@ pub fn health(v: &Vault, st: &Path, state: &Map<String, Value>, steps: &Map<Stri
     let organize = steps.get("organize").and_then(|o| o["proposals"].as_array()).map_or(0, Vec::len);
     let consolidated = match steps.get("consolidate") {
         Some(c) if c["ran"] == json!(true) => c["proposed"].as_array().map_or(0, Vec::len),
-        _ => state.get("consolidation").and_then(|c| c["pending_proposals"].as_array()).map_or(0, Vec::len),
+        _ => {
+            // 34 §7.3: the stored proposals of the space in use
+            let google = crate::switches::Switches::load(st).mode("merge_model") != "off";
+            state.get("consolidation").and_then(|c| if google { c.get(GOOGLE) } else { Some(c) }).and_then(|c| c["pending_proposals"].as_array()).map_or(0, Vec::len)
+        }
     };
     h.insert("pending_proposals".into(), json!(organize + consolidated));
     h.insert("invalid_sheet_rows".into(), check(|| Ok(json!(crate::sheets::invalid_rows(v)?))));
