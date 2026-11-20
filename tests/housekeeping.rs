@@ -1209,6 +1209,12 @@ fn housekeeping_hm_23() {
         // another mode recorded: the block is begun again
         merge_switches(st.path(), if mode == "on" { "propose" } else { "on" }, json!({"note_lane": "on"}));
         assert_eq!(sweep(&d, st.path(), &judge, &emb)["steps"]["consolidate"]["reason"], "6 unchecked", "{mode}");
+        // a block made with another model, in the mode now set: begun again, and stored with the recorded model
+        let mut state = librarian_state(st.path());
+        state["consolidation"]["google"]["model"] = json!("m:other");
+        std::fs::write(st.path().join("librarian_state.json"), state.to_string()).unwrap();
+        assert_eq!(sweep(&d, st.path(), &judge, &emb)["steps"]["consolidate"]["reason"], "6 unchecked", "{mode}: another model");
+        assert_eq!(librarian_state(st.path())["consolidation"]["google"]["model"], json!(M), "{mode}");
         assert!(!st.path().join("entity_vectors.json").exists());
     }
     // not ready: no judge, no state change
