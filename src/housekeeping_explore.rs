@@ -104,6 +104,13 @@ impl Method {
 /// candidate would and the tallies summed. `own` is the candidate's folder; `sizes` the filed notes per folder;
 /// `folder_of` each filed note's folder. The neighbours are the distinct filed notes that voted.
 pub fn vote(lists: &[Vec<(usize, f64)>], folder_of: &[&str], sizes: &HashMap<&str, usize>, own: &str, m: Method) -> Cast {
+    let (winner, share, voters) = tally(lists, folder_of, sizes, own, m);
+    (winner.map(|w| w == own), share, voters.len())
+}
+
+/// The vote itself, as the organizer casts it in the new space (34 §7): the winning folder, its share and the
+/// filed notes that voted (indices into `folder_of`), nearest first. `vote` is this, seen from the harness.
+pub fn tally<'a>(lists: &[Vec<(usize, f64)>], folder_of: &[&'a str], sizes: &HashMap<&str, usize>, own: &str, m: Method) -> (Option<&'a str>, f64, Vec<usize>) {
     let mut tally: Vec<(&str, f64)> = vec![];
     let mut voters: Vec<usize> = vec![];
     for scores in lists.iter().filter(|l| !l.is_empty()) {
@@ -129,12 +136,12 @@ pub fn vote(lists: &[Vec<(usize, f64)>], folder_of: &[&str], sizes: &HashMap<&st
         }
     }
     if tally.is_empty() {
-        return (None, 0.0, 0);
+        return (None, 0.0, voters);
     }
     let total: f64 = tally.iter().map(|(_, s)| s).sum();
     let best = tally.iter().map(|(_, s)| *s).fold(f64::MIN, f64::max);
     let winner = tally.iter().find(|(_, s)| *s == best).map(|(f, _)| *f);
-    (winner.map(|w| w == own), best / total, voters.len())
+    (winner, best / total, voters)
 }
 
 /// The row a method is judged on at one threshold (bar 5): the plain row, or the row with the minimum of 3
@@ -225,22 +232,25 @@ impl Space<'_> {
                 })
                 .collect();
         }
-        let (mv, mn) = &self.single[me];
-        vec![self
-            .single
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| *i != me)
-            .map(|(i, (v, n))| {
-                // the same operations as search::cosine, so the mean shape gives today's vote exactly
-                let dot: f64 = mv.iter().zip(v).map(|(x, y)| x * y).sum();
-                (i, if *mn == 0.0 || *n == 0.0 { 0.0 } else { dot / (mn * n) })
-            })
-            .collect()]
+        vec![scores_against(&self.single[me], &self.single, Some(me))]
     }
 }
 
-fn norm(v: &[f64]) -> f64 {
+/// One note vector's scores against every filed note but `skip`, in filed-note order; each vector with its `norm`.
+pub fn scores_against((mv, mn): &(Vec<f64>, f64), single: &[(Vec<f64>, f64)], skip: Option<usize>) -> Vec<(usize, f64)> {
+    single
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| Some(*i) != skip)
+        .map(|(i, (v, n))| {
+            // the same operations as search::cosine, so the mean shape gives today's vote exactly
+            let dot: f64 = mv.iter().zip(v).map(|(x, y)| x * y).sum();
+            (i, if *mn == 0.0 || *n == 0.0 { 0.0 } else { dot / (mn * n) })
+        })
+        .collect()
+}
+
+pub fn norm(v: &[f64]) -> f64 {
     v.iter().map(|x| x * x).sum::<f64>().sqrt()
 }
 
@@ -420,8 +430,13 @@ impl Rule {
 
 /// Each entity's `K_NEIGHBORS` nearest of its type with their cosine, in the order of 07 §2.3 (as `nearest`).
 pub fn ranked<'a>(ents: &'a [Ent], vecs: &Map) -> Lists<'a> {
+    ranked_from(ents, ents, vecs)
+}
+
+/// The lists of the `sources` only, each against all of `ents`: a slice's lists, as a pass of 07 §2.6 needs.
+pub fn ranked_from<'a>(sources: &'a [Ent], ents: &'a [Ent], vecs: &Map) -> Lists<'a> {
     let mut out = HashMap::new();
-    for s in ents {
+    for s in sources {
         let Some(sv) = vecs.get(&s.path) else { continue };
         let mut near: Vec<(f64, &str)> =
             ents.iter().filter(|o| o.ty == s.ty && o.path != s.path).filter_map(|o| vecs.get(&o.path).map(|ov| (crate::search::cosine(sv, ov), o.path.as_str()))).collect();
@@ -434,11 +449,16 @@ pub fn ranked<'a>(ents: &'a [Ent], vecs: &Map) -> Lists<'a> {
 
 /// The candidate pairs of a rule (its shape's lists given), smaller path first.
 pub fn rule_pairs(lists: &Lists, k: usize, min: Option<u32>, mutual: bool) -> Pairs {
+    rule_pairs_from(lists, lists.keys().copied(), k, min.map(hundredths), mutual)
+}
+
+/// The candidate pairs of a rule from the lists of `from` only; the mutual test reads every list given.
+pub fn rule_pairs_from<'a>(lists: &Lists, from: impl IntoIterator<Item = &'a str>, k: usize, min: Option<f64>, mutual: bool) -> Pairs {
     let top = |a: &str, b: &str| lists.get(a).is_some_and(|l| l.iter().take(k).any(|(_, p)| *p == b));
     let mut out = BTreeSet::new();
-    for (s, list) in lists {
+    for (s, list) in from.into_iter().filter_map(|s| lists.get_key_value(s)) {
         for &(c, o) in list.iter().take(k) {
-            if min.is_none_or(|h| c >= hundredths(h)) && (!mutual || top(o, s)) {
+            if min.is_none_or(|m| c >= m) && (!mutual || top(o, s)) {
                 out.insert(if *s < o { (s.to_string(), o.to_string()) } else { (o.to_string(), s.to_string()) });
             }
         }
