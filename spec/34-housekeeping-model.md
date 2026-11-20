@@ -1,8 +1,9 @@
 # 34 — Housekeeping on the Google model: what is measured before anything moves
 
 Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance: `acceptance/housekeeping.yaml` (HM cases).
-Code: `src/housekeeping.rs` (the reader), `src/housekeeping_check.rs` (the measurement), `src/switches.rs`,
-`src/consolidate.rs` (a threshold parameter). Harness: `examples/housekeeping_check.rs`.
+Code: `src/housekeeping.rs` (the reader), `src/housekeeping_check.rs` and `src/housekeeping_explore.rs` (the
+measurement, whose vote and candidate rule the jobs share), `src/housekeeping_jobs.rs` (settings, readiness and
+the jobs' new space), `src/switches.rs`, `src/consolidate.rs`, `src/organizer.rs`, `src/librarian.rs`. Harness: `examples/housekeeping_check.rs`.
 Switches: `organizer_model` and `merge_model` (`off`, `propose`, `on`; default `off`, 22 §1), each with the
 settings of §5.
 
@@ -308,7 +309,11 @@ Each check ends, for its chosen method, with the settings to record, one line ea
 the store's. `notes` and `entities` print them when their verdict is met, for their own method (the mean, the 10
 nearest, raw scores, folders plain; each entity's `K_NEIGHBORS` nearest at the threshold, not mutual). The
 explore commands print them for the calibration half's best method whether or not it meets the bars, since the
-owner may choose it all the same (§9). A method the jobs do not read (a shape other than first or mean, folders
+owner may choose it all the same (§9). Given the owner's chosen method instead,
+`notes-explore VAULT STATE SHAPE K CENTRED MIN NEIGHBOURS` (for example `first 5 yes 0.74 1`) and
+`entities-explore VAULT STATE SHAPE K MIN MUTUAL` (for example `mean 2 0.83 yes`), with the names and values of §5,
+they also count that method on both halves (lines starting `chosen, calibration half:` and `chosen, report half:`)
+and print its settings to record in place of the best method's. A method the jobs do not read (a shape other than first or mean, folders
 weighted, a rule with no minimum cosine) gives one line `settings to record: none; …` saying why.
 Recording them, with these exact commands, is the owner's act.
 

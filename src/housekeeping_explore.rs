@@ -1,5 +1,7 @@
 //! Experiment modes beside the harness of 34 §10: other METHODS in the new space, chosen on a calibration half and
-//! reported on the other half. They measure only; no job, switch or bar reads them, and spec 34's bars are unchanged.
+//! reported on the other half. They measure only, and spec 34's bars are unchanged; the jobs of 34 §7 call the
+//! vote (`tally`) and the candidate rule (`ranked_from`, `rule_pairs_from`) of this file, so what is measured is
+//! what acts. An owner's chosen method can be counted on both halves and printed as the settings to record.
 //! Lines hold counts, fixed words and the store's model id only: never a name, a path, a folder or a text.
 //!
 //! Fixed choices, so a run can be read without the code:
@@ -312,6 +314,45 @@ fn at_label(label: &str, h: u32, min3: bool) -> String {
 
 /// `housekeeping_check notes-explore VAULT STATE`.
 pub fn explore_notes(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<String> {
+    explore_notes_with(v, state, emb, None)
+}
+
+/// A method the owner chose, at its threshold in hundredths, with its fewest neighbours (1 or 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoteChoice {
+    pub method: Method,
+    pub at: u32,
+    pub neighbours: usize,
+}
+
+/// `notes-explore VAULT STATE SHAPE K CENTRED MIN NEIGHBOURS`: SHAPE `first` or `mean`, CENTRED `yes` or `no`, MIN
+/// with two decimals, NEIGHBOURS 1 or 3 (the names of 34 §5); None when one is not of these.
+pub fn note_choice(args: &[String]) -> Option<NoteChoice> {
+    let [shape, k, centred, min, neighbours] = args else { return None };
+    let shape = match shape.as_str() {
+        "first" => NoteShape::First,
+        "mean" => NoteShape::Mean,
+        _ => return None,
+    };
+    let centred = match centred.as_str() {
+        "yes" => true,
+        "no" => false,
+        _ => return None,
+    };
+    let k = k.parse().ok().filter(|k| *k >= 1)?;
+    let neighbours = neighbours.parse().ok().filter(|n| *n == 1 || *n == FEW)?;
+    Some(NoteChoice { method: Method { shape, k, centred, weighted: false }, at: hundredths_of(min)?, neighbours })
+}
+
+/// "0.74" → 74; None unless a number above 0 and at most 1 with at most two decimals.
+fn hundredths_of(x: &str) -> Option<u32> {
+    let v: f64 = x.parse().ok().filter(|v: &f64| *v > 0.0 && *v <= 1.0)?;
+    let h = (v * 100.0).round();
+    ((v * 100.0 - h).abs() < 1e-9).then_some(h as u32)
+}
+
+/// `notes-explore`, with the owner's chosen method counted on both halves and its settings to record.
+pub fn explore_notes_with(v: &Vault, state: &Path, emb: &dyn Embedder, chosen: Option<NoteChoice>) -> Vec<String> {
     let mut out = vec![];
     let view = match hc::store_view(state) {
         Ok(view) => view,
@@ -381,12 +422,23 @@ pub fn explore_notes(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<String>
     } else {
         format!("no method meets the bars on the calibration half; best {}", at_label(&label, best.at, best.min3))
     });
-    out.extend(organizer_record(grid[best.method], best.at, best.min3, &model));
+    if chosen.is_none() {
+        out.extend(organizer_record(grid[best.method], best.at, best.min3, &model));
+    }
     let report = votes(&of_half(&casts[best.method], &halves, 1), hundredths(best.at), if best.min3 { FEW } else { 0 });
     out.push(hc::vote_line(&format!("report half: old at {VOTE_THRESHOLD:.2}"), old_rows[1]));
     out.push(hc::vote_line(&format!("report half: {}", at_label(&label, best.at, best.min3)), report));
     let on_report = (old_rows[1].judged >= MIN_JUDGED).then(|| coverage_ok && hc::bars_hold(old_rows[1], report));
     out.push(format!("report half: the organizer bars are {}", hc::met(on_report)));
+    if let Some(c) = chosen {
+        let cast = &cast_grid(&judged, &common, &rows, &new.vectors, &[c.method])[0];
+        let label = at_label(&c.method.label(), c.at, c.neighbours == FEW);
+        let min = if c.neighbours == FEW { FEW } else { 0 };
+        for (h, name) in HALVES.iter().enumerate() {
+            out.push(hc::vote_line(&format!("chosen, {name}: {label}"), votes(&of_half(cast, &halves, h), hundredths(c.at), min)));
+        }
+        out.extend(organizer_record(c.method, c.at, c.neighbours == FEW, &model));
+    }
     out
 }
 
@@ -503,6 +555,29 @@ fn rule_line(label: &str, b: Blocking, positives: usize, reach: usize) -> String
 
 /// `housekeeping_check entities-explore VAULT STATE`.
 pub fn explore_entities(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<String> {
+    explore_entities_with(v, state, emb, None)
+}
+
+/// `entities-explore VAULT STATE SHAPE K MIN MUTUAL`: SHAPE `first` or `mean`, K from 1 to `K_NEIGHBORS`, MIN with
+/// two decimals, MUTUAL `yes` or `no` (the names of 34 §5); None when one is not of these.
+pub fn rule_choice(args: &[String]) -> Option<Rule> {
+    let [shape, k, min, mutual] = args else { return None };
+    let shape = match shape.as_str() {
+        "first" => Shape::First,
+        "mean" => Shape::Mean,
+        _ => return None,
+    };
+    let mutual = match mutual.as_str() {
+        "yes" => true,
+        "no" => false,
+        _ => return None,
+    };
+    let k = k.parse().ok().filter(|k| (1..=K_NEIGHBORS).contains(k))?;
+    Some(Rule { shape, k, min: Some(hundredths_of(min)?), mutual })
+}
+
+/// `entities-explore`, with the owner's chosen rule counted on both halves and its settings to record.
+pub fn explore_entities_with(v: &Vault, state: &Path, emb: &dyn Embedder, chosen: Option<Rule>) -> Vec<String> {
     let mut out = vec![];
     let view = match hc::store_view(state) {
         Ok(view) => view,
@@ -572,13 +647,23 @@ pub fn explore_entities(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<Stri
     }
     let label = grid[best.rule].label();
     out.push(if best.meets { format!("calibration half: best {label}; it meets every entity bar") } else { format!("no rule meets the bars on the calibration half; best {label}") });
-    out.extend(merge_record(grid[best.rule], &model));
+    if chosen.is_none() {
+        out.extend(merge_record(grid[best.rule], &model));
+    }
     let (b, pairs, reach) = &rows[best.rule];
     let report = Blocking { found: found(pairs, &halves[1]), ..*b };
     out.push(old_line(1));
     out.push(rule_line(&format!("report half: {label}"), report, halves[1].len(), found(reach, &halves[1])));
     let on_report = (halves[1].len() >= MIN_POSITIVES).then(|| entity_bars_hold(halves[1].len(), coverage_ok, old_rows[1], report));
     out.push(format!("report half: the entity bars are {}", hc::met(on_report)));
+    if let Some(r) = chosen {
+        let list = &lists.iter().find(|(s, _)| *s == r.shape).expect("both shapes").1;
+        let (pairs, reach) = (rule_pairs(list, r.k, r.min, r.mutual), rule_pairs(list, r.k, None, r.mutual));
+        for (h, name) in HALVES.iter().enumerate() {
+            out.push(rule_line(&format!("chosen, {name}: {}", r.label()), block_pairs(&common, &pairs, &halves[h]), halves[h].len(), found(&reach, &halves[h])));
+        }
+        out.extend(merge_record(r, &model));
+    }
     out
 }
 

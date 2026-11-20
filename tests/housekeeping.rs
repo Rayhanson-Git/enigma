@@ -1312,3 +1312,38 @@ fn housekeeping_hm_26() {
     let lines = hx::explore_entities(&open(&d), st.path(), &FnEmb(numbered));
     assert_eq!(line_with(&lines, "settings to record: "), "settings to record: none; the merge job needs a minimum cosine, and this rule has none");
 }
+
+#[test]
+fn housekeeping_hm_26_chosen() {
+    let args = |a: &str| a.split(' ').map(String::from).collect::<Vec<_>>();
+    let choice = hx::note_choice(&args("first 5 yes 0.74 1")).unwrap();
+    assert_eq!(choice, hx::NoteChoice { method: Method { shape: NoteShape::First, k: 5, centred: true, weighted: false }, at: 74, neighbours: 1 });
+    for bad in ["median 5 yes 0.74 1", "first 0 yes 0.74 1", "first 5 maybe 0.74 1", "first 5 yes 0.745 1", "first 5 yes 0 1", "first 5 yes 0.74 2", "first 5 yes 0.74"] {
+        assert_eq!(hx::note_choice(&args(bad)), None, "{bad}");
+    }
+    let rule = hx::rule_choice(&args("mean 2 0.90 yes")).unwrap();
+    assert_eq!(rule, hx::Rule { shape: Shape::Mean, k: 2, min: Some(90), mutual: true });
+    for bad in ["median 2 0.90 yes", "mean 6 0.90 yes", "mean 2 1.5 yes", "mean 2 0.90 maybe"] {
+        assert_eq!(hx::rule_choice(&args(bad)), None, "{bad}");
+    }
+    let (d, st) = explore_vault(false);
+    let lines = hx::explore_notes_with(&open(&d), st.path(), &FnEmb(cluster), Some(choice));
+    plain_lines(&lines, &EXPLORE_WORDS);
+    for half in ["calibration half", "report half"] {
+        assert!(line_with(&lines, &format!("chosen, {half}: first passage, K 5, centred scores, folders plain at 0.74: agree ")).contains("confident wrong"));
+    }
+    let record: Vec<String> = lines.iter().filter(|l| l.starts_with("settings to record: ")).cloned().collect();
+    assert_eq!(record.len(), 6, "only the chosen method's: {record:?}");
+    let back = organizer_settings(&Switches::load(recorded(&record).path())).unwrap();
+    assert_eq!(back, OrganizerSettings { min: 0.74, neighbours: 1, shape: Shape::First, k: 5, centred: true, id: M.into() });
+    let (d, st) = pair_vault(70, false);
+    let lines = hx::explore_entities_with(&open(&d), st.path(), &FnEmb(numbered), Some(rule));
+    assert_eq!(
+        line_with(&lines, "chosen, calibration half: "),
+        "chosen, calibration half: new mean, top 2, cosine at least 0.90, mutual: pairs 70, clusters 70, components above 10 0, batches 4, positives found 36 of 36, within reach 36 of 36"
+    );
+    assert!(line_with(&lines, "chosen, report half: ").ends_with("positives found 34 of 34, within reach 34 of 34"));
+    let record: Vec<String> = lines.iter().filter(|l| l.starts_with("settings to record: ")).cloned().collect();
+    let back = merge_settings(&Switches::load(recorded(&record).path())).unwrap();
+    assert_eq!(back, MergeSettings { min: 0.9, shape: Shape::Mean, k: 2, mutual: true, id: M.into() });
+}
