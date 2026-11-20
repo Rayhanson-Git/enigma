@@ -12,7 +12,19 @@ fn switch(state: &Path, args: &[&str]) -> (i32, Value) {
     (o.status.code().unwrap_or(-1), serde_json::from_slice(&o.stdout).unwrap_or(Value::Null))
 }
 
-const SETTINGS: [&str; 6] = ["organizer_model_min", "organizer_model_neighbours", "organizer_model_id", "merge_model_min", "merge_model_shape", "merge_model_id"];
+const SETTINGS: [&str; 11] = [
+    "organizer_model_min",
+    "organizer_model_neighbours",
+    "organizer_model_shape",
+    "organizer_model_k",
+    "organizer_model_centred",
+    "organizer_model_id",
+    "merge_model_min",
+    "merge_model_shape",
+    "merge_model_k",
+    "merge_model_mutual",
+    "merge_model_id",
+];
 
 #[test]
 fn housekeeping_hm_01() {
@@ -30,6 +42,7 @@ fn housekeeping_hm_01() {
     assert_eq!(switch(d.path(), &["organizer_model", "maybe"]).0, 2);
     assert_eq!(std::fs::read(d.path().join("switches.json")).unwrap(), before);
     assert_eq!(switch(d.path(), &["merge_model_min", "0.9"]).1["merge_model_min"], "0.9");
+    assert_eq!(switch(d.path(), &["organizer_model_centred", "yes"]).1["organizer_model_centred"], "yes");
     assert_eq!(switch(d.path(), &["merge_model_min", "unset"]).1["merge_model_min"], Value::Null);
 }
 

@@ -81,15 +81,22 @@ is a setting in `switches.json` beside its switch, with the model id it was meas
 
 | Setting | Holds |
 |---|---|
-| `organizer_model_min` | the vote share needed to move a filed or unfiled note in the new space (§8.1) |
+| `organizer_model_min` | the vote share needed to move a filed or unfiled note in the new space (§8.1): a number above 0 and at most 1 |
 | `organizer_model_neighbours` | the fewest neighbours a new-space vote rests on: `1`, or `3` when the measurement needed the minimum (§8.1 bar 5) |
+| `organizer_model_shape` | a note's vector in the vote: `first` (its first stored passage) or `mean` (§2) |
+| `organizer_model_k` | how many nearest filed notes vote: a whole number from 1 to 50 |
+| `organizer_model_centred` | `yes`: each score is first lessened by the candidate's mean score over all filed notes; `no`: raw scores |
 | `organizer_model_id` | the model id it was measured on |
-| `merge_model_min` | the cosine needed for a candidate pair in the new space (§8.2) |
+| `merge_model_min` | the cosine needed for a candidate pair in the new space (§8.2): a number above 0 and at most 1 |
 | `merge_model_shape` | `first` or `mean` (§4) |
+| `merge_model_k` | how many of an entity's nearest of its type it pairs with: a whole number from 1 to `K_NEIGHBORS` (5) |
+| `merge_model_mutual` | `yes`: a pair is kept only when each is among the other's `merge_model_k` nearest; `no`: either side is enough |
 | `merge_model_id` | the model id they were measured on |
 
-A job uses the new space only when its settings are present, readable (a number; `1` or `3`; a known shape) and its
-recorded model id equals the store's (§2). The harness prints the values to record; recording them is the
+A job uses the new space only when its settings are present, readable (as the table says) and its recorded model
+id equals the store's (§2). The switch file only checks that each is a non-empty string (22 §1); the job reads
+them at the start of each run, and one that is missing or unreadable makes the job not ready (§6), naming the
+setting. The harness prints the values to record; recording them is the
 owner's act, and the only record that a bar passed.
 
 ## 6. Ready, not ready, unavailable
