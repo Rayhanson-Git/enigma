@@ -1013,3 +1013,129 @@ fn housekeeping_hm_20() {
         assert!(product.iter().any(|c| c.0 == Some(false)), "the traitors vote for the other folder");
     }
 }
+
+// ---------------------------------------------------------------- phase B: the merge candidates in the new space
+
+/// The judge's stand-in: merges the first pair and counts its calls.
+#[derive(Default)]
+struct Judge(std::sync::atomic::AtomicUsize);
+
+impl enigma_mcp::extractor::Complete for Judge {
+    fn complete_json(&self, prompt: &str) -> enigma_mcp::error::Result<Value> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        assert!(prompt.contains("Quillmarsh 2") && prompt.contains("Brambleton 2"), "the three pairs reach the judge");
+        Ok(json!({"merges": [{"type": "person", "canonical": "Quillmarsh 0", "duplicates": ["Brambleton 0"]}]}))
+    }
+}
+
+impl Judge {
+    fn calls(&self) -> usize {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+fn merge_switches(st: &Path, mode: &str, extra: Value) {
+    let mut sw = with(&merge_set(), "merge_model", mode);
+    for (k, v) in extra.as_object().unwrap() {
+        if v.is_null() {
+            sw.as_object_mut().unwrap().remove(k);
+        } else {
+            sw[k] = v.clone();
+        }
+    }
+    std::fs::write(st.join("switches.json"), sw.to_string()).unwrap();
+}
+
+const MERGED: &str = "Claude/Graph/People/Brambleton 0.md";
+
+#[test]
+fn housekeeping_hm_21() {
+    let emb = NeverAsk::default();
+    let consolidate = |d: &tempfile::TempDir, st: &Path, judge: &Judge, apply: bool| consolidate::run(&open(d), st, judge, apply, &emb, &now()).unwrap();
+    let cases: [(&str, Value, &str); 4] = [
+        ("no store", json!({}), "no passage store"),
+        ("a setting missing", json!({"merge_model_mutual": null}), "merge_model_mutual is missing or unreadable"),
+        ("another model", json!({"merge_model_id": "m:other"}), "the settings were measured on another model"),
+        ("coverage", json!({}), "coverage is under the floor"),
+    ];
+    for mode in ["on", "propose"] {
+        for (case, extra, reason) in &cases {
+            let (d, st) = if *case == "no store" { (pair_vault(3, false).0, tempfile::tempdir().unwrap()) } else { pair_vault(3, false) };
+            merge_switches(st.path(), mode, extra.clone());
+            if *case == "coverage" {
+                write_file(d.path(), MERGED, "---\nentity: person\naliases: []\n---\n\n# Brambleton 0\n\nChanged.\n");
+            }
+            let (vault, state) = (files(d.path(), &[]), files(st.path(), &[]));
+            let judge = Judge::default();
+            for apply in [false, true] {
+                let r = consolidate(&d, st.path(), &judge, apply);
+                assert_eq!((&r["proposed"], &r["applied"], &r["vectors"]["ready"], &r["vectors"]["reason"]), (&json!([]), &json!(false), &json!(false), &json!(reason)), "{mode} {case}: {r}");
+                assert_eq!(r.get("message").is_some(), mode == "propose" && apply, "{r}");
+            }
+            assert_eq!((files(d.path(), &[]), files(st.path(), &[])), (vault, state), "{mode} {case}");
+            assert_eq!(judge.calls(), 0, "{mode} {case}");
+        }
+    }
+    // propose
+    let (d, st) = pair_vault(3, false);
+    merge_switches(st.path(), "propose", json!({}));
+    let (vault, state) = (files(d.path(), &[]), files(st.path(), &[]));
+    let judge = Judge::default();
+    for apply in [false, true] {
+        let r = consolidate(&d, st.path(), &judge, apply);
+        assert_eq!((&r["proposed"], &r["applied"]), (&json!([]), &json!(false)), "{r}");
+        assert_eq!(r["would_merge"], json!([{"type": "person", "canonical": "Quillmarsh 0", "duplicates": ["Brambleton 0"]}]));
+        assert_eq!(r["vectors"], json!({"mode": "propose", "ready": true, "covered": 6, "counted": 6}));
+        if apply {
+            assert_eq!(r["message"], "merge_model is propose: nothing was merged; set it to on to act");
+        }
+    }
+    assert_eq!(judge.calls(), 2);
+    assert_eq!((files(d.path(), &[]), files(st.path(), &[])), (vault, state), "propose changes nothing");
+    // on
+    let (d, st) = pair_vault(3, false);
+    merge_switches(st.path(), "on", json!({}));
+    let vault = files(d.path(), &[]);
+    let r = consolidate(&d, st.path(), &judge, false);
+    assert_eq!((r["proposed"].as_array().unwrap().len(), &r["applied"]), (1, &json!(false)), "{r}");
+    assert!(r.get("would_merge").is_none() && r.get("message").is_none());
+    assert_eq!(files(d.path(), &[]), vault);
+    let r = consolidate(&d, st.path(), &judge, true);
+    assert_eq!((&r["applied"], &r["merged_entities"]), (&json!(true), &json!(1)), "{r}");
+    assert!(common::read(&d, MERGED).contains("merged_into: Claude/Graph/People/Quillmarsh 0"));
+    assert!(st.path().join("graph.db").exists());
+    assert!(!st.path().join("entity_vectors.json").exists(), "the new path writes no entity vectors");
+    assert_eq!(emb.asked(), 0);
+}
+
+/// 24 people on an arc and 3 organizations, each with one stored passage.
+fn arc_vault() -> (tempfile::TempDir, tempfile::TempDir) {
+    let (d, st) = (vault_with(&[]), tempfile::tempdir().unwrap());
+    for (i, (folder, ty)) in std::iter::repeat_n(("People", "person"), 24).chain(std::iter::repeat_n(("Organizations", "organization"), 3)).enumerate() {
+        let rel = format!("Claude/Graph/{folder}/Wend {i:02}.md");
+        write_file(d.path(), &rel, &format!("---\nentity: {ty}\naliases: []\n---\n\n# Wend {i:02}\n\nDunmerrow.\n"));
+        let v = [(i as f32 * 0.1).cos(), (i as f32 * 0.1).sin(), 0.0];
+        seed(d.path(), st.path(), &rel, &[Some((M, &v))], None);
+    }
+    (d, st)
+}
+
+#[test]
+fn housekeeping_hm_22() {
+    let (d, st) = arc_vault();
+    let ents = consolidate::gather(&open(&d)).unwrap();
+    for (shape, k, min, mutual) in [("mean", "2", "0.99", "yes"), ("first", "1", "0.5", "no")] {
+        let sw = loaded(&with(&with(&with(&with(&merge_set(), "merge_model_shape", shape), "merge_model_k", k), "merge_model_min", min), "merge_model_mutual", mutual));
+        let space = enigma_mcp::housekeeping_jobs::merge_space(d.path(), st.path(), &sw, &ents).unwrap();
+        let vecs = entity_vectors(d.path(), st.path(), M, &ents, if shape == "mean" { Shape::Mean } else { Shape::First }).unwrap().vectors;
+        let lists = hx::ranked(&ents, &vecs);
+        let (k, h): (usize, u32) = (k.parse().unwrap(), (min.parse::<f64>().unwrap() * 100.0).round() as u32);
+        let whole = hx::rule_pairs(&lists, k, Some(h), mutual == "yes");
+        assert!(!whole.is_empty());
+        assert_eq!(space.pairs(&ents, &ents), whole, "{shape} {k}");
+        let slice = &ents[3..9];
+        let mine = hx::rule_pairs_from(&lists, slice.iter().map(|e| e.path.as_str()), k, Some(min.parse().unwrap()), mutual == "yes");
+        assert_eq!(space.pairs(slice, &ents), mine, "{shape} {k}: a slice");
+        assert!(mine.len() < whole.len() && mine.iter().all(|p| whole.contains(p)));
+    }
+}

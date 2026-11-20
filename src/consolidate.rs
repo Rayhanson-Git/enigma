@@ -192,7 +192,12 @@ pub fn candidate_clusters(slice: &[Ent], all: &[Ent], vecs: &HashMap<String, Vec
 
 /// Candidate clusters at another threshold, for measuring a model (34 §8.2).
 pub fn candidate_clusters_at(slice: &[Ent], all: &[Ent], vecs: &HashMap<String, Vec<f64>>, threshold: f64) -> Vec<Vec<Ent>> {
-    clusters(&candidate_pairs_at(slice, all, vecs, K_NEIGHBORS, threshold))
+    clusters_of(&candidate_pairs_at(slice, all, vecs, K_NEIGHBORS, threshold), all)
+}
+
+/// The clusters of candidate pairs as entities, two or more each (07 §2.4).
+pub fn clusters_of(pairs: &BTreeSet<(String, String)>, all: &[Ent]) -> Vec<Vec<Ent>> {
+    clusters(pairs)
         .into_iter()
         .map(|c| c.iter().filter_map(|p| all.iter().find(|e| e.path == *p).cloned()).collect::<Vec<_>>())
         .filter(|c| c.len() >= 2)
@@ -400,12 +405,33 @@ pub fn run(v: &Vault, state_dir: &Path, backend: &dyn Complete, apply: bool, emb
     if ents.is_empty() {
         return Ok(result);
     }
-    let vecs = compute_entity_vectors(state_dir, &ents, emb, apply)?;
-    let batches = batch_clusters(candidate_clusters(&ents, &ents, &vecs), MAX_ENTITIES_PER_CALL);
+    let sw = crate::switches::Switches::load(state_dir);
+    let mode = sw.mode("merge_model");
+    let propose = mode == "propose";
+    if propose && apply {
+        result["message"] = json!(crate::housekeeping_jobs::propose_message("merge_model", "merged"));
+    }
+    // 34 §6: the old model's vectors are read only with the switch off
+    let clusters = if mode == "off" {
+        candidate_clusters(&ents, &ents, &compute_entity_vectors(state_dir, &ents, emb, apply)?)
+    } else {
+        match crate::housekeeping_jobs::merge_space(&v.root, state_dir, &sw, &ents) {
+            Ok(space) => {
+                result["vectors"] = crate::housekeeping_jobs::vectors(mode, None, Some(space.coverage));
+                space.clusters(&ents, &ents)
+            }
+            Err(vectors) => {
+                result["vectors"] = vectors;
+                return Ok(result);
+            }
+        }
+    };
+    let batches = batch_clusters(clusters, MAX_ENTITIES_PER_CALL);
     let (merges, skipped) = adjudicate(backend, &batches, &ents);
-    result["proposed"] = merges.iter().map(|m| json!({"type": m.ty, "canonical": m.canonical, "duplicates": m.duplicates})).collect();
+    let proposed: Value = merges.iter().map(|m| json!({"type": m.ty, "canonical": m.canonical, "duplicates": m.duplicates})).collect();
+    result[if propose { "would_merge" } else { "proposed" }] = proposed;
     result["skipped_batches"] = json!(skipped);
-    if apply && !merges.is_empty() {
+    if apply && !propose && !merges.is_empty() {
         let mut merged = 0;
         for m in &merges {
             apply_merge(v, m, now)?;

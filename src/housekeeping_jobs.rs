@@ -1,10 +1,11 @@
 //! The two housekeeping jobs on the Google model (34 §5–§7): their measured settings, read at the start of a run,
 //! and whether the passage store may be used. Nothing here is a measured value: every number comes from the switch file.
+use crate::consolidate::Ent;
 use crate::housekeeping::{self, Shape};
-use crate::housekeeping_explore::{Method, NoteShape, tally};
+use crate::housekeeping_explore::{Method, NoteShape, ranked_from, rule_pairs_from, tally};
 use crate::switches::Switches;
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 /// The organizer's method (34 §5), as recorded beside `organizer_model`.
@@ -166,5 +167,47 @@ impl NoteSpace {
             return (None, 0.0, vec![]);
         }
         (winner.map(String::from), share, voters.into_iter().map(|i| self.filed[i].clone()).collect())
+    }
+}
+
+// ---------------------------------------------------------------- the merge candidates (34 §7.2)
+
+/// The live entities' vectors in the new space, for one run.
+pub struct MergeSpace {
+    pub settings: MergeSettings,
+    vectors: HashMap<String, Vec<f64>>,
+    pub coverage: (usize, usize),
+}
+
+/// The new space of one merge run, or `vectors` saying why it is not ready (34 §6).
+pub fn merge_space(root: &Path, state: &Path, sw: &Switches, ents: &[Ent]) -> Result<MergeSpace, Value> {
+    let mode = sw.mode("merge_model");
+    let settings = merge_settings(sw);
+    let model = usable(state, settings.as_ref().map(|s| s.id.as_str()).map_err(Clone::clone)).map_err(|r| vectors(mode, Some(&r), None))?;
+    let settings = settings.expect("usable checked the settings");
+    let read = housekeeping::entity_vectors(root, state, &model, ents, settings.shape).map_err(|_| vectors(mode, Some("the passage store cannot be read"), None))?;
+    let coverage = read.coverage();
+    if !read.covered_enough() {
+        return Err(vectors(mode, Some("coverage is under the floor"), Some(coverage)));
+    }
+    Ok(MergeSpace { settings, vectors: read.vectors, coverage })
+}
+
+impl MergeSpace {
+    /// The candidate pairs of the slice (07 §2.3 with the recorded rule), smaller path first.
+    pub fn pairs(&self, slice: &[Ent], all: &[Ent]) -> BTreeSet<(String, String)> {
+        let s = &self.settings;
+        let mine = ranked_from(slice, all, &self.vectors);
+        // the mutual test reads the lists of the slice's nearest too
+        let wanted: HashSet<&str> = if s.mutual { mine.values().flat_map(|l| l.iter().take(s.k).map(|(_, p)| *p)).filter(|p| !mine.contains_key(p)).collect() } else { HashSet::new() };
+        let more: Vec<Ent> = all.iter().filter(|e| wanted.contains(e.path.as_str())).cloned().collect();
+        let mut lists = mine.clone();
+        lists.extend(ranked_from(&more, all, &self.vectors));
+        rule_pairs_from(&lists, mine.keys().copied(), s.k, Some(s.min), s.mutual)
+    }
+
+    /// The clusters of the slice's pairs (07 §2.4).
+    pub fn clusters(&self, slice: &[Ent], all: &[Ent]) -> Vec<Vec<Ent>> {
+        crate::consolidate::clusters_of(&self.pairs(slice, all), all)
     }
 }

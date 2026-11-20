@@ -160,6 +160,24 @@ The vote of 09 §2 with the recorded method (§5), cast by the harness's own cod
 The new path neither reads nor writes `fallback_embeddings.json` for the vote and never asks the old model for
 it. After moves with `note_lane` off, the refresh of search's own vectors (35 §2) runs as today.
 
+### 7.2 The merge candidates in the new space
+
+The candidate rule recorded in §5, computed by the harness's own code (`housekeeping_explore::ranked_from` and
+`rule_pairs_from`), so that the rule measured is the rule that sends pairs to the judge:
+
+1. Each live entity (07 §1) with a stored vector in the shape `merge_model_shape` (§4) takes part; coverage (§3)
+   is of the live entities. One without a vector is in no pair.
+2. Each entity's `K_NEIGHBORS` nearest of its type by cosine, in the order of 07 §2.3. Of these, the first
+   `merge_model_k` whose cosine is at least `merge_model_min` make candidate pairs; with `merge_model_mutual`
+   `yes`, a pair is kept only when each is among the other's first `merge_model_k`.
+3. A pass over a slice (07 §2.6) takes the pairs from the slice's own lists; the mutual test reads the lists of
+   their nearest as well, so a pass over every entity gives the pairs of the whole rule.
+4. The pairs are clustered and cut at `MAX_CLUSTER` and the clusters batched (07 §2.4, §2.5) as today. The cloud
+   judge, its validation, the merge and its rules (07 §3–§5) are unchanged.
+
+A run with no live entity has nothing to compare and returns as today. The new path neither reads nor writes
+`entity_vectors.json` and never asks the old model.
+
 ## 8. The bars
 
 **Written before anything was measured.** Nothing in this file was measured on a real vault; the owner's side
