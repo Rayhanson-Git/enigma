@@ -276,3 +276,22 @@ fn note_lane_nl_06() {
         assert!(ok || said.contains("cannot load embedding model"), "{on}: {said}");
     }
 }
+
+#[test]
+fn note_lane_nl_07() {
+    let d = common::mini_vault();
+    let st = tempfile::tempdir().unwrap();
+    let v = common::open(&d);
+    search::note_vectors(&v, st.path(), &common::FnEmb(common::keyword_vec), None, true).unwrap();
+    write_file(d.path(), "Daily.md", "# Daily\n\nChanged since it was embedded.\n");
+    let none = serde_json::Map::new();
+    for (on, stale, part) in [("on", json!("not applicable"), "stale_embeddings not applicable |"), ("off", json!(1), "stale_embeddings 1 ⚠")] {
+        std::fs::write(st.path().join("switches.json"), json!({"note_lane": on}).to_string()).unwrap();
+        let health = enigma_mcp::librarian::health(&v, st.path(), &none, &none, &none);
+        assert_eq!(health["stale_embeddings"], stale, "{on}");
+        let result = json!({"last_sweep": "2026-07-09 12:00:00", "applied": true, "steps": {}, "health": health, "errors": {}});
+        let report = enigma_mcp::librarian::report_section(&result, &common::now());
+        let line = report.lines().find(|l| l.starts_with("- health: ")).unwrap();
+        assert!(line.contains(part), "{on}: {line}");
+    }
+}

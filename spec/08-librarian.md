@@ -165,7 +165,7 @@ Run after the steps, each isolated: a failing check's value becomes
 
 | Key | Value |
 |---|---|
-| `stale_embeddings` | number of notes whose vector is stale (04-search `stale_notes`; read-only), not counting the caretaker notes `Claude/Organizer.md` and `Claude/Librarian.md` (06 §3): the sweep itself writes them after the index step has embedded the vault, so they are always stale at this point and are never a reason to warn. A user note edited after it was embedded still counts. |
+| `stale_embeddings` | number of notes whose vector is stale (04-search `stale_notes`; read-only), not counting the caretaker notes `Claude/Organizer.md` and `Claude/Librarian.md` (06 §3): the sweep itself writes them after the index step has embedded the vault, so they are always stale at this point and are never a reason to warn. A user note edited after it was embedded still counts. With `note_lane` on it is `not applicable` (35 §3). |
 | `manifest_drift` | `{deleted_but_tracked: sorted(manifest hashes keys − scanned paths), present_but_untracked: sorted(scanned − hashes keys)}` (failures are not "tracked" here) |
 | `orphaned_entities` | graph.db missing → `[]`; else distinct (entity_path, note_path) mention rows (first-occurrence row order) whose `{vault}/{note_path}.md` is not a file → `[{entity, missing_note}]` |
 | `cache_consistency` | md = number of gathered entities; db missing → `{db_entities: null, md_entities: md, consistent: md == 0}`; else `{db_entities: rows in entities, md_entities: md, consistent: equal}` |

@@ -264,6 +264,9 @@ fn consolidate_step(v: &Vault, st: &Path, state: &mut Map<String, Value>, deps: 
     Ok(json!({"ran": true, "reason": reason, "proposed": proposed, "skipped_batches": skipped}))
 }
 
+/// stale_embeddings while the note lane is on (35 §3).
+const NOT_APPLICABLE: &str = "not applicable";
+
 fn check(f: impl FnOnce() -> Result<Value>) -> Value {
     f().unwrap_or_else(|e| json!({"error": e.to_string()}))
 }
@@ -272,7 +275,12 @@ fn check(f: impl FnOnce() -> Result<Value>) -> Value {
 pub fn health(v: &Vault, st: &Path, state: &Map<String, Value>, steps: &Map<String, Value>, errors: &Map<String, Value>) -> Map<String, Value> {
     let mut h = Map::new();
     // the sweep writes the caretaker notes after the index step embedded the vault
-    let stale = || Ok(json!(crate::search::stale_notes(v, st)?.iter().filter(|p| !indexer::CARETAKER_NOTES.contains(&p.as_str())).count()));
+    let stale = || {
+        if crate::switches::Switches::load(st).on("note_lane") {
+            return Ok(json!(NOT_APPLICABLE)); // 35 §3: no search reads the small model's vectors
+        }
+        Ok(json!(crate::search::stale_notes(v, st)?.iter().filter(|p| !indexer::CARETAKER_NOTES.contains(&p.as_str())).count()))
+    };
     h.insert("stale_embeddings".into(), check(stale));
     h.insert(
         "manifest_drift".into(),
@@ -479,7 +487,7 @@ pub fn report_section(result: &Value, now: &NaiveDateTime) -> String {
     out.push(format!(
         "- health: {}",
         [
-            format!("stale_embeddings {a} {}", mark(a)),
+            if h["stale_embeddings"] == NOT_APPLICABLE { format!("stale_embeddings {NOT_APPLICABLE}") } else { format!("stale_embeddings {a} {}", mark(a)) },
             format!("manifest_drift {b} {}", mark(b)),
             format!("orphaned_entities {orph} {}", mark(orph)),
             format!("cache_consistency {consistent}"),

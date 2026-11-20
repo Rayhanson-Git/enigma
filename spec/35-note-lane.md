@@ -52,3 +52,9 @@ everything below runs as before.
 - **The organizer's refresh after a move** (09 §3, 30 §2) works out no note vectors; `cache_rebuilt` still says
   that the graph was rebuilt. The organizer's own vote (09 §2) and consolidation's entity vectors (07 §2.2) are
   not search and are unchanged here (34 moves them).
+
+## 3. Health
+
+With `note_lane` on, the Librarian's `stale_embeddings` (08 §4) counts nothing, since no search reads the small
+model's vectors: its value is the string `not applicable`, and the report's health line shows
+`stale_embeddings not applicable` with no mark. With the switch off it is the count of 08 §4.
