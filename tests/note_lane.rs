@@ -295,3 +295,17 @@ fn note_lane_nl_07() {
         assert!(line.contains(part), "{on}: {line}");
     }
 }
+
+#[test]
+fn note_lane_nl_08() {
+    let st = tempfile::tempdir().unwrap();
+    let lanes = |sw: Value| {
+        std::fs::write(st.path().join("switches.json"), sw.to_string()).unwrap();
+        search::lanes_line(st.path())
+    };
+    let scopes = "router on; scopes chats, media, archive";
+    assert_eq!(lanes(json!({"router": "on", "search_lane": "on", "note_lane": "on"})), format!("words, meaning from the store, passages; {scopes}"));
+    assert_eq!(lanes(json!({"router": "on", "search_lane": "shadow", "note_lane": "on"})), format!("words, meaning from the store; {scopes}"));
+    assert_eq!(lanes(json!({"router": "on", "note_lane": "on"})), format!("words; {scopes}"));
+    assert_eq!(lanes(json!({"router": "on", "search_lane": "on", "note_lane": "off"})), format!("words, meaning, passages; {scopes}"));
+}

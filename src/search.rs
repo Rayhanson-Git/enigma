@@ -1029,7 +1029,13 @@ fn fused(
 /// The lanes line of librarian_status (30 §6): the search lanes that are on, the router's mode, the scopes.
 pub fn lanes_line(state: &Path) -> String {
     let sw = crate::switches::Switches::load(state);
-    let mut on: Vec<String> = vec!["words".into(), "meaning".into()];
+    let mut on: Vec<String> = vec!["words".into()];
+    // 35 §4: the note lane needs the passage lane's query vector
+    match (sw.on("note_lane"), sw.mode("search_lane")) {
+        (false, _) => on.push("meaning".into()),
+        (true, "off") => {}
+        (true, _) => on.push("meaning from the store".into()),
+    }
     if sw.mode("search_lane") == "on" {
         // 32 §6, 33 §5: documents and picture text are found inside the passage lane
         let inside = [("keys", sw.on("search_keys")), ("documents", sw.on("documents")), ("picture text", crate::picture_text::threshold(&sw).is_some())];

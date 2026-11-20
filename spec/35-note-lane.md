@@ -58,3 +58,10 @@ everything below runs as before.
 With `note_lane` on, the Librarian's `stale_embeddings` (08 §4) counts nothing, since no search reads the small
 model's vectors: its value is the string `not applicable`, and the report's health line shows
 `stale_embeddings not applicable` with no mark. With the switch off it is the count of 08 §4.
+
+## 4. The lanes line
+
+With `note_lane` on, the lanes line of `librarian_status` (30 §6) names the meaning lane `meaning from the
+store` while `search_lane` is `shadow` or `on`, and leaves it out while `search_lane` is `off` (there is then no
+query vector, §1 step 5): for example `words, meaning from the store, passages; router on; scopes chats, media,
+archive`. With the switch off it is 30 §6.

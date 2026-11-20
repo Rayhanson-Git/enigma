@@ -150,7 +150,7 @@ as `passages with documents` or `passages with keys and documents` (32 §6), and
 threshold is recorded, shown as `passages with picture text` or after the others, `passages with keys, documents
 and picture text` (33 §5); `phrase` is named under `all`,
 where it is always open), the router's mode and the scopes, for example `words, meaning, passages; router on; scopes chats, media,
-archive, code`. Nothing is added to the session-start hook.
+archive, code`. With `note_lane` on, the meaning lane is named as 35 §4 says. Nothing is added to the session-start hook.
 
 ## 7. Measured, not built
 

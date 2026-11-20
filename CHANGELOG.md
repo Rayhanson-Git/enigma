@@ -8,7 +8,7 @@
   already has. `search_brain`, `context_bundle` and similar notes on write never ask the old small model then,
   never load it and write no vector cache; nor do the index step (`enigma-mcp index` does not load it) and the
   organizer's refresh after a move, which worked out those vectors only for search, and the Librarian's
-  `stale_embeddings` reads `not applicable`. A note written or changed since the night has no meaning place until
+  `stale_embeddings` reads `not applicable`; the lanes line says `meaning from the store`. A note written or changed since the night has no meaning place until
   the next night (its words still find it); without the Google model's query vector or its store there is no
   meaning search, and the first note says so in one notice. The release runs on the Google model only, by the
   owner's decision; he accepted that this misses the written marks by small margins, and the marks stay as
