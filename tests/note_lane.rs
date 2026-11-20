@@ -96,11 +96,14 @@ fn note_lane_nl_03() {
     let f = fix();
     let tags = vec!["harbour".to_string()];
     let hint = |scope: Option<&str>, after: Option<&str>| Hints { scope: scope.map(String::from), after: after.map(String::from), before: None };
-    for router in ["off", "shadow", "on", "all"] {
-        for cache in ["off", "on"] {
-            set(&f, json!({"search_lane": "on", "router": router, "search_cache": cache, "note_lane": "on"}));
+    // 04 §9 rule 3: only a note settled this long is kept, so the cached path is used
+    std::thread::sleep(enigma_mcp::note_cache::SETTLED + std::time::Duration::from_millis(100));
+    let rows = ["off", "shadow", "on", "all"].iter().flat_map(|r| [("on", *r, "off"), ("on", *r, "on")]).chain([("shadow", "on", "off"), ("shadow", "off", "on")]);
+    for (lane, router, cache) in rows {
+        {
+            set(&f, json!({"search_lane": lane, "router": router, "search_cache": cache, "note_lane": "on"}));
             let emb = NeverAsk::default();
-            let case = format!("router {router}, cache {cache}");
+            let case = format!("passage lane {lane}, router {router}, cache {cache}");
             for query in ["freights", "harbour pilot", "freight", "zzz"] {
                 let runs = [
                     brain(&f, &emb, query, None, None, &Hints::default()),
@@ -117,7 +120,7 @@ fn note_lane_nl_03() {
             }
             assert_eq!(emb.0.load(Ordering::SeqCst), 0, "{case}: the small model is never asked");
             assert!(!f.rig.state.join("fallback_embeddings.json").exists(), "{case}: no small-model vector is written");
-            if router == "all" {
+            if router == "all" && lane == "on" {
                 // "freights" is no word of any note: a meaning place comes from the store alone
                 let hits = brain(&f, &emb, "freights", None, None, &Hints::default());
                 assert!(whys(&hits, "Projects/Freight.md").contains(&"meaning".to_string()), "{case}: {hits:?}");
