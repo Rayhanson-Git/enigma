@@ -238,7 +238,8 @@ Each line ends with LF; `{x}` are integers unless noted.
    `- health: stale_embeddings {a} {m} | manifest_drift {b} {m} |
    orphaned_entities {c} {m} | cache_consistency {m} | invalid_sheet_rows {d} {m}
    | pending_proposals {e} | pending_retirements {f}` where:
-   a = stale_embeddings if an integer else −1; b = total of both drift lists,
+   a = stale_embeddings if an integer else −1 (with `note_lane` on it is shown as `stale_embeddings not
+   applicable`, with no mark: 35 §3); b = total of both drift lists,
    −1 if the value is not a drift mapping or holds an error; c = number of
    orphan records, −1 if not a list; d = invalid_sheet_rows if an integer else
    −1; mark {m} = `✓` when the number is 0, else `⚠`; for cache_consistency `✓`

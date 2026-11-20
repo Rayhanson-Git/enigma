@@ -406,7 +406,8 @@ one sweep:
 ```
 
 (Shown compacted; the real file uses the indented layout of §3.3 throughout,
-and the `"...": "..."` members stand for the full key sets of 08.)
+and the `"...": "..."` members stand for the full key sets of 08. With `note_lane` on, `stale_embeddings` is
+the string `"not applicable"`, 35 §3.)
 
 ## 8. organizer_journal.jsonl
 
