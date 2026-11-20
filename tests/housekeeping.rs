@@ -986,6 +986,15 @@ fn housekeeping_hm_19() {
     let r = organize(&d, st.path(), &emb, false);
     let levain = r["skipped"].as_array().unwrap().iter().find(|s| s["path"] == "05 - Kitchen/Levain.md").unwrap();
     assert_eq!(levain["reason"], "no vector or no labeled neighbors", "one neighbour under a minimum of 3");
+    // a root note of another length than the filed notes has no vector: one length for the whole run (34 §2, §7.1)
+    let (d, st) = phase_b_vault();
+    seed(d.path(), st.path(), "Loose Orbit Note.md", &[Some((M, &[0.9, 0.1, 0.0, 0.2]))], None);
+    organizer_switches(st.path(), "on", lane.clone());
+    let r = organize(&d, st.path(), &emb, false);
+    assert_eq!(moves(&r, "moved"), vec![both_moves()[0].clone()], "{r}");
+    let loose = r["skipped"].as_array().unwrap().iter().find(|s| s["path"] == "Loose Orbit Note.md").unwrap();
+    assert_eq!(loose["reason"], "no vector or no labeled neighbors", "{r}");
+    assert_eq!(r["vectors"], json!({"mode": "on", "ready": true, "covered": 6, "counted": 6}));
     assert_eq!(emb.asked(), 0);
 }
 

@@ -148,7 +148,8 @@ The vote of 09 §2 with the recorded method (§5), cast by the harness's own cod
 
 1. Each filed note with a vector (§2) in the shape `organizer_model_shape` is a neighbour; a filed note without
    one is none. Coverage (§3) is of the filed notes; the unfiled candidates at the vault's root are read beside
-   them and are not counted.
+   them and are not counted. The filed notes fix the one length of §2 for the run, and the root candidates are
+   read with that length: a root candidate whose rows have another length has no vector (step 4).
 2. The candidate's vector is scored against every other neighbour by cosine (as `search::cosine`). With
    `organizer_model_centred` `yes`, each score is first lessened by the mean of the candidate's scores.
 3. Scores above 0 are kept, the `organizer_model_k` highest vote, and each folder (the first segment of the

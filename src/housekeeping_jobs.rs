@@ -144,8 +144,8 @@ pub fn note_space(root: &Path, state: &Path, sw: &Switches, labelled: &[String],
     }
     let set: HashSet<&String> = labelled.iter().collect();
     let roots: Vec<String> = cands.iter().filter(|c| !set.contains(c)).cloned().collect();
-    // shortcut: the root candidates are a second pass over the store; fold them into the first if it shows in time
-    let mut all = if roots.is_empty() { HashMap::new() } else { housekeeping::note_vectors(root, state, &model, &roots, settings.shape).map_err(unreadable)?.vectors };
+    // the root candidates take the filed notes' length: one length for every vector of the run (34 §2, §7.1)
+    let mut all = if roots.is_empty() { HashMap::new() } else { housekeeping::note_vectors_at(root, state, &model, &roots, settings.shape, filed.dim).map_err(unreadable)?.vectors };
     let neighbours: Vec<String> = labelled.iter().filter(|p| filed.vectors.contains_key(*p)).cloned().collect();
     let single = neighbours.iter().map(|p| (filed.vectors[p].clone(), crate::housekeeping_explore::norm(&filed.vectors[p]))).collect();
     all.extend(filed.vectors);

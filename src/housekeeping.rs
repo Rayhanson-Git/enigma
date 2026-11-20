@@ -37,6 +37,8 @@ pub struct Vectors {
     pub incomplete: usize,
     pub without_rows: usize,
     pub outside: usize,
+    /// the one length of the read (34 §2), once a vector of the model was met
+    pub dim: Option<usize>,
 }
 
 impl Vectors {
@@ -108,15 +110,20 @@ struct Note {
 
 /// note_vectors(root, state, model, paths, shape) (34 §2, §3): vault-relative paths with `.md`.
 pub fn note_vectors(root: &Path, state: &Path, model: &str, paths: &[String], shape: Shape) -> Result<Vectors, String> {
-    read(root, state, model, paths, shape, false).map(|(out, _)| out)
+    note_vectors_at(root, state, model, paths, shape, None)
+}
+
+/// note_vectors with the length already fixed by an earlier read of the same comparison (34 §7.1).
+pub fn note_vectors_at(root: &Path, state: &Path, model: &str, paths: &[String], shape: Shape, dim: Option<usize>) -> Result<Vectors, String> {
+    read(root, state, model, paths, shape, false, dim).map(|(out, _)| out)
 }
 
 /// Each note's rows (34 §2's rules for a note's vector), kept apart for the harness's experiments; `vectors` is the mean.
 pub fn note_rows(root: &Path, state: &Path, model: &str, paths: &[String]) -> Result<(Vectors, Rows), String> {
-    read(root, state, model, paths, Shape::Mean, true)
+    read(root, state, model, paths, Shape::Mean, true, None)
 }
 
-fn read(root: &Path, state: &Path, model: &str, paths: &[String], shape: Shape, keep: bool) -> Result<(Vectors, Rows), String> {
+fn read(root: &Path, state: &Path, model: &str, paths: &[String], shape: Shape, keep: bool, mut dim: Option<usize>) -> Result<(Vectors, Rows), String> {
     let mut kept = HashMap::new();
     let want: HashSet<&str> = paths.iter().map(String::as_str).collect();
     let mut out = Vectors::default();
@@ -127,7 +134,7 @@ fn read(root: &Path, state: &Path, model: &str, paths: &[String], shape: Shape, 
             .prepare("SELECT p.path, p.note_hash, v.model, v.vector FROM passages p LEFT JOIN vectors v ON v.hash = p.hash WHERE p.kind <> 'picture_text' ORDER BY p.path, p.seq")
             .map_err(bad)?;
         let mut rows = st.query([]).map_err(bad)?;
-        let (mut cur, mut dim): (Option<Note>, Option<usize>) = (None, None);
+        let mut cur: Option<Note> = None;
         while let Some(r) = rows.next().map_err(bad)? {
             let path: &str = r.get_ref(0).and_then(|v| v.as_str().map_err(Into::into)).map_err(bad)?;
             if !want.contains(path) {
@@ -162,6 +169,7 @@ fn read(root: &Path, state: &Path, model: &str, paths: &[String], shape: Shape, 
         }
         finish(root, cur, shape, &mut out, &mut kept);
     }
+    out.dim = dim;
     for path in paths.iter().filter(|p| !seen.contains(p.as_str())) {
         match std::fs::read(root.join(path)) {
             Ok(bytes) => {
