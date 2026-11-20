@@ -197,7 +197,7 @@ pub fn check_notes(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<String> {
         Err(line) => return vec![line.into()],
     };
     let Some(model) = model_line(&view.dir, &mut out) else {
-        out.push("verdict: not measured; the organizer stays on the old model".into());
+        out.push("verdict: not measured; the organizer bar is not met".into());
         return out;
     };
     let Ok((labelled, cands)) = filed(v) else {
@@ -229,9 +229,9 @@ pub fn check_notes(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<String> {
     let verdict = organizer_verdict(old_row, new.coverage(), |t, min| votes(&new_cast, t, min));
     out.push(format!("bar coverage: {}", met(Some(new.covered_enough()))));
     out.push(match (verdict.met, verdict.at) {
-        (None, _) => "verdict: not measured; the organizer stays on the old model".into(),
+        (None, _) => "verdict: not measured; the organizer bar is not met".into(),
         (Some(true), Some(h)) => format!("verdict: met at {:.2}; record the settings below", hundredths(h)),
-        _ => format!("verdict: not met{}; the organizer stays on the old model", verdict.at.map_or(String::from(" at any threshold"), |h| format!(" (bars 2 to 5 hold from {:.2}, coverage does not)", hundredths(h)))),
+        _ => format!("verdict: not met{}; the organizer bar is not met", verdict.at.map_or(String::from(" at any threshold"), |h| format!(" (bars 2 to 5 hold from {:.2}, coverage does not)", hundredths(h)))),
     });
     if let (Some(true), Some(h)) = (verdict.met, verdict.at) {
         // the vote of this check is today's: the mean, the 10 nearest, raw scores, folders plain
@@ -385,7 +385,7 @@ pub(crate) fn block_line(label: &str, b: Blocking, positives: usize) -> String {
 /// `housekeeping_check entities` (34 §10).
 pub fn check_entities(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<String> {
     let mut out = vec![];
-    let not_wired = "verdict: not measured; the merge job stays on the old model";
+    let not_wired = "verdict: not measured; the entity bar is not met";
     let view = match store_view(state) {
         Ok(view) => view,
         Err(line) => return vec![line.into()],
@@ -442,7 +442,7 @@ pub fn check_entities(v: &Vault, state: &Path, emb: &dyn Embedder) -> Vec<String
             out.extend(crate::housekeeping_explore::merge_record(rule, &model));
             return out;
         }
-        _ => "verdict: not met; the merge job stays on the old model".into(),
+        _ => "verdict: not met; the entity bar is not met".into(),
     });
     out
 }

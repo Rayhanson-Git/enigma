@@ -29,7 +29,7 @@ exactly what it was (HM-02).
 
 One key per job: a job can be watched in `propose` while the other is `on`, and a build that wires the second
 job never turns it on by itself. `off` is today's code path, untouched. What `propose` and `on` do is §7; in
-phase A neither is read by any code that acts.
+phase A neither was read by any code that acts.
 
 ## 2. Where the vectors come from
 
@@ -53,7 +53,7 @@ updates the `-shm` file, as for every reader (HM-06).
   - **mean**: the mean of its rows' vectors, widened to f64;
   - **first**: the vector of its first row.
   Otherwise the note has none: a row without a vector is **incomplete**, changed bytes are **stale**. The note
-  vector of the organizer is the **mean**.
+  vector of the organizer's bar (§8.1) is the **mean**; the wired vote uses the recorded shape (§5, §7.1).
 - **Streamed.** The rows are read once, ordered by path and `seq`, and only for the files asked for, keeping
   one running sum per note. Nothing is cached between calls.
 
@@ -315,7 +315,8 @@ owner may choose it all the same (§9). Given the owner's chosen method instead,
 they also count that method on both halves (lines starting `chosen, calibration half:` and `chosen, report half:`)
 and print its settings to record in place of the best method's. A method the jobs do not read (a shape other than first or mean, folders
 weighted, a rule with no minimum cosine) gives one line `settings to record: none; …` saying why.
-Recording them, with these exact commands, is the owner's act.
+Recording them, with these exact commands, is the owner's act. A verdict speaks of the bar only: a bar not met or not
+measured says so, and whether a job runs on the Google model is the owner's choice of §9.
 
 A run stopped before it could remove its copy (an interrupt or a kill) leaves it behind, so each check first
 removes the leftovers of earlier runs: folders of the temporary folder named `enigma-housekeeping-<pid>-…`,

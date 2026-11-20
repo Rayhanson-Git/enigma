@@ -11,7 +11,7 @@ enum Shape {
 }
 
 const ON_OFF: &[&str] = &["off", "on"];
-/// A housekeeping job on the Google model (34 §1); nothing reads it before its job is wired.
+/// A housekeeping job on the Google model (34 §1, §7): off, or propose and on in the new space.
 const HOUSEKEEPING: &[&str] = &["off", "propose", "on"];
 
 /// Every key, in the order of 22 §1; the first value of a mode is its default.
