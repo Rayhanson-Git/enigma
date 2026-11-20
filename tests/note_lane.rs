@@ -309,3 +309,29 @@ fn note_lane_nl_08() {
     assert_eq!(lanes(json!({"router": "on", "note_lane": "on"})), format!("words; {scopes}"));
     assert_eq!(lanes(json!({"router": "on", "search_lane": "on", "note_lane": "off"})), format!("words, meaning, passages; {scopes}"));
 }
+
+#[test]
+fn note_lane_nl_09() {
+    let d = common::vault_with(&[("Notes/A.md", "alpha content"), ("Notes/B.md", "beta content")]);
+    let g = tempfile::tempdir().unwrap();
+    let golden = g.path().join("g.yaml");
+    std::fs::write(&golden, "- {id: q1, query: alpha, expect: [Notes/A.md]}\n").unwrap();
+    let empty = tempfile::tempdir().unwrap();
+    for (on, ok) in [("on", true), ("off", false)] {
+        let st = tempfile::tempdir().unwrap();
+        std::fs::write(st.path().join("switches.json"), json!({"note_lane": on}).to_string()).unwrap();
+        let mut cmd = std::process::Command::new(common::bin());
+        for (k, _) in std::env::vars().filter(|(k, _)| k.starts_with("ENIGMA_")) {
+            cmd.env_remove(k);
+        }
+        let o = cmd
+            .args(["evals", "--vault", d.path().to_str().unwrap(), "--golden", golden.to_str().unwrap(), "--no-history"])
+            .env("ENIGMA_STATE_DIR", st.path())
+            .env("HF_HUB_CACHE", empty.path())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&o.stderr);
+        assert_eq!(o.status.success(), ok, "{on}: {said}{}", String::from_utf8_lossy(&o.stdout));
+        assert!(ok || said.contains("cannot load embedding model"), "{on}: {said}");
+    }
+}

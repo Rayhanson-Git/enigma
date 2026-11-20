@@ -6,7 +6,7 @@
   `meaning` lane and the places of the notes the passage ranking did not place come from the passage store: a
   note scores the mean of its stored passages, as the night read it, against the query vector the passage lane
   already has. `search_brain`, `context_bundle` and similar notes on write never ask the old small model then,
-  never load it and write no vector cache; nor do the index step (`enigma-mcp index` does not load it) and the
+  never load it and write no vector cache; nor do the index step (`enigma-mcp index` and `evals` do not load it) and the
   organizer's refresh after a move, which worked out those vectors only for search, and the Librarian's
   `stale_embeddings` reads `not applicable`; the lanes line says `meaning from the store`. A note written or changed since the night has no meaning place until
   the next night (its words still find it); without the Google model's query vector or its store there is no

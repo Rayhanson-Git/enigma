@@ -49,6 +49,7 @@ everything below runs as before.
 
 - **The index step** (06 §4) works out no note vectors after indexing and writes no `fallback_embeddings.json`
   for it; `enigma-mcp index` does not load the small model.
+- **`enigma-mcp evals`** (13 §5) does not load the small model: its searches never ask it.
 - **The organizer's refresh after a move** (09 §3, 30 §2) works out no note vectors; `cache_rebuilt` still says
   that the graph was rebuilt. The organizer's own vote (09 §2) and consolidation's entity vectors (07 §2.2) are
   not search and are unchanged here (34 moves them).

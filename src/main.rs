@@ -302,8 +302,9 @@ fn evals(vault: Option<PathBuf>, golden: Option<PathBuf>, live: bool, as_json: b
         let queries = evals::load_golden(&golden)?;
         let v = Vault::open(&vault)?;
         let st = guarded_state(&v)?;
-        let emb = load_model()?;
-        Ok((evals::run(&v, &st, &emb, &queries, live)?, st))
+        // 35 §2: with the note lane its searches never ask the small model, so it is not loaded for them
+        let emb: Box<dyn embed::Embedder> = if switches::Switches::load(&st).on("note_lane") { Box::new(embed::Lazy::new()) } else { Box::new(load_model()?) };
+        Ok((evals::run(&v, &st, emb.as_ref(), &queries, live)?, st))
     };
     match run() {
         Ok((r, st)) => {
