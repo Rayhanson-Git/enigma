@@ -197,6 +197,75 @@ pub fn merge_with(passage: &[String], small: &[String], fresh: impl Fn(&str) -> 
     out
 }
 
+/// How a note's stored passage vectors give its score in the note lane (35 §1): search uses the mean; the toolshed
+/// check also measures the best and the first passage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    /// the best of its passages
+    Best,
+    /// its first passage
+    First,
+    /// the mean of its passages
+    Mean,
+}
+
+impl Shape {
+    pub const ALL: [Shape; 3] = [Shape::Best, Shape::First, Shape::Mean];
+
+    pub fn words(self) -> &'static str {
+        match self {
+            Shape::Best => "best passage",
+            Shape::First => "first passage",
+            Shape::Mean => "mean of passages",
+        }
+    }
+}
+
+/// note_lane(...) (35 §1): the candidate notes ranked by the night's stored vectors against the query vector, at most
+/// the lane's 50, scores above zero only; and the candidate notes with no usable row, which get no place. A usable row
+/// is one the passage lane may score in a plain search: the query's model and length, a passage of a note (no key,
+/// media, document or picture-text row), not of an archived exchange, its note as the night read it.
+pub fn note_lane(
+    root: &Path,
+    rows: &[Vec32],
+    archived: &HashSet<(String, String)>,
+    model: &str,
+    q: &[f32],
+    corpus: &HashSet<&str>,
+    shape: Shape,
+) -> (Vec<String>, Vec<String>) {
+    let q = unit(q);
+    // per note its rows' scores in the store's order (path, then place in the note), and its note hash
+    let mut by_note: std::collections::BTreeMap<&str, (Vec<f32>, &str)> = Default::default();
+    for r in rows {
+        let passage = r.kind != KEY && !is_media(&r.kind) && r.kind != crate::documents::KIND && r.kind != crate::picture_text::KIND;
+        let exchange = r.anchor.split('.').next().unwrap_or(&r.anchor);
+        if r.model != model || r.vector.len() != q.len() || !passage || !corpus.contains(r.path.as_str()) || (!archived.is_empty() && archived.contains(&(r.path.clone(), exchange.to_string()))) {
+            continue;
+        }
+        let score: f32 = r.vector.iter().zip(&q).map(|(a, b)| a * b).sum();
+        by_note.entry(&r.path).or_insert_with(|| (vec![], &r.note_hash)).0.push(score);
+    }
+    let mut scored: Vec<(f32, &str)> = by_note
+        .into_iter()
+        .filter(|(path, (_, hash))| file_hash(&root.join(path)).as_deref() == Some(*hash))
+        .map(|(path, (scores, _))| {
+            let score = match shape {
+                Shape::Best => scores.iter().copied().fold(f32::MIN, f32::max),
+                Shape::First => scores[0],
+                Shape::Mean => scores.iter().sum::<f32>() / scores.len() as f32,
+            };
+            (score, path)
+        })
+        .collect();
+    let usable: HashSet<&str> = scored.iter().map(|(_, p)| *p).collect();
+    let mut without: Vec<String> = corpus.iter().filter(|p| !usable.contains(**p)).map(|p| p.to_string()).collect();
+    without.sort();
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+    let lane = scored.into_iter().filter(|(s, _)| *s > 0.0).take(DEPTH).map(|(_, p)| p.to_string()).collect();
+    (lane, without)
+}
+
 type Stamp = (u128, u64);
 static HASHES: LazyLock<Mutex<HashMap<PathBuf, (Stamp, String)>>> = LazyLock::new(Default::default);
 

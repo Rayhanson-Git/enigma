@@ -23,33 +23,10 @@ const SMALL_NOTICE: &str = "meaning search with the small model was not used";
 const NO_SMALL: &str = "router without the small model";
 const STORE: &str = "router with a note lane from the store";
 
-/// How a note's stored passage vectors give its score in the store lane.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Shape {
-    /// the best of its passages
-    Best,
-    /// its first passage
-    First,
-    /// the mean of its passages
-    Mean,
-}
+pub use crate::lane::Shape;
 
-impl Shape {
-    pub const ALL: [Shape; 3] = [Shape::Best, Shape::First, Shape::Mean];
-
-    pub fn words(self) -> &'static str {
-        match self {
-            Shape::Best => "best passage",
-            Shape::First => "first passage",
-            Shape::Mean => "mean of passages",
-        }
-    }
-}
-
-/// store_lane: the candidate notes ranked by the night's stored vectors against the query vector, at most the lane's
-/// 50, scores above zero as in the small-model lane; and the candidate notes with no usable row, which get no place.
-/// A usable row is one the passage lane may score in a plain search: the query's model and length, a passage of a note
-/// (no key, media, document or picture-text row), not of an archived exchange, its note as the night read it.
+/// store_lane: the product's note lane (35 §1, `lane::note_lane`) over the store as it is now, in any shape; no
+/// store or an unreadable one is an empty lane, every candidate without a usable row.
 pub fn store_lane(
     root: &Path,
     state: &Path,
@@ -59,38 +36,7 @@ pub fn store_lane(
     corpus: &HashSet<&str>,
     shape: Shape,
 ) -> (Vec<String>, Vec<String>) {
-    let rows = crate::lane::snapshot(state).unwrap_or_default();
-    let norm = q.iter().map(|x| x * x).sum::<f32>().sqrt();
-    let q: Vec<f32> = if norm == 0.0 { q.to_vec() } else { q.iter().map(|x| x / norm).collect() };
-    // per note its rows' scores in the store's order (path, then place in the note), and its note hash
-    let mut by_note: BTreeMap<&str, (Vec<f32>, &str)> = BTreeMap::new();
-    for r in rows.iter() {
-        let passage = r.kind != crate::lane::KEY && !crate::lane::is_media(&r.kind) && r.kind != crate::documents::KIND && r.kind != crate::picture_text::KIND;
-        let exchange = r.anchor.split('.').next().unwrap_or(&r.anchor);
-        if r.model != model || r.vector.len() != q.len() || !passage || !corpus.contains(r.path.as_str()) || (!archived.is_empty() && archived.contains(&(r.path.clone(), exchange.to_string()))) {
-            continue;
-        }
-        let score: f32 = r.vector.iter().zip(&q).map(|(a, b)| a * b).sum();
-        by_note.entry(&r.path).or_insert_with(|| (vec![], &r.note_hash)).0.push(score);
-    }
-    let mut scored: Vec<(f32, &str)> = by_note
-        .into_iter()
-        .filter(|(path, (_, hash))| crate::lane::file_hash(&root.join(path)).as_deref() == Some(*hash))
-        .map(|(path, (scores, _))| {
-            let score = match shape {
-                Shape::Best => scores.iter().copied().fold(f32::MIN, f32::max),
-                Shape::First => scores[0],
-                Shape::Mean => scores.iter().sum::<f32>() / scores.len() as f32,
-            };
-            (score, path)
-        })
-        .collect();
-    let usable: HashSet<&str> = scored.iter().map(|(_, p)| *p).collect();
-    let mut without: Vec<String> = corpus.iter().filter(|p| !usable.contains(**p)).map(|p| p.to_string()).collect();
-    without.sort();
-    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1)));
-    let lane = scored.into_iter().filter(|(s, _)| *s > 0.0).take(crate::lane::DEPTH).map(|(_, p)| p.to_string()).collect();
-    (lane, without)
+    crate::lane::note_lane(root, &crate::lane::snapshot(state).unwrap_or_default(), archived, model, q, corpus, shape)
 }
 
 /// What a store arm's lane met: the candidate notes it gave no place for want of a usable row, and the times it had no
