@@ -155,6 +155,31 @@ pub fn preflight_passed(state: &Path) -> bool {
     std::fs::read(state.join(PREFLIGHT)).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).is_some_and(|v| v["passed"] == json!(true))
 }
 
+/// May Codex be used at all (27 §2)? One test for the notes and the merge judge.
+fn codex_allowed(sw: &Switches, state: &Path) -> bool {
+    // the preflight itself is not built yet, so Codex stays off
+    sw.on("seal") && sw.path("codex_home").is_some() && preflight_passed(state)
+}
+
+fn bad_lane(mode: &str) -> Error {
+    Error::new(Kind::ExtractorError, format!("extractor_lane must be claude, codex or both, got {mode}"))
+}
+
+/// The merge judge's backend under the switches (27 §2). None: no lane is recorded and `merge_model` is off,
+/// so 06 §5.4 decides as before.
+pub fn judge_backend(state: &Path) -> Result<Option<&'static str>> {
+    let sw = Switches::load(state);
+    let refuse = |why: &str| Err(Error::new(Kind::ExtractorError, why));
+    match sw.path("extractor_lane").map(|p| p.to_string_lossy().into_owned()).as_deref() {
+        None if sw.mode("merge_model") == "off" => Ok(None),
+        None => refuse("the merge judge needs a recorded lane while merge_model is not off: record extractor_lane first"),
+        Some("claude" | "both") => Ok(Some("claude")),
+        Some("codex") if codex_allowed(&sw, state) => Ok(Some("codex")),
+        Some("codex") => refuse("the merge judge cannot use Codex: extractor_lane is codex, and Codex needs seal on, codex_home set and a passed preflight"),
+        Some(mode) => Err(bad_lane(mode)),
+    }
+}
+
 /// The extractor for indexing (27 §2): the lanes when a lane or a cap is set, else 06 §5.8 as today.
 pub fn extractor(backend: Option<&str>, state: &Path) -> Result<Box<dyn Extract>> {
     let sw = Switches::load(state);
@@ -164,9 +189,8 @@ pub fn extractor(backend: Option<&str>, state: &Path) -> Result<Box<dyn Extract>
     }
     let mode = mode.unwrap_or_else(|| backend.map(String::from).or_else(|| crate::config::var("ENIGMA_EXTRACTOR")).unwrap_or_else(|| "codex".into()));
     if !matches!(mode.as_str(), "claude" | "codex" | "both") {
-        return Err(Error::new(Kind::ExtractorError, format!("extractor_lane must be claude, codex or both, got {mode}")));
+        return Err(bad_lane(&mode));
     }
-    // 27 §2: and only after the Codex preflight passed (not built yet, so Codex stays off)
-    let codex_allowed = sw.on("seal") && sw.path("codex_home").is_some() && preflight_passed(state);
+    let codex_allowed = codex_allowed(&sw, state);
     Ok(Box::new(Lanes { mode, claude: Cli::for_lane("claude", state)?, codex: Cli::for_lane("codex", state)?, codex_allowed, state: state.to_path_buf() }))
 }

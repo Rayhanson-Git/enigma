@@ -32,6 +32,30 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   list; the preflight itself is not built yet, so Codex stays off), the note is not sensitive (§1), and the lane
   is not halted. Text for Codex is redacted inside the one command builder, whoever calls it. Otherwise the note goes to Claude; with Claude not
   allowed either (`extractor_lane` is `codex` only), the note waits and costs no attempt.
+- **The merge judge follows the lane.** The consolidation extractor (06 §5.8) asks the model which entities
+  are the same (07 §3.1). It is built in one place, so the `consolidate` command, `consolidate_graph` (in the
+  server and as a delegated child, 24 §5) and the Librarian's consolidate step (08 §3.5) all follow these rules:
+  - `extractor_lane` is `claude` or `both`: the judge's backend is claude. A recorded lane wins over
+    `--backend` and over `ENIGMA_EXTRACTOR`, as it does for index.
+  - `extractor_lane` is `codex`: the backend is codex only when `seal` is on, `codex_home` is set and the
+    Codex preflight has recorded a pass (the first three conditions of "Who may use Codex"; code keeps them in
+    one place for the notes and the judge). Otherwise building the judge fails with ExtractorError
+    `the merge judge cannot use Codex: extractor_lane is codex, and Codex needs seal on, codex_home set and a passed preflight`.
+  - No lane is recorded and `merge_model` (34 §1) is `propose` or `on`: building the judge fails with
+    ExtractorError `the merge judge needs a recorded lane while merge_model is not off: record extractor_lane first`,
+    whatever `--backend` and `ENIGMA_EXTRACTOR` say.
+  - No lane is recorded and `merge_model` is `off`, or there is no switch file, or no state folder is given:
+    nothing changes. The backend is that of 06 §5.4: the flag, else `ENIGMA_EXTRACTOR`, else `codex`.
+  - A recorded lane that is not `claude`, `codex` or `both` is the error index gives:
+    `extractor_lane must be claude, codex or both, got {value}`. A `--backend` name that is not `claude` or
+    `codex` is refused first as `Unknown backend: {name}` (06 §5.4), lane or no lane.
+
+  A judge that cannot be built makes no call and starts no program. The command and the tool build the judge
+  before the job reads the store, so this refusal comes before a not-ready result (34 §6): the command prints
+  `error: ExtractorError: …` and exits 1, and the tool returns the error. The Librarian builds the judge only
+  when a slice has something to check (08 §3.5 step 7), so there the refusal is the consolidate step's error.
+  The judge keeps its own model (06 §5.8). Its calls are not counted against `daily_calls` or
+  `codex_week_calls` and a halt does not stop it; whether they should be is an open decision.
 - **Usage limits are their own outcome.** A failing call whose last stderr line, or a claude reply with
   `is_error` (on any exit code), speaks of a usage limit, a rate limit, a quota, `429` or "too many requests" is the error kind
   `UsageLimit`, not `RunFailure` (24 §1 rule 7 no longer matches "usage limit"). The indexer then stops that

@@ -220,7 +220,10 @@ Note content:
   set (an empty value is a value here, not unset: 01 §2), else `codex`. Only
   `codex` and `claude` exist; anything else, including the empty name, →
   ExtractorError `Unknown backend: {backend}` when the extractor is created.
-  This is the only error raised at creation.
+  This is the only error raised at creation, but for the consolidation
+  extractor under the switches: with `extractor_lane` recorded, or `merge_model`
+  not `off`, 27 §2 ("The merge judge follows the lane") decides its backend or
+  refuses to build it.
 - Base commands: codex → `codex exec`; claude → `claude -p`. With the switch `seal` on, the whole command
   line, its folder, environment and time limit are those of 24 §1 instead.
 - The command line below is built at **each invocation** (§5.5), not when the
@@ -299,6 +302,10 @@ retried. So exactly one retry happens (EX-07).
 
 An unset variable gives the default. An empty value is kept as the model,
 so claude then gets no `--model` (§5.4) (01 §2).
+
+The consolidation extractor is the merge judge. It is built with the state
+folder, and a recorded lane decides its backend (27 §2); its model stays the
+one of this table.
 
 Tests inject the process runner and the PATH lookup.
 

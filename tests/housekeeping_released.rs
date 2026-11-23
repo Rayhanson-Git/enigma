@@ -2,16 +2,13 @@
 //! housekeeping jobs. One test in its own process, since the server finds its vault and state in the environment.
 #![cfg(unix)]
 mod common;
-use common::{bin, open, now, vault_with, write_file};
+use common::released::{RELEASED, judges, merge, printed, released, runs};
+use common::{bin, now, open};
 use enigma_mcp::config::Profile;
 use enigma_mcp::server::Server;
-use enigma_mcp::store::{Row, Store, sha256_hex, window_hash};
 use serde_json::{Map, Value, json};
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-
-const M: &str = "m:abc";
 
 /// The small model's stand-in: counts its calls and fails on every one.
 #[derive(Default)]
@@ -43,46 +40,6 @@ impl enigma_mcp::extractor::Extract for Nothing {
     }
 }
 
-fn seed(root: &Path, state: &Path, rel: &str, text: &str, vector: &[f32]) {
-    write_file(root, rel, text);
-    let mut s = Store::open(state).unwrap();
-    let row = Row { anchor: "s0".into(), kind: "note".into(), date: None, hash: window_hash(M, rel) };
-    s.replace(rel, &sha256_hex(text.as_bytes()), std::slice::from_ref(&row)).unwrap();
-    s.put_vector(&row.hash, M, vector).unwrap();
-    s.set_meta("stamp", &format!("{M}|1800|3")).unwrap();
-}
-
-const RELEASED: &str = r#"{"note_lane": "on",
-    "organizer_model": "on", "organizer_model_min": "0.6", "organizer_model_neighbours": "1", "organizer_model_shape": "first",
-    "organizer_model_k": "5", "organizer_model_centred": "no", "organizer_model_id": "m:abc",
-    "merge_model": "on", "merge_model_min": "0.9", "merge_model_shape": "mean", "merge_model_k": "2", "merge_model_mutual": "yes",
-    "merge_model_id": "m:abc"}"#;
-
-/// HM-18's notes and HM-21's people, every one with one passage in the store.
-fn released() -> (tempfile::TempDir, tempfile::TempDir) {
-    let (d, st) = (vault_with(&[]), tempfile::tempdir().unwrap());
-    let (x, y, z): (&[f32], &[f32], &[f32]) = (&[1.0, 0.0, 0.0], &[0.0, 1.0, 0.0], &[0.0, 0.0, 1.0]);
-    for (rel, v) in [
-        ("02 - Orbit/Probe Ops.md", x),
-        ("02 - Orbit/CubeSat.md", x),
-        ("02 - Orbit/Relay.md", x),
-        ("05 - Kitchen/Levain.md", y),
-        ("05 - Kitchen/Bread.md", y),
-        ("05 - Kitchen/Stray.md", x),
-        ("Loose Orbit Note.md", &[0.9, 0.1, 0.0]),
-    ] {
-        seed(d.path(), st.path(), rel, &format!("# {rel}\n\nWords.\n"), v);
-    }
-    for (i, v) in [x, y, z].into_iter().enumerate() {
-        for (name, alias) in [(format!("Quillmarsh {i}"), format!("[Brambleton {i}]")), (format!("Brambleton {i}"), "[]".into())] {
-            let text = format!("---\nentity: person\naliases: {alias}\n---\n\n# {name}\n\nDunmerrow.\n");
-            seed(d.path(), st.path(), &format!("Claude/Graph/People/{name}.md"), &text, v);
-        }
-    }
-    std::fs::write(st.path().join("switches.json"), RELEASED).unwrap();
-    (d, st)
-}
-
 fn tool(srv: &Server, name: &str) -> Value {
     let args: Map<String, Value> = json!({"apply": false}).as_object().unwrap().clone();
     let r = serde_json::to_value(srv.call(name, &args)).unwrap();
@@ -108,13 +65,13 @@ fn housekeeping_hm_25() {
     let r = enigma_mcp::consolidate::run(&v, s, &judge, true, emb.as_ref(), &now()).unwrap();
     assert_eq!(r["applied"], true, "{r}");
     assert_eq!(judge.0.load(Ordering::SeqCst), 3, "the judge was reached by each consolidation");
-    // the server's tools, with the codex stand-in as the consolidation judge
-    let fake = common::fake_codex_dir();
+    // the server's tools: the recorded lane picks the judge among the stand-ins on PATH (27 §2)
+    let fake = judges();
     // SAFETY: the only test of this process, set before the server reads them
     unsafe {
         std::env::set_var("ENIGMA_VAULT_PATH", d.path());
         std::env::set_var("ENIGMA_STATE_DIR", s);
-        std::env::set_var("ENIGMA_EXTRACTOR", "codex");
+        std::env::remove_var("ENIGMA_EXTRACTOR");
         std::env::set_var("PATH", common::sandbox_path(fake.path()));
     }
     let srv = Server::new(Profile::Full, emb.clone());
@@ -124,7 +81,8 @@ fn housekeeping_hm_25() {
         std::env::set_var("ENIGMA_STATE_DIR", st2.path());
     }
     assert_eq!(tool(&srv, "organize_vault")["moved"].as_array().unwrap().len(), 2);
-    assert_eq!(tool(&srv, "consolidate_graph")["vectors"]["ready"], true);
+    let r = tool(&srv, "consolidate_graph");
+    assert_eq!((&r["vectors"]["ready"], &r["proposed"], &r["skipped_batches"]), (&json!(true), &merge(), &json!(0)), "{r}");
     assert_eq!(emb.0.load(Ordering::SeqCst), 0, "the small model is never asked");
     // the commands, with no small model on disk
     let empty = tempfile::tempdir().unwrap();
@@ -140,17 +98,24 @@ fn housekeeping_hm_25() {
             .arg(d.path())
             .args(&args[1..])
             .env("ENIGMA_STATE_DIR", st.path())
-            .env("ENIGMA_EXTRACTOR", "codex")
             .env("PATH", common::sandbox_path(fake.path()))
             .env("HF_HUB_CACHE", empty.path())
             .output()
             .unwrap();
-        (o.status.success(), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
+        (o.status.success(), o.stdout.clone(), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
     };
     for args in [&["organize", "--dry-run"][..], &["consolidate"], &["librarian", "--dry-run"]] {
-        let (ok, said) = run(args, RELEASED);
+        let (ok, out, said) = run(args, RELEASED);
         assert!(ok, "{args:?}: {said}");
+        // the judge's own reply came back: the call was made and it succeeded
+        let r = match args[0] {
+            "consolidate" => printed(&out),
+            "librarian" => printed(&out)["steps"]["consolidate"].clone(),
+            _ => continue,
+        };
+        assert_eq!((&r["proposed"], &r["skipped_batches"]), (&merge(), &json!(0)), "{args:?}: {said}");
     }
-    let (ok, said) = run(&["consolidate"], &RELEASED.replace(r#""merge_model": "on""#, r#""merge_model": "off""#));
+    let (ok, _, said) = run(&["consolidate"], &RELEASED.replace(r#""merge_model": "on""#, r#""merge_model": "off""#));
     assert!(!ok && said.contains("cannot load embedding model"), "{said}");
+    assert_eq!((runs(fake.path(), "claude"), runs(fake.path(), "codex")), (3, 0), "claude judged for the tool and the two commands; codex never started");
 }

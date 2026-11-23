@@ -47,9 +47,11 @@ errors listed in 06 §4 exit 1.
 `enigma-mcp consolidate VAULT [--backend NAME] [--apply]`
 
 07 §5 with the consolidation extractor; `--backend` is checked as for `index`
-(unknown → ExtractorError, exit 1). Dry run by default (no lock);
-`--apply` takes the caretaker lock and applies merges. Prints the result as
-indented File JSON + LF; exit 0.
+(unknown → ExtractorError, exit 1). With `extractor_lane` recorded the lane
+decides the backend, not `--backend`; a judge that may not be built (27 §2)
+is `error: ExtractorError: …`, exit 1, before the store is read. Dry run by
+default (no lock); `--apply` takes the caretaker lock and applies merges.
+Prints the result as indented File JSON + LF; exit 0.
 
 ### organize
 

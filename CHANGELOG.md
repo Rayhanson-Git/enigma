@@ -2,6 +2,15 @@
 
 ## Unreleased (2.0 beta)
 
+- **The merge judge follows the recorded lane** (spec 27 §2). The model that judges merge candidates, for
+  `enigma-mcp consolidate`, `consolidate_graph` and the Librarian's consolidate step, took its program from
+  `--backend`, else `ENIGMA_EXTRACTOR`, else codex, and never read the switch `extractor_lane`. In a sealed
+  setup without that variable it chose codex, every batch was counted as skipped and the run still reported
+  success. Now a recorded lane decides: `claude` or `both` use claude, whatever the flag and the variable say;
+  `codex` uses codex only with the seal on, `codex_home` set and a passed preflight, and is refused otherwise.
+  With `merge_model` set and no lane recorded the judge is refused too, with an error that says to record
+  `extractor_lane` first. A refusal makes no call. With no lane recorded and `merge_model` off, or with no
+  switch file, nothing changes.
 - **Search without the small model** (spec 35; switch `note_lane`, off by default). With the switch on, the
   `meaning` lane and the places of the notes the passage ranking did not place come from the passage store: a
   note scores the mean of its stored passages, as the night read it, against the query vector the passage lane

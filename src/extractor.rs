@@ -383,9 +383,16 @@ impl Cli {
         Ok(Cli { allowance: Some(state.to_path_buf()), ..cli })
     }
 
-    /// The consolidation extractor (06 §5.8), sealed when switched (24 §1).
+    /// The consolidation extractor (06 §5.8), sealed when switched (24 §1): the merge judge. A recorded lane
+    /// decides its backend, or it is not built (27 §2).
     pub fn consolidation(backend: Option<&str>, state: Option<&std::path::Path>) -> Result<Cli> {
         let model = raw_var("ENIGMA_CONSOLIDATE_MODEL").unwrap_or_else(|| "sonnet".into());
+        // a flag with an unknown name skips the lane, so the last line refuses it by name as before
+        if let Some(st) = state.filter(|_| backend.is_none_or(|b| ["codex", "claude"].contains(&b)))
+            && let Some(lane) = crate::lanes::judge_backend(st)?
+        {
+            return Ok(Cli::new(Some(lane), &model, which_box(), Box::new(run_process))?.sealed_by(state));
+        }
         Ok(Cli::new(backend, &model, which_box(), Box::new(run_process))?.sealed_by(state))
     }
 
