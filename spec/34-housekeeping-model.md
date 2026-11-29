@@ -186,10 +186,10 @@ The candidate rule recorded in §5, computed by the harness's own code (`houseke
 3. A pass over a slice (07 §2.6) takes the pairs from the slice's own lists; the mutual test reads the lists of
    their nearest as well, so a pass over every entity gives the pairs of the whole rule.
 4. The pairs are clustered and cut at `MAX_CLUSTER` and the clusters batched (07 §2.4, §2.5) as today. The cloud
-   judge, its validation, the merge and its rules (07 §3–§5) are unchanged. The judge's backend is the recorded
-   lane's (27 §2). With `merge_model` `propose` or `on` and no `extractor_lane` recorded the judge is not built:
-   `consolidate` and `consolidate_graph` fail with that error before the store is read, and the Librarian's
-   step (§7.3) fails with it when it has a slice to check.
+   judge, its validation and the merge (07 §3, §4) are unchanged, and so is the run (07 §5) but for what §6 and
+   §7 say. The judge's backend is the recorded lane's (27 §2). With `merge_model` `propose` or `on` and no
+   `extractor_lane` recorded the judge is not built: `consolidate` and `consolidate_graph` fail with that error
+   before the store is read, and the Librarian's step (§7.3) fails with it when it has a slice to check.
 
 A run with no live entity has nothing to compare and returns as today. The new path neither reads nor writes
 `entity_vectors.json` and never asks the old model.

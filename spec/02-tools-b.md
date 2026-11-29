@@ -321,6 +321,11 @@ replies `{"merges": []}`):
 }
 ```
 
+With `merge_model` not `off` and at least one live entity (07 §5, 34 §7) the
+result also carries `vectors`. In `propose` the merges are under
+`would_merge`, `proposed` is empty, nothing is merged, and a call with apply
+adds `message`.
+
 Errors: refused apply; LockBusy; ExtractorError while building the extractor.
 Side effects (apply): canonical notes gain mentions, relations and aliases;
 duplicates become redirect stubs; `graph.db` rebuilt; entity vector cache
