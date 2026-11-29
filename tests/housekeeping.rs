@@ -43,7 +43,11 @@ fn housekeeping_hm_01() {
     assert_eq!(std::fs::read(d.path().join("switches.json")).unwrap(), before);
     assert_eq!(switch(d.path(), &["merge_model_min", "0.9"]).1["merge_model_min"], "0.9");
     assert_eq!(switch(d.path(), &["organizer_model_centred", "yes"]).1["organizer_model_centred"], "yes");
-    assert_eq!(switch(d.path(), &["merge_model_min", "unset"]).1["merge_model_min"], Value::Null);
+    // a refused command prints nothing, which reads as null too: the exit code and the file tell them apart
+    let (code, out) = switch(d.path(), &["merge_model_min", "unset"]);
+    assert_eq!((code, &out["merge_model_min"]), (0, &Value::Null));
+    let file: Value = serde_json::from_slice(&std::fs::read(d.path().join("switches.json")).unwrap()).unwrap();
+    assert_eq!(file, json!({"organizer_model": "propose", "merge_model": "on", "organizer_model_centred": "yes"}), "removed, the others kept");
 }
 
 // ---------------------------------------------------------------- the store reader
