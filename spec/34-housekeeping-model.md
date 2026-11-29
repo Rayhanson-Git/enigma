@@ -159,7 +159,11 @@ The vote of 09 §2 with the recorded method (§5), cast by the harness's own cod
    notes has no winner.
 4. The rest is 09 §3 with `organizer_model_min` in place of `VOTE_THRESHOLD`: the same skips, proposals,
    duplicate stems, sheet links, move cap, journal, undo and suggestions block. A candidate with no vector or no
-   winner is skipped as `no vector or no labeled neighbors`.
+   winner is skipped as `no vector or no labeled neighbors`. A candidate with no vector was not judged in that
+   run: an open suggestion for it counts as still in P with its own reason (09 §3.1 step 2). So it keeps its
+   place, reason and date and gets no history line, and it still expires after `SUGGESTION_TTL_DAYS`. A
+   candidate with a vector and no winner was judged: its open suggestion is dropped as `no longer applies`
+   (HM-28).
 
 The new path neither reads nor writes `fallback_embeddings.json` for the vote and never asks the old model for
 it. After moves with `note_lane` off, the refresh of search's own vectors (35 §2) runs as today.
@@ -364,6 +368,7 @@ owned by this user, whose process has ended. A running check's copy, a link and 
 | HM-14, HM-15 | §10 (the explore commands) |
 | HM-16 | §5, §6 (the settings as a job reads them, and the store's reasons) |
 | HM-17…HM-19 | §6, §7, §7.1 (the organizer: not ready, propose, on) |
+| HM-28 | §7.1 step 4 (an open suggestion whose note was not judged) |
 | HM-20 | §7.1 (the product's vote is the harness's) |
 | HM-21 | §6, §7, §7.2 (the merge job: not ready, propose, on) |
 | HM-22 | §7.2 (the product's candidate rule is the harness's, whole and by slice) |

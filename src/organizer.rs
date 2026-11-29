@@ -205,7 +205,9 @@ pub fn run(v: &Vault, state_dir: &Path, emb: &dyn Embedder, apply: bool, max_mov
         }
     }
     if acting {
-        update_block(v, state_dir, &mut sugg, &ticked, &proposals, now)?;
+        // 34 §7.1 step 4: a candidate with no vector in the new space was not judged
+        let unjudged: Vec<&str> = space.iter().flat_map(|s| cands.iter().map(String::as_str).filter(move |c| !s.has(c))).collect();
+        update_block(v, state_dir, &mut sugg, &ticked, &proposals, &unjudged, now)?;
     }
     let mut out = json!({"moved": moved, "proposals": proposals, "skipped": skipped, "cache_rebuilt": cache_rebuilt});
     if let Some(s) = &space {
@@ -283,8 +285,8 @@ pub fn render_block(open: &[Open]) -> String {
     s
 }
 
-/// Steps 1–7 of 09 §3.1 for an applying run.
-fn update_block(v: &Vault, state_dir: &Path, sugg: &mut Suggestions, ticked: &[(String, String)], proposals: &[Value], now: &NaiveDateTime) -> Result<()> {
+/// Steps 1–7 of 09 §3.1 for an applying run; `unjudged` are the candidates the new space had no vector for (34 §7.1 step 4).
+fn update_block(v: &Vault, state_dir: &Path, sugg: &mut Suggestions, ticked: &[(String, String)], proposals: &[Value], unjudged: &[&str], now: &NaiveDateTime) -> Result<()> {
     let before = sugg.clone();
     let stamp = mover::second_stamp(now);
     let today = now.date();
@@ -305,14 +307,17 @@ fn update_block(v: &Vault, state_dir: &Path, sugg: &mut Suggestions, ticked: &[(
         }
         match current.iter().find(|(p, f, _)| (*p, *f) == (o.path.as_str(), o.suggested.as_str())) {
             None if !v.root.join(&o.path).is_file() => log("suggestion dropped (note moved or deleted)", &o.path, &o.suggested),
-            None => log("suggestion dropped (no longer applies)", &o.path, &o.suggested),
-            Some((_, _, reason)) => {
+            None if !unjudged.contains(&o.path.as_str()) => log("suggestion dropped (no longer applies)", &o.path, &o.suggested),
+            // in P, or not judged and so counted as in P with its own reason
+            found => {
                 let age = chrono::NaiveDate::parse_from_str(&o.proposed, "%Y-%m-%d").map_or(SUGGESTION_TTL_DAYS, |d| (today - d).num_days());
                 if age >= SUGGESTION_TTL_DAYS {
                     log("suggestion expired after 15 days", &o.path, &o.suggested);
                     expired.push((o.path.clone(), o.suggested.clone()));
                 } else {
-                    o.reason = reason.to_string();
+                    if let Some((_, _, reason)) = found {
+                        o.reason = reason.to_string();
+                    }
                     open.push(o);
                 }
             }

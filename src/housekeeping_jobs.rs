@@ -153,6 +153,11 @@ pub fn note_space(root: &Path, state: &Path, sw: &Switches, labelled: &[String],
 }
 
 impl NoteSpace {
+    /// Whether the candidate has a vector in this run (34 §7.1 step 4).
+    pub fn has(&self, path: &str) -> bool {
+        self.vectors.contains_key(path)
+    }
+
     /// classify (09 §2) with the recorded method: the winning folder, its share and the neighbours that voted.
     pub fn classify(&self, path: &str) -> (Option<String>, f64, Vec<String>) {
         let Some(me) = self.vectors.get(path) else { return (None, 0.0, vec![]) };

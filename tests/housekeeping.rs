@@ -1009,6 +1009,55 @@ fn housekeeping_hm_19() {
 }
 
 #[test]
+fn housekeeping_hm_28() {
+    use enigma_mcp::mover::LOG_NOTE;
+    use enigma_mcp::organizer::{SUGGESTIONS_FILE, load_suggestions, run};
+    const ROOT: &str = "Loose Orbit Note.md";
+    let (d, st) = phase_b_vault();
+    organizer_switches(st.path(), "on", json!({"note_lane": "on", "organizer_model_min": "0.75"}));
+    let emb = NeverAsk::default();
+    let day = |n: u32| chrono::NaiveDate::from_ymd_opt(2026, 7, n).unwrap().and_hms_opt(12, 0, 0).unwrap();
+    // a cap of 0: the stray filed note stays, so the filed notes stay covered 6 of 6 and every run is ready
+    let sweep = |n: u32| run(&open(&d), st.path(), &emb, true, Some(0), &day(n)).unwrap();
+    let state = || std::fs::read(st.path().join(SUGGESTIONS_FILE)).unwrap();
+    let history = |n: u32, what: &str| format!("- 2026-07-{n:02} 12:00:00 \u{2014} suggestion {what}: \u{60}{ROOT}\u{60} \u{2192} **02 - Orbit**\n");
+
+    let r = sweep(5);
+    assert_eq!((&r["proposals"][0]["path"], &r["proposals"][0]["reason"]), (&json!(ROOT), &json!("low confidence")), "{r}");
+    let (log, before) = (common::read(&d, LOG_NOTE), state());
+    assert!(log.contains("(low confidence) \u{2014} proposed 2026-07-05\n"), "{log}");
+
+    // the owner changes the note; the night has not read it again
+    write_file(d.path(), ROOT, "# Loose Orbit Note.md\n\nWords, and a line added today.\n");
+    let r = sweep(6);
+    assert_eq!(r["vectors"], json!({"mode": "on", "ready": true, "covered": 6, "counted": 6}));
+    assert!(r["skipped"].as_array().unwrap().contains(&json!({"path": ROOT, "reason": "no vector or no labeled neighbors"})), "{r}");
+    assert_eq!(common::read(&d, LOG_NOTE), log, "not judged: nothing is dropped and nothing is logged");
+    assert_eq!(state(), before);
+
+    // the night's embed reads the changed note: the same suggestion, with its first date
+    seed(d.path(), st.path(), ROOT, &[Some((M, LOOSE))], None);
+    sweep(7);
+    assert_eq!(common::read(&d, LOG_NOTE), log);
+    assert_eq!(load_suggestions(st.path()).unwrap().open[0].proposed, "2026-07-05");
+
+    // judged with no winner (no filed note scores above 0): this one no longer applies
+    seed(d.path(), st.path(), ROOT, &[Some((M, &[0.0, 0.0, 1.0]))], None);
+    sweep(8);
+    assert!(common::read(&d, LOG_NOTE).ends_with(&history(8, "dropped (no longer applies)")));
+    assert!(load_suggestions(st.path()).unwrap().open.is_empty());
+
+    // proposed afresh, then not judged for 15 days: it expires like any other
+    seed(d.path(), st.path(), ROOT, &[Some((M, LOOSE))], None);
+    sweep(9);
+    write_file(d.path(), ROOT, "# Loose Orbit Note.md\n\nWords, changed once more.\n");
+    sweep(24);
+    assert!(common::read(&d, LOG_NOTE).ends_with(&history(24, "expired after 15 days")));
+    assert!(load_suggestions(st.path()).unwrap().open.is_empty());
+    assert_eq!(emb.asked(), 0);
+}
+
+#[test]
 fn housekeeping_hm_20() {
     let (d, st) = explore_vault(true);
     let v = open(&d);

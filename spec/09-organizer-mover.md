@@ -124,7 +124,9 @@ In an applying run, after the moves, with P = this run's proposals:
 2. **Existing items** of `open`, in order:
    - not in P and `{path}` is not a file → dropped, history
      `suggestion dropped (note moved or deleted)`;
-   - not in P otherwise → dropped, history `suggestion dropped (no longer applies)`;
+   - not in P otherwise → dropped, history `suggestion dropped (no longer applies)`
+     (with `organizer_model` on, a note with no vector in this run was not
+     judged and its item counts as in P: 34 §7.1 step 4);
    - in P and whole days from `proposed` to now ≥ `SUGGESTION_TTL_DAYS` (or
      `proposed` does not parse) → dropped, history
      `suggestion expired after 15 days`; the pair is not added again in this

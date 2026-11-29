@@ -2,6 +2,16 @@
 
 ## Unreleased (2.0 beta)
 
+- **An open filing suggestion stays when its note was not judged** (spec 34 §7.1, 09 §3.1; `organizer_model`
+  `on`). With the organizer on the Google model, an applying run dropped the open suggestion of every candidate
+  that had no vector in that run, and logged `suggestion dropped (no longer applies)` in `Claude/Organizer.md`,
+  although the note was never judged. A note changed since the night's embedding is in that state, and so is
+  one whose embedding did not finish. The next run that judged it opened the suggestion again, at the end of
+  the list and with a new date. Now such a suggestion keeps its place, reason and date and nothing is logged;
+  it still leaves by a tick or after 15 days. A note with a vector and no winner was judged, and its suggestion
+  is dropped as before. A kept suggestion is not among that run's `proposals`, so the night's count of
+  proposals leaves it out, as it did. With `organizer_model` off or `propose`, or with no switch file, nothing
+  changes.
 - **The publish confirmation names the night call that reads the profile** (spec 23 §2, 28 §1). Before its
   question, `enigma-mcp profile publish` said that Enigma's own night calls never get the profile. With
   `profile_refresh` on that was wrong: the nightly focus call, a sealed Claude call, is given the whole profile,
