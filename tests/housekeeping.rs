@@ -243,6 +243,8 @@ fn files(dir: &Path, leave: &[&str]) -> Files {
 
 #[test]
 fn housekeeping_hm_02() {
+    // minimums that would change a result if a job read them with its switch off
+    let (organizer_min, merge_min): (f64, f64) = (0.6, 1.0);
     let runs: Vec<(Vec<Value>, Files, Files)> = [false, true]
         .into_iter()
         .map(|switched| {
@@ -253,6 +255,8 @@ fn housekeeping_hm_02() {
                 for (k, v) in organizer_set().as_object().unwrap().iter().chain(merge_set().as_object().unwrap()) {
                     sw[k] = v.clone();
                 }
+                sw["organizer_model_min"] = json!(organizer_min.to_string());
+                sw["merge_model_min"] = json!(merge_min.to_string());
                 std::fs::write(st.path().join("switches.json"), sw.to_string()).unwrap();
             }
             let v = open(&d);
@@ -268,6 +272,14 @@ fn housekeeping_hm_02() {
     assert!(runs[0].0.iter().all(|r| r.get("vectors").is_none()), "no key vectors with the switches off");
     assert!(runs[0].0[1]["moved"].as_array().is_some_and(|m| !m.is_empty()), "the fixture moves a note");
     assert_eq!(runs[0].0[2]["applied"], true, "the fixture applies a merge");
+    // the root note's old share and the pair's old cosine lie between today's threshold and the recorded minimum
+    let loose = &runs[0].0[0]["proposals"][0];
+    let share = loose["share"].as_f64().unwrap();
+    assert!(loose["path"] == "Loose Orbit Note.md" && organizer_min <= share && share < enigma_mcp::organizer::VOTE_THRESHOLD, "share {share}");
+    let ents = consolidate::gather(&open(&organizer_vault())).unwrap();
+    let old = |e: &Ent| vec![consolidate::identity_text(e).len() as f64, 1.0];
+    let pair = enigma_mcp::search::cosine(&old(&ents[0]), &old(&ents[1]));
+    assert!(consolidate::SIM_THRESHOLD <= pair && pair < merge_min, "cosine {pair}");
 }
 
 // ---------------------------------------------------------------- blocking at any threshold
