@@ -78,7 +78,7 @@ fn note_lane_nl_01() {
 
 #[test]
 fn note_lane_nl_02() {
-    let f = fix();
+    let mut f = fix();
     let small = common::FnEmb(common::keyword_vec);
     for router in ["off", "shadow", "on", "all"] {
         let sw = json!({"search_lane": "on", "router": router});
@@ -88,6 +88,18 @@ fn note_lane_nl_02() {
             set(&f, and(&sw, "note_lane", "off"));
             assert_eq!(brain(&f, &small, query, None, None, &Hints::default()), without, "router {router}, {query:?}");
         }
+    }
+    // the two notices the switch changes when it is on (35 §1 step 5) are as before with it off
+    f.helper.take().unwrap().stop();
+    let failing = NeverAsk::default();
+    let media = Hints { scope: Some("media".into()), after: None, before: None };
+    for sw in [json!({"search_lane": "on"}), json!({"search_lane": "on", "note_lane": "off"})] {
+        set(&f, sw.clone());
+        let hits = brain(&f, &failing, "freight rates", None, None, &Hints::default());
+        let both = "meaning search with the small model was not used: the small model was asked; meaning search over passages was not used: no model server is running";
+        assert_eq!(hits[0]["notice"], both, "{sw}");
+        let hits = brain(&f, &failing, "harbour pilot", None, None, &media);
+        assert_eq!(hits[0]["notice"], "media search was not used: no model server is running", "{sw}");
     }
 }
 
