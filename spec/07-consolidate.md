@@ -176,10 +176,10 @@ For each batch in order: call the backend; **any** failure of that call
 appended unless an identical one was already kept, identity being (type,
 casefolded canonical, sorted casefolded duplicates).
 
-A counted judge (27 §2) may refuse a batch: a cap is reached or its lane
-rests. That is not a failure. The pass ends before that batch, and stop =
-(the sentence of 27 §2, the number of batches not judged). Otherwise stop is
-none.
+A counted judge (27 §2) may give no verdict on a batch: a cap is reached, its
+lane rests, or its reply is a usage limit. That is not a failure. The pass
+ends at that batch, and stop = (the sentence of 27 §2, the number of batches
+not judged, that batch among them). Otherwise stop is none.
 
 ---
 

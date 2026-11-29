@@ -8,7 +8,7 @@
   though the other night jobs stop in both cases. Now, when a lane is recorded, or `daily_calls`, or
   `codex_week_calls` for a Codex judge, each of its calls and its one retry is reserved before it starts. A
   spent cap, a resting lane, or a reply that is a usage limit (which rests the lane, as it does for index) ends
-  the pass before that batch: no program starts for it, the merges already judged are kept, and the run exits
+  the pass at that batch: no further program starts, the merges already judged are kept, and the run exits
   0. The result then has `stopped`, the sentence that says why (`cap reached: 2 of 2 calls today`,
   `the claude lane rests until DATE after a usage limit`), and `waiting_batches`, the number of batches not
   judged. The Librarian keeps both in its stored summary and ends its report line with them, and it does not

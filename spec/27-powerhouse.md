@@ -68,10 +68,12 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
      refused reservation makes no call.
   3. A reply that is a usage limit halts the lane, as an extraction reply does.
 
-  Each of the three stops the pass before that batch. That batch and every batch after it are not judged:
-  they wait, and no program starts for them. The merges of the batches judged before it are kept, and the
-  run ends as a run without a stop does: the command exits 0 and the tool returns its result. The result
-  says so in two keys, present only after a stop: `stopped`, which is
+  Each of the three ends the pass at that batch. That batch and every batch after it are not judged and
+  wait. No further program starts: in 1 and at a refused first call none started for that batch; in 3, and
+  when it is the retry that is refused, that batch's own call was made and counted, and its reply gave no
+  verdict. The merges of the batches judged before it are kept, and the run ends as a run without a stop
+  does: the command exits 0 and the tool returns its result. The result says so in two keys, present only
+  after a stop: `stopped`, which is
   `cap reached: {used} of {cap} calls today`, `cap reached: {used} of {cap} Codex calls this week` or
   `the {lane} lane rests until {date} after a usage limit`; and `waiting_batches`, the number of batches not
   judged. A batch that waits is not recorded as checked (08 §3.5 step 8), so the next pass takes its entities

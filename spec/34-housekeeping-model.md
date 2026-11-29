@@ -209,7 +209,7 @@ The candidate rule recorded in §5, computed by the harness's own code (`houseke
 4. The pairs are clustered and cut at `MAX_CLUSTER` and the clusters batched (07 §2.4, §2.5) as today. The cloud
    judge, its validation and the merge (07 §3, §4) are unchanged, and so is the run (07 §5) but for what §6 and
    §7 say. The judge's backend is the recorded lane's, and under a recorded lane the judge is counted: a cap
-   or a resting lane stops the pass before a batch (27 §2). With `merge_model` `propose` or `on` and no
+   or a resting lane ends the pass at a batch (27 §2). With `merge_model` `propose` or `on` and no
    `extractor_lane` recorded the judge is not built: `consolidate` and `consolidate_graph` fail with that error
    before the store is read, and the Librarian's step (§7.3) fails with it when it has a slice to check.
 
