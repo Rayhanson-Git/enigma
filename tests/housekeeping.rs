@@ -1661,11 +1661,22 @@ fn housekeeping_hm_26_chosen() {
         assert_eq!(hx::rule_choice(&args(bad)), None, "{bad}");
     }
     let (d, st) = explore_vault(false);
-    let lines = hx::explore_notes_with(&open(&d), st.path(), &FnEmb(cluster), Some(choice));
+    let run = |a: &str| hx::explore_notes_with(&open(&d), st.path(), &FnEmb(cluster), hx::note_choice(&args(a)));
+    // each half's whole line, its counts as (agree, confident right, confident wrong, low, none)
+    let both = |lines: &[String], label: &str, counts: [[usize; 5]; 2]| {
+        for (half, c) in ["calibration half", "report half"].iter().zip(counts) {
+            let row = format!("agree {}, confident right {}, confident wrong {}, low {}, none {}, confident on fewer than 3 neighbours 0", c[0], c[1], c[2], c[3], c[4]);
+            assert_eq!(line_with(lines, &format!("chosen, {half}: ")), format!("chosen, {half}: {label}: {row}"));
+        }
+    };
+    let lines = run("first 5 yes 0.74 1");
     plain_lines(&lines, &EXPLORE_WORDS);
-    for half in ["calibration half", "report half"] {
-        assert!(line_with(&lines, &format!("chosen, {half}: first passage, K 5, centred scores, folders plain at 0.74: agree ")).contains("confident wrong"));
-    }
+    // the half and the method: every vote has share 1 on 5 neighbours of one folder
+    both(&lines, "first passage, K 5, centred scores, folders plain at 0.74", [[19, 19, 23, 0, 0], [31, 31, 27, 0, 0]]);
+    // the threshold: shares of 0.80 and 0.87 lie between the best method's 0.70 and the chosen 0.90
+    both(&run("first 15 yes 0.90 1"), "first passage, K 15, centred scores, folders plain at 0.90", [[19, 14, 6, 17, 0], [31, 23, 7, 20, 0]]);
+    // the minimum of neighbours: every vote has 2
+    both(&run("first 2 yes 0.74 3"), "first passage, K 2, centred scores, folders plain at 0.74 with at least 3 neighbours", [[0, 0, 0, 0, 42], [0, 0, 0, 0, 58]]);
     let record: Vec<String> = lines.iter().filter(|l| l.starts_with("settings to record: ")).cloned().collect();
     assert_eq!(record.len(), 6, "only the chosen method's: {record:?}");
     let back = organizer_settings(&Switches::load(recorded(&record).path())).unwrap();
