@@ -305,7 +305,8 @@ so claude then gets no `--model` (§5.4) (01 §2).
 
 The consolidation extractor is the merge judge. It is built with the state
 folder, and a recorded lane decides its backend (27 §2); its model stays the
-one of this table.
+one of this table. Under a recorded lane or cap it is counted: each call and
+its retry (§5.7) is reserved first, and a resting lane gets no call (27 §2).
 
 Tests inject the process runner and the PATH lookup.
 

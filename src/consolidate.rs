@@ -1,6 +1,6 @@
 //! Entity consolidation and candidate blocking (07).
 use crate::embed::Embedder;
-use crate::error::Result;
+use crate::error::{Kind, Result};
 use crate::extractor::{Complete, ENTITY_TYPES, json_to_y};
 use crate::graph::{self, MENTIONS, RELATIONS, entity_summary, find_entity_note, folder, section_lines, stem, strip_md, truthy};
 use crate::search::{Cache, Entry, cosine, load_cache, save_cache};
@@ -323,10 +323,11 @@ fn merge_id(m: &Merge) -> (String, String, Vec<String>) {
     (m.ty.clone(), casefold(&m.canonical), d)
 }
 
-/// adjudicate_batches (07 §3.3) → (merges, skipped).
-pub fn adjudicate(backend: &dyn Complete, batches: &[Vec<Ent>], all: &[Ent]) -> (Vec<Merge>, i64) {
+/// adjudicate_batches (07 §3.3) → (merges, skipped, stop). stop: why a counted judge ended the pass early and how
+/// many batches it left (27 §2).
+pub fn adjudicate(backend: &dyn Complete, batches: &[Vec<Ent>], all: &[Ent]) -> (Vec<Merge>, i64, Option<(String, usize)>) {
     let (mut merges, mut skipped) = (Vec::<Merge>::new(), 0);
-    for b in batches {
+    for (i, b) in batches.iter().enumerate() {
         match backend.complete_json(&prompt(b)) {
             Ok(reply) => {
                 for m in validate(&reply, all) {
@@ -335,10 +336,12 @@ pub fn adjudicate(backend: &dyn Complete, batches: &[Vec<Ent>], all: &[Ent]) -> 
                     }
                 }
             }
+            // a spent allowance or a resting lane: only a counted judge gives these kinds, and this batch got no verdict
+            Err(e) if matches!(e.kind, Kind::CapReached | Kind::Deferred) => return (merges, skipped, Some((e.msg, batches.len() - i))),
             Err(_) => skipped += 1,
         }
     }
-    (merges, skipped)
+    (merges, skipped, None)
 }
 
 fn dup_note(v: &Vault, ty: &str, d: &str) -> Result<Option<String>> {
@@ -427,10 +430,14 @@ pub fn run(v: &Vault, state_dir: &Path, backend: &dyn Complete, apply: bool, emb
         }
     };
     let batches = batch_clusters(clusters, MAX_ENTITIES_PER_CALL);
-    let (merges, skipped) = adjudicate(backend, &batches, &ents);
+    let (merges, skipped, stop) = adjudicate(backend, &batches, &ents);
     let proposed: Value = merges.iter().map(|m| json!({"type": m.ty, "canonical": m.canonical, "duplicates": m.duplicates})).collect();
     result[if propose { "would_merge" } else { "proposed" }] = proposed;
     result["skipped_batches"] = json!(skipped);
+    if let Some((why, waiting)) = stop {
+        result["stopped"] = json!(why);
+        result["waiting_batches"] = json!(waiting);
+    }
     if apply && !propose && !merges.is_empty() {
         let mut merged = 0;
         for m in &merges {

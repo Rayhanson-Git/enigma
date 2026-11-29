@@ -169,12 +169,17 @@ file stems; aliases do not count). For each element of the reply's `merges`
    of the six entity types, (type, canonical casefold) is known and every
    (type, duplicate casefold) is known. Result `{type, canonical, duplicates}`.
 
-### 3.3 adjudicate_batches(backend, batches, all entities) → (merges, skipped)
+### 3.3 adjudicate_batches(backend, batches, all entities) → (merges, skipped, stop)
 
 For each batch in order: call the backend; **any** failure of that call
 (including parse failures) increments `skipped` and moves on. Valid merges are
 appended unless an identical one was already kept, identity being (type,
 casefolded canonical, sorted casefolded duplicates).
+
+A counted judge (27 §2) may refuse a batch: a cap is reached or its lane
+rests. That is not a failure. The pass ends before that batch, and stop =
+(the sentence of 27 §2, the number of batches not judged). Otherwise stop is
+none.
 
 ---
 
@@ -227,6 +232,11 @@ With `merge_model` not `off` (34 §6, §7) and at least one entity:
 - The added keys come after `skipped_batches`, in the order `message`,
   `vectors`, `would_merge`.
 
+After a stop (§3.3) steps 4 and 5 run on the merges of the batches judged
+before it, and the result also carries `stopped` (the sentence) and
+`waiting_batches` (the number), after every other key. A run that did not
+stop has neither key.
+
 Used by the MCP tool `consolidate_graph(apply = false)` (02-tools, lock and
 `ENIGMA_NO_TOOL_APPLY` rules there) and the CLI `consolidate` (14-cli). The
 Librarian uses blocking and adjudication incrementally (08 §3.5) and never
@@ -248,4 +258,5 @@ elements are ignored rather than aborting.
 
 ## 7. Acceptance map
 
-CO-01…CO-11 → §§1, 3–5; BL-01…BL-16 → §2.
+CO-01…CO-11 → §§1, 3–5; BL-01…BL-16 → §2; LN-23…LN-30 (`acceptance/lanes.yaml`) →
+§3.3 and §5 (a counted judge's stop).

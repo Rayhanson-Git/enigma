@@ -59,8 +59,30 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   before the job reads the store, so this refusal comes before a not-ready result (34 §6): the command prints
   `error: ExtractorError: …` and exits 1, and the tool returns the error. The Librarian builds the judge only
   when a slice has something to check (08 §3.5 step 7), so there the refusal is the consolidate step's error.
-  The judge keeps its own model (06 §5.8). Its calls are not counted against `daily_calls` or
-  `codex_week_calls` and a halt does not stop it; whether they should be is an open decision.
+  The judge keeps its own model (06 §5.8).
+- **The merge judge follows the allowance and the halts.** The judge is **counted** when its backend comes
+  from the recorded lane, when `daily_calls` is recorded, or when `codex_week_calls` is recorded and its
+  backend is codex. Its lane is its backend. For each batch it is given (07 §3.3), in this order:
+  1. Its lane rests (a halt to a later day): no call is made.
+  2. The call is reserved before it starts, as an extraction call is, and so is its one retry (06 §5.7). A
+     refused reservation makes no call.
+  3. A reply that is a usage limit halts the lane, as an extraction reply does.
+
+  Each of the three stops the pass before that batch. That batch and every batch after it are not judged:
+  they wait, and no program starts for them. The merges of the batches judged before it are kept, and the
+  run ends as a run without a stop does: the command exits 0 and the tool returns its result. The result
+  says so in two keys, present only after a stop: `stopped`, which is
+  `cap reached: {used} of {cap} calls today`, `cap reached: {used} of {cap} Codex calls this week` or
+  `the {lane} lane rests until {date} after a usage limit`; and `waiting_batches`, the number of batches not
+  judged. A batch that waits is not recorded as checked (08 §3.5 step 8), so the next pass takes its entities
+  up again. This holds on every way the judge is reached: `consolidate` with and without `--apply`,
+  `consolidate_graph` in the server and as a delegated child, and the Librarian's consolidate step with
+  `merge_model` `off`, `propose` or `on`. A dry run asks the judge too, so its calls are counted and
+  `allowance.json` is written (LN-23 to LN-29).
+
+  A judge that is not counted (no lane and no such cap recorded, no switch file, or no state folder) runs as
+  before: every batch gets its call, a usage limit is one skipped batch (07 §3.3), nothing is reserved, no
+  lane is halted and `allowance.json` is not written (LN-30).
 - **Usage limits are their own outcome.** A failing call whose last stderr line, or a claude reply with
   `is_error` (on any exit code), speaks of a usage limit, a rate limit, a quota, `429` or "too many requests" is the error kind
   `UsageLimit`, not `RunFailure` (24 §1 rule 7 no longer matches "usage limit"). The indexer then stops that

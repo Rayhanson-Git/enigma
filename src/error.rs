@@ -24,7 +24,7 @@ pub enum Kind {
     UsageLimit,
     /// The daily allowance or a weekly budget is spent: the batch ends cleanly (27 §2).
     CapReached,
-    /// No lane may read this note now; it waits and costs no attempt (27 §2).
+    /// No lane may read this note, or judge this batch, now; it waits and costs no attempt (27 §2).
     Deferred,
     Internal,
 }

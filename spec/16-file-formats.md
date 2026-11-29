@@ -410,7 +410,8 @@ and the `"...": "..."` members stand for the full key sets of 08. With `note_lan
 the string `"not applicable"`, 35 §3. `consolidation` may also hold the block `google` of 34 §7.3: it is written
 only while `merge_model` is not `off` and is left as it is when the switch goes back to `off`, 08 §2. With
 `organizer_model` or `merge_model` not `off`, the organize or consolidate summary may hold `vectors` and a
-`would_move` or `would_merge` count, 08 §6.)
+`would_move` or `would_merge` count, 08 §6. After a counted judge stopped, the consolidate summary also holds
+`stopped` and `waiting_batches`, 27 §2.)
 
 ## 8. organizer_journal.jsonl
 

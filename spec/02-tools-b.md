@@ -306,6 +306,8 @@ Behaviour: build the consolidation extractor (06 §5.8; model
 | `applied` | true only if apply and at least one merge was applied |
 | `merged_entities` | number of duplicates merged |
 | `skipped_batches` | number of adjudication batches whose LLM call failed |
+| `stopped` | only after a counted judge stopped the run (27 §2): the sentence that says why |
+| `waiting_batches` | only then: the number of batches not judged |
 
 With no live entities the result is returned at once (entities 0) and the
 backend is never called. Example (SV-11, after indexing one entity, backend
@@ -324,7 +326,8 @@ replies `{"merges": []}`):
 With `merge_model` not `off` and at least one live entity (07 §5, 34 §7) the
 result also carries `vectors`. In `propose` the merges are under
 `would_merge`, `proposed` is empty, nothing is merged, and a call with apply
-adds `message`.
+adds `message`. A stop is not an error: the merges judged before it are
+returned, and applied when apply is set (07 §5).
 
 Errors: refused apply; LockBusy; ExtractorError while building the extractor.
 Side effects (apply): canonical notes gain mentions, relations and aliases;

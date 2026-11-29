@@ -2,6 +2,20 @@
 
 ## 2.0.0
 
+- **The merge judge follows the daily allowance and a resting lane** (spec 27 §2, 07 §3.3, 08 §3.5; switches
+  `daily_calls`, `codex_week_calls`, `extractor_lane`). The model that judges merge candidates was not counted
+  against `daily_calls` or `codex_week_calls`, and it went on calling while its lane rested after a usage limit,
+  though the other night jobs stop in both cases. Now, when a lane is recorded, or `daily_calls`, or
+  `codex_week_calls` for a Codex judge, each of its calls and its one retry is reserved before it starts. A
+  spent cap, a resting lane, or a reply that is a usage limit (which rests the lane, as it does for index) ends
+  the pass before that batch: no program starts for it, the merges already judged are kept, and the run exits
+  0. The result then has `stopped`, the sentence that says why (`cap reached: 2 of 2 calls today`,
+  `the claude lane rests until DATE after a usage limit`), and `waiting_batches`, the number of batches not
+  judged. The Librarian keeps both in its stored summary and ends its report line with them, and it does not
+  record the entities of a waiting batch as checked, so the next sweep takes them up again. This holds for
+  `enigma-mcp consolidate` with and without `--apply`, `consolidate_graph` and the Librarian's consolidate
+  step, with `merge_model` off, `propose` or `on`. A dry run asks the judge too, so its calls are counted. With
+  no lane and no cap recorded, or with no switch file, nothing changes.
 - **`index` checks a name in `ENIGMA_EXTRACTOR` under a cap** (spec 27 §2, 06 §5.4; switches `daily_calls`,
   `codex_week_calls`). With a cap recorded and no `extractor_lane`, `enigma-mcp index` without `--backend` took
   the name in `ENIGMA_EXTRACTOR` unchecked: `both` was taken as a lane and the batch ran, a mistyped name was

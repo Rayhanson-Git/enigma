@@ -208,7 +208,8 @@ The candidate rule recorded in §5, computed by the harness's own code (`houseke
    their nearest as well, so a pass over every entity gives the pairs of the whole rule.
 4. The pairs are clustered and cut at `MAX_CLUSTER` and the clusters batched (07 §2.4, §2.5) as today. The cloud
    judge, its validation and the merge (07 §3, §4) are unchanged, and so is the run (07 §5) but for what §6 and
-   §7 say. The judge's backend is the recorded lane's (27 §2). With `merge_model` `propose` or `on` and no
+   §7 say. The judge's backend is the recorded lane's, and under a recorded lane the judge is counted: a cap
+   or a resting lane stops the pass before a batch (27 §2). With `merge_model` `propose` or `on` and no
    `extractor_lane` recorded the judge is not built: `consolidate` and `consolidate_graph` fail with that error
    before the store is read, and the Librarian's step (§7.3) fails with it when it has a slice to check.
 
@@ -229,7 +230,8 @@ anew therefore sends every cluster to the judge again, a slice a sweep, as a cha
 The top-level keys of `consolidation` and `entity_vectors.json` are not read or written by this path.
 
 The slice (08 §3.5 step 5) is chosen among the live entities that have a vector in this run (§7.2 step 1), and
-only those are written to `checked_hash` (step 8). An entity without a vector would be compared with nothing, so
+only those are written to `checked_hash` (step 8), but for the entities of a batch that a counted judge left
+waiting (27 §2). An entity without a vector would be compared with nothing, so
 it is neither in the slice nor recorded as checked. It is compared on the first ready pass after the night has
 embedded it. The sweep runs before the night's embedding (20 §5), so a new or edited entity is compared one
 night late at the earliest. A slice entity is compared only with the entities that have a vector that night: a

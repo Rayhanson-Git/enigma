@@ -316,7 +316,7 @@ fn consolidation_pass<F: Fn(&[consolidate::Ent]) -> Vec<Vec<consolidate::Ent>>>(
             &owned
         }
     };
-    let (merges, skipped) = consolidate::adjudicate(backend, &batches, ents);
+    let (merges, skipped, stop) = consolidate::adjudicate(backend, &batches, ents);
     let proposed: Vec<Value> = merges.iter().map(|m| json!({"type": m.ty, "canonical": m.canonical, "duplicates": m.duplicates})).collect();
     let reason = if used { format!("backstop ({})", slice.len()) } else { format!("{} unchecked", slice.len()) };
     let mut keep = None;
@@ -324,6 +324,10 @@ fn consolidation_pass<F: Fn(&[consolidate::Ent]) -> Vec<Vec<consolidate::Ent>>>(
         let mut checked: Map<String, Value> = checked.into_iter().map(|(k, v)| (k, json!(v))).collect();
         for e in &slice {
             checked.insert(e.path.clone(), json!(consolidate::identity_hash(e)));
+        }
+        // 27 §2: a batch the judge left waiting was not checked: out of the record, its entities come up again next pass
+        for e in stop.iter().flat_map(|(_, waiting)| &batches[batches.len() - waiting..]).flatten() {
+            checked.remove(&e.path);
         }
         block.insert("checked_hash".into(), Value::Object(checked));
         block.insert("cursor".into(), new_cursor.map_or(Value::Null, Value::String));
@@ -334,7 +338,12 @@ fn consolidation_pass<F: Fn(&[consolidate::Ent]) -> Vec<Vec<consolidate::Ent>>>(
         }
         keep = Some(block);
     }
-    Ok((json!({"ran": true, "reason": reason, "proposed": proposed, "skipped_batches": skipped}), keep))
+    let mut out = json!({"ran": true, "reason": reason, "proposed": proposed, "skipped_batches": skipped});
+    if let Some((why, waiting)) = stop {
+        out["stopped"] = json!(why);
+        out["waiting_batches"] = json!(waiting);
+    }
+    Ok((out, keep))
 }
 
 /// stale_embeddings while the note lane is on (35 §3).
@@ -439,6 +448,11 @@ fn model_line(val: &Value, would: &str, verb: &str) -> String {
     out
 }
 
+/// The end of the consolidate report line after a counted judge stopped (08 §7.1, 27 §2).
+fn stop_line(val: &Value) -> String {
+    val.get("stopped").and_then(Value::as_str).map_or(String::new(), |why| format!("; stopped: {why}; {} batches wait", n(val, "waiting_batches")))
+}
+
 /// The per-step summary stored in the state (08 §6).
 pub fn summary(steps: &Map<String, Value>) -> Map<String, Value> {
     let pick = |v: &Value, keys: &[&str]| -> Value {
@@ -468,7 +482,14 @@ pub fn summary(steps: &Map<String, Value>) -> Map<String, Value> {
                 }
                 "consolidate" => {
                     let skipped = val.get("skipped_batches").cloned().unwrap_or(json!(0));
-                    with_model(json!({"ran": val["ran"], "reason": val["reason"], "proposed": len(val, "proposed"), "skipped_batches": skipped}), val, "would_merge")
+                    let mut stored = json!({"ran": val["ran"], "reason": val["reason"], "proposed": len(val, "proposed"), "skipped_batches": skipped});
+                    // 27 §2: a counted judge's stop is kept as it is
+                    for k in ["stopped", "waiting_batches"] {
+                        if let Some(x) = val.get(k) {
+                            stored[k] = x.clone();
+                        }
+                    }
+                    with_model(stored, val, "would_merge")
                 }
                 _ => val.clone(),
             }
@@ -573,9 +594,9 @@ pub fn report_section(result: &Value, now: &NaiveDateTime) -> String {
     out.push(match &s["consolidate"] {
         Value::Null => "- consolidate: FAILED".into(),
         k if k["ran"] == json!(true) => {
-            format!("- consolidate: ran ({}) \u{2014} {} merge proposals{}", k["reason"].as_str().unwrap_or_default(), len(k, "proposed"), model_line(k, "would_merge", "would merge"))
+            format!("- consolidate: ran ({}) \u{2014} {} merge proposals{}{}", k["reason"].as_str().unwrap_or_default(), len(k, "proposed"), model_line(k, "would_merge", "would merge"), stop_line(k))
         }
-        k => format!("- consolidate: skipped ({}){}", k["reason"].as_str().unwrap_or_default(), model_line(k, "would_merge", "would merge")),
+        k => format!("- consolidate: skipped ({}){}{}", k["reason"].as_str().unwrap_or_default(), model_line(k, "would_merge", "would merge"), stop_line(k)),
     });
     let h = &result["health"];
     let int_or = |v: &Value| v.as_i64().unwrap_or(-1);

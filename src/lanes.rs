@@ -46,10 +46,15 @@ fn with_allowance<T>(state: &Path, f: impl FnOnce(&mut Map<String, Value>) -> Re
     Ok(out)
 }
 
+/// Until when a lane rests after a usage limit, when it does.
+pub fn resting(state: &Path, lane: &str) -> Option<NaiveDate> {
+    let a: Map<String, Value> = std::fs::read(state.join(FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    a.get("halts").and_then(|h| h.get(lane)).and_then(Value::as_str).and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()).filter(|until| *until > today())
+}
+
 /// Is a lane resting after a usage limit?
 pub fn halted(state: &Path, lane: &str) -> bool {
-    let a: Map<String, Value> = std::fs::read(state.join(FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    a.get("halts").and_then(|h| h.get(lane)).and_then(Value::as_str).and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()).is_some_and(|until| until > today())
+    resting(state, lane).is_some()
 }
 
 /// Rests a lane after a usage limit: Codex until next Monday, Claude until tomorrow → the date.

@@ -148,14 +148,18 @@ entities this sweep just unsupported.
    attach the block to the state. Return `{ran: false, reason: "nothing to
    check", proposed: [], skipped_batches: 0}`.
 7. Otherwise clusters = candidate_clusters(slice, entities); batches; (proposed,
-   skipped) = adjudicate_batches with the consolidation extractor (or the
+   skipped, stop) = adjudicate_batches with the consolidation extractor (or the
    injected consolidator). reason = `backstop ({len(slice)})` when used, else
    `{len(slice)} unchecked`.
 8. Apply only: checked[path] = identity hash for every slice entity; block
    gets `checked_hash` = checked, `cursor` = new cursor, `pending_proposals` =
    proposed, `last_pass` = now; when used or the block has no marker key,
-   marker = now; attach the block to the state.
-9. Return `{ran: true, reason, proposed, skipped_batches: skipped}`.
+   marker = now; attach the block to the state. After a stop (07 §3.3) no
+   entity of a batch that was not judged is held in checked: its path is taken
+   out, also when an earlier pass had recorded it, so the next pass takes it
+   up again (27 §2).
+9. Return `{ran: true, reason, proposed, skipped_batches: skipped}`, after a
+   stop followed by `stopped` and `waiting_batches` (07 §5).
 
 With `merge_model` not `off`, the step uses the Google model's candidates and its own block (34 §7.3). There
 the slice of step 5 is chosen among the entities that have a stored vector, and only those are recorded in step
@@ -190,7 +194,9 @@ Run after the steps, each isolated: a failing check's value becomes
    `health` = health, `errors` = copy of errors; save the state; append the
    report (§7) for `now`.
 5. Return result. A dry run writes nothing to the vault or the state directory
-   (vectors are computed in memory), even from cold caches.
+   (vectors are computed in memory), even from cold caches. Its consolidate
+   step still asks the judge: the calls of a counted judge are counted in
+   `allowance.json` (27 §2).
 
 The caller holds the caretaker lock for applying sweeps; dry runs do not take
 it (LK-05). The CLI refuses an applying first sweep (14 §2).
@@ -207,6 +213,8 @@ it (LK-05). The CLI refuses an applying first sweep (14 §2).
 
 With the step value holding `vectors` (34 §7: its switch is not `off`), organize's and consolidate's stored summaries also
 keep `vectors` as it is, and `would_move` (organize) or `would_merge` (consolidate) as a count when the value has it.
+After a stop (§3.5 step 9) consolidate's stored summary also keeps `stopped` and `waiting_batches` as they are,
+after `skipped_batches`.
 
 A step value lacking a defaulted key is summarised with the default, never
 reported as an error.
@@ -248,6 +256,8 @@ Each line ends with LF; `{x}` are integers unless noted.
    `; Google model {mode}: not ready ({reason})` when `ready` is false, else with
    `; Google model {mode}: covered {covered} of {counted}`, followed by `, would move {n}` (organize) or
    `, would merge {n}` (consolidate) when the value has `would_move` or `would_merge`.
+   With `stopped` in the consolidate value (§3.5 step 9), its line then ends with
+   `; stopped: {stopped}; {waiting_batches} batches wait`.
 8. health (one line, segments joined by ` | `):
    `- health: stale_embeddings {a} {m} | manifest_drift {b} {m} |
    orphaned_entities {c} {m} | cache_consistency {m} | invalid_sheet_rows {d} {m}
@@ -284,4 +294,5 @@ never scans it (06 §3).
 
 ## 9. Acceptance map
 
-LB-01…LB-40 → §§1–7; LK-04/LK-05 → §5 and 14 §2.
+LB-01…LB-40 → §§1–7; LK-04/LK-05 → §5 and 14 §2; LN-23…LN-26
+(`acceptance/lanes.yaml`) → §3.5 steps 7–9, §6 and §7.1 (a counted judge's stop).

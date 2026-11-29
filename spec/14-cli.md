@@ -54,7 +54,9 @@ errors listed in 06 §4 exit 1.
 decides the backend, not `--backend`; a judge that may not be built (27 §2)
 is `error: ExtractorError: …`, exit 1, before the store is read. Dry run by
 default (no lock); `--apply` takes the caretaker lock and applies merges.
-Prints the result as indented File JSON + LF; exit 0.
+Prints the result as indented File JSON + LF; exit 0. A counted judge that
+stops at a cap or a resting lane (27 §2) is not an error: the result has
+`stopped` and `waiting_batches`, and the exit is 0.
 
 ### organize
 

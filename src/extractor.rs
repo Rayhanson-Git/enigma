@@ -163,6 +163,8 @@ pub struct Cli {
     seal: Option<Seal>,
     /// The state folder whose allowance (27 §2) counts the retry; the caller reserves the first call.
     allowance: Option<PathBuf>,
+    /// The merge judge under a recorded lane or cap: it reserves its own first call too and follows the halts (27 §2).
+    counted: bool,
 }
 
 /// The settings of the sealed command (24 §1), read from the switches.
@@ -229,7 +231,7 @@ impl Cli {
         if !["codex", "claude"].contains(&backend.as_str()) {
             return Err(err(format!("Unknown backend: {backend}")));
         }
-        Ok(Cli { backend, model: model.into(), which, runner, seal: None, allowance: None })
+        Ok(Cli { backend, model: model.into(), which, runner, seal: None, allowance: None, counted: false })
     }
 
     /// The same extractor, sealed when the switch `seal` is on in this state folder (24 §1).
@@ -384,16 +386,20 @@ impl Cli {
     }
 
     /// The consolidation extractor (06 §5.8), sealed when switched (24 §1): the merge judge. A recorded lane
-    /// decides its backend, or it is not built (27 §2).
+    /// decides its backend, or it is not built; under a lane or a cap it is counted (27 §2).
     pub fn consolidation(backend: Option<&str>, state: Option<&std::path::Path>) -> Result<Cli> {
         let model = raw_var("ENIGMA_CONSOLIDATE_MODEL").unwrap_or_else(|| "sonnet".into());
-        // a flag with an unknown name skips the lane, so the last line refuses it by name as before
-        if let Some(st) = state.filter(|_| backend.is_none_or(|b| ["codex", "claude"].contains(&b)))
-            && let Some(lane) = crate::lanes::judge_backend(st)?
-        {
-            return Ok(Cli::new(Some(lane), &model, which_box(), Box::new(run_process))?.sealed_by(state));
-        }
-        Ok(Cli::new(backend, &model, which_box(), Box::new(run_process))?.sealed_by(state))
+        // a flag with an unknown name skips the lane, so Cli::new refuses it by name as before
+        let lane = match state.filter(|_| backend.is_none_or(|b| ["codex", "claude"].contains(&b))) {
+            Some(st) => crate::lanes::judge_backend(st)?,
+            None => None,
+        };
+        let cli = Cli::new(lane.or(backend), &model, which_box(), Box::new(run_process))?.sealed_by(state);
+        let counted = state.filter(|st| {
+            let sw = crate::switches::Switches::load(st);
+            lane.is_some() || sw.path("daily_calls").is_some() || (cli.backend == "codex" && sw.path("codex_week_calls").is_some())
+        });
+        Ok(Cli { counted: counted.is_some(), allowance: counted.map(PathBuf::from), ..cli })
     }
 
     fn invoke(&self, prompt: &str) -> Result<String> {
@@ -419,8 +425,25 @@ impl Cli {
 }
 
 impl Complete for Cli {
-    /// complete_json (06 §5.7): exactly one retry on a parse failure.
+    /// complete_json (06 §5.7). The counted merge judge first reserves its call, and a resting lane gets none (27 §2).
     fn complete_json(&self, prompt: &str) -> Result<Value> {
+        let Some(state) = self.allowance.as_deref().filter(|_| self.counted) else { return self.ask(prompt) };
+        let lane = self.backend.as_str();
+        let rests = |until| Error::new(Kind::Deferred, format!("the {lane} lane rests until {until} after a usage limit"));
+        if let Some(until) = crate::lanes::resting(state, lane) {
+            return Err(rests(until));
+        }
+        crate::lanes::reserve(state, lane)?;
+        match self.ask(prompt) {
+            Err(e) if e.kind == Kind::UsageLimit => Err(rests(crate::lanes::halt(state, lane)?)),
+            reply => reply,
+        }
+    }
+}
+
+impl Cli {
+    /// One prompt, with exactly one retry on a parse failure (06 §5.7).
+    fn ask(&self, prompt: &str) -> Result<Value> {
         if let Ok(v) = parse_reply(&self.invoke(prompt)?) {
             return Ok(v);
         }
