@@ -291,7 +291,12 @@ only `the state folder is refused as a live path`. A store that cannot be read g
      fewer pictures count. No such value → it says so, and outcome 3 of §6 holds;
   5. it reports the report half at that value: P1, P2, the negatives with a `media` hit, the known items
      lost; then which bars are met, missed or not measured (§6) and which of the three outcomes of §6 that is.
-- It writes the copy's `switches.json` for each arm and puts it back as it found it.
+- It writes the copy's `switches.json` for each arm and puts it back as it found it: a copy that had none has
+  none afterwards. When the run fails, that failure is the one reported, not a failure to put the file back.
+- The copy is one to throw away. The model server the check starts and the searches it runs leave in it what
+  they leave in any state folder: `helper.start.lock` and `helper.log` (19 §3.2), a line a search in
+  `search_lane.jsonl` (22 §2 step 8) and, when the small model is asked, `fallback_embeddings.json` (04 §5). A
+  run that is stopped part-way also leaves the last arm's `switches.json` and its model server.
 - The model id is no count and is not printed: `picture_text_model` is the id (19 §3.1) of the model the run
   used.
 
@@ -326,6 +331,7 @@ Turning `picture_text` on lets no picture and no picture's text leave the Mac.
 | PT-29 | §1 (only a picture is read), §8 |
 | PT-30 | §5 step 1 (at most 50 pictures), step 6 (at most 3 anchors, best first) |
 | PT-32 | §7 (a store that cannot be read is said as a fixed sentence) |
+| PT-33 | §7 (the switch file is put back; an absent one is as it was found) |
 
 The bars themselves are measured by the harness on the owner's side, and the question it asks of each picture is
 PT-01's; PT-28 checks only how a bar is judged from its counts.

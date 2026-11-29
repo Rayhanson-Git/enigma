@@ -1349,3 +1349,20 @@ fn picture_text_pt_32() {
         assert_eq!(picture_text::store_line(&dir), UNREADABLE);
     }
 }
+
+#[test]
+fn picture_text_pt_33() {
+    let (_d, dir) = folder();
+    let file = dir.join("switches.json");
+    let arm = r#"{"search_lane":"on","picture_text":"on"}"#;
+    // the copy had no switch file and the run failed before its first arm wrote one
+    picture_text::put_back(&file, None).expect("an absent switch file is as it was found");
+    assert!(!file.exists());
+    std::fs::write(&file, arm).unwrap();
+    picture_text::put_back(&file, None).unwrap();
+    assert!(!file.exists(), "a copy that had none has none afterwards");
+    let was: &[u8] = br#"{"router":"on"}"#;
+    std::fs::write(&file, arm).unwrap();
+    picture_text::put_back(&file, Some(was)).unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), was);
+}

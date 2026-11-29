@@ -102,3 +102,15 @@ pub fn store_line(state: &Path) -> String {
         }
     }
 }
+
+/// Puts the copy's switch file back as the check found it (33 §7): its bytes, or no file.
+pub fn put_back(file: &Path, before: Option<&[u8]>) -> std::io::Result<()> {
+    match before {
+        Some(bytes) => std::fs::write(file, bytes),
+        None => match std::fs::remove_file(file) {
+            // a run that failed before its first arm wrote none: it is as it was found
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            other => other,
+        },
+    }
+}

@@ -1,7 +1,8 @@
 //! The documents check (32) on a vault copy: how many files of each document type there are and what their
 //! converters give, how many units the night embedded, and whether search finds the expected document.
-//! Prints counts only; never a text, a question or a path. It reads the vault and writes nothing but, for the
-//! questions, the copy's switches.json, which it puts back as it was.
+//! Prints counts only; never a text, a question or a path. It reads the vault. For the questions it writes the
+//! copy's switches.json, which it puts back as it was; its model server and its searches leave in the copy what
+//! they leave in any state folder (helper.start.lock, helper.log, lines in search_lane.jsonl).
 //! Usage: documents_check VAULT STATE [QUESTIONS]
 //! (ENIGMA_PDFTOTEXT and ENIGMA_TEXTUTIL as the night has them; for QUESTIONS, one JSON object a line with
 //! `query` and `path`, also the ENIGMA_EG2_* variables of 19 §3.1.)

@@ -3,7 +3,8 @@
 //! A state copy it cannot use is said only as a fixed sentence.
 //! The P2 questions are made here from the stored text and exist only in memory.
 //! It reads the vault; of the state copy it opens the passage store and, for the questions, writes
-//! switches.json, which it puts back as it was.
+//! switches.json, which it puts back as it was. Its model server and its searches leave in the copy what they
+//! leave in any state folder (33 §7): the copy is one to throw away.
 //! Usage: picture_text_check VAULT STATE [MEDIA_SET KNOWN_ITEMS...]
 //! (ENIGMA_TESSERACT and ENIGMA_TESSERACT_LANGS as the night has them. MEDIA_SET is the file
 //! `examples/media_gate.rs` wrote; each KNOWN_ITEMS file holds one JSON object a line with `query` and `path`.
@@ -277,12 +278,10 @@ fn measure(v: &Vault, state: &Path, files: &[String], text: Vec<Question>) -> Re
     if let Ok(h) = started {
         h.stop();
     }
-    // the copy's switches are left as they were found
-    match before {
-        Some(bytes) => std::fs::write(&file, bytes)?,
-        None => std::fs::remove_file(&file)?,
-    }
-    result
+    // the copy's switches are left as they were found; the run's own failure is reported before that of putting them back
+    let put_back = picture_text::put_back(&file, before.as_deref());
+    result?;
+    Ok(put_back?)
 }
 
 fn main() -> Res<()> {
