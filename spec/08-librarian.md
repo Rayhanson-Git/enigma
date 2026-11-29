@@ -43,7 +43,7 @@ Blocks that appear over time:
 | `consolidation.pending_proposals` | merges proposed by the last pass |
 | `consolidation.last_pass` | second stamp |
 | `consolidation.backstop_last_advance` | second stamp; absent until the first applying sweep |
-| `consolidation.google` | the same keys for the merge candidates of the Google model, with its `model`, `mode` and `rule` (`would_merge` in place of `pending_proposals` in `propose`); its `checked_hash` holds only entities that had a vector when their slice was checked; only while `merge_model` is not `off` (34 §7.3) |
+| `consolidation.google` | the same keys for the merge candidates of the Google model, with its `model`, `mode` and `rule` (`would_merge` in place of `pending_proposals` in `propose`); its `checked_hash` holds only entities that had a vector when their slice was checked; written only while `merge_model` is not `off` (34 §7.3), and left as it is when the switch goes back to `off` |
 | `cleanup.pending_retirements` | orphan records (12 §6) |
 | `cleanup.last_pass` | second stamp |
 
@@ -118,7 +118,8 @@ stub flatten, suspect_mass_deletion: suspect(deleted)}` (12 §§2–4).
    `last_pass` = now; it is stored back into the state.
 3. live = entity paths of gather_entities (07 §1). pruned =
    prune_entity_vectors(live) + prune_checked_hash(consolidation block, live)
-   (12 §8; see Edge cases).
+   (12 §8; see Edge cases). With `merge_model` not `off`, pruned also counts
+   prune_checked_hash(the block `consolidation.google`, live) (34 §7.3).
 4. If pending repairs is null and ret reports suspect_mass_deletion, compute
    pending repairs now.
 5. Return (key order): `applied: true, auto_repair: auto, pending_repairs,
@@ -240,8 +241,9 @@ Each line ends with LF; `{x}` are integers unless noted.
 7. consolidate: `- consolidate: FAILED`; ran → `- consolidate: ran ({reason}) —
    {len(proposed)} merge proposals`; else `- consolidate: skipped ({reason})`.
    `{reason}` is the step value's `reason` text echoed verbatim; the report
-   never interprets it (a sweep produces only the four reasons of §3.5, but
-   the formatter accepts any text, which LB-24 relies on).
+   never interprets it (a sweep produces only the four reasons of §3.5 and,
+   with `merge_model` not `off` and the job not ready, the phrases of 34 §6
+   (34 §7.3); the formatter accepts any text, which LB-24 relies on).
    With `vectors` in the organize or consolidate value (34 §7), its line (3 or 7) ends with
    `; Google model {mode}: not ready ({reason})` when `ready` is false, else with
    `; Google model {mode}: covered {covered} of {counted}`, followed by `, would move {n}` (organize) or
