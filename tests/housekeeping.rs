@@ -515,14 +515,19 @@ fn housekeeping_hm_12_beside_a_writer() {
 fn housekeeping_hm_12_live_state() {
     if let (Ok(vault), Ok(states)) = (std::env::var("HK_VAULT"), std::env::var("HK_STATES")) {
         let v = enigma_mcp::vault::Vault::open(Path::new(&vault)).unwrap();
+        // the temporary folder is this child's alone: a copy made in it, even one removed again, changes its time
+        let tmp = std::env::temp_dir();
+        let touched = || (std::fs::metadata(&tmp).unwrap().modified().unwrap(), std::fs::read_dir(&tmp).unwrap().count());
         for st in states.split('\n').map(Path::new) {
-            let before = tree(st);
+            let before = (tree(st), touched());
             assert_eq!(check_notes(&v, st, &FnEmb(cluster)), ["the state folder is refused as a live path"]);
             assert_eq!(check_entities(&v, st, &FnEmb(cluster)), ["the state folder is refused as a live path"]);
-            assert_eq!(tree(st), before);
+            assert_eq!((tree(st), touched()), before, "nothing is written, nothing is copied");
         }
         return;
     }
+    // made first, so its time is older than anything the child does
+    let tmp = tempfile::tempdir().unwrap();
     let (d, st) = secret_vault();
     write_file(d.path(), "Notes/G.md", "# G\n\nWords about G.\n");
     let wal = copy_beside_a_writer(d.path(), st.path());
@@ -533,7 +538,8 @@ fn housekeeping_hm_12_live_state() {
     std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
     std::fs::write(stage.path().join(".enigma-staged"), states.iter().map(|p| format!("{}\n", p.display())).collect::<String>()).unwrap();
     let joined = states.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n");
-    let out = Command::new(&exe).args(["housekeeping_hm_12_live_state", "--exact", "--nocapture"]).env("HK_VAULT", d.path()).env("HK_STATES", joined).output().unwrap();
+    let temp = ["TMPDIR", "TMP", "TEMP"].map(|k| (k, tmp.path()));
+    let out = Command::new(&exe).args(["housekeeping_hm_12_live_state", "--exact", "--nocapture"]).env("HK_VAULT", d.path()).env("HK_STATES", joined).envs(temp).output().unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success() && text.contains("1 passed"), "{text}{}", String::from_utf8_lossy(&out.stderr));
 }
@@ -1613,6 +1619,28 @@ fn housekeeping_hm_26() {
     let (d, st) = pair_vault(70, false);
     let lines = hx::explore_entities(&open(&d), st.path(), &FnEmb(numbered));
     assert_eq!(line_with(&lines, "settings to record: "), "settings to record: none; the merge job needs a minimum cosine, and this rule has none");
+}
+
+/// HM-26: the checks on vaults large enough to be measured, their verdict and the settings they print.
+#[test]
+fn housekeeping_hm_26_checks() {
+    let (d, st) = explore_vault(false);
+    let lines = check_notes(&open(&d), st.path(), &FnEmb(cluster));
+    plain_lines(&lines, &EXPLORE_WORDS);
+    assert_eq!(line_with(&lines, "verdict:"), "verdict: met at 0.70; record the settings below");
+    let back = organizer_settings(&Switches::load(recorded(&lines).path())).unwrap();
+    assert_eq!(back, OrganizerSettings { min: 0.70, neighbours: 1, shape: Shape::Mean, k: 10, centred: false, id: M.into() });
+    let (d, st) = pair_vault(70, false);
+    let lines = check_entities(&open(&d), st.path(), &FnEmb(numbered));
+    plain_lines(&lines, &["Quillmarsh", "Brambleton", "Dunmerrow", "People"]);
+    assert_eq!(line_with(&lines, "verdict:"), "verdict: met with first at 0.99; record the settings below");
+    let back = merge_settings(&Switches::load(recorded(&lines).path())).unwrap();
+    assert_eq!(back, MergeSettings { min: 0.99, shape: Shape::First, k: 5, mutual: false, id: M.into() });
+    // the new space is the one judged: where it parts what the old space keeps together, the bar is not met
+    let (d, st) = explore_vault(true);
+    assert_eq!(check_notes(&open(&d), st.path(), &FnEmb(cluster)).last().unwrap(), "verdict: not met at any threshold; the organizer bar is not met");
+    let (d, st) = pair_vault(70, true);
+    assert_eq!(check_entities(&open(&d), st.path(), &FnEmb(numbered)).last().unwrap(), "verdict: not met; the entity bar is not met");
 }
 
 #[test]
