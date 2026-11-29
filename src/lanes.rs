@@ -184,7 +184,9 @@ pub fn judge_backend(state: &Path) -> Result<Option<&'static str>> {
 pub fn extractor(backend: Option<&str>, state: &Path) -> Result<Box<dyn Extract>> {
     let sw = Switches::load(state);
     let mode = sw.path("extractor_lane").map(|p| p.to_string_lossy().into_owned());
-    if mode.is_none() && sw.path("daily_calls").is_none() && sw.path("codex_week_calls").is_none() {
+    // a flag with an unknown name skips the lanes, so the next line refuses it by name as before (14 §2)
+    let unknown = backend.is_some_and(|b| !["codex", "claude"].contains(&b));
+    if unknown || (mode.is_none() && sw.path("daily_calls").is_none() && sw.path("codex_week_calls").is_none()) {
         return Ok(Box::new(Cli::extraction(backend, Some(state))?));
     }
     let mode = mode.unwrap_or_else(|| backend.map(String::from).or_else(|| crate::config::var("ENIGMA_EXTRACTOR")).unwrap_or_else(|| "codex".into()));

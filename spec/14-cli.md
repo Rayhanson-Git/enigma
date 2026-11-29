@@ -36,7 +36,10 @@ precomputed) with the extraction extractor for `--backend` (else
 `--backend` accepts any string when the arguments are parsed; the name is
 checked when the extractor is created, so an unknown backend is stderr
 `error: ExtractorError: Unknown backend: {name}` + LF, exit 1 (not a usage
-error). A note that fails is not a command error: a missing extractor CLI
+error). With the switch `extractor_lane` set (27 §2) the lanes decide who
+reads a note, so `--backend` and `ENIGMA_EXTRACTOR` choose nothing; a
+`--backend` name is still checked.
+A note that fails is not a command error: a missing extractor CLI
 (`{backend} CLI not found on PATH`), a note that is not valid UTF-8 or cannot
 be read, or any other per-note error is recorded in the manifest (06 §4,
 §5.4), and the command still prints the counts and exits 0. Only the run

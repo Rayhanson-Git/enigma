@@ -238,3 +238,21 @@ fn lanes_ln_13() {
     assert_eq!(r.runs("codex"), 1);
     assert_eq!(r.allowance()["codex_week_used"], json!(1));
 }
+
+#[test]
+fn lanes_ln_21() {
+    // 14 §2: a backend name that was given is checked whatever the switches say
+    for (sw, name) in [(json!({"extractor_lane": "claude"}), "typo"), (json!({"daily_calls": "3"}), "typo"), (json!({"daily_calls": "3"}), "both")] {
+        let r = Rig::new();
+        r.switches(sw.clone());
+        let (code, out) = r.index(&["--backend", name]);
+        assert_eq!(code, 1, "{sw} {name}: {out}");
+        assert!(out.contains(&format!("error: ExtractorError: Unknown backend: {name}")), "{sw} {name}: {out}");
+        assert_eq!((r.runs("claude"), r.runs("codex")), (0, 0), "{sw} {name}");
+    }
+    // a known name chooses nothing: the lane still decides who reads (27 §2)
+    let r = Rig::new();
+    r.switches(json!({"extractor_lane": "claude"}));
+    let (code, out) = r.index(&["--backend", "codex"]);
+    assert_eq!((code, r.runs("claude"), r.runs("codex")), (0, 3, 0), "{out}");
+}

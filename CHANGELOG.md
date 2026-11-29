@@ -2,6 +2,15 @@
 
 ## Unreleased (2.0 beta)
 
+- **`index --backend` checks its name under a lane or a cap** (spec 14 §2, 27 §2; switches `extractor_lane`,
+  `daily_calls`, `codex_week_calls`). With `extractor_lane` recorded, `enigma-mcp index --backend NAME` took
+  any name: a mistyped one ran the batch on the recorded lane and exited 0, where the specification asks for
+  `error: ExtractorError: Unknown backend: NAME` and exit 1. With only a cap recorded the name was refused, but
+  as `extractor_lane must be claude, codex or both, got NAME`, and `--backend both` was taken as a lane. Now a
+  `--backend` name that is not `claude` or `codex` is refused as `Unknown backend: NAME` before any program
+  starts, whatever lane or cap is recorded. A recorded lane still decides who reads a note, so a known name
+  chooses nothing there. `ENIGMA_EXTRACTOR` is read as before. With no lane and no cap recorded, or with no
+  switch file, nothing changes.
 - **A passage store that changes under a housekeeping read fails that read** (spec 34 §2; `organizer_model` or
   `merge_model` `propose` or `on`). With no `-wal` file beside it, the housekeeping reader opens `passages.db`
   immutable, which takes no lock and sees no change. It looked for the `-wal` once, before the open. A writer
