@@ -299,19 +299,25 @@ fn housekeeping_hm_08() {
     let today = candidate_pairs(&ents, &ents, &vecs, K_NEIGHBORS);
     assert_eq!(today, candidate_pairs_at(&ents, &ents, &vecs, K_NEIGHBORS, SIM_THRESHOLD));
     assert_eq!(candidate_clusters(&ents, &ents, &vecs), candidate_clusters_at(&ents, &ents, &vecs, SIM_THRESHOLD));
-    let comps = components(&today);
-    assert!(comps.iter().any(|c| c.len() > MAX_CLUSTER), "the fixture has a component above the cap");
-    let cut: Vec<Vec<String>> = comps.iter().flat_map(|c| clusters(&c.windows(2).map(|w| (w[0].clone(), w[1].clone())).collect())).collect();
-    assert_eq!(clusters(&today), cut);
-    let any = candidate_pairs_at(&ents, &ents, &vecs, K_NEIGHBORS, f64::NEG_INFINITY);
+    // the organizations, then the 24 people in one component, which the cap cuts into three of 8
+    let (comps, cut) = (components(&today), clusters(&today));
+    let sizes = |g: &[Vec<String>]| g.iter().map(Vec::len).collect::<Vec<_>>();
+    assert_eq!((sizes(&comps), sizes(&cut)), (vec![3, 24], vec![3, 8, 8, 8]));
+    assert_eq!(cut.concat(), comps.concat(), "the cut keeps every member, in order");
+    let mut want = BTreeSet::new();
     for e in &ents {
         let mut near: Vec<&Ent> = ents.iter().filter(|o| o.ty == e.ty && o.path != e.path).collect();
         near.sort_by(|a, b| search_cos(&vecs, e, b).total_cmp(&search_cos(&vecs, e, a)).then_with(|| b.path.cmp(&a.path)));
         for o in near.into_iter().take(K_NEIGHBORS) {
-            let pair = if e.path < o.path { (e.path.clone(), o.path.clone()) } else { (o.path.clone(), e.path.clone()) };
-            assert!(any.contains(&pair));
+            want.insert(if e.path < o.path { (e.path.clone(), o.path.clone()) } else { (o.path.clone(), e.path.clone()) });
         }
     }
+    assert_eq!(candidate_pairs_at(&ents, &ents, &vecs, K_NEIGHBORS, f64::NEG_INFINITY), want, "the nearest lists and no pair more");
+    // the threshold itself: p00 and p05 pair only through p00's list
+    let edge = ("p00".to_string(), "p05".to_string());
+    let c = search_cos(&vecs, &ents[0], &ents[5]);
+    assert!(candidate_pairs_at(&ents, &ents, &vecs, K_NEIGHBORS, c).contains(&edge), "a cosine equal to the threshold is kept");
+    assert!(!candidate_pairs_at(&ents, &ents, &vecs, K_NEIGHBORS, 0.9).contains(&edge), "a higher threshold drops it");
 }
 
 fn search_cos(vecs: &std::collections::HashMap<String, Vec<f64>>, a: &Ent, b: &Ent) -> f64 {
