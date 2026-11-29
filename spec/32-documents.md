@@ -67,6 +67,9 @@ this code does not control, so it is run as narrowly as `ffmpeg` is (20 §1):
      the converter is ended first, then the night dies of that same signal, as it would have without this.
      A signal the night was started to ignore (a hang-up under `nohup`) stays ignored: the night and its
      converter go on, and the converter still ends with its conversion, at its limit or by the guard.
+   - when a check that runs the converters outside a night (`examples/documents_check.rs`,
+     `examples/picture_text_check.rs`) gets one of those three signals: the converter is ended first, then
+     the check dies of that same signal. A signal the check was started to ignore stays ignored there too.
 
    **Known limit.** A night that is killed outright (SIGKILL) can end nothing. A converter that hangs then
    stays until someone stops it; one that writes ends at its next write, its reader being gone.

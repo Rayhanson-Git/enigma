@@ -285,6 +285,7 @@ fn measure(v: &Vault, state: &Path, files: &[String], text: Vec<Question>) -> Re
 }
 
 fn main() -> Res<()> {
+    enigma_mcp::documents::stop_on_signals(); // an interrupted check leaves no reader behind (32 §2 step 6)
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a.len() < 2 {
         return Err("usage: picture_text_check VAULT STATE [MEDIA_SET KNOWN_ITEMS...]".into());

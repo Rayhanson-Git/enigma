@@ -95,6 +95,7 @@ fn ask(v: &Vault, state: &Path, questions: &Path) -> Res<(usize, usize, usize)> 
 }
 
 fn main() -> Res<()> {
+    documents::stop_on_signals(); // an interrupted check leaves no converter behind (32 §2 step 6)
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a.len() < 2 {
         return Err("usage: documents_check VAULT STATE [QUESTIONS]".into());
