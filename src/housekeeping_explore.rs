@@ -325,8 +325,8 @@ pub struct NoteChoice {
     pub neighbours: usize,
 }
 
-/// `notes-explore VAULT STATE SHAPE K CENTRED MIN NEIGHBOURS`: SHAPE `first` or `mean`, CENTRED `yes` or `no`, MIN
-/// with two decimals, NEIGHBOURS 1 or 3 (the names of 34 §5); None when one is not of these.
+/// `notes-explore VAULT STATE SHAPE K CENTRED MIN NEIGHBOURS`: SHAPE `first` or `mean`, K from 1 to `MAX_ORGANIZER_K`,
+/// CENTRED `yes` or `no`, MIN with two decimals, NEIGHBOURS 1 or 3 (the names of 34 §5); None when one is not of these.
 pub fn note_choice(args: &[String]) -> Option<NoteChoice> {
     let [shape, k, centred, min, neighbours] = args else { return None };
     let shape = match shape.as_str() {
@@ -339,7 +339,7 @@ pub fn note_choice(args: &[String]) -> Option<NoteChoice> {
         "no" => false,
         _ => return None,
     };
-    let k = k.parse().ok().filter(|k| *k >= 1)?;
+    let k = k.parse().ok().filter(|k| (1..=crate::housekeeping_jobs::MAX_ORGANIZER_K).contains(k))?;
     let neighbours = neighbours.parse().ok().filter(|n| *n == 1 || *n == FEW)?;
     Some(NoteChoice { method: Method { shape, k, centred, weighted: false }, at: hundredths_of(min)?, neighbours })
 }

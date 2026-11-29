@@ -2,6 +2,12 @@
 
 ## Unreleased (2.0 beta)
 
+- **The housekeeping check refuses a chosen K the organizer cannot read** (spec 34 §5, §10;
+  `examples/housekeeping_check.rs`). `notes-explore` with a chosen method took any K from 1 up and printed an
+  `enigma-mcp switch organizer_model_k` line for it, though the organizer reads only 1 to 50. Recorded, a
+  higher K left the organizer not ready with `organizer_model_k is missing or unreadable`, and it moved nothing
+  until the setting was recorded again. Now a chosen K above 50 is refused with the usage line, as a merge K
+  above 5 already was. Only the check changes: the jobs read their settings as before.
 - **A night started to ignore a signal is not ended by it** (spec 32 §2 step 6; switches `documents`,
   `picture_text`). With either switch on, `enigma-night embed` ends its converter or reader first when it gets
   an interrupt, a hang-up or a termination signal, and then dies of that signal. It did so also for a signal

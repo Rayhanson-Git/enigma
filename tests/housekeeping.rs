@@ -1511,9 +1511,13 @@ fn housekeeping_hm_26_chosen() {
     let args = |a: &str| a.split(' ').map(String::from).collect::<Vec<_>>();
     let choice = hx::note_choice(&args("first 5 yes 0.74 1")).unwrap();
     assert_eq!(choice, hx::NoteChoice { method: Method { shape: NoteShape::First, k: 5, centred: true, weighted: false }, at: 74, neighbours: 1 });
-    for bad in ["median 5 yes 0.74 1", "first 0 yes 0.74 1", "first 5 maybe 0.74 1", "first 5 yes 0.745 1", "first 5 yes 0 1", "first 5 yes 0.74 2", "first 5 yes 0.74"] {
+    for bad in ["median 5 yes 0.74 1", "first 0 yes 0.74 1", "first 51 yes 0.74 1", "first 5 maybe 0.74 1", "first 5 yes 0.745 1", "first 5 yes 0 1", "first 5 yes 0.74 2", "first 5 yes 0.74"] {
         assert_eq!(hx::note_choice(&args(bad)), None, "{bad}");
     }
+    // the highest K the organizer reads (34 §5) is taken, and its lines read back
+    let top = hx::note_choice(&args("mean 50 no 0.74 3")).unwrap();
+    let back = organizer_settings(&Switches::load(recorded(&hx::organizer_record(top.method, top.at, top.neighbours == 3, M)).path())).unwrap();
+    assert_eq!(back, OrganizerSettings { min: 0.74, neighbours: 3, shape: Shape::Mean, k: 50, centred: false, id: M.into() });
     let rule = hx::rule_choice(&args("mean 2 0.90 yes")).unwrap();
     assert_eq!(rule, hx::Rule { shape: Shape::Mean, k: 2, min: Some(90), mutual: true });
     for bad in ["median 2 0.90 yes", "mean 6 0.90 yes", "mean 2 1.5 yes", "mean 2 0.90 maybe"] {
