@@ -304,7 +304,7 @@ flowchart LR
 
 Everything above is what runs with no switch set. Each part 2.0 adds is off until `switches.json` in the state
 folder turns it on (`enigma-mcp switch NAME VALUE`). [`spec/22-day-path.md`](../spec/22-day-path.md) lists
-every switch in its first section, and the changelog's Unreleased section says what each part does.
+every switch in its first section, and the changelog's 2.0.0 section says what each part does.
 
 - **A second program.** `enigma-night` is built beside `enigma-mcp`. `enigma-night embed` cuts the notes into
   passages, one per chat exchange and by section for other notes, and embeds them, with pictures, sound and

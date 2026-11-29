@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (2.0 beta)
+## 2.0.0
 
 - **`index` checks a name in `ENIGMA_EXTRACTOR` under a cap** (spec 27 §2, 06 §5.4; switches `daily_calls`,
   `codex_week_calls`). With a cap recorded and no `extractor_lane`, `enigma-mcp index` without `--backend` took
