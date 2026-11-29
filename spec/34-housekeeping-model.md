@@ -107,6 +107,13 @@ them at the start of each run, and one that is missing or unreadable makes the j
 setting. The harness prints the values to record; recording them is the
 owner's act, and the only record that a bar passed.
 
+A minimum (`organizer_model_min`, `merge_model_min`) is read as a decimal number, with or without an exponent and
+with any number of decimals: `0.7`, `0.70` and `7e-1` are one value. Its range, above 0 and at most 1, is the only
+check on it. Nothing compares a recorded value with what the harness printed, so a value typed wrong and still in
+range (`0.07` for `0.70`) is used as given. With an organizer minimum under 1/`organizer_model_k` no vote is of low
+confidence (09 §3 rows 3 and 4), since a winner's share is never less than 1/`organizer_model_k`. A lower merge
+minimum can only add pairs for the judge, which still decides every merge.
+
 ## 6. Ready, not ready, unavailable
 
 Each run of a job decides its space once, at its start, from its switch, and uses it for every comparison of that
