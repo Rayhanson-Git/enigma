@@ -51,11 +51,14 @@ fn is_picture(head: &[u8]) -> bool {
         || (head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WEBP".as_slice()))
 }
 
+/// The first bytes the reader knows a file's type by (33 §1): a shorter file is a list to it, whatever it begins with.
+const HEAD: usize = 12;
+
 /// read(file, reader, limit) (33 §1): the picture's text; the empty text for a picture that has none.
 pub fn read(file: &Path, reader: &Reader, limit: Duration) -> Result<String, Failure> {
     let mut head = Vec::new();
-    std::fs::File::open(file).and_then(|f| f.take(12).read_to_end(&mut head)).map_err(|e| Failure::Failed(format!("{e}: {}", file.display())))?;
-    if !is_picture(&head) {
+    std::fs::File::open(file).and_then(|f| f.take(HEAD as u64).read_to_end(&mut head)).map_err(|e| Failure::Failed(format!("{e}: {}", file.display())))?;
+    if head.len() < HEAD || !is_picture(&head) {
         // the reader takes a file it does not recognise as a list of files to read, any of them outside the vault
         return Err(Failure::Failed(format!("{} is not a picture", file.display())));
     }

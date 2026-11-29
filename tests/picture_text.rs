@@ -19,6 +19,8 @@ use std::time::{Duration, Instant, SystemTime};
 use tempfile::TempDir;
 
 const LIMIT: Duration = Duration::from_secs(20);
+/// The fewest bytes the reader is started for (33 §1): a signature and 12 bytes in all.
+const PICTURE: &[u8] = b"GIF89a\x01\0\x01\0\0\0";
 
 /// READER of the acceptance file: logs its arguments, one `[…]` each, then runs `does`.
 fn reader_program(dir: &Path, does: &str) -> PathBuf {
@@ -67,7 +69,7 @@ fn picture_text_pt_02() {
     std::fs::create_dir(&dir).unwrap();
     // `cat` ends at once only when the input is closed; an open input would run into the limit
     let program = reader_program(&dir, "[ -z \"$(cat)\" ] && printf 'Gate 4\\r\\nBoarding at nine tonight\\f'");
-    let shot = file(&dir, "shot.png", b"GIF89a");
+    let shot = file(&dir, "shot.png", PICTURE);
     let got = picture_text::read(&shot, &Reader { program, langs: "eng+deu".into() }, LIMIT).unwrap();
     assert_eq!(got, "Gate 4\nBoarding at nine tonight");
     assert_eq!(runs(&dir), [format!("[{}][stdout][-l][eng+deu]", shot.display())]);
@@ -80,7 +82,7 @@ fn pid_in(file: &Path) -> u32 {
 #[test]
 fn picture_text_pt_03() {
     let (_d, dir) = folder();
-    let shot = file(&dir, "shot.png", b"GIF89a");
+    let shot = file(&dir, "shot.png", PICTURE);
     let missing = picture_text::read(&shot, &reader(Path::new("/no/such/reader")), LIMIT).unwrap_err();
     assert!(matches!(&missing, Failure::NoProgram(program, _) if program == "/no/such/reader"), "{missing:?}");
     let failing = reader_program(&dir, "echo some words were read here\nexit 1");
@@ -99,7 +101,7 @@ fn picture_text_pt_04() {
     let (_d, dir) = folder();
     let endless = reader_program(&dir, "exec yes ab | tr '\\n' ' '");
     let clock = Instant::now();
-    let got = picture_text::read(&file(&dir, "shot.png", b"GIF89a"), &reader(&endless), LIMIT).unwrap();
+    let got = picture_text::read(&file(&dir, "shot.png", PICTURE), &reader(&endless), LIMIT).unwrap();
     assert!(got.chars().count() == CAP && got.starts_with("ab ab ab"), "{} characters", got.chars().count());
     assert!(clock.elapsed() < LIMIT, "stopped at the cap, not at the limit");
 }
@@ -107,7 +109,7 @@ fn picture_text_pt_04() {
 #[test]
 fn picture_text_pt_05() {
     let (_d, dir) = folder();
-    let shot = file(&dir, "shot.png", b"GIF89a");
+    let shot = file(&dir, "shot.png", PICTURE);
     let said = |does: &str| picture_text::read(&shot, &reader(&reader_program(&dir, does)), LIMIT).unwrap();
     assert_eq!(said("echo one two three"), "", "fewer than four words: no text");
     assert_eq!(said("echo one two three four"), "one two three four");
@@ -298,7 +300,7 @@ fn picture_vault() -> TempDir {
     write_file(d.path(), "Chats/c.md", &chat(&["Here is my screenshot [shot](../Pics/shot.png)", "It is a boarding pass.", "And a stack?", "Last in, first out."]));
     write_file(d.path(), "Notes/2026-03-04 Plan.md", "# Plan\n\nShip it.\n");
     // a picture's bytes begin with a signature, or the reader is never started for it (33 §1)
-    for (rel, bytes) in [(SHOT, "GIF89a shot"), (LONE, "GIF89a lone"), (PHOTO, "GIF89a photo")] {
+    for (rel, bytes) in [(SHOT, "GIF89a the shot"), (LONE, "GIF89a the lone"), (PHOTO, "GIF89a photo")] {
         write_file(d.path(), rel, bytes);
     }
     d
@@ -499,7 +501,7 @@ fn picture_text_pt_14() {
     assert_eq!((counts(&next), next.left), ((2, 2, 2, 2, 0, 0), 0));
     // pictures without text ask the model nothing: memory pressure is still looked at, every 25 pictures
     for i in 0..30 {
-        write_file(vault.path(), &format!("Photos/p{i:02}.jpg"), &format!("GIF89a {i}"));
+        write_file(vault.path(), &format!("Photos/p{i:02}.jpg"), &format!("GIF89a photo {i}"));
     }
     let silent = reader_program(rig.dir.path(), "exit 0");
     let asked = std::cell::Cell::new(0);
@@ -519,7 +521,7 @@ fn picture_text_pt_14() {
 fn picture_text_pt_15() {
     let (rig, vault) = (Rig::new(), tempfile::tempdir().unwrap());
     write_file(vault.path(), "Note.md", "# Note\n\nShip it.\n");
-    write_file(vault.path(), "Pics/long.png", "GIF89a long");
+    write_file(vault.path(), "Pics/long.png", "GIF89a the long");
     let para = |c: &str| format!("{c} ").repeat(495);
     let program = reader_program(rig.dir.path(), &format!("printf '%s\\n\\nzebra %s\\n\\n%s\\n' '{}' '{}' '{}'", para("a"), para("b"), para("c")));
     rig.behave(json!({"fail_on": "zebra"}));
@@ -1248,7 +1250,7 @@ fn picture_text_pt_29() {
         assert!(matches!(got, Err(Failure::Failed(_))), "{got:?}");
     }
     assert!(runs(&dir).is_empty(), "the reader was started for a file that is no picture: {:?}", runs(&dir));
-    let signatures: [&[u8]; 5] = [b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff\xe0", b"GIF87a", b"GIF89a", b"RIFF\x10\0\0\0WEBPVP8 "];
+    let signatures: [&[u8]; 5] = [b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR", b"\xff\xd8\xff\xe0\0\x10JFIF\0\x01", b"GIF87a\x01\0\x01\0\0\0", PICTURE, b"RIFF\x10\0\0\0WEBPVP8 "];
     for bytes in signatures {
         assert_eq!(picture_text::read(&file(&dir, "real.png", bytes), &reader(&program), LIMIT).unwrap(), "some words were read here");
     }
@@ -1299,4 +1301,19 @@ fn picture_text_pt_30() {
     let hits = asked(&f);
     let many = hits.iter().find(|h| h["path"] == "Chats/many.md").expect("the chat is found through its pictures");
     assert_eq!((&many["anchors"], &many["media"]), (&json!(["t7", "t3", "t9"]), &json!("image")), "{hits:?}");
+}
+
+#[test]
+fn picture_text_pt_31() {
+    let (_d, dir) = folder();
+    let program = reader_program(&dir, "echo some words were read here");
+    // under 12 bytes the reader does not know the type and reads the file as a list, whatever it begins with
+    let short: [&[u8]; 5] = [b"GIF89a.png", b"GIF87a", b"\xff\xd8\xff/a.png", b"\x89PNG\r\n\x1a\n", b"GIF89a shot"];
+    for bytes in short {
+        let got = picture_text::read(&file(&dir, "short.gif", bytes), &reader(&program), LIMIT);
+        assert!(matches!(got, Err(Failure::Failed(_))), "{} bytes: {got:?}", bytes.len());
+    }
+    assert!(runs(&dir).is_empty(), "the reader was started for a file under 12 bytes: {:?}", runs(&dir));
+    let twelve = picture_text::read(&file(&dir, "real.gif", PICTURE), &reader(&program), LIMIT);
+    assert_eq!(twelve.unwrap(), "some words were read here");
 }

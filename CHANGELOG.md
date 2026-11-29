@@ -2,6 +2,15 @@
 
 ## Unreleased (2.0 beta)
 
+- **A file too short to be a picture is not given to the picture reader** (spec 33 §1; switch `picture_text`).
+  The reader is started only for a file that begins with a picture's signature, because it takes any other
+  file as a list of files to read, which could lie outside the vault. It knows a file's type by its first 12
+  bytes, so a shorter file was still a list to it whatever it began with: a vault file of the 10 bytes
+  `GIF89a.png` passed the check, and the reader then looked for a picture of that name in the folder the night
+  ran in. Now a file shorter than 12 bytes is a failed picture and the reader is not started for it; no
+  picture is that short. The rules version stays 2, so a text stored for such a file by an earlier night is
+  kept until the file changes. With `picture_text` off, or with no switch file, no picture is read and
+  nothing changes.
 - **`index --backend` checks its name under a lane or a cap** (spec 14 §2, 27 §2; switches `extractor_lane`,
   `daily_calls`, `codex_week_calls`). With `extractor_lane` recorded, `enigma-mcp index --backend NAME` took
   any name: a mistyped one ran the batch on the recorded lane and exited 0, where the specification asks for

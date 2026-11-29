@@ -30,11 +30,12 @@ read, and a process group of its own that never outlives its night (32 §2 step 
 - **Only a picture is read.** The program knows a file by its content, not by its name, and takes a file it
   does not recognise as a list of other files to read, one path a line. A vault file named like a picture
   could so make it read pictures outside the vault, past the symlink rule (00 §7), and files that are not
-  downloaded, which opening would fetch (24 §2). So the program is started only for a file whose first bytes
-  are a picture's signature: PNG (`89 50 4E 47 0D 0A 1A 0A`), JPEG (`FF D8 FF`), GIF (`GIF87a`, `GIF89a`) or
-  WebP (`RIFF`, any four bytes, `WEBP`), whichever its extension. Any other file is a **failed** picture (below)
-  and the program is not started for it. The rules version is 2: text read under version 1 is read again
-  (§4 step 1).
+  downloaded, which opening would fetch (24 §2). So the program is started only for a file of at least 12
+  bytes whose first bytes are a picture's signature: PNG (`89 50 4E 47 0D 0A 1A 0A`), JPEG (`FF D8 FF`), GIF
+  (`GIF87a`, `GIF89a`) or WebP (`RIFF`, any four bytes, `WEBP`), whichever its extension. The program knows a
+  file by its first 12 bytes and takes a shorter file as a list too, whatever it begins with; no picture is
+  that short. Any other file is a **failed** picture (below) and the program is not started for it. The rules
+  version is 2: text read under version 1 is read again (§4 step 1).
 - **The time limit.** At most 60 seconds a picture, and never more than the time left to the night's deadline.
 - **The cap.** At most 20,000 characters of text are taken from one picture, and at most four times as many
   bytes are read; a reader that writes more is stopped there and what was read is the text.
