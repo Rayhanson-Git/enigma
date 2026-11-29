@@ -1032,6 +1032,17 @@ fn housekeeping_hm_19() {
     let loose = r["skipped"].as_array().unwrap().iter().find(|s| s["path"] == "Loose Orbit Note.md").unwrap();
     assert_eq!(loose["reason"], "no vector or no labeled neighbors", "{r}");
     assert_eq!(r["vectors"], json!({"mode": "on", "ready": true, "covered": 6, "counted": 6}));
+    // a root note of several passages is read in the recorded shape (34 §5, §7.1): its first passage is Orbit's, its mean Kitchen's
+    let (d, st) = phase_b_vault();
+    seed(d.path(), st.path(), "Loose Orbit Note.md", &[Some((M, X)), Some((M, Y)), Some((M, Y))], None);
+    organizer_switches(st.path(), "on", lane.clone());
+    let r = organize(&d, st.path(), &emb, false);
+    assert_eq!(moves(&r, "moved"), both_moves(), "{r}");
+    organizer_switches(st.path(), "on", with(&lane, "organizer_model_shape", "mean"));
+    let r = organize(&d, st.path(), &emb, false);
+    assert_eq!(moves(&r, "moved"), vec![both_moves()[0].clone()], "{r}");
+    let loose = &r["proposals"][0];
+    assert_eq!((&loose["path"], &loose["suggested"], &loose["reason"]), (&json!("Loose Orbit Note.md"), &json!("05 - Kitchen"), &json!("low confidence")), "{r}");
     assert_eq!(emb.asked(), 0);
 }
 
@@ -1113,7 +1124,7 @@ fn housekeeping_hm_20() {
     let cands = enigma_mcp::organizer::candidates(&v, &labelled).unwrap();
     assert_eq!(cands, labelled);
     let (means, rows) = enigma_mcp::housekeeping::note_rows(d.path(), st.path(), M, &labelled).unwrap();
-    for (shape, k, centred) in [("first", "5", "yes"), ("mean", "10", "no")] {
+    for (shape, k, centred) in [("first", "5", "yes"), ("mean", "10", "no"), ("mean", "20", "yes")] {
         let sw = loaded(&with(&with(&with(&with(&organizer_set(), "organizer_model_shape", shape), "organizer_model_k", k), "organizer_model_centred", centred), "organizer_model_neighbours", "1"));
         let space = enigma_mcp::housekeeping_jobs::note_space(d.path(), st.path(), &sw, &labelled, &cands).unwrap();
         let method = Method { shape: if shape == "first" { NoteShape::First } else { NoteShape::Mean }, k: k.parse().unwrap(), centred: centred == "yes", weighted: false };
@@ -1127,6 +1138,11 @@ fn housekeeping_hm_20() {
             .collect();
         assert_eq!(&product, harness, "{shape} {k} {centred}");
         assert!(product.iter().any(|c| c.0 == Some(false)), "the traitors vote for the other folder");
+        // these first passages score exactly 1 or 0, so centring changes no cast of theirs: the mean shape shows it
+        if (shape, centred) == ("mean", "yes") {
+            let raw = &hx::cast_grid(&labelled, &labelled, &rows, &means.vectors, &[Method { centred: false, ..method }])[0];
+            assert_ne!(harness, raw, "the centred casts are not the raw ones");
+        }
     }
 }
 
