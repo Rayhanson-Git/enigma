@@ -28,7 +28,10 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   as today. `both` runs both lanes on a note and keeps the union of their entities and relations (by casefolded
   name and type). A recorded lane wins over `--backend` and over `ENIGMA_EXTRACTOR`. A `--backend` name that is
   not `claude` or `codex` is refused first as `Unknown backend: {name}` (14 §2), whatever lane or cap is
-  recorded, and no program starts.
+  recorded, and no program starts. With no lane recorded a cap changes nothing about the name: it is the flag,
+  else `ENIGMA_EXTRACTOR` (an empty value is a value), else `codex` (06 §5.4), and a name that is not `claude`
+  or `codex` is refused the same way, wherever it comes from; `both` is a value of the switch only. Under a
+  recorded lane the variable chooses nothing and is not checked.
 - **Who may use Codex.** The Codex lane is used for a note only when `seal` is on, `codex_home` is set, the
   Codex preflight has recorded a pass in `codex-preflight.json` (a planted secret not returned, an empty tool
   list; the preflight itself is not built yet, so Codex stays off), the note is not sensitive (§1), and the lane

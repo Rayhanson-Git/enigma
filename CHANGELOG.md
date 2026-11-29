@@ -2,6 +2,15 @@
 
 ## Unreleased (2.0 beta)
 
+- **`index` checks a name in `ENIGMA_EXTRACTOR` under a cap** (spec 27 §2, 06 §5.4; switches `daily_calls`,
+  `codex_week_calls`). With a cap recorded and no `extractor_lane`, `enigma-mcp index` without `--backend` took
+  the name in `ENIGMA_EXTRACTOR` unchecked: `both` was taken as a lane and the batch ran, a mistyped name was
+  refused as `extractor_lane must be claude, codex or both, got NAME` though no lane is recorded, and an empty
+  value ran Codex. Now the name is checked as it is without a cap: one that is not `claude` or `codex`, the
+  empty one too, is refused as `Unknown backend: NAME` before any program starts. The Librarian's index step
+  and `index_brain` build their extractor the same way and refuse the same names. Under a recorded lane the
+  variable still chooses nothing and is not checked. With `claude`, `codex` or no value in the variable, with
+  no cap recorded, or with no switch file, nothing changes.
 - **The picture text check says a model server it cannot start as a fixed sentence** (spec 33 §7;
   `examples/picture_text_check.rs`). When its model server could not be started, the check ended with the
   fault's own words on standard error. Those words hold a path: of the state copy when `helper.start.lock`,
@@ -47,8 +56,8 @@
   as `extractor_lane must be claude, codex or both, got NAME`, and `--backend both` was taken as a lane. Now a
   `--backend` name that is not `claude` or `codex` is refused as `Unknown backend: NAME` before any program
   starts, whatever lane or cap is recorded. A recorded lane still decides who reads a note, so a known name
-  chooses nothing there. `ENIGMA_EXTRACTOR` is read as before. With no lane and no cap recorded, or with no
-  switch file, nothing changes.
+  chooses nothing there. A name in `ENIGMA_EXTRACTOR` has its own entry above. With no lane and no cap
+  recorded, or with no switch file, nothing changes.
 - **A passage store that changes under a housekeeping read fails that read** (spec 34 §2; `organizer_model` or
   `merge_model` `propose` or `on`). With no `-wal` file beside it, the housekeeping reader opens `passages.db`
   immutable, which takes no lock and sees no change. It looked for the `-wal` once, before the open. A writer

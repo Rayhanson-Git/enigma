@@ -59,12 +59,16 @@ impl Rig {
         std::fs::write(self.dir.path().join(format!("{name}.mode")), m).unwrap();
     }
     fn index(&self, extra: &[&str]) -> (i32, String) {
+        self.index_as("claude", extra)
+    }
+    /// index with this value in ENIGMA_EXTRACTOR.
+    fn index_as(&self, extractor: &str, extra: &[&str]) -> (i32, String) {
         let o = Command::new(bin())
             .args(["index", self.vault.path().to_str().unwrap(), "--batch", "3"])
             .args(extra)
             .env("ENIGMA_STATE_DIR", self.state.path())
             .env("ENIGMA_VAULT_PATH", self.vault.path())
-            .env("ENIGMA_EXTRACTOR", "claude")
+            .env("ENIGMA_EXTRACTOR", extractor)
             .output()
             .unwrap();
         (o.status.code().unwrap_or(-1), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
@@ -254,5 +258,23 @@ fn lanes_ln_21() {
     let r = Rig::new();
     r.switches(json!({"extractor_lane": "claude"}));
     let (code, out) = r.index(&["--backend", "codex"]);
+    assert_eq!((code, r.runs("claude"), r.runs("codex")), (0, 3, 0), "{out}");
+}
+
+#[test]
+fn lanes_ln_22() {
+    // 27 §2: with no lane recorded the name is 06 §5.4's, so the variable's is checked under a cap too
+    for (cap, name) in [("daily_calls", "both"), ("daily_calls", "cluade"), ("daily_calls", ""), ("codex_week_calls", "both")] {
+        let r = Rig::new();
+        r.switches(json!({cap: "3"}));
+        let (code, out) = r.index_as(name, &[]);
+        assert_eq!(code, 1, "{cap} {name:?}: {out}");
+        assert!(out.contains(&format!("error: ExtractorError: Unknown backend: {name}\n")), "{cap} {name:?}: {out}");
+        assert_eq!((r.runs("claude"), r.runs("codex")), (0, 0), "{cap} {name:?}");
+    }
+    // under a recorded lane the variable chooses nothing and is not checked
+    let r = Rig::new();
+    r.switches(json!({"extractor_lane": "claude"}));
+    let (code, out) = r.index_as("both", &[]);
     assert_eq!((code, r.runs("claude"), r.runs("codex")), (0, 3, 0), "{out}");
 }
