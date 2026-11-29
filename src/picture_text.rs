@@ -103,6 +103,12 @@ pub fn store_line(state: &Path) -> String {
     }
 }
 
+/// The check's sentence for a model server it could not start (33 §7): the fault's kind. Never its words: they
+/// hold a path of the state copy, of the model file or of the server program.
+pub fn start_failure(fault: &crate::helper::Failure) -> String {
+    format!("the model server cannot be started: {} fault", format!("{:?}", fault.fault).to_lowercase())
+}
+
 /// Puts the copy's switch file back as the check found it (33 §7): its bytes, or no file.
 pub fn put_back(file: &Path, before: Option<&[u8]>) -> std::io::Result<()> {
     match before {

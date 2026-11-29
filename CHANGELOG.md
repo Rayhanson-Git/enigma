@@ -2,6 +2,13 @@
 
 ## Unreleased (2.0 beta)
 
+- **The picture text check says a model server it cannot start as a fixed sentence** (spec 33 §7;
+  `examples/picture_text_check.rs`). When its model server could not be started, the check ended with the
+  fault's own words on standard error. Those words hold a path: of the state copy when `helper.start.lock`,
+  `helper.log` or `helper.lock` cannot be used there, of the model file on a wrong pin, of the server program
+  when it cannot be run. Now the check ends with `the model server cannot be started: start fault` or
+  `… pin fault`: the fault's kind and none of its words. Only the check changes: the model server, the night
+  and their own error texts are as they were.
 - **The settings to record can be run as printed, whatever the model file is called** (spec 34 §10;
   `examples/housekeeping_check.rs`). The check prints `settings to record: enigma-mcp switch …` lines for the
   owner to run. A model id begins with the model file's name and was printed as it stood: with a space or a

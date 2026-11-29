@@ -1366,3 +1366,32 @@ fn picture_text_pt_33() {
     picture_text::put_back(&file, Some(was)).unwrap();
     assert_eq!(std::fs::read(&file).unwrap(), was);
 }
+
+/// PT-34. Every start here fails before the server is run: at the lock, at helper.log, at the pin (19 §3.2).
+#[test]
+fn picture_text_pt_34() {
+    use enigma_mcp::helper::{self, Load};
+    const START: &str = "the model server cannot be started: start fault";
+    let rig = Rig::new();
+    std::fs::create_dir_all(&rig.state).unwrap();
+    let state = rig.state.to_str().unwrap();
+    let start = |settings: &helper::Settings, wait: u64| helper::start(&rig.state, settings, Load::Text, SystemTime::now() + Duration::from_secs(wait));
+    // another start holds the copy's start lock past the deadline, as in QS-09
+    let held = std::fs::File::create(rig.state.join(helper::START_LOCK)).unwrap();
+    held.lock().unwrap();
+    let fault = start(&rig.settings, 0).err().expect("the lock is held");
+    assert!(fault.to_string().contains(state), "the fault's own words hold the state path: {fault}");
+    assert_eq!(picture_text::start_failure(&fault), START);
+    held.unlock().unwrap();
+    // helper.log is a folder: it cannot be made, for root too
+    std::fs::create_dir(rig.state.join(helper::LOG)).unwrap();
+    let fault = start(&rig.settings, 5).err().expect("no log, no server");
+    assert!(fault.to_string().ends_with(&format!("{state}/{}", helper::LOG)), "{fault}");
+    assert_eq!(picture_text::start_failure(&fault), START);
+    // a model file that does not match its pin: the words hold the file's path
+    let wrong = helper::Settings { model_sha256: "0".repeat(64), ..rig.settings.clone() };
+    let fault = start(&wrong, 5).err().expect("the pin is wrong");
+    assert!(fault.to_string().contains(wrong.model.to_str().unwrap()), "{fault}");
+    assert_eq!(picture_text::start_failure(&fault), "the model server cannot be started: pin fault");
+    assert!(rig.starts().is_empty(), "no server was run");
+}

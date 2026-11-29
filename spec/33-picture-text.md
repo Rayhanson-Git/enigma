@@ -273,7 +273,10 @@ are made in its memory from the stored text and are written nowhere.
 A state copy it cannot use is said only as a fixed sentence, never in the error's own words, which hold its
 path. A STATE that a staged build refuses (01 §10) is never opened, and no picture is read: the check prints
 only `the state folder is refused as a live path`. A store that cannot be read gives
-`the passage store cannot be read`, a STATE without one `there is no passage store yet`.
+`the passage store cannot be read`, a STATE without one `there is no passage store yet`. A model server that
+cannot be started gives `the model server cannot be started: {kind} fault`, with the fault's kind (`pin` or
+`start`, 19 §3.2) and never its words: they hold a path of the state copy, of the model file or of the server
+program, or lines of the server's log.
 
 - **Always:** per picture type (`png`, `jpg`, `jpeg`, `gif`, `webp`) the files, how many the reader read, how
   many of those have text and how many have none, the failed ones and those not downloaded; the seconds spent
@@ -335,6 +338,7 @@ Turning `picture_text` on lets no picture and no picture's text leave the Mac.
 | PT-31 | §1 (only a picture is read: a file shorter than 12 bytes is not given to the reader) |
 | PT-32 | §7 (a store that cannot be read is said as a fixed sentence) |
 | PT-33 | §7 (the switch file is put back; an absent one is as it was found) |
+| PT-34 | §7 (a model server that cannot be started is said as a fixed sentence) |
 
 The bars themselves are measured by the harness on the owner's side, and the question it asks of each picture is
 PT-01's; PT-28 checks only how a bar is judged from its counts.

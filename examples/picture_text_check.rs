@@ -1,6 +1,6 @@
 //! The picture text check (33 §7) on a vault copy: what the reader gives for every picture, what the night
 //! embedded of it, and bars P1 and P2 of 33 §6. Prints counts only; never a text, a question, a name or a path.
-//! A state copy it cannot use is said only as a fixed sentence.
+//! A state copy it cannot use, or a model server it cannot start, is said only as a fixed sentence.
 //! The P2 questions are made here from the stored text and exist only in memory.
 //! It reads the vault; of the state copy it opens the passage store and, for the questions, writes
 //! switches.json, which it puts back as it was. Its model server and its searches leave in the copy what they
@@ -240,7 +240,7 @@ fn measure(v: &Vault, state: &Path, files: &[String], text: Vec<Question>) -> Re
     };
     let started = helper::start(state, &s, Load::Text, SystemTime::now() + Duration::from_secs(120));
     let result = match &started {
-        Err(fault) => Err(fault.to_string().into()),
+        Err(fault) => Err(picture_text::start_failure(fault).into()),
         Ok(_) => (|| -> Res<()> {
             check.set(None)?;
             let mut kept = vec![];
