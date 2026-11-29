@@ -332,6 +332,7 @@ Turning `picture_text` on lets no picture and no picture's text leave the Mac.
 | PT-28 | §6 (a bar is measured), §7 step 5 |
 | PT-29 | §1 (only a picture is read), §8 |
 | PT-30 | §5 step 1 (at most 50 pictures), step 6 (at most 3 anchors, best first) |
+| PT-31 | §1 (only a picture is read: a file shorter than 12 bytes is not given to the reader) |
 | PT-32 | §7 (a store that cannot be read is said as a fixed sentence) |
 | PT-33 | §7 (the switch file is put back; an absent one is as it was found) |
 

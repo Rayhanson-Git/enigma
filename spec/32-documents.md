@@ -233,3 +233,4 @@ document can never cause a cloud call either. The converters and the model serve
 | DC-29 | §2 step 6, 19 §3.5 |
 | DC-30, DC-31 | §5 |
 | DC-32 | §6 step 3, 22 §2 steps 2, 5 and 8 |
+| DC-33 | §2 step 6 (a signal the night was started to ignore stays ignored) |
