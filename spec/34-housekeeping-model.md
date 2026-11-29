@@ -123,10 +123,15 @@ today, and the new path writes neither.
   or that cannot be read; a setting of §5 missing or unreadable; the recorded model id not the store's; or
   coverage (§3) under `COVERAGE_FLOOR`. The job proposes nothing and acts on nothing that run, writes no state of
   its own, and says why. It does **not** fall back to the old model: a night that dips would otherwise act with
-  the other space. The reason is one of these fixed phrases, checked in this order: `no passage store`,
-  `the passage store holds no vector`, `the passage store has no model stamp`, `the passage store cannot be read`,
-  `{setting} is missing or unreadable` (the first such setting in the order of §5), `the settings were measured
-  on another model`, `coverage is under the floor`.
+  the other space. The reason is one of these fixed phrases, checked in this order: `no passage store`;
+  `the passage store cannot be read`, when the store cannot be opened or the look for its stamp and for a vector
+  fails; `the passage store holds no vector`; `the passage store has no model stamp`;
+  `{setting} is missing or unreadable` (the first such setting in the order of §5);
+  `the settings were measured on another model`. Only then are the rows read (§2): a read that fails gives
+  `the passage store cannot be read` as well, and one that succeeds may give `coverage is under the floor`. So a
+  store that fails only while its rows are read (one without its `passages` table) gives the missing setting or
+  the other model as its reason while either holds, and `the passage store cannot be read` once the settings are
+  right.
 - **Ready**: everything else. The job runs in the new space.
 
 ## 7. The modes once a job is wired (phase B)
