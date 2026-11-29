@@ -180,7 +180,7 @@ fn note_lane_nl_04() {
     std::fs::rename(f.rig.state.join("away.db"), f.rig.state.join(enigma_mcp::store::FILE)).unwrap();
     f.helper.take().unwrap().stop();
     for router in ["off", "on", "all"] {
-        check(&f, json!({"search_lane": "on", "note_lane": "on", "router": router}), "");
+        check(&f, json!({"search_lane": "on", "note_lane": "on", "router": router}), "no model server is running");
     }
     assert_eq!(emb.0.load(Ordering::SeqCst), 0);
 }
