@@ -178,5 +178,11 @@ query vector and a night vector are comparable. Its settings for the day path ar
    release has checked what an image shows, a file may hold something that must not travel, and the
    conversation is what an agent can read. A plain search that finds a picture by the words inside it (33 §5)
    follows the same rule: the conversation, `media`, never the file.
-4. **Media without the lane.** `scope=media` with the lane off, in shadow or not usable → the result of
-   `scope=chats`, and its first hit has `notice`: `media search was not used: {reason}`.
+4. **Media without the lane.** `scope=media` with the lane off, in shadow or not usable → the chats that
+   `scope=chats` finds with `search_lane` off: the passage lane is not run for this search, even when it
+   could place notes, so no hit has anchors or `passages` in `why`. The first hit has `notice`:
+   `media search was not used: {reason}`. With `note_lane` off nothing about meaning search stands beside
+   it. With `note_lane` on a search whose passage lane is not run has no query vector: it has no `meaning`
+   lane and answers from its words (35 §1 step 5), and that step's notice follows in the same `notice`,
+   after `; `: `media search was not used: {reason}; meaning search was not used: the passage lane is not
+   run in this search`.

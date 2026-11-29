@@ -32,8 +32,10 @@ places of the candidates the passage ranking did not place (22 §2 step 4). Its 
    was not run, the model server gave none) or the store cannot be read (there is none, it is unreadable), there
    is no `meaning` lane and no place is taken from it: the search answers from its words (and the phrase lane
    by the router's rule), and the first note has one `notice`: `meaning search was not used: {reason}`. It
-   stands instead of the passage lane's notice (22 §2 step 7), whose reason is the same. Search never falls
-   back to the small model while the switch is on.
+   stands instead of the passage lane's notice (22 §2 step 7), whose reason is the same. A media search
+   that falls back (22 §5 step 4) does not run the passage lane: its reason is `the passage lane is not run
+   in this search`, and this notice stands after the media notice in the same `notice`, joined by `; `.
+   Search never falls back to the small model while the switch is on.
 
 **What this means for a note.** A note written or changed since the night has no fresh row, so it has no
 meaning place until the next night has read it; it is found by its words meanwhile. A system without the
