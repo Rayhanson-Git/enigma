@@ -223,7 +223,9 @@
 - **A profile that keeps itself current** (V4, spec 28): the current focus refreshes nightly; time-bound facts
   update after seven nights unless unticked; identity and rules change only by a tick.
 - **Archive and briefs** (V5, spec 29): a never-delete archive list (`Claude/Archive.md`, links only, a tick
-  restores) hidden from normal search at read time; repository briefs on first touch.
+  restores) hidden from normal search at read time; `onboard` adds the published profile for an agent listed
+  in `onboard_agents`, never in an Enigma child process or under OpenClaw (switch `onboard_personal`);
+  repository briefs on first touch, for the repositories listed in `repos` (switch `repo_briefs`).
 - **The toolshed** (V6, spec 30): a router picks the lanes and says why each hit matched; code memory per
   listed repository (`scope=code`); `librarian_status` names the lanes that are on.
 - **Slow brain layers** (V7, spec 31): dated facts with evidence beside search hits; a fact stated again protects

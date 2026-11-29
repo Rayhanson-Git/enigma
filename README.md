@@ -624,7 +624,7 @@ enigma-mcp switch --vault "/path/to/vault"
 enigma-mcp switch --vault "/path/to/vault" search_lane on
 ```
 
-The Unreleased section of the [changelog](CHANGELOG.md) says what each part does and names its switch.
+The Unreleased section of the [changelog](CHANGELOG.md) says what each part does.
 [spec/22-day-path.md](spec/22-day-path.md) lists every switch in its first section.
 
 Know three things before you turn one on:

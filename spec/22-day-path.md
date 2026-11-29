@@ -33,6 +33,7 @@ cached between calls. One search reads it once and its lanes go by that reading.
 | `claude_bin`, `codex_bin`, `codex_home`, `call_timeout` | a non-empty string | unset | the sealed cloud command's programs, Codex home and time limit in seconds (24 §1) |
 | V3 keys: `extractor_lane`, `daily_calls`, `codex_week_calls`, `reread_snapshot`, `embed_minutes` (strings); `search_keys`, `reread`, `keys_stage`, `captions`, `ocr`, `media_files` (off/on); `claude_models`, `codex_models` (lists) | | off or unset | 27 |
 | V4 keys: `profile_refresh`, `second_rating` (off/on); `timebound_sections` (list) | | off or empty | 28 |
+| V5 keys: `onboard_personal`, `repo_briefs` (off/on); `onboard_agents`, `repos` (lists) | | off or empty | 29 |
 | V6 keys: `router` (off/shadow/on/all); `code_memory` (off/on) | | off | 30 |
 | V7 keys: `facts`, `similar_on_write`, `focus_edits`, `self_test` (off/on) | | off | 31 |
 | `night_home` | a path | unset | the folder that holds the night's stamps (17 §3) |
