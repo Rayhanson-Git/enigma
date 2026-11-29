@@ -188,9 +188,14 @@ A run with no live entity has nothing to compare and returns as today. The new p
 ### 7.3 The Librarian's consolidate step in the new space
 
 With `merge_model` `propose` or `on`, step 3.5 of 08 runs as written there, but for its slice (below), with the
-rule of §7.2 for `candidate_clusters`, and keeps its own state: the block `consolidation.google` of the Librarian's state, with its
-own `checked_hash`, `cursor`, `last_pass`, `backstop_last_advance`, the `model` and `mode` it was made with, and
-`pending_proposals` (`on`) or `would_merge` (`propose`). A block made with another model or mode is begun again.
+rule of §7.2 for `candidate_clusters`, and keeps its own state: the block `consolidation.google` of the
+Librarian's state, with its own `checked_hash`, `cursor`, `last_pass`, `backstop_last_advance`, the `model`,
+`mode` and `rule` it was made with, and `pending_proposals` (`on`) or `would_merge` (`propose`). `rule` is one
+string, the candidate rule as the job read it (§5): the minimum as a number in its shortest form, the shape, k,
+and `yes` or `no` for mutual, with one space between, for example `0.9 mean 2 yes`. So `0.90` and `0.9` are one
+rule. A block made with another model, mode or rule is begun again, and a block stored without `rule` counts as
+made with another rule, since the rule its checks were made under is not known. A setting of the rule recorded
+anew therefore sends every cluster to the judge again, a slice a sweep, as a change of mode does.
 The top-level keys of `consolidation` and `entity_vectors.json` are not read or written by this path.
 
 The slice (08 §3.5 step 5) is chosen among the live entities that have a vector in this run (§7.2 step 1), and

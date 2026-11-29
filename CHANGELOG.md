@@ -2,6 +2,16 @@
 
 ## Unreleased (2.0 beta)
 
+- **A changed merge rule reaches the entities the Librarian already checked** (spec 34 §7.3; `merge_model`
+  `propose` or `on`). The nightly consolidate step kept its record of checked entities when `merge_model_min`,
+  `merge_model_shape`, `merge_model_k` or `merge_model_mutual` was recorded anew under the same model and mode.
+  The next sweep then said `nothing to check` (in `propose`: `would merge 0`), and pairs of entities already
+  checked met the new rule only at the backstop's pace. Now the step keeps the rule it ran with in its state
+  (`consolidation.google.rule`) and begins that state again when the recorded rule differs, as it does for
+  another model or mode; the same value written another way (`0.90` for `0.9`) is the same rule. The first
+  sweep after this update begins the state again once, because the stored state names no rule. `consolidate`
+  and `consolidate_graph` always used the recorded rule and are unchanged. With `merge_model` off, or with no
+  switch file, nothing changes.
 - **The Librarian no longer records an entity it could not compare as checked** (spec 34 §7.3; `merge_model`
   `propose` or `on`). The nightly sweep's consolidate step chose its slice from every live entity and recorded
   each one as checked, also an entity with no stored vector that night, which was compared with nothing. A new

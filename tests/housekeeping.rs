@@ -1216,6 +1216,25 @@ fn housekeeping_hm_23() {
         assert_eq!(r["steps"]["consolidate"]["reason"], "nothing to check", "{mode}");
         assert_eq!(r["health"]["pending_proposals"], json!(if mode == "on" { 1 } else { 0 }), "{mode}: not the old space's 2");
         assert_eq!(judge.calls(), 1, "{mode}");
+        let reason = || sweep(&d, st.path(), &judge, &emb)["steps"]["consolidate"]["reason"].clone();
+        // the same rule written another way keeps the block
+        merge_switches(st.path(), mode, json!({"note_lane": "on", "merge_model_min": "0.90"}));
+        assert_eq!(reason(), "nothing to check", "{mode}: the same rule");
+        // another rule recorded under the same model and mode, and set back: each time the block is begun again
+        for (setting, value) in [("merge_model_min", "0.8"), ("merge_model_shape", "first"), ("merge_model_k", "1"), ("merge_model_mutual", "no")] {
+            for extra in [json!({"note_lane": "on", setting: value}), json!({"note_lane": "on"})] {
+                merge_switches(st.path(), mode, extra);
+                assert_eq!(reason(), "6 unchecked", "{mode}: {setting} recorded anew");
+                assert_eq!(reason(), "nothing to check", "{mode}: {setting}, kept while the rule stays");
+            }
+        }
+        assert_eq!(judge.calls(), 9, "{mode}: the pairs are judged again under each rule");
+        // a block stored without its rule counts as made with another
+        let mut state = librarian_state(st.path());
+        state["consolidation"]["google"].as_object_mut().unwrap().remove("rule");
+        std::fs::write(st.path().join("librarian_state.json"), state.to_string()).unwrap();
+        assert_eq!(reason(), "6 unchecked", "{mode}: no rule stored");
+        assert_eq!(librarian_state(st.path())["consolidation"]["google"]["rule"], "0.9 mean 2 yes", "{mode}");
         // another mode recorded: the block is begun again
         merge_switches(st.path(), if mode == "on" { "propose" } else { "on" }, json!({"note_lane": "on"}));
         assert_eq!(sweep(&d, st.path(), &judge, &emb)["steps"]["consolidate"]["reason"], "6 unchecked", "{mode}");

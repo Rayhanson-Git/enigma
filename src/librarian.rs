@@ -243,12 +243,15 @@ fn consolidate_step(v: &Vault, st: &Path, state: &mut Map<String, Value>, deps: 
         Ok(space) => space,
         Err(vectors) => return Ok(json!({"ran": false, "reason": vectors["reason"], "proposed": [], "skipped_batches": 0, "vectors": vectors})),
     };
-    let id = json!(space.settings.id);
+    let s = &space.settings;
+    let id = json!(s.id);
+    // 34 §7.3: from the parsed settings, so 0.90 and 0.9 are one rule
+    let rule = json!(format!("{} {} {} {}", s.min, s.shape.name(), s.k, if s.mutual { "yes" } else { "no" }));
     let block: Map<String, Value> = state
         .get("consolidation")
         .and_then(|c| c.get(GOOGLE))
         .and_then(Value::as_object)
-        .filter(|b| b.get("model") == Some(&id) && b.get("mode") == Some(&json!(mode)))
+        .filter(|b| b.get("model") == Some(&id) && b.get("mode") == Some(&json!(mode)) && b.get("rule") == Some(&rule))
         .cloned()
         .unwrap_or_default();
     let key = if mode == "propose" { "would_merge" } else { "pending_proposals" };
@@ -258,6 +261,7 @@ fn consolidate_step(v: &Vault, st: &Path, state: &mut Map<String, Value>, deps: 
     if let Some(mut b) = block {
         b.insert("model".into(), id);
         b.insert("mode".into(), json!(mode));
+        b.insert("rule".into(), rule);
         obj_mut(state, "consolidation").insert(GOOGLE.into(), Value::Object(b));
     }
     if mode == "propose" {

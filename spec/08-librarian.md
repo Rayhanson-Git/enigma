@@ -43,7 +43,7 @@ Blocks that appear over time:
 | `consolidation.pending_proposals` | merges proposed by the last pass |
 | `consolidation.last_pass` | second stamp |
 | `consolidation.backstop_last_advance` | second stamp; absent until the first applying sweep |
-| `consolidation.google` | the same keys for the merge candidates of the Google model, with its `model` and `mode` (`would_merge` in place of `pending_proposals` in `propose`); its `checked_hash` holds only entities that had a vector when their slice was checked; only while `merge_model` is not `off` (34 §7.3) |
+| `consolidation.google` | the same keys for the merge candidates of the Google model, with its `model`, `mode` and `rule` (`would_merge` in place of `pending_proposals` in `propose`); its `checked_hash` holds only entities that had a vector when their slice was checked; only while `merge_model` is not `off` (34 §7.3) |
 | `cleanup.pending_retirements` | orphan records (12 §6) |
 | `cleanup.last_pass` | second stamp |
 
