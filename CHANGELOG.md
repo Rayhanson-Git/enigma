@@ -136,9 +136,10 @@
   `would_merge` and acts on nothing; `on` acts with today's caps, journal, undo, judge and rules. A job without
   its settings, measured on another model, or with too few vectors is not ready: it acts on nothing that run,
   never falls back to the old model, and says why in its result, in `librarian_status` and in the Librarian's
-  report line. The Librarian keeps the new space's consolidation state apart (`consolidation.google`). With
-  `note_lane` and both switches set, the `organize`, `consolidate` and `librarian` commands do not load the old
-  model; otherwise they load it as before. `examples/housekeeping_check.rs` prints the `enigma-mcp switch` lines
+  report line. The Librarian keeps the new space's consolidation state apart (`consolidation.google`). A
+  command does not load the old model where it has no use for it (spec 34 §7.4): `organize` with `note_lane`
+  on and `organizer_model` set, `consolidate` with `merge_model` set, `librarian` with all three. Otherwise
+  each loads it at its start as before. `examples/housekeeping_check.rs` prints the `enigma-mcp switch` lines
   that record a chosen method. The owner saw the measurements and chose to release with the Google model only,
   though the organizer missed the written bars by small margins and the merge candidates on volume; the bars
   stay as written. With both switches off nothing changes.
