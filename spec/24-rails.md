@@ -79,7 +79,9 @@ tool disappeared from every agent. Now:
    keyword lane (and the passage lane when it is on) and the first hit has `notice`:
    `meaning search with the small model was not used: {reason}` (on the first note when a document stands
    above it, 32 §6 step 3). The loading is tried again on a later call.
-   A search that never asked the small model (30 §2) has no such notice.
+   A search that never asked the small model (30 §2) has no such notice. A media search that falls back
+   (22 §5 step 4) has none either, even when it asked the small model: its first hit has the media notice
+   instead.
 
 ## 4. Drawers: the kind function in the scan and in search
 
