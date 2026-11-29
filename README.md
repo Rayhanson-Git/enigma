@@ -75,6 +75,12 @@ Scheduling uses launchd, so the `schedule` command is macOS only.
 > **Windows is new in 1.3.0.** It builds and passes its tests on GitHub's Windows machines, but it has not yet been
 > used day to day on a Windows PC. Please open an issue for anything that behaves differently there.
 
+The code here also holds the 2.0 beta, which is not released yet. **Every part 2.0 adds is behind a switch, and
+every switch is off by default.** With no switch file the server answers as 1.3.1 does, apart from the few
+always-on items the [changelog](CHANGELOG.md) marks as such. The build also makes a second program,
+`enigma-night`, which does the night's local embedding; nothing below needs it until you turn a part on.
+[The 2.0 parts](#the-20-parts-off-until-switched-on) says what they are and what they need.
+
 The organizer and the Librarian change files. Run them with `--dry-run` first; the Librarian refuses its first real
 run on a vault until you have done so.
 
@@ -92,7 +98,7 @@ flowchart TB
 
   subgraph bin["enigma-mcp, one Rust binary"]
     server["MCP server<br/>25 tools over stdio"]
-    cli["16 commands"]
+    cli["21 commands"]
     lib["Librarian<br/>the nightly run"]
     subgraph core["Modules"]
       notes["Notes and tasks<br/>notes.rs"]
@@ -199,6 +205,10 @@ Arrows point from the caller to what it uses. The indexer, the organizer, cleanu
 all take one maintenance lock before they write, so only one of them runs at a time. On GitHub you can drag and zoom
 each diagram.
 
+The diagrams show an install with no switch set. The 2.0 parts add a second program (`enigma-night`), a second
+local model (EmbeddingGemma 2) and a passage store in the state folder (`passages.db`), all off by default:
+see [The 2.0 parts](#the-20-parts-off-until-switched-on).
+
 The Markdown files are the source of truth. The state folder holds only things derived from them: the graph cache
 (`graph.db`), note vectors and the indexing manifest. Delete it and Enigma rebuilds those, though the next index
 run has the model read every note again. Two things in the folder are not derived: the organizer's undo history,
@@ -259,7 +269,8 @@ flowchart LR
 
 The two rankings are merged by position, not by score, so keyword scores and similarity scores never have to be
 put on one scale. The substring match only runs when the keyword ranking finds nothing, for example for a
-single character or a query made of punctuation.
+single character or a query made of punctuation. With the 2.0 switch `search_lane` on, one more ranking is
+merged in: each note by its best passage, from the vectors the night stored with EmbeddingGemma 2.
 
 ### The nightly run
 
@@ -564,6 +575,11 @@ These run from a terminal and are never offered to agents as tools.
 | `enigma-mcp hook-sync [--check \| --install]` | Install the session-start and stop hooks |
 | `enigma-mcp schedule install\|uninstall\|print --job index\|librarian [vault]` | Manage the nightly launchd job (macOS) |
 | `enigma-mcp index-nightly <vault>` | The indexing-only runner the `index` job uses |
+| `enigma-mcp switch [--vault V] [NAME VALUE]` | Show the switches of the 2.0 parts, or set one |
+| `enigma-mcp profile publish FILE\|withdraw\|show\|proposals\|tick ID\|untick ID` | The personal profile kept in the state folder: publish it by a typed confirmation, withdraw or show it, list its proposed changes, approve or stop one |
+| `enigma-mcp shed <vault> [--retract --expect FILE \| --undo] [--apply]` | Count the vault's files by kind; let go of tracked notes that are no longer read, or undo that |
+| `enigma-mcp archive <vault> [--apply]` | Show the chat exchanges that would join the archive list `Claude/Archive.md`; write them with `--apply` |
+| `enigma-mcp reach check [--apply]` | Check that Enigma's blocks are still in the agents' own instruction files; put a missing one back with `--apply` |
 
 ### Scheduled maintenance
 
@@ -592,6 +608,43 @@ folder makes the second one stop instead of writing at the same time.
 > **macOS privacy.** A launchd job cannot read a vault in iCloud Drive, Desktop, Documents or Downloads unless the
 > `enigma-mcp` binary has Full Disk Access. `schedule install` warns you when the vault is in one of these places.
 > Grant the access on purpose, keep the vault elsewhere, or start the run from a scheduler that already has access.
+
+### The 2.0 parts: off until switched on
+
+Every part 2.0 adds is behind a switch, and every switch is off by default. The switches are kept in
+`switches.json` in the state folder and are read on every call, so no restart is needed. With no such file every
+part is off. The file is not derived from the notes: if the state folder is lost, every part is off again until
+you set it. Show the switches, then set one:
+
+```bash
+enigma-mcp switch --vault "/path/to/vault"
+```
+
+```bash
+enigma-mcp switch --vault "/path/to/vault" search_lane on
+```
+
+The Unreleased section of the [changelog](CHANGELOG.md) says what each part does and names its switch.
+[spec/22-day-path.md](spec/22-day-path.md) lists every switch in its first section.
+
+Know three things before you turn one on:
+
+- **A second program does the night's work.** `cargo build --release` also makes `enigma-night`.
+  `enigma-night embed` fills the passage store, `passages.db` in the state folder: it cuts the notes into
+  passages and embeds them with EmbeddingGemma 2, on this machine, through a `llama-server` it starts and stops.
+  The model files are named and pinned in the `ENIGMA_EG2_*` variables
+  ([spec/19-passage-store-contract.md](spec/19-passage-store-contract.md) §3.1). `enigma-night stages` runs the
+  night's cloud stages, each still off until its own switch.
+- **The launchd job above does not run it.** The job that `enigma-mcp schedule` installs runs only
+  `enigma-mcp librarian <vault>` (or `index-nightly`), which fills no passage store. The night of the 2.0 parts
+  is the script `dev/night/librarian-nightly.sh`: a snapshot of the vault and the state folder, the Librarian,
+  then `enigma-night stages` when its settings say `STAGES_NIGHT=on` and `enigma-night embed` when they say
+  `EMBED_NIGHT=on`. Both ship off. The settings are in `dev/night/night.conf.example`. The scripts need bash
+  and `python3` (macOS and Linux), and you schedule them yourself.
+- **A part that reads the store needs that night.** `search_lane`, `note_lane`, `documents`, `picture_text`,
+  `organizer_model` and `merge_model` are among them. Without a filled store they do nothing wrong: search
+  answers from its other rankings and says so in a `notice` on its first hit, and a housekeeping job is not
+  ready and moves or merges nothing.
 
 ### Trust boundaries
 
@@ -649,13 +702,15 @@ an empty note and non-ASCII file names.
 ## Repository layout
 
 ```text
-src/          the server and all commands (9,000 lines of Rust in 31 modules)
+src/          the server, all commands and the night program (about 20,700 lines of Rust in 67 files)
 skills/       the nine agent skills, compiled into the binary
 spec/         the behaviour specification the code is written from
   acceptance/   one file of acceptance cases per area
   constitution/ the vault guides installed by install-conventions
   fixtures/     the fixture vault and golden queries used by tests and evals
 tests/        611 tests, one file per area of the specification
+examples/     harnesses that measure a part on a copy of a vault
+dev/          scripts outside the binaries: the guarded test runner, the commit guard, the night scripts
 docs/         architecture and other guides
 AGENTS.md     setup instructions for AI agents
 assets/       logo and diagrams
