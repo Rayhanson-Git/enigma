@@ -1518,7 +1518,9 @@ fn housekeeping_hm_27() {
         assert_eq!(night()["reason"], "1 unchecked", "{mode}");
         assert_eq!(calls(), 2, "{mode}");
         let last = judge.0.lock().unwrap()[1].clone();
-        assert!(last.contains("Quillmarsh 4b") && last.contains("Quillmarsh 4 ") && last.contains("Brambleton 4"), "{mode}: {last}");
+        // read by whole lines: Quillmarsh 4's line holds the name Brambleton 4 as its alias
+        let sent: Vec<&str> = last.lines().filter(|l| l.starts_with("person | ")).collect();
+        assert_eq!(sent, ["person | Brambleton 4 | -", "person | Quillmarsh 4 | Brambleton 4", "person | Quillmarsh 4b | -"], "{mode}: the new person with both of pair 4, and no other");
         assert!(checked().contains_key(new), "{mode}");
     }
 }
