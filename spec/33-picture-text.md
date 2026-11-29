@@ -270,6 +270,11 @@ question is in the half that `examples/media_gate.rs` puts it in, by its id.
 with `picture_text` on. It prints counts only: never a text, a question, a name or a path. The P2 questions
 are made in its memory from the stored text and are written nowhere.
 
+A state copy it cannot use is said only as a fixed sentence, never in the error's own words, which hold its
+path. A STATE that a staged build refuses (01 §10) is never opened, and no picture is read: the check prints
+only `the state folder is refused as a live path`. A store that cannot be read gives
+`the passage store cannot be read`, a STATE without one `there is no passage store yet`.
+
 - **Always:** per picture type (`png`, `jpg`, `jpeg`, `gif`, `webp`) the files, how many the reader read, how
   many of those have text and how many have none, the failed ones and those not downloaded; the seconds spent
   in the reader; the units embedded in the store; the pictures with text and how many of them have no parent
@@ -320,6 +325,7 @@ Turning `picture_text` on lets no picture and no picture's text leave the Mac.
 | PT-28 | §6 (a bar is measured), §7 step 5 |
 | PT-29 | §1 (only a picture is read), §8 |
 | PT-30 | §5 step 1 (at most 50 pictures), step 6 (at most 3 anchors, best first) |
+| PT-32 | §7 (a store that cannot be read is said as a fixed sentence) |
 
 The bars themselves are measured by the harness on the owner's side, and the question it asks of each picture is
 PT-01's; PT-28 checks only how a bar is judged from its counts.

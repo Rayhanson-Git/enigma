@@ -89,3 +89,16 @@ pub fn bar(right: (usize, usize), percent: usize, negatives: usize, clean: bool)
     // with no question to measure on, 0 of 0 would pass every percent
     (right.1 > 0 && negatives > 0).then_some(clean && right.0 * 100 >= right.1 * percent)
 }
+
+/// The check's line on what the store holds (33 §7): its picture text units and their pictures, or why not as a
+/// fixed sentence. Never the error's own words: they hold the store's path.
+pub fn store_line(state: &Path) -> String {
+    match crate::lane::snapshot(state) {
+        Err(_) if state.join(crate::store::FILE).is_file() => "store: the passage store cannot be read".into(),
+        Err(_) => "store: there is no passage store yet".into(),
+        Ok(rows) => {
+            let units: Vec<&str> = rows.iter().filter(|r| r.kind == KIND).map(|r| r.path.as_str()).collect();
+            format!("store: {} units embedded in {} pictures", units.len(), units.iter().collect::<std::collections::HashSet<_>>().len())
+        }
+    }
+}

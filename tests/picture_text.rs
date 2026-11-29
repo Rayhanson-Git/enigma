@@ -1317,3 +1317,35 @@ fn picture_text_pt_31() {
     let twelve = picture_text::read(&file(&dir, "real.gif", PICTURE), &reader(&program), LIMIT);
     assert_eq!(twelve.unwrap(), "some words were read here");
 }
+
+/// PT-32. The staged part runs as a child from a stage copy of this binary, whose marker lists the folder the store is linked into.
+#[test]
+fn picture_text_pt_32() {
+    use std::os::unix::fs::PermissionsExt;
+    const READ: &str = "store: 2 units embedded in 2 pictures";
+    const UNREADABLE: &str = "store: the passage store cannot be read";
+    if let Ok(state) = std::env::var("PT_32_STATE") {
+        assert_eq!(picture_text::store_line(Path::new(&state)), UNREADABLE);
+        return;
+    }
+    let (rig, ..) = first_run();
+    assert_eq!(picture_text::store_line(&rig.state), READ);
+    // STATE itself is not refused; its store is a link into a folder that is
+    let ((_s, state), (_g, stage)) = (folder(), folder());
+    let live = rig.state.canonicalize().unwrap();
+    std::os::unix::fs::symlink(live.join("passages.db"), state.join("passages.db")).unwrap();
+    assert_eq!(picture_text::store_line(&state), READ, "through the link, where nothing is refused");
+    let exe = file(&stage, ".enigma-staged", format!("{}\n", live.display()).as_bytes()).with_file_name("picture_text");
+    std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
+    let out = std::process::Command::new(&exe).args(["picture_text_pt_32", "--exact", "--nocapture"]).env("PT_32_STATE", &state).output().unwrap();
+    let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success() && said.contains("1 passed"), "{said}");
+    let (_d, dir) = folder();
+    assert_eq!(picture_text::store_line(&dir), "store: there is no passage store yet");
+    // a store that cannot be opened: the error's own words hold its path
+    std::fs::set_permissions(file(&dir, "passages.db", b""), std::fs::Permissions::from_mode(0o000)).unwrap();
+    // root opens it all the same
+    if unsafe { libc::geteuid() } != 0 {
+        assert_eq!(picture_text::store_line(&dir), UNREADABLE);
+    }
+}

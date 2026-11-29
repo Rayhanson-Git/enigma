@@ -1,5 +1,6 @@
 //! The picture text check (33 §7) on a vault copy: what the reader gives for every picture, what the night
 //! embedded of it, and bars P1 and P2 of 33 §6. Prints counts only; never a text, a question, a name or a path.
+//! A state copy it cannot use is said only as a fixed sentence.
 //! The P2 questions are made here from the stored text and exist only in memory.
 //! It reads the vault; of the state copy it opens the passage store and, for the questions, writes
 //! switches.json, which it puts back as it was.
@@ -291,6 +292,10 @@ fn main() -> Res<()> {
         return Err("usage: picture_text_check VAULT STATE [MEDIA_SET KNOWN_ITEMS...]".into());
     }
     let (vault, state) = (Path::new(&a[0]), Path::new(&a[1]));
+    if enigma_mcp::config::refuse_live_tree(state).is_err() {
+        println!("the state folder is refused as a live path"); // and never its path (33 §7)
+        return Ok(());
+    }
     let v = Vault::open(vault)?;
     let (tally, seconds, no_program) = read_all(&v, &Reader::from_env())?;
     println!("{:6} {:>7} {:>7} {:>10} {:>13} {:>7} {:>15}", "type", "files", "read", "with text", "without text", "failed", "not downloaded");
@@ -301,17 +306,12 @@ fn main() -> Res<()> {
     if no_program {
         println!("the reader could not be started (ENIGMA_TESSERACT)");
     }
-    match enigma_mcp::lane::snapshot(state) {
-        Err(why) => println!("store: {why}"),
-        Ok(rows) => {
-            let units: Vec<&str> = rows.iter().filter(|r| r.kind == picture_text::KIND).map(|r| r.path.as_str()).collect();
-            println!("store: {} units embedded in {} pictures", units.len(), units.iter().collect::<HashSet<_>>().len());
-        }
-    }
+    println!("{}", picture_text::store_line(state));
     if !state.join(enigma_mcp::store::FILE).is_file() {
         return Ok(()); // no night ran on this copy: nothing more to count
     }
-    let (text, with_text, orphans) = text_questions(&v, state)?;
+    // the store's own error holds its path
+    let (text, with_text, orphans) = text_questions(&v, state).map_err(|_| "the passage store cannot be read")?;
     println!("store: {with_text} pictures with text, {orphans} of them with no parent exchange");
     if a.len() > 2 {
         measure(&v, state, &a[2..], text)?;
