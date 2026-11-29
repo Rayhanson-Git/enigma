@@ -152,6 +152,21 @@ fn pulse_pu_06() {
     assert!(!h.state.path().join("profile/personal.md").exists());
 }
 
+#[test]
+fn pulse_pu_12() {
+    let h = Hook::new();
+    let f = h.night.path().join("draft.md");
+    std::fs::write(&f, "I am the owner.").unwrap();
+    let (code, said) = h.profile(&["publish", f.to_str().unwrap()], "no\n");
+    assert_eq!(code, 1, "{said}");
+    assert!(said.starts_with("15 characters (at most 8500). "), "{said}");
+    assert!(said.contains("no group chat, scheduled job, headless run or Enigma child process starts with it"), "{said}");
+    // 28 §1: the nightly focus call is given the profile, so the owner is told before the question
+    assert!(said.contains("With the switch profile_refresh on, a sealed Claude call each night reads the whole profile"), "{said}");
+    assert!(!said.contains("never get it"), "{said}");
+    assert!(!h.state.path().join("profile/personal.md").exists());
+}
+
 fn personal() -> Hook {
     let h = Hook::new();
     assert_eq!(h.publish("The owner likes short answers."), 0);

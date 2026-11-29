@@ -50,6 +50,7 @@ fn focus_fc_01() {
     let line = focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &now).unwrap();
     assert!(line.starts_with("focus: refreshed"), "{line}");
     let seen = stub.seen.lock().unwrap().clone();
+    assert!(seen.contains(PROFILE), "the prompt holds the whole profile: {seen}");
     assert!(seen.contains("Started project Lighthouse") && !seen.contains("Zeppelins") && !seen.contains("Atlantis"), "{seen}");
     assert!(published(&st).contains("## Current focus\n- Project Lighthouse, started this week"));
     assert_eq!(std::fs::read_dir(st.path().join("profile/history")).unwrap().count(), 1);

@@ -9,6 +9,10 @@ With the switch `profile_refresh` on and a profile published, the stage `focus` 
 night (it refuses without `seal`; it counts against the daily allowance, 27 §2). Its sources are only: notes of
 `Claude/Sessions/` changed in the last 14 days, the open tasks of `Claude/Tasks.md`, and the lines of
 `Claude/Decisions.md` dated in the last 14 days. Never `Claude/Inbox/`, never a clipped or derived note.
+The call's prompt holds the whole published profile, then these sources: the model must see the lines it may
+replace (§2, 31 §5). It is the only model call Enigma makes that reads the published profile. It goes to the
+Claude lane only and does not depend on `personal`; a reply that is not JSON is asked for once more with the
+same prompt (06 §5.7).
 The reply's `focus` (at most 5 lines, at most 1,200 characters, cut at the last whole line) replaces the
 profile's section `## Current focus` (from that heading to the next `## ` heading), or is appended as that
 section when there is none. Each entry is one line: an empty entry, or one holding a line break, is skipped, so

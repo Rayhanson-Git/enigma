@@ -32,11 +32,13 @@ A problem of the switch file (22 §1) adds nothing here; `enigma-mcp switch` rep
 The personal tier (19 §4: at most 8,500 characters) is plain text written by the owner. It lives in the state
 folder as `profile/personal.md` (mode 600), never in the vault, so it is never indexed, extracted or synced.
 
-- **`enigma-mcp profile publish FILE`** prints how many characters FILE has and where it will be shown, then
-  reads one line from stdin. Only the line `publish` publishes; anything else changes nothing, exit 1. A file
-  over 8,500 characters or not UTF-8 → refused, exit 2, before the question. A profile already published is
-  first moved to `profile/replaced/personal-{YYYYMMDD-HHMMSS}.md`. The new one is written through a temporary
-  file and a rename.
+- **`enigma-mcp profile publish FILE`** prints how many characters FILE has, where it will be shown, and that
+  the nightly focus call (28 §1) reads it while `profile_refresh` is on. It says so whatever the switches are,
+  because that one can be turned on later. Then it reads one line from stdin. Only the line `publish`
+  publishes; anything else changes nothing, exit 1. A file over 8,500 characters or not UTF-8 → refused, exit 2,
+  before the question. A profile already published is first moved to
+  `profile/replaced/personal-{YYYYMMDD-HHMMSS}.md`. The new one is written through a temporary file and a
+  rename.
 - **`enigma-mcp profile withdraw`** moves the published profile to `profile/withdrawn/personal-{stamp}.md`
   (nothing is deleted) and prints where; with none published it says so, exit 0.
 - **`enigma-mcp profile show`** prints `{published, characters, path}` and changes nothing.

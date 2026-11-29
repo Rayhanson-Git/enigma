@@ -2,6 +2,13 @@
 
 ## Unreleased (2.0 beta)
 
+- **The publish confirmation names the night call that reads the profile** (spec 23 §2, 28 §1). Before its
+  question, `enigma-mcp profile publish` said that Enigma's own night calls never get the profile. With
+  `profile_refresh` on that was wrong: the nightly focus call, a sealed Claude call, is given the whole profile,
+  so that it can name the lines to replace. The confirmation now says that no group chat, scheduled job,
+  headless run or Enigma child process starts with the profile, and that with `profile_refresh` on a sealed
+  Claude call each night reads it whole. It says so whatever the switches are, because that one can be turned
+  on after publishing. Only these words change: no call, prompt or file does, with or without a switch file.
 - **`librarian_status` shows what each step did with the guards on** (spec 24 §2 rule 5; switch `guards`). With
   `guards` on, the short status looked for the step summary under a key that no sweep writes, so it held no
   `steps`: nothing of what a step did, and none of the `vectors`, `would_move` or `would_merge` of a job on the
