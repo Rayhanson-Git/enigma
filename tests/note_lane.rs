@@ -215,6 +215,44 @@ fn note_lane_nl_05() {
     assert!(decided > 0, "the note lane decides some places");
 }
 
+#[test]
+fn note_lane_nl_10() {
+    let f = fix();
+    set(&f, json!({"search_lane": "on", "router": "all", "note_lane": "on"}));
+    let emb = NeverAsk::default();
+    let meaning = |hits: &[Value], path: &str| whys(hits, path).contains(&"meaning".to_string());
+    let hits = brain(&f, &emb, "freights", None, None, &Hints::default());
+    assert!(meaning(&hits, "Chats/Sea.md") && meaning(&hits, "Projects/Freight.md"), "t5 lies at the query: {hits:?}");
+    // 29 §1: the chat's one near exchange, listed and not ticked
+    write_file(f.vault.path(), "Claude/Archive.md", "- [ ] [[Chats/Sea#t5]] 2026-11-18\n");
+    let hits = brain(&f, &emb, "freights", None, None, &Hints::default());
+    assert!(!meaning(&hits, "Chats/Sea.md"), "an archived exchange gives no meaning place: {hits:?}");
+    assert!(meaning(&hits, "Projects/Freight.md"), "{hits:?}");
+    assert_eq!(emb.0.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn note_lane_nl_11() {
+    let f = fix();
+    let model = f.model();
+    // a chat whose passages lie away from the query, with a search key at the query on its second exchange
+    write_file(f.vault.path(), "Chats/Keyed.md", &chat(&["tide one", "tide two", "tide three", "tide four"]));
+    f.store("Chats/Keyed.md", &model, &[]);
+    let key = enigma_mcp::store::key_hash(&model, "freights at sea");
+    let mut s = enigma_mcp::store::Store::open(&f.rig.state).unwrap();
+    s.put_keys("Chats/Keyed.md", "t3", &[("question".into(), "freights at sea".into(), key.clone())]).unwrap();
+    s.put_vector(&key, &model, &Q).unwrap();
+    drop(s);
+    set(&f, json!({"search_lane": "on", "router": "all", "note_lane": "on", "search_keys": "on"}));
+    let emb = NeverAsk::default();
+    let hits = brain(&f, &emb, "freights", None, None, &Hints::default());
+    let keyed = hits.iter().find(|h| h["path"] == "Chats/Keyed.md").expect("found by its key");
+    assert_eq!(keyed["anchors"][0], "t3", "the passage lane scores the key: {keyed}");
+    assert_eq!(keyed["why"], json!(["passages"]), "a key row gives no meaning place: {keyed}");
+    assert!(whys(&hits, "Projects/Freight.md").contains(&"meaning".to_string()), "{hits:?}");
+    assert_eq!(emb.0.load(Ordering::SeqCst), 0);
+}
+
 /// An extractor that finds nothing.
 struct Nothing;
 
