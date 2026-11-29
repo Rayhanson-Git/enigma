@@ -122,6 +122,11 @@ extern "C" fn on_signal(sig: libc::c_int) {
 pub fn stop_on_signals() {
     #[cfg(unix)]
     for sig in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+        // a signal this night was started to ignore (nohup) would not have ended it: it stays ignored
+        let mut was: libc::sigaction = unsafe { std::mem::zeroed() };
+        if unsafe { libc::sigaction(sig, std::ptr::null(), &mut was) } == 0 && was.sa_sigaction == libc::SIG_IGN {
+            continue;
+        }
         unsafe { libc::signal(sig, on_signal as *const () as libc::sighandler_t) };
     }
 }

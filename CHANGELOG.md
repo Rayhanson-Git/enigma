@@ -2,6 +2,15 @@
 
 ## Unreleased (2.0 beta)
 
+- **A night started to ignore a signal is not ended by it** (spec 32 §2 step 6; switches `documents`,
+  `picture_text`). With either switch on, `enigma-night embed` ends its converter or reader first when it gets
+  an interrupt, a hang-up or a termination signal, and then dies of that signal. It did so also for a signal
+  it was started to ignore: a night script run under `nohup` lost its embedding step to a hang-up that the
+  step would otherwise never have noticed, and the rest was embedded another night. Now a signal that is
+  ignored when the step starts stays ignored, and the night and its converter go on. The converter still ends
+  with its conversion, at its time limit, or by the guard when the night's starter is gone. A signal that is
+  not ignored ends the converter and then the night, as before. With both switches off, or with no switch
+  file, no handler is set and nothing changes.
 - **A file too short to be a picture is not given to the picture reader** (spec 33 §1; switch `picture_text`).
   The reader is started only for a file that begins with a picture's signature, because it takes any other
   file as a list of files to read, which could lie outside the vault. It knows a file's type by its first 12

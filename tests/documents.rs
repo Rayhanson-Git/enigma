@@ -531,6 +531,27 @@ fn documents_dc_29_signal() {
 }
 
 #[test]
+fn documents_dc_33() {
+    use std::os::unix::process::ExitStatusExt;
+    // as nohup starts it: the hang-up is ignored from the start; exec keeps the shell's process id for the night
+    let ignoring = |cmd: &mut std::process::Command, _: &Path| {
+        let mut shell = clean("sh");
+        shell.args(["-c", "trap '' HUP; exec \"$@\"", "sh"]).arg(cmd.get_program()).args(cmd.get_args());
+        shell.envs(cmd.get_envs().filter_map(|(name, value)| Some((name, value?)))).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        shell.spawn().unwrap()
+    };
+    let signal = hung_converter(ignoring, |night, pid| {
+        let send = |sig: &str| assert!(std::process::Command::new("kill").args([sig, &pid.to_string()]).status().unwrap().success());
+        send("-HUP");
+        std::thread::sleep(Duration::from_secs(2));
+        assert!(night.try_wait().unwrap().is_none(), "a hang-up the night was started to ignore ended it");
+        send("-TERM");
+        night.wait().unwrap().signal()
+    });
+    assert_eq!(signal, Some(15), "a signal it does not ignore still ends the converter, then the night");
+}
+
+#[test]
 fn documents_dc_16() {
     let rig = Rig::new();
     let vault = tempfile::tempdir().unwrap();
