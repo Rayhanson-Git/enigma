@@ -67,7 +67,8 @@ else a `YYYY-MM-DD` at the start of its file name, else null. Steps:
    stored. One it holds must match: cosine at least 0.999. A mismatch, or a failed check request, ends the run
    with health `selfcheck`; no row is written.
 5. **Scan notes.** Every note of the vault walk (04 §2) whose kind is embedded (18 §1), in walk order:
-   - unreadable → counted, its rows are kept;
+   - unreadable → counted, its rows are kept; a walked note is read before its kind is known, so this holds for
+     a note of any kind;
    - the file's SHA-256 equals its rows' `note_hash`, none of its windows lacks a vector and the **stamp**
      (`{model id}|{MAX_CHARS}|{passage rules version}`, kept in `meta`) is unchanged → skipped unread;
    - else it is split (18 §4); each passage becomes a row whose text is the document shape of 19 §3.3 with the
@@ -75,7 +76,9 @@ else a `YYYY-MM-DD` at the start of its file name, else null. Steps:
      kind is the note's. The rows replace the note's rows when they differ.
    A changed stamp (another model file, window size or passage rule) makes every note be split again; windows
    whose text is the same still keep their vectors. The stamp is stored only when no note was unreadable, so
-   a note that could not be read is split again under the new rules once it can be.
+   a note that could not be read is split again under the new rules once it can be. Until then the store keeps
+   its earlier stamp, or none, and housekeeping on the Google model reads the store's model from that stamp
+   alone (34 §2).
 6. **Scan media** (skipped when media is switched off; rows stay). Every other file of the walk that has a
    media type: the file's SHA-256 is its `note_hash`. Unchanged and complete → skipped. A file whose bytes
    the store already knows under another path of the same media type (a moved file) takes over those rows
