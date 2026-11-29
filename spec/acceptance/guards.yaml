@@ -7,5 +7,5 @@ cases:
   - {id: GD-04, given: "LOCKED in the manifest with an old hash", then: "scan_notes gives it '-' and pending_notes does not list it"}
   - {id: GD-05, given: "a folder Projects with mode 000 holding a tracked note", then: "deleted_notes is an error naming the folder; retract_deleted retracts nothing; with guards off the note counts as deleted"}
   - {id: GD-06, given: "pulse and guards on, a fine night, LOCKED in Claude/Sessions", when: "the session-start hook runs", then: "it begins with 'Enigma health: 1 note(s) could not be read'"}
-  - {id: GD-07, given: "a librarian_state.json of more than 100 KB", then: "librarian_status is at most 2,048 bytes and holds last_sweep and summary; with guards off it is the whole state"}
+  - {id: GD-07, given: "a librarian_state.json of more than 100 KB", then: "librarian_status is at most 2,048 bytes and holds last_sweep and steps, the whole step summary a sweep stores with both jobs' vectors; a state whose steps alone are over the limit gives at most 2,048 bytes without them; with guards off it is the whole state"}
   - {id: GD-08, given: "LOCKED in Claude/Graph", then: "the graph rebuild succeeds without it"}

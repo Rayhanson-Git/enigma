@@ -150,7 +150,7 @@ pub fn status(state: &Path) -> Result<Value> {
         return Ok(full);
     }
     let mut out = Map::new();
-    for key in ["status", "last_sweep", "summary", "lanes"] {
+    for key in ["status", "last_sweep", "steps", "lanes"] {
         if let Some(v) = full.get(key) {
             out.insert(key.into(), v.clone());
         }
@@ -163,7 +163,7 @@ pub fn status(state: &Path) -> Result<Value> {
         out.insert("errors_in".into(), json!(e.keys().collect::<Vec<_>>()));
     }
     out.insert("detail".into(), json!(crate::librarian::state_path(state)));
-    for key in ["errors_in", "health", "summary", "detail"] {
+    for key in ["errors_in", "health", "steps", "detail"] {
         if Value::Object(out.clone()).to_string().len() <= STATUS_MAX {
             break;
         }

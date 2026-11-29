@@ -2,6 +2,13 @@
 
 ## Unreleased (2.0 beta)
 
+- **`librarian_status` shows what each step did with the guards on** (spec 24 §2 rule 5; switch `guards`). With
+  `guards` on, the short status looked for the step summary under a key that no sweep writes, so it held no
+  `steps`: nothing of what a step did, and none of the `vectors`, `would_move` or `would_merge` of a job on the
+  Google model (spec 34 §7). A job that was not ready gave no sign in the status; its reason stayed in the
+  report line of `Claude/Librarian.md`, in the digest of `recall_bundle` and in `librarian_state.json`. Now the
+  short status holds `steps` as the sweep stored it, read the same way as with the guards off, and still
+  returns at most 2,048 bytes. With `guards` off, or with no switch file, nothing changes.
 - **A changed merge rule reaches the entities the Librarian already checked** (spec 34 §7.3; `merge_model`
   `propose` or `on`). The nightly consolidate step kept its record of checked entities when `merge_model_min`,
   `merge_model_shape`, `merge_model_k` or `merge_model_mutual` was recorded anew under the same model and mode.

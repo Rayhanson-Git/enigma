@@ -1357,6 +1357,16 @@ fn housekeeping_hm_24() {
     assert_eq!(status["steps"]["organize"]["vectors"], ready("propose"), "{status}");
     assert_eq!(status["steps"]["organize"]["would_move"], 2);
     assert!(common::read(&d, "Claude/Librarian.md").contains("; Google model propose: covered 6 of 6, would move 2\n"));
+    // with the guards on (24 §2 rule 5), asked of a server, which reads the switches itself: the short status holds the same
+    organizer_switches(st.path(), "propose", json!({"note_lane": "on", "guards": "on"}));
+    let mut m = common::Mcp::vault(d.path(), st.path(), &[]);
+    let text = common::texts(&m.call("librarian_status", json!({})))[0].clone();
+    m.close();
+    let short: Value = serde_json::from_str(&text).unwrap();
+    assert!(text.len() <= 2048, "{text}");
+    assert!(short.get("consolidation").is_none() && short.get("detail").is_some(), "the short status, not the whole state: {text}");
+    assert_eq!(short["steps"], status["steps"], "{text}");
+    assert_eq!(short["steps"]["organize"]["vectors"], ready("propose"), "{text}");
 }
 
 // ---------------------------------------------------------------- phase B: the settings the harness prints

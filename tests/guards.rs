@@ -135,14 +135,35 @@ fn guards_gd_07() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let st = tempfile::tempdir().unwrap();
     let big: serde_json::Map<String, serde_json::Value> = (0..3000).map(|i| (format!("note {i}"), json!("a reason that takes some room"))).collect();
-    let state = json!({"last_sweep": "2026-07-05 05:00", "summary": {"indexed": 3}, "health": {"pending_proposals": 2, "orphans": big}, "errors": {"index": "x"}, "steps": {"cleanup": big}});
-    std::fs::write(enigma_mcp::librarian::state_path(st.path()), state.to_string()).unwrap();
+    // the keys a sweep stores (08 §2): the bulk sits in health and consolidation, and steps is the whole summary of 08 §6
+    let not_ready = |switch: &str| json!({"mode": "propose", "ready": false, "reason": format!("{switch} is missing or unreadable"), "covered": 123_456, "counted": 123_456});
+    let steps = json!({
+        "index": {"processed": 1000, "failed": 1000, "remaining": 123_456},
+        "organize": {"moved": 20, "proposals": 1234, "skipped": 12_345, "would_move": 1234, "vectors": not_ready("organizer_model_neighbours")},
+        "cache": {"rebuilt": true, "by": "librarian"},
+        "cleanup": {
+            "retracted_notes": 1234, "fixed_relations": 1234, "removed_relations": 1234, "flattened_stubs": 1234, "retired_stubs": 1234, "pruned_cache_keys": 12_345,
+            "pending_retirements": 1234, "auto_repair": false,
+            "pending_repairs": {"deleted_notes": 1234, "dangling_relations": 1234, "stub_chains": 1234, "suspect_mass_deletion": false},
+        },
+        "consolidate": {"ran": false, "reason": "merge_model_mutual is missing or unreadable", "proposed": 123, "skipped_batches": 12, "would_merge": 123, "vectors": not_ready("merge_model_mutual")},
+    });
+    let store = |steps: &serde_json::Value| {
+        let state = json!({"last_sweep": "2026-07-05 05:00:00", "steps": steps, "health": {"pending_proposals": 2, "orphaned_entities": big}, "errors": {"index": "x"}, "consolidation": {"checked_hash": big}});
+        std::fs::write(enigma_mcp::librarian::state_path(st.path()), state.to_string()).unwrap();
+    };
+    store(&steps);
     switch(st.path(), true);
     let s = guards::status(st.path()).unwrap();
     let text = s.to_string();
     assert!(text.len() <= 2048, "{}", text.len());
-    assert_eq!(s["last_sweep"], "2026-07-05 05:00");
-    assert_eq!(s["summary"]["indexed"], 3);
+    assert_eq!(s["last_sweep"], "2026-07-05 05:00:00");
+    assert_eq!(s["steps"], steps, "the step summary as it was stored: {s}");
+    assert_eq!(s["health"], json!({"pending_proposals": 2}));
+    // steps that are over the limit by themselves are left out, never returned past it
+    store(&json!({"cleanup": big}));
+    let s = guards::status(st.path()).unwrap();
+    assert!(s.to_string().len() <= 2048 && s.get("steps").is_none(), "{}", s.to_string().len());
     switch(st.path(), false);
     assert!(guards::status(st.path()).unwrap().to_string().len() > 100_000);
 }

@@ -61,9 +61,9 @@ it look deleted. With `guards` on:
    `deleted_notes` an error naming the folder: cleanup retracts nothing that night, and the sweep reports it.
 4. **Session start.** The hook counts the unreadable notes among the places it reads (11 §4) and, with `pulse`
    on, gives the health line of 23 §1 for them.
-5. **A short status.** `librarian_status` returns at most 2,048 bytes: `last_sweep`, `summary`, the numbers and
-   flags of `health`, the names of the steps with `errors`, and the count of pending proposals. The full state
-   stays in `librarian_state.json`.
+5. **A short status.** `librarian_status` returns at most 2,048 bytes: `last_sweep`, `steps` (the step summary
+   of 08 §6, with each job's `vectors`, 34 §7), the numbers and flags of `health`, the names of the steps with
+   `errors`, and the count of pending proposals. The full state stays in `librarian_state.json`.
 
 ## 3. The small model, loaded late
 
