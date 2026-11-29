@@ -62,29 +62,58 @@ pub fn released() -> (TempDir, TempDir) {
     (d, st)
 }
 
-/// The merge the claude stand-in proposes: the first pair of `released`.
+/// PAIRS of acceptance/lanes.yaml: `n` pairs of people, one named with the other's name as alias, each with one
+/// passage in the store. A pair shares its vector and is apart from every other pair, so the judge gets `n` pairs:
+/// 50 make three batches (20, 20 and 10 pairs). No switch file → (vault, state).
+pub fn pairs(n: usize) -> (TempDir, TempDir) {
+    let (d, st) = (vault_with(&[]), tempfile::tempdir().unwrap());
+    for i in 0..n {
+        let v: Vec<f32> = (0..n).map(|j| if j == i { 1.0 } else { 0.0 }).collect();
+        for (name, alias) in [(format!("Quillmarsh {i}"), format!("[Brambleton {i}]")), (format!("Brambleton {i}"), "[]".into())] {
+            seed(d.path(), st.path(), &format!("Claude/Graph/People/{name}.md"), &person(&name, &alias), &[&v]);
+        }
+    }
+    (d, st)
+}
+
+/// The merge the claude stand-in proposes: the first pair of `released` and of `pairs`.
 pub fn merge() -> Value {
     json!([{"type": "person", "canonical": "Quillmarsh 0", "duplicates": ["Brambleton 0"]}])
 }
 
 /// A folder holding stand-in `claude` and `codex` programs. Each adds a line to its own `.runs` file. claude
 /// keeps its arguments in `claude.args` and answers only the judge's prompt, with `merge` (inside its JSON
-/// reply when the command is the sealed one); codex answers that nothing is the same.
+/// reply when the command is the sealed one); codex answers that nothing is the same. `mode` changes a reply.
 pub fn judges() -> TempDir {
     let d = tempfile::tempdir().unwrap();
     let o = d.path().canonicalize().unwrap();
     let plain = json!({"merges": merge()}).to_string();
-    let sealed = json!({"type": "result", "is_error": false, "result": plain, "modelUsage": {"m": {}}});
+    let wrap = |text: &str| json!({"type": "result", "is_error": false, "result": text, "modelUsage": {"m": {}}});
+    let (sealed, sealed_prose) = (wrap(&plain), wrap(PROSE));
+    // `limitN`: from its Nth start the program fails as a CLI does at its usage limit
+    let limit = |name: &str| {
+        format!("m=\"$(cat \"{o}/{name}.mode\" 2>/dev/null)\"\ncase \"$m\" in limit*) if [ $(wc -l < \"{o}/{name}.runs\") -ge \"${{m#limit}}\" ]; then echo \"Error: You have hit your usage limit\" >&2; exit 1; fi ;; esac\n", o = o.display())
+    };
     let claude = format!(
-        "#!/bin/bash\necho run >> \"{o}/claude.runs\"\nprintf '%s\\n' \"$@\" > \"{o}/claude.args\"\ncase \"$(cat)\" in *\"duplicate entries\"*) ;; *) echo \"not the judge's prompt\" >&2; exit 1 ;; esac\ncase \" $* \" in *\" --output-format json \"*) printf '%s' '{sealed}' ;; *) printf '%s' '{plain}' ;; esac\n",
-        o = o.display()
+        "#!/bin/bash\necho run >> \"{o}/claude.runs\"\nprintf '%s\\n' \"$@\" > \"{o}/claude.args\"\ncase \"$(cat)\" in *\"duplicate entries\"*) ;; *) echo \"not the judge's prompt\" >&2; exit 1 ;; esac\n{limit}case \"$m $* \" in \"prose \"*\" --output-format json \"*) printf '%s' '{sealed_prose}' ;; \"prose \"*) printf '%s' '{PROSE}' ;; *\" --output-format json \"*) printf '%s' '{sealed}' ;; *) printf '%s' '{plain}' ;; esac\n",
+        o = o.display(),
+        limit = limit("claude")
     );
-    let codex = format!("#!/bin/bash\necho run >> \"{o}/codex.runs\"\ncat > /dev/null\necho '{{\"merges\": []}}'\n", o = o.display());
+    let codex = format!("#!/bin/bash\necho run >> \"{o}/codex.runs\"\ncat > /dev/null\n{limit}echo '{{\"merges\": []}}'\n", o = o.display(), limit = limit("codex"));
     for (name, script) in [("claude", claude), ("codex", codex)] {
         std::fs::write(o.join(name), script).unwrap();
         make_executable(&o.join(name));
     }
     d
+}
+
+/// A reply of the claude stand-in that holds no JSON object.
+const PROSE: &str = "no json here";
+
+/// Puts a stand-in of `judges` in a mode: `limitN` fails at a usage limit from its Nth start, `prose` (claude)
+/// replies text that is not JSON, the empty mode is the plain stand-in.
+pub fn mode(dir: &Path, name: &str, mode: &str) {
+    std::fs::write(dir.join(format!("{name}.mode")), mode).unwrap();
 }
 
 /// How often a stand-in of `judges` was started.
