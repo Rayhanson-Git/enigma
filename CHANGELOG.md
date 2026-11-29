@@ -2,6 +2,16 @@
 
 ## Unreleased (2.0 beta)
 
+- **A passage store that changes under a housekeeping read fails that read** (spec 34 §2; `organizer_model` or
+  `merge_model` `propose` or `on`). With no `-wal` file beside it, the housekeeping reader opens `passages.db`
+  immutable, which takes no lock and sees no change. It looked for the `-wal` once, before the open. A writer
+  that came after that look, such as a night step started while `organize` or `consolidate` ran by day, could
+  write its pages into the file under the read; SQLite then promises neither whole rows nor an error. Now the
+  reader notes the file's length and modification time before it looks for the `-wal`, and reads them again
+  after its last row. When either differs the read fails as `the passage store cannot be read`, so the job is
+  not ready that run and acts on nothing. The reader still changes no file. A change of the same length within
+  one tick of the file's clock is not seen. The harness reads the same way. With both switches off, or with no
+  switch file, the jobs do not read the store and nothing changes.
 - **`organize_vault` no longer moves notes and then fails on the small model** (spec 34 §7.4; `organizer_model`
   `on`, `note_lane` off). A server loads the small model only when a call first asks it. With the organizer on
   the Google model and `note_lane` off, an applying run asked it only after its moves, in the refresh of

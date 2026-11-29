@@ -55,8 +55,27 @@ impl Vectors {
     }
 }
 
-/// The store opened read-only; None when there is none. Never makes or changes a file.
-fn open(state: &Path) -> Result<Option<Connection>, String> {
+/// The length and modification time of `passages.db`.
+type Stat = (u64, Option<std::time::SystemTime>);
+
+fn stat(file: &Path) -> Result<Stat, String> {
+    let m = std::fs::metadata(file).map_err(|e| format!("the passage store cannot be read: {e}"))?;
+    Ok((m.len(), m.modified().ok()))
+}
+
+/// After the last row of an immutable read, which takes no lock: a writer came when the file's length or time
+/// differ, and the read is void (34 §2).
+// shortcut: a change of the same length within one tick of the file's clock goes unseen, upgrade to a lock shared with the night's writers if that ever matters
+fn unchanged(state: &Path, before: Option<Stat>) -> Result<(), String> {
+    match before {
+        Some(b) if stat(&state.join(store::FILE))? != b => Err("the passage store cannot be read: it changed during the read".into()),
+        _ => Ok(()),
+    }
+}
+
+/// The store opened read-only; None when there is none. Never makes or changes a file. An immutable open comes
+/// with what the file was before it, for `unchanged`.
+fn open(state: &Path) -> Result<Option<(Connection, Option<Stat>)>, String> {
     let file = state.join(store::FILE);
     crate::config::refuse_live(&file).map_err(|e| e.msg)?;
     if !file.is_file() {
@@ -64,9 +83,12 @@ fn open(state: &Path) -> Result<Option<Connection>, String> {
     }
     let bad = |e: rusqlite::Error| format!("the passage store cannot be read: {e}");
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    // read before the -wal is looked for: a writer that comes at any time after it is seen
+    let before = stat(&file)?;
     let mut wal = file.clone().into_os_string();
     wal.push("-wal");
-    let db = if Path::new(&wal).exists() {
+    let plain = Path::new(&wal).exists();
+    let db = if plain {
         Connection::open_with_flags(&file, flags)
     } else {
         // no writer holds it: a plain read-only open would still leave -wal and -shm files in the state folder
@@ -74,7 +96,7 @@ fn open(state: &Path) -> Result<Option<Connection>, String> {
     }
     .map_err(bad)?;
     db.busy_timeout(Duration::from_secs(2)).map_err(bad)?;
-    Ok(Some(db))
+    Ok(Some((db, (!plain).then_some(before))))
 }
 
 /// A path as the path of an SQLite URI: every byte but the plain ones percent-encoded.
@@ -89,10 +111,11 @@ pub fn store_model(state: &Path) -> Result<Option<String>, String> {
 
 /// None with no store; else whether it holds any vector, and the model id of its stamp (34 §2, §6).
 pub fn store_state(state: &Path) -> Result<Option<(bool, Option<String>)>, String> {
-    let Some(db) = open(state)? else { return Ok(None) };
+    let Some((db, before)) = open(state)? else { return Ok(None) };
     let bad = |e: rusqlite::Error| format!("the passage store cannot be read: {e}");
     let stamp: Option<String> = db.query_row("SELECT value FROM meta WHERE key = 'stamp'", [], |r| r.get(0)).optional().map_err(bad)?;
     let any: bool = db.query_row("SELECT EXISTS (SELECT 1 FROM vectors)", [], |r| r.get(0)).map_err(bad)?;
+    unchanged(state, before)?;
     // {model}|{MAX_CHARS}|{rules}: the model id is what stands before the last two bars
     Ok(Some((any, stamp.and_then(|s| s.rsplitn(3, '|').nth(2).map(String::from)))))
 }
@@ -128,7 +151,7 @@ fn read(root: &Path, state: &Path, model: &str, paths: &[String], shape: Shape, 
     let want: HashSet<&str> = paths.iter().map(String::as_str).collect();
     let mut out = Vectors::default();
     let mut seen: HashSet<String> = HashSet::new();
-    if let Some(db) = open(state)? {
+    if let Some((db, before)) = open(state)? {
         let bad = |e: rusqlite::Error| format!("the passage store cannot be read: {e}");
         let mut st = db
             .prepare("SELECT p.path, p.note_hash, v.model, v.vector FROM passages p LEFT JOIN vectors v ON v.hash = p.hash WHERE p.kind <> 'picture_text' ORDER BY p.path, p.seq")
@@ -167,6 +190,7 @@ fn read(root: &Path, state: &Path, model: &str, paths: &[String], shape: Shape, 
                 _ => note.whole = false,
             }
         }
+        unchanged(state, before)?;
         finish(root, cur, shape, &mut out, &mut kept);
     }
     out.dim = dim;

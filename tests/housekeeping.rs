@@ -450,6 +450,33 @@ fn housekeeping_hm_06_beside_a_writer() {
     assert!(got.vectors.contains_key("Notes/G.md"), "the last row, still in the -wal, is read");
 }
 
+#[cfg(unix)]
+#[test]
+fn housekeeping_hm_06_a_writer_comes_during_the_read() {
+    let (d, st) = reader_fixture();
+    let (db, wal) = (st.path().join("passages.db"), st.path().join("passages.db-wal"));
+    assert!(!wal.exists(), "a closed store: the reader opens it immutable");
+    // Notes/A.md becomes a named pipe: the reader stops at A's hash, between A's rows and B's, until the pipe is written
+    let a = d.path().join("Notes/A.md");
+    let bytes = std::fs::read(&a).unwrap();
+    std::fs::remove_file(&a).unwrap();
+    assert!(Command::new("mkfifo").arg(&a).status().unwrap().success());
+    let (root, state) = (d.path().to_path_buf(), st.path().to_path_buf());
+    let reader = std::thread::spawn(move || note_vectors(&root, &state, M, &asked(), Shape::Mean));
+    // the pipe opens for writing once the reader has opened it; a reader that never comes fails the test, not hangs it
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tx.send(std::fs::OpenOptions::new().write(true).open(&a)));
+    let mut pipe = rx.recv_timeout(std::time::Duration::from_secs(30)).expect("the reader reaches A's hash").unwrap();
+    let before = std::fs::metadata(&db).unwrap().len();
+    // a writer comes and goes. Only meta pages change, so the rows still read whole, and the file grows, so no clock is needed
+    Store::open(st.path()).unwrap().set_meta("probe", &"x".repeat(20_000)).unwrap();
+    assert!(!wal.exists() && std::fs::metadata(&db).unwrap().len() > before, "the writer's close wrote into passages.db");
+    std::io::Write::write_all(&mut pipe, &bytes).unwrap();
+    drop(pipe);
+    let got = reader.join().unwrap();
+    assert!(got.as_ref().is_err_and(|e| e.starts_with("the passage store cannot be read")), "a read the store changed under is void: {got:?}");
+}
+
 #[test]
 fn housekeeping_hm_12_beside_a_writer() {
     let (d, st) = secret_vault();

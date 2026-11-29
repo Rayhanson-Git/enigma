@@ -40,6 +40,11 @@ it) it is opened immutable, since a plain read-only open would leave SQLite's `-
 Beside a `-wal` it is opened plain read-only, so the latest commits in the `-wal` are read; SQLite then
 updates the `-shm` file, as for every reader (HM-06).
 
+An immutable open takes no lock and sees no change. So the reader notes the length and modification time of
+`passages.db` before it looks for the `-wal`, and reads them again after its last row. If either differs, a
+writer came, and the read fails as `the passage store cannot be read` (§6). The reader still changes no file
+(HM-06).
+
 - **The model.** The store's model id is the one in its own stamp: the meta key `stamp` is
   `{model id}|{MAX_CHARS}|{passage rules}` (20 §2 step 5), and the model id is what stands before the last two
   `|`. No store, or a store without a stamp → no model. The day path's settings (`eg2_*`, `ENIGMA_EG2_*`) are not
