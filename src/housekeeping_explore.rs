@@ -704,5 +704,14 @@ pub fn merge_record(r: Rule, model: &str) -> Vec<String> {
 }
 
 fn record(pairs: &[(&str, String)]) -> Vec<String> {
-    pairs.iter().map(|(k, v)| format!("settings to record: enigma-mcp switch {k} {v}")).collect()
+    pairs.iter().map(|(k, v)| format!("settings to record: enigma-mcp switch {k} {}", shell_word(v))).collect()
+}
+
+/// A value as one word of a shell line (34 §10): a plain word as it stands, any other in single quotes, and after
+/// `--` when it starts with `-`, which the switch command would read as an option.
+fn shell_word(v: &str) -> String {
+    if !v.is_empty() && !v.starts_with('-') && v.chars().all(|c| c.is_ascii_alphanumeric() || "._:+-".contains(c)) {
+        return v.into();
+    }
+    format!("{}'{}'", if v.starts_with('-') { "-- " } else { "" }, v.replace('\'', r"'\''"))
 }

@@ -1544,3 +1544,37 @@ fn housekeeping_hm_26_chosen() {
     let back = merge_settings(&Switches::load(recorded(&record).path())).unwrap();
     assert_eq!(back, MergeSettings { min: 0.9, shape: Shape::Mean, k: 2, mutual: true, id: M.into() });
 }
+
+#[test]
+fn housekeeping_hm_30() {
+    let lines = |id: &str| {
+        let organizer = hx::organizer_record(Method { shape: NoteShape::Mean, k: 5, centred: false, weighted: false }, 70, false, id);
+        [organizer, hx::merge_record(hx::Rule { shape: Shape::Mean, k: 2, min: Some(90), mutual: true }, id)].concat()
+    };
+    // (the words after each `_model_id`, the other lines)
+    let split = |id: &str| -> (Vec<String>, Vec<String>) {
+        let (ids, rest): (Vec<String>, Vec<String>) = lines(id).into_iter().partition(|l| l.contains("_model_id "));
+        (ids.iter().map(|l| l.split_once("_model_id ").unwrap().1.to_string()).collect(), rest)
+    };
+    let (plain, others) = split(M);
+    assert_eq!(plain, [M, M], "a plain word is printed as it stands");
+    assert_eq!(others.len(), 9);
+    for (id, word) in [
+        ("embedding gemma 2:0123456789abcdef", "'embedding gemma 2:0123456789abcdef'"),
+        ("o'neil $HOME:0123456789abcdef", r"'o'\''neil $HOME:0123456789abcdef'"),
+        ("-m:0123456789abcdef", "-- '-m:0123456789abcdef'"),
+    ] {
+        #[cfg(unix)]
+        {
+            let st = tempfile::tempdir().unwrap();
+            for l in lines(id) {
+                let rest = l.strip_prefix("settings to record: enigma-mcp ").unwrap();
+                let o = Command::new("sh").args(["-c", &format!("\"$BIN\" {rest}")]).env("BIN", bin()).env_remove("ENIGMA_VAULT_PATH").env("ENIGMA_STATE_DIR", st.path()).output().unwrap();
+                assert_eq!(o.status.code(), Some(0), "{l}: {}", String::from_utf8_lossy(&o.stderr));
+            }
+            let sw = Switches::load(st.path());
+            assert_eq!((organizer_settings(&sw).unwrap().id.as_str(), merge_settings(&sw).unwrap().id.as_str()), (id, id));
+        }
+        assert_eq!(split(id), (vec![word.to_string(); 2], others.clone()), "{id}");
+    }
+}

@@ -337,7 +337,10 @@ staged build refuses (01 §10) is never read, copied or opened, with or without 
 check prints only `the state folder is refused as a live path`.
 Each check ends, for its chosen method, with the settings to record, one line each in the order of §5:
 `settings to record: enigma-mcp switch {setting} {value}`, the threshold with two decimals and the model id
-the store's. `notes` and `entities` print them when their verdict is met, for their own method (the mean, the 10
+the store's. A value that is a plain word is printed as it stands: ASCII letters, digits and `.`, `_`, `:`, `+`,
+`-`, not starting with `-`. Any other value (the id of a model file with a space in its name) is printed in single
+quotes, a `'` inside it as `'\''`, and after `--` when it starts with `-`, so that the line can be run in a shell
+as it stands. `notes` and `entities` print them when their verdict is met, for their own method (the mean, the 10
 nearest, raw scores, folders plain; each entity's `K_NEIGHBORS` nearest at the threshold, not mutual). The
 explore commands print them for the calibration half's best method whether or not it meets the bars, since the
 owner may choose it all the same (§9). Given the owner's chosen method instead,
@@ -386,6 +389,7 @@ owned by this user, whose process has ended. A running check's copy, a link and 
 | HM-25 | §7.4 (the small model is never asked or loaded in the released setup) |
 | HM-29 | §7.4 (with `note_lane` off the organizer asks the small model before its first move) |
 | HM-26 | §10 (the settings to record) |
+| HM-30 | §10 (a value that is not a plain word is printed as one shell word) |
 
 The bars themselves are measured by the harness on the owner's side; HM-10 and HM-11 check only how a verdict is
 reached from counts, and HM-13 how the counts are taken from votes and candidate pairs. No case holds a number

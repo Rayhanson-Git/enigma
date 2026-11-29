@@ -2,6 +2,13 @@
 
 ## Unreleased (2.0 beta)
 
+- **The settings to record can be run as printed, whatever the model file is called** (spec 34 §10;
+  `examples/housekeeping_check.rs`). The check prints `settings to record: enigma-mcp switch …` lines for the
+  owner to run. A model id begins with the model file's name and was printed as it stood: with a space or a
+  shell character in that name the line could not be run, the id was not recorded, and the job stayed not
+  ready. Now a value that is not a plain word is printed in single quotes, and after `--` when it starts with
+  `-`. A line whose value is a plain word (letters, digits and `.`, `_`, `:`, `+`, `-`) is printed exactly as
+  before. Only the check's lines change: the switch command and the jobs are as they were.
 - **The housekeeping check refuses a chosen K the organizer cannot read** (spec 34 §5, §10;
   `examples/housekeeping_check.rs`). `notes-explore` with a chosen method took any K from 1 up and printed an
   `enigma-mcp switch organizer_model_k` line for it, though the organizer reads only 1 to 50. Recorded, a
