@@ -1180,6 +1180,45 @@ fn merge_switches(st: &Path, mode: &str, extra: Value) {
 
 const MERGED: &str = "Claude/Graph/People/Brambleton 0.md";
 
+/// Ann with the passage X, Bo with the passages X, Y, Y and Cy with the passage Y. By first passages Ann and Bo
+/// are the same and Cy is apart. By means Bo and Cy choose each other (cosine 0.89), and Ann chooses Bo (0.45),
+/// who does not choose Ann back.
+fn three_people() -> (tempfile::TempDir, tempfile::TempDir) {
+    let (d, st) = (vault_with(&[]), tempfile::tempdir().unwrap());
+    for (name, rows) in [("Ann", vec![Some((M, X))]), ("Bo", vec![Some((M, X)), Some((M, Y)), Some((M, Y))]), ("Cy", vec![Some((M, Y))])] {
+        let rel = format!("Claude/Graph/People/{name}.md");
+        write_file(d.path(), &rel, &entity(name, ""));
+        seed(d.path(), st.path(), &rel, &rows, None);
+    }
+    (d, st)
+}
+
+/// Pairs of people, by name.
+type NamePairs = &'static [(&'static str, &'static str)];
+
+/// What `three_people` give under top 1 and cosine at least 0.40, by recorded shape and mutual test: the candidate
+/// pairs, and so the people sent to the judge.
+const THREE: [(&str, &str, NamePairs, &[&str]); 4] = [
+    ("mean", "yes", &[("Bo", "Cy")], &["Bo", "Cy"]),
+    ("mean", "no", &[("Ann", "Bo"), ("Bo", "Cy")], &["Ann", "Bo", "Cy"]),
+    ("first", "yes", &[("Ann", "Bo")], &["Ann", "Bo"]),
+    ("first", "no", &[("Ann", "Bo")], &["Ann", "Bo"]),
+];
+
+/// One rule of `THREE` as the merge job's settings.
+fn three_rule(shape: &str, mutual: &str) -> Value {
+    let mut sw = merge_set();
+    for (k, v) in [("merge_model_shape", shape), ("merge_model_k", "1"), ("merge_model_min", "0.4"), ("merge_model_mutual", mutual)] {
+        sw[k] = json!(v);
+    }
+    sw
+}
+
+/// Those of `three_people` that a judge's prompt lists.
+fn listed(prompt: &str) -> Vec<&'static str> {
+    ["Ann", "Bo", "Cy"].into_iter().filter(|n| prompt.contains(&format!("person | {n} | -"))).collect()
+}
+
 #[test]
 fn housekeeping_hm_21() {
     let emb = NeverAsk::default();
@@ -1237,6 +1276,17 @@ fn housekeeping_hm_21() {
     assert!(common::read(&d, MERGED).contains("merged_into: Claude/Graph/People/Quillmarsh 0"));
     assert!(st.path().join("graph.db").exists());
     assert!(!st.path().join("entity_vectors.json").exists(), "the new path writes no entity vectors");
+    // the recorded shape and the mutual test decide who reaches the judge: the people of a candidate pair, and no other
+    let (d, st) = three_people();
+    for (shape, mutual, _, sent) in THREE {
+        merge_switches(st.path(), "on", three_rule(shape, mutual));
+        let judge = Prompts::default();
+        let r = consolidate::run(&open(&d), st.path(), &judge, false, &emb, &now()).unwrap();
+        assert_eq!(r["vectors"], json!({"mode": "on", "ready": true, "covered": 3, "counted": 3}), "{shape} {mutual}");
+        let prompts = judge.0.lock().unwrap();
+        assert_eq!(prompts.len(), 1, "{shape} {mutual}");
+        assert_eq!(listed(&prompts[0]), sent, "{shape} {mutual}");
+    }
     assert_eq!(emb.asked(), 0);
 }
 
@@ -1269,6 +1319,16 @@ fn housekeeping_hm_22() {
         let mine = hx::rule_pairs_from(&lists, slice.iter().map(|e| e.path.as_str()), k, Some(min.parse().unwrap()), mutual == "yes");
         assert_eq!(space.pairs(slice, &ents), mine, "{shape} {k}: a slice");
         assert!(mine.len() < whole.len() && mine.iter().all(|p| whole.contains(p)));
+    }
+    // on the arc both shapes read the same vector and every pair above a minimum is chosen from both sides: three
+    // people where the recorded shape and the mutual test each decide the pairs
+    let (d, st) = three_people();
+    let ents = consolidate::gather(&open(&d)).unwrap();
+    for (shape, mutual, pairs, _) in THREE {
+        let space = enigma_mcp::housekeeping_jobs::merge_space(d.path(), st.path(), &loaded(&three_rule(shape, mutual)), &ents).unwrap();
+        let got = space.pairs(&ents, &ents);
+        let stems: Vec<(&str, &str)> = got.iter().map(|(a, b)| (a.rsplit('/').next().unwrap(), b.rsplit('/').next().unwrap())).collect();
+        assert_eq!(stems, pairs, "{shape} {mutual}");
     }
 }
 
@@ -1379,6 +1439,17 @@ fn housekeeping_hm_23() {
         let still = librarian_state(st.path())["consolidation"]["google"]["checked_hash"].get("Claude/Graph/People/Gone").is_some();
         assert_eq!(still, kept, "{mode}");
         assert_eq!(r["steps"]["cleanup"]["pruned_cache_keys"], json!(usize::from(!kept)), "{mode}");
+    }
+    // the recorded shape and the mutual test decide who the step sends to the judge: the people of a candidate pair, and no other
+    let (d, st) = three_people();
+    for (shape, mutual, _, sent) in THREE {
+        merge_switches(st.path(), "on", with(&three_rule(shape, mutual), "note_lane", "on"));
+        let judge = Prompts::default();
+        let c = sweep(&d, st.path(), &judge, &emb)["steps"]["consolidate"].clone();
+        assert_eq!((&c["reason"], &c["vectors"]["covered"]), (&json!("3 unchecked"), &json!(3)), "{shape} {mutual}: {c}");
+        let prompts = judge.0.lock().unwrap();
+        assert_eq!(prompts.len(), 1, "{shape} {mutual}");
+        assert_eq!(listed(&prompts[0]), sent, "{shape} {mutual}");
     }
 }
 

@@ -21,13 +21,13 @@ impl enigma_mcp::embed::Embedder for NeverAsk {
     }
 }
 
-/// The judge's stand-in: merges the first pair and counts its calls.
+/// The judge's stand-in: merges the first pair and keeps its prompts.
 #[derive(Default)]
-struct Judge(AtomicUsize);
+struct Judge(std::sync::Mutex<Vec<String>>);
 
 impl enigma_mcp::extractor::Complete for Judge {
-    fn complete_json(&self, _: &str) -> enigma_mcp::error::Result<Value> {
-        self.0.fetch_add(1, Ordering::SeqCst);
+    fn complete_json(&self, prompt: &str) -> enigma_mcp::error::Result<Value> {
+        self.0.lock().unwrap().push(prompt.to_string());
         Ok(json!({"merges": [{"type": "person", "canonical": "Quillmarsh 0", "duplicates": ["Brambleton 0"]}]}))
     }
 }
@@ -64,7 +64,12 @@ fn housekeeping_hm_25() {
     assert_eq!((&r["steps"]["consolidate"]["ran"], r["steps"]["consolidate"]["proposed"].as_array().unwrap().len()), (&json!(true), 1));
     let r = enigma_mcp::consolidate::run(&v, s, &judge, true, emb.as_ref(), &now()).unwrap();
     assert_eq!(r["applied"], true, "{r}");
-    assert_eq!(judge.0.load(Ordering::SeqCst), 3, "the judge was reached by each consolidation");
+    let prompts = judge.0.lock().unwrap();
+    assert_eq!(prompts.len(), 3, "the judge was reached by each consolidation");
+    for p in prompts.iter() {
+        // by first passages Vexcalibre is apart and not sent; without the mutual test Thistlecomb is sent
+        assert!(p.contains("person | Vexcalibre | -") && !p.contains("Thistlecomb"), "the recorded shape and mutual test choose who is sent: {p}");
+    }
     // the server's tools: the recorded lane picks the judge among the stand-ins on PATH (27 §2)
     let fake = judges();
     // SAFETY: the only test of this process, set before the server reads them

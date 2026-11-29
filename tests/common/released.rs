@@ -9,13 +9,20 @@ use tempfile::TempDir;
 
 const M: &str = "m:abc";
 
-fn seed(root: &Path, state: &Path, rel: &str, text: &str, vector: &[f32]) {
+/// A file with one passage in the store for each vector.
+fn seed(root: &Path, state: &Path, rel: &str, text: &str, vectors: &[&[f32]]) {
     write_file(root, rel, text);
     let mut s = Store::open(state).unwrap();
-    let row = Row { anchor: "s0".into(), kind: "note".into(), date: None, hash: window_hash(M, rel) };
-    s.replace(rel, &sha256_hex(text.as_bytes()), std::slice::from_ref(&row)).unwrap();
-    s.put_vector(&row.hash, M, vector).unwrap();
+    let rows: Vec<Row> = (0..vectors.len()).map(|i| Row { anchor: format!("s{i}"), kind: "note".into(), date: None, hash: window_hash(M, &format!("{rel}#{i}")) }).collect();
+    s.replace(rel, &sha256_hex(text.as_bytes()), &rows).unwrap();
+    for (row, vector) in rows.iter().zip(vectors) {
+        s.put_vector(&row.hash, M, vector).unwrap();
+    }
     s.set_meta("stamp", &format!("{M}|1800|3")).unwrap();
+}
+
+fn person(name: &str, alias: &str) -> String {
+    format!("---\nentity: person\naliases: {alias}\n---\n\n# {name}\n\nDunmerrow.\n")
 }
 
 pub const RELEASED: &str = r#"{"note_lane": "on", "extractor_lane": "claude",
@@ -24,7 +31,8 @@ pub const RELEASED: &str = r#"{"note_lane": "on", "extractor_lane": "claude",
     "merge_model": "on", "merge_model_min": "0.9", "merge_model_shape": "mean", "merge_model_k": "2", "merge_model_mutual": "yes",
     "merge_model_id": "m:abc"}"#;
 
-/// HM-18's notes and HM-21's people, every one with one passage in the store → (vault, state).
+/// HM-18's notes and HM-21's people, every one with one passage in the store, and two more people who show the
+/// recorded rule (mean, top 2, mutual) in who reaches the judge → (vault, state).
 pub fn released() -> (TempDir, TempDir) {
     let (d, st) = (vault_with(&[]), tempfile::tempdir().unwrap());
     let (x, y, z): (&[f32], &[f32], &[f32]) = (&[1.0, 0.0, 0.0], &[0.0, 1.0, 0.0], &[0.0, 0.0, 1.0]);
@@ -37,13 +45,18 @@ pub fn released() -> (TempDir, TempDir) {
         ("05 - Kitchen/Stray.md", x),
         ("Loose Orbit Note.md", &[0.9, 0.1, 0.0]),
     ] {
-        seed(d.path(), st.path(), rel, &format!("# {rel}\n\nWords.\n"), v);
+        seed(d.path(), st.path(), rel, &format!("# {rel}\n\nWords.\n"), &[v]);
     }
     for (i, v) in [x, y, z].into_iter().enumerate() {
         for (name, alias) in [(format!("Quillmarsh {i}"), format!("[Brambleton {i}]")), (format!("Brambleton {i}"), "[]".into())] {
-            let text = format!("---\nentity: person\naliases: {alias}\n---\n\n# {name}\n\nDunmerrow.\n");
-            seed(d.path(), st.path(), &format!("Claude/Graph/People/{name}.md"), &text, v);
+            seed(d.path(), st.path(), &format!("Claude/Graph/People/{name}.md"), &person(&name, &alias), &[v]);
         }
+    }
+    // Vexcalibre's two passages have pair 2's vector as their mean, and the first is apart from everyone (cosine 0.8
+    // at most): by means it and pair 2 choose each other. Thistlecomb is near them (0.95) and none of the three chooses it back
+    let (first, second, near): (&[f32], &[f32], &[f32]) = (&[0.8, 0.0, 0.6], &[-0.8, 0.0, 0.6], &[0.0, 0.3, 0.9]);
+    for (name, rows) in [("Vexcalibre", &[first, second][..]), ("Thistlecomb", &[near])] {
+        seed(d.path(), st.path(), &format!("Claude/Graph/People/{name}.md"), &person(name, "[]"), rows);
     }
     std::fs::write(st.path().join("switches.json"), RELEASED).unwrap();
     (d, st)
