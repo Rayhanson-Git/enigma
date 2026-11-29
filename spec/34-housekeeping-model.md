@@ -228,7 +228,10 @@ or the Librarian's sweep asks the small model, ready or not, and the commands do
 `enigma-mcp organize` when `note_lane` is on and `organizer_model` is not `off`, `enigma-mcp consolidate` when
 `merge_model` is not `off` (and so `consolidate_graph`, which runs it as a child under `delegation`), and
 `enigma-mcp librarian` when all three hold. Otherwise each loads it at its start as today, so a missing model
-fails the command before any note moves. The server loads it only on a first call that asks it.
+fails the command before any note moves. The server loads it only on a first call that asks it. With
+`organizer_model` `on` and `note_lane` off, the refresh of §7.1 needs it after a move. So an applying organizer
+run asks it, with no text, before it first tries to move a note: there too a missing model fails the call
+before any note moves. A run that tries no move does not ask it (HM-29).
 
 ## 8. The bars
 
@@ -376,6 +379,7 @@ owned by this user, whose process has ended. A running check's copy, a link and 
 | HM-27 | §7.3 (an entity without a vector is neither in the slice nor recorded as checked) |
 | HM-24 | §7, 08 §6, §7.1 (summary, status and report lines) |
 | HM-25 | §7.4 (the small model is never asked or loaded in the released setup) |
+| HM-29 | §7.4 (with `note_lane` off the organizer asks the small model before its first move) |
 | HM-26 | §10 (the settings to record) |
 
 The bars themselves are measured by the harness on the owner's side; HM-10 and HM-11 check only how a verdict is

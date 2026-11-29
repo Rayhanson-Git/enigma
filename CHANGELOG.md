@@ -2,6 +2,18 @@
 
 ## Unreleased (2.0 beta)
 
+- **`organize_vault` no longer moves notes and then fails on the small model** (spec 34 §7.4; `organizer_model`
+  `on`, `note_lane` off). A server loads the small model only when a call first asks it. With the organizer on
+  the Google model and `note_lane` off, an applying run asked it only after its moves, in the refresh of
+  search's vectors. A server that could not load it, with `ENIGMA_MAX_MOVES` above 0, moved notes up to the cap,
+  journalled and logged them, rebuilt the graph and then answered `cannot load embedding model`. The answer
+  held no list of moves, the suggestions block was not updated, and a retry moved the next batch and failed
+  again. Now such a run asks the model, with no text, before it first tries to move a note, so a missing model
+  fails the call before anything moves. A dry run, a run in `propose`, a run that tries no move and any run
+  with `note_lane` on do not ask it. One more run fails early now: one whose only confident candidates are
+  held back by links from sheet rows needed no model before. The `organize` and `librarian` commands load the
+  model at their start in this setup and are unchanged. With `organizer_model` off, or with no switch file,
+  nothing changes.
 - **An open filing suggestion stays when its note was not judged** (spec 34 §7.1, 09 §3.1; `organizer_model`
   `on`). With the organizer on the Google model, an applying run dropped the open suggestion of every candidate
   that had no vector in that run, and logged `suggestion dropped (no longer applies)` in `Claude/Organizer.md`,

@@ -1058,6 +1058,27 @@ fn housekeeping_hm_28() {
 }
 
 #[test]
+fn housekeeping_hm_29() {
+    use enigma_mcp::organizer::run;
+    let (d, st) = phase_b_vault();
+    // note_lane off: the refresh after a move needs the small model
+    organizer_switches(st.path(), "on", json!({}));
+    let (vault, state) = (files(d.path(), &[]), files(st.path(), &[]));
+    let emb = NeverAsk::default();
+    assert_eq!(moves(&organize(&d, st.path(), &emb, false), "moved"), both_moves());
+    let capped = run(&open(&d), st.path(), &emb, true, Some(0), &now()).unwrap();
+    assert_eq!(capped["moved"], json!([]), "{capped}");
+    assert_eq!(emb.asked(), 0, "a dry run and a run that tries no move never ask it");
+    let err = run(&open(&d), st.path(), &emb, true, None, &now()).unwrap_err();
+    assert_eq!((emb.asked(), err.msg.as_str()), (1, "the small model was asked"));
+    assert_eq!((files(d.path(), &[]), files(st.path(), &[])), (vault, state), "it fails before any note moves");
+    // a model that answers: the moves and the refresh as today
+    let r = run(&open(&d), st.path(), &FnEmb(cluster), true, None, &now()).unwrap();
+    assert_eq!(moves(&r, "moved"), both_moves(), "{r}");
+    assert!(st.path().join("fallback_embeddings.json").is_file(), "the refresh of search's vectors ran");
+}
+
+#[test]
 fn housekeeping_hm_20() {
     let (d, st) = explore_vault(true);
     let v = open(&d);

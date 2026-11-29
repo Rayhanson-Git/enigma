@@ -179,6 +179,10 @@ pub fn run(v: &Vault, state_dir: &Path, emb: &dyn Embedder, apply: bool, max_mov
                 continue;
             }
         } else {
+            // 34 §7.4: the refresh below needs the small model, so a server that cannot load it fails before the first move
+            if space.is_some() && moved.is_empty() && !sw.on("note_lane") {
+                emb.embed(&[])?;
+            }
             let protect = |p: &str| in_sheet_folder(v, p);
             mover::journal_ready(state_dir)?;
             match mover::move_note(v, state_dir, c, &target, Some(&protect)) {
@@ -200,7 +204,7 @@ pub fn run(v: &Vault, state_dir: &Path, emb: &dyn Embedder, apply: bool, max_mov
     if cache_rebuilt {
         crate::graph::rebuild(v, &state_dir.join("graph.db"))?;
         // moved notes have new paths and rewritten notes new text: embed them now, not next sweep (35 §2: only for search)
-        if !crate::switches::Switches::load(state_dir).on("note_lane") {
+        if !sw.on("note_lane") {
             note_vectors(v, state_dir, emb, None, true)?;
         }
     }
