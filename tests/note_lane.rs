@@ -392,7 +392,10 @@ fn note_lane_nl_09() {
             .output()
             .unwrap();
         let said = String::from_utf8_lossy(&o.stderr);
-        assert_eq!(o.status.success(), ok, "{on}: {said}{}", String::from_utf8_lossy(&o.stdout));
+        let out = String::from_utf8_lossy(&o.stdout);
+        assert_eq!(o.status.success(), ok, "{on}: {said}{out}");
         assert!(ok || said.contains("cannot load embedding model"), "{on}: {said}");
+        // the report (13 §6.1): q1 found first by its words, and the totals line
+        assert!(!ok || (out.lines().any(|l| l.split_whitespace().eq(["q1", "1", "1.00"])) && out.trim_end().ends_with("MRR 1.00")), "{on}: {out}");
     }
 }
