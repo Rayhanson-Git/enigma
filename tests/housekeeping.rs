@@ -1170,7 +1170,7 @@ impl enigma_mcp::extractor::Extract for Nothing {
     }
 }
 
-fn sweep(d: &tempfile::TempDir, st: &Path, judge: &Judge, emb: &NeverAsk) -> Value {
+fn sweep(d: &tempfile::TempDir, st: &Path, judge: &dyn enigma_mcp::extractor::Complete, emb: &NeverAsk) -> Value {
     let deps = enigma_mcp::librarian::Deps { extractor: Some(&Nothing), consolidator: Some(judge), emb };
     let r = enigma_mcp::librarian::run_sweep(&open(d), st, &deps, true, None, &now(), false).unwrap();
     // the organizer, still on the old model here, fails on the stand-in, as consolidate does with merge_model off
@@ -1247,6 +1247,48 @@ fn housekeeping_hm_23() {
         let still = librarian_state(st.path())["consolidation"]["google"]["checked_hash"].get("Claude/Graph/People/Gone").is_some();
         assert_eq!(still, kept, "{mode}");
         assert_eq!(r["steps"]["cleanup"]["pruned_cache_keys"], json!(usize::from(!kept)), "{mode}");
+    }
+}
+
+/// A judge's stand-in that keeps every prompt and merges nothing.
+#[derive(Default)]
+struct Prompts(std::sync::Mutex<Vec<String>>);
+
+impl enigma_mcp::extractor::Complete for Prompts {
+    fn complete_json(&self, prompt: &str) -> enigma_mcp::error::Result<Value> {
+        self.0.lock().unwrap().push(prompt.to_string());
+        Ok(json!({"merges": []}))
+    }
+}
+
+#[test]
+fn housekeeping_hm_27() {
+    let emb = NeverAsk::default();
+    let new = "Claude/Graph/People/Quillmarsh 4b";
+    for mode in ["on", "propose"] {
+        let (d, st) = pair_vault(5, false);
+        merge_switches(st.path(), mode, json!({"note_lane": "on"}));
+        let judge = Prompts::default();
+        let night = || sweep(&d, st.path(), &judge, &emb)["steps"]["consolidate"].clone();
+        let checked = || librarian_state(st.path())["consolidation"]["google"]["checked_hash"].as_object().unwrap().clone();
+        let calls = || judge.0.lock().unwrap().len();
+        assert_eq!(night()["reason"], "10 unchecked", "{mode}");
+        assert_eq!((calls(), checked().len()), (1, 10), "{mode}");
+        // a twin of pair 4 that the night has not embedded: no row, so no vector
+        write_file(d.path(), &format!("{new}.md"), "---\nentity: person\naliases: []\n---\n\n# Quillmarsh 4b\n\nDunmerrow.\n");
+        let c = night();
+        assert_eq!(c["vectors"], json!({"mode": mode, "ready": true, "covered": 10, "counted": 11}), "{mode}");
+        assert!(!checked().contains_key(new), "{mode}: compared with nothing, so not recorded as checked");
+        assert_eq!((&c["ran"], &c["reason"]), (&json!(false), &json!("nothing to check")), "{mode}: it is not in the slice");
+        assert_eq!(calls(), 1, "{mode}");
+        // the night embeds it: the next sweep sends it with its pair to the judge, and only then records it
+        let v: Vec<f32> = (0..10).map(|j| if j == 4 { 1.0 } else { 0.0 }).collect();
+        seed(d.path(), st.path(), &format!("{new}.md"), &[Some((M, &v))], None);
+        assert_eq!(night()["reason"], "1 unchecked", "{mode}");
+        assert_eq!(calls(), 2, "{mode}");
+        let last = judge.0.lock().unwrap()[1].clone();
+        assert!(last.contains("Quillmarsh 4b") && last.contains("Quillmarsh 4 ") && last.contains("Brambleton 4"), "{mode}: {last}");
+        assert!(checked().contains_key(new), "{mode}");
     }
 }
 

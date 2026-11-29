@@ -43,7 +43,7 @@ Blocks that appear over time:
 | `consolidation.pending_proposals` | merges proposed by the last pass |
 | `consolidation.last_pass` | second stamp |
 | `consolidation.backstop_last_advance` | second stamp; absent until the first applying sweep |
-| `consolidation.google` | the same keys for the merge candidates of the Google model, with its `model` and `mode` (`would_merge` in place of `pending_proposals` in `propose`); only while `merge_model` is not `off` (34 §7.3) |
+| `consolidation.google` | the same keys for the merge candidates of the Google model, with its `model` and `mode` (`would_merge` in place of `pending_proposals` in `propose`); its `checked_hash` holds only entities that had a vector when their slice was checked; only while `merge_model` is not `off` (34 §7.3) |
 | `cleanup.pending_retirements` | orphan records (12 §6) |
 | `cleanup.last_pass` | second stamp |
 
@@ -156,10 +156,12 @@ entities this sweep just unsupported.
    marker = now; attach the block to the state.
 9. Return `{ran: true, reason, proposed, skipped_batches: skipped}`.
 
-With `merge_model` not `off`, the step uses the Google model's candidates and its own block (34 §7.3).
+With `merge_model` not `off`, the step uses the Google model's candidates and its own block (34 §7.3). There
+the slice of step 5 is chosen among the entities that have a stored vector, and only those are recorded in step
+8: a new or edited entity costs its call on the first ready pass after the night has embedded it.
 
 A batch with zero clusters makes no LLM call, so an unchanged vault costs
-nothing (LB-15) and one edited entity costs one call (LB-16).
+nothing (LB-15) and one edited entity costs one call (LB-16); both cases are of the old space.
 
 ## 4. Health checks
 

@@ -69,7 +69,8 @@ folder, the neighbours of the vote); for merges they are the live entity notes (
 
 ## 4. Entity vectors
 
-Every entity note under `Claude/Graph/` is a note of kind `entity` and already has rows in the store. Two
+Every entity note under `Claude/Graph/` is a note of kind `entity` and has rows in the store once the night
+has embedded it; one written or changed since then has no vector until the next night (§3). Two
 **stored shapes** are measured: the entity note's **first** row and the **mean** of its rows (§2), keyed by
 the entity path without `.md` (07 §1). No night step embeds an entity's identity text in this phase. Such a
 step is built only if neither stored shape meets the entity bar (§8.2), and then by a spec of its own, inside
@@ -186,11 +187,20 @@ A run with no live entity has nothing to compare and returns as today. The new p
 
 ### 7.3 The Librarian's consolidate step in the new space
 
-With `merge_model` `propose` or `on`, step 3.5 of 08 runs as written there with the rule of §7.2 for
-`candidate_clusters`, and keeps its own state: the block `consolidation.google` of the Librarian's state, with its
+With `merge_model` `propose` or `on`, step 3.5 of 08 runs as written there, but for its slice (below), with the
+rule of §7.2 for `candidate_clusters`, and keeps its own state: the block `consolidation.google` of the Librarian's state, with its
 own `checked_hash`, `cursor`, `last_pass`, `backstop_last_advance`, the `model` and `mode` it was made with, and
 `pending_proposals` (`on`) or `would_merge` (`propose`). A block made with another model or mode is begun again.
 The top-level keys of `consolidation` and `entity_vectors.json` are not read or written by this path.
+
+The slice (08 §3.5 step 5) is chosen among the live entities that have a vector in this run (§7.2 step 1), and
+only those are written to `checked_hash` (step 8). An entity without a vector would be compared with nothing, so
+it is neither in the slice nor recorded as checked. It is compared on the first ready pass after the night has
+embedded it. The sweep runs before the night's embedding (20 §5), so a new or edited entity is compared one
+night late at the earliest. A slice entity is compared only with the entities that have a vector that night: a
+duplicate whose own note changed since the embedding is not compared with it then, and waits for the backstop
+or for a full `consolidate` run (07 §5). A mention line that the sweep's own index step adds (05 §2.9) changes
+the entity note too, so an entity named in a note indexed that night has no vector for that night's step.
 
 - Not ready: `{ran: false, reason: <the phrase of §6>, proposed: [], skipped_batches: 0, vectors}`; no judge is
   asked and no state changes.
@@ -353,6 +363,7 @@ owned by this user, whose process has ended. A running check's copy, a link and 
 | HM-21 | §6, §7, §7.2 (the merge job: not ready, propose, on) |
 | HM-22 | §7.2 (the product's candidate rule is the harness's, whole and by slice) |
 | HM-23 | §7.3 (the Librarian's own state for the new space) |
+| HM-27 | §7.3 (an entity without a vector is neither in the slice nor recorded as checked) |
 | HM-24 | §7, 08 §6, §7.1 (summary, status and report lines) |
 | HM-25 | §7.4 (the small model is never asked or loaded in the released setup) |
 | HM-26 | §10 (the settings to record) |

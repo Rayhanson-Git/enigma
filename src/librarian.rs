@@ -232,7 +232,7 @@ fn consolidate_step(v: &Vault, st: &Path, state: &mut Map<String, Value>, deps: 
             let vecs = consolidate::compute_entity_vectors(st, all, deps.emb, apply)?;
             Ok(move |slice: &[consolidate::Ent]| consolidate::candidate_clusters(slice, all, &vecs))
         };
-        let (out, block) = consolidation_pass(st, &ents, block, deps, apply, now, "pending_proposals", prepare)?;
+        let (out, block) = consolidation_pass(st, &ents, &ents, block, deps, apply, now, "pending_proposals", prepare)?;
         if let Some(b) = block {
             state.insert("consolidation".into(), Value::Object(b));
         }
@@ -252,7 +252,9 @@ fn consolidate_step(v: &Vault, st: &Path, state: &mut Map<String, Value>, deps: 
         .cloned()
         .unwrap_or_default();
     let key = if mode == "propose" { "would_merge" } else { "pending_proposals" };
-    let (mut out, block) = consolidation_pass(st, &ents, block, deps, apply, now, key, || Ok(|slice: &[consolidate::Ent]| space.clusters(slice, &ents)))?;
+    // 34 §7.3: an entity with no vector this run would be compared with nothing and then recorded as checked
+    let with_vector: Vec<consolidate::Ent> = ents.iter().filter(|e| space.has(&e.path)).cloned().collect();
+    let (mut out, block) = consolidation_pass(st, &ents, &with_vector, block, deps, apply, now, key, || Ok(|slice: &[consolidate::Ent]| space.clusters(slice, &ents)))?;
     if let Some(mut b) = block {
         b.insert("model".into(), id);
         b.insert("mode".into(), json!(mode));
@@ -269,12 +271,13 @@ fn consolidate_step(v: &Vault, st: &Path, state: &mut Map<String, Value>, deps: 
 /// The state block of the Google model's merge candidates, inside `consolidation` (34 §7.3).
 pub const GOOGLE: &str = "google";
 
-/// Steps 2–9 of 08 §3.5 on one space's block; `prepare` gives the space's clusters of a slice. The block comes
-/// back when the state should hold it; the merges proposed are stored under `key`.
+/// Steps 2–9 of 08 §3.5 on one space's block; the slice is chosen from `pool`, and `prepare` gives the space's
+/// clusters of a slice. The block comes back when the state should hold it; the merges proposed are stored under `key`.
 #[allow(clippy::too_many_arguments)]
 fn consolidation_pass<F: Fn(&[consolidate::Ent]) -> Vec<Vec<consolidate::Ent>>>(
     st: &Path,
     ents: &[consolidate::Ent],
+    pool: &[consolidate::Ent],
     mut block: Map<String, Value>,
     deps: &Deps,
     apply: bool,
@@ -290,7 +293,7 @@ fn consolidation_pass<F: Fn(&[consolidate::Ent]) -> Vec<Vec<consolidate::Ent>>>(
     let cursor = block.get("cursor").and_then(Value::as_str).map(String::from);
     let due = backstop_due(block.get("backstop_last_advance"), now)?;
     let clusters = prepare()?;
-    let (slice, new_cursor, used) = consolidate::select_slice(ents, &checked, cursor.as_deref(), SLICE_SIZE, due);
+    let (slice, new_cursor, used) = consolidate::select_slice(pool, &checked, cursor.as_deref(), SLICE_SIZE, due);
     let stamp = json!(second_stamp(now));
     if slice.is_empty() {
         let mut keep = None;

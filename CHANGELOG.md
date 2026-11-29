@@ -2,6 +2,15 @@
 
 ## Unreleased (2.0 beta)
 
+- **The Librarian no longer records an entity it could not compare as checked** (spec 34 §7.3; `merge_model`
+  `propose` or `on`). The nightly sweep's consolidate step chose its slice from every live entity and recorded
+  each one as checked, also an entity with no stored vector that night, which was compared with nothing. A new
+  or edited entity is in that state, because the sweep runs before the night's embedding. Later sweeps passed
+  it over, so its pair with a duplicate waited for the backstop or a full `consolidate` run, while the report
+  line read as if it had been checked. Now the slice is chosen among the entities that have a vector in that
+  run, and only those are recorded. One without a vector stays unchecked and is compared on the first ready
+  sweep after the night has embedded it, one night late at the earliest. With `merge_model` off, or with no
+  switch file, nothing changes.
 - **The merge judge follows the recorded lane** (spec 27 §2). The model that judges merge candidates, for
   `enigma-mcp consolidate`, `consolidate_graph` and the Librarian's consolidate step, took its program from
   `--backend`, else `ENIGMA_EXTRACTOR`, else codex, and never read the switch `extractor_lane`. In a sealed

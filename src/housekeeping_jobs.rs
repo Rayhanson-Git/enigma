@@ -194,6 +194,11 @@ pub fn merge_space(root: &Path, state: &Path, sw: &Switches, ents: &[Ent]) -> Re
 }
 
 impl MergeSpace {
+    /// Whether the entity has a vector in this run (34 §7.3).
+    pub fn has(&self, path: &str) -> bool {
+        self.vectors.contains_key(path)
+    }
+
     /// The candidate pairs of the slice (07 §2.3 with the recorded rule), smaller path first.
     pub fn pairs(&self, slice: &[Ent], all: &[Ent]) -> BTreeSet<(String, String)> {
         let s = &self.settings;
