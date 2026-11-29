@@ -83,8 +83,8 @@ the document shape of 19 §3.3 on the model server's text load. Its title is the
   rows of a path, its `note_hash`, a moved file's twin, `files()`) leaves the rows of kind `picture_text`
   out. So whether a picture's own vector is done, whether the media part of the model must be loaded, and
   the image line of the report are what they are without this switch, and writing `m1` removes no text.
-- **The text** of each unit is kept in `document_text` as a document's is (32 §4), in the state folder only,
-  owner-only like the rest of `passages.db`.
+- **The text** of each unit is kept in `document_text` as a document's is (32 §4): in the state folder and
+  in the nightly snapshots of it only, owner-only like the rest of `passages.db`.
 - **What was read is remembered.** The table `picture_read` holds, per picture that was read, the SHA-256 of
   the bytes that were read and the number of units they gave: 0 for a picture that has no text. A picture
   is read again only when its bytes are no longer those; a picture without text is not read every night.
@@ -306,7 +306,9 @@ Turning `picture_text` on lets no picture and no picture's text leave the Mac.
 
 - The reader and the model server are local programs. The reader is given a file path and nothing else, and
   only the path of a file that begins as a picture does (§1).
-- The text is kept in the state folder only, owner-only (§3), and is removed when the switch is off (§4).
+- The text is kept in the state folder, owner-only (§3), and is removed from it when the switch is off (§4).
+  A nightly snapshot holds what the state folder held when it was taken, a picture's text too (32 §4); 17 §3
+  asks for a snapshot folder outside the vault and outside any synced folder.
 - The gate and the captions stage are unchanged (§2).
 - A search result holds the conversation, its exchange and `media`: never the picture's path and never a
   word of its text (§5 step 6). The text is compared with the question on this Mac and stays there.

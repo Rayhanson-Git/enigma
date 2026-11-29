@@ -84,7 +84,8 @@ A unit of a picture's text (33 §3) keeps its text in this table too, with `cut`
   limit:** while another connection holds the store open (a day server), `passages.db-wal` can still hold
   an older image of a page until SQLite writes over that part of it or the last connection closes; ST-13
   reads the file after it closed. What the disk itself may still hold of an older copy is out of this
-  code's reach.
+  code's reach. So is a nightly snapshot of the state folder (17 §3.1): it holds the store as it was when
+  the snapshot was taken, and a text removed since then is still in it (32 §4).
 - **put_vector(hash, model, vector)** scales the vector to unit length and stores it. An empty vector, a
   vector holding a value that is not finite, and a vector of length zero are refused (`InvalidData`); nothing
   is written. Storing a hash again replaces its vector.

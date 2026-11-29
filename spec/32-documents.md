@@ -93,16 +93,26 @@ converter cannot be run for every hit, so an excerpt and a read come from what t
 - The rows and the texts of one document are written in one transaction and leave together: a document that
   left the vault (`remove_missing`), or whose bytes changed, has neither. Nor has any document once a night
   has run with the switch off (§5).
-- The text is kept in the state folder only, owner-only like the rest of `passages.db`: the store file and
-  the two files SQLite keeps beside it (19 §1) have mode 600 from before the first unit is written, and a
-  state folder that `enigma-night` makes for `--state-dir` has mode 700, as the one of 01 §4 has.
+- The text is kept in the state folder and in the nightly snapshots of it (below) only, owner-only like the
+  rest of `passages.db`: the store file and the two files SQLite keeps beside it (19 §1) have mode 600 from
+  before the first unit is written, and a state folder that `enigma-night` makes for `--state-dir` has mode
+  700, as the one of 01 §4 has.
+- **Known limit: the nightly snapshot.** The snapshot of 17 §3.1 copies the state folder whole, `passages.db`
+  and the files beside it included; their copies are owner-only too. The night script takes it before the
+  lock, the sweep and the embedding step (17 §3.2 step 3). A snapshot taken while a document's text was stored
+  holds that text, beside the document itself in the snapshot's `vault/`. That includes the snapshot of the
+  first night after `documents` is switched off: it is taken before that night's run removes the text (§5).
+  The copy stays until its snapshot is removed (17 §3.1 step 4), and without end while the snapshot is
+  pinned. Switching `documents` off, a changed document and `remove_missing` clear the live store only:
+  nothing takes a text out of a snapshot.
 
 ## 5. In the night
 
 Added to the pass of 20 §2 when `documents` is on. With it off, a document is one of the other files and
 nothing is converted.
 
-**Switched off, nothing is kept.** A run with the switch off first removes the rows and the stored text of
+**Switched off, nothing is kept** in the store; a snapshot keeps its copy (§4). A run with the switch off
+first removes the rows and the stored text of
 every document (`remove_documents`, 19 §1), before its deadline, the memory pressure or the model server can
 end it: switching `documents` off is how the owner says that no document's text is to be kept, and a text
 left behind would also go stale as its file changes. Media rows stay when media is switched off; they hold no
