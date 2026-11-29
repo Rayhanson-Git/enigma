@@ -290,6 +290,10 @@ an agent's call moves nothing unless the owner set a cap). Returns:
 `share` is rounded to 3 decimals; `neighbors` has at most 3 paths. A dry run
 reports the moves it would make in `moved` and moves nothing.
 
+With `organizer_model` not `off` (09 §3, 34 §7) the result also has `vectors`.
+In `propose` the would-be moves are under `would_move`, `moved` is empty in
+dry and applying runs alike, and an applying run adds `message`.
+
 Example (SV-15, dry run):
 
 ```json

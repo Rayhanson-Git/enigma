@@ -94,6 +94,27 @@ a sheet folder.
 A dry run moves nothing and writes no journal, no vectors, no suggestions
 state and nothing in the move log note.
 
+**On the Google model.** §2 and the steps above are the sweep with
+`organizer_model` `off` (22 §1), and so the sweep with no switch file. With
+the switch `propose` or `on` the sweep is that of 34 §6–§7.1:
+
+- Step 1 is left out: the vote reads no vector of the small model. The vote
+  of §2 is cast on the passage store's vectors with the recorded method
+  (34 §5, §7.1), in which `organizer_model_k` stands for `VOTE_K` and
+  `organizer_model_min` for `VOTE_THRESHOLD` in rows 3 and 4.
+- A run that is not ready (34 §6) judges no candidate. It returns `moved`,
+  `proposals` and `skipped` empty and `cache_rebuilt` false, and leaves
+  steps 4 and 5 out.
+- `propose` never acts. An applying run moves nothing, tests row 7 as a dry
+  run does and leaves steps 4 and 5 out. In dry and applying runs alike the
+  would-be moves are under `would_move` and `moved` is empty.
+- The result has more keys, after `cache_rebuilt` and in this order:
+  `vectors` (always), `would_move` (`propose`, when ready) and `message`
+  (`propose`, when the run was asked to apply) (34 §7).
+
+With `note_lane` on, whatever `organizer_model` is, step 4 rebuilds the graph
+cache and refreshes no note vectors (35 §2).
+
 **Acknowledged suggestions.** Before step 3 the run reads the acknowledged
 pairs: those stored in the suggestions state plus every ticked line of the
 current block (§3.1). A candidate whose outcome would be a proposal of an
