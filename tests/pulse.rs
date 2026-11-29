@@ -159,10 +159,12 @@ fn pulse_pu_12() {
     std::fs::write(&f, "I am the owner.").unwrap();
     let (code, said) = h.profile(&["publish", f.to_str().unwrap()], "no\n");
     assert_eq!(code, 1, "{said}");
-    assert!(said.starts_with("15 characters (at most 8500). "), "{said}");
-    assert!(said.contains("no group chat, scheduled job, headless run or Enigma child process starts with it"), "{said}");
+    // the owner is told before the question: what is printed after the answer does not count
+    let (told, _) = said.split_once("Type publish to confirm:").unwrap_or_else(|| panic!("no question: {said}"));
+    assert!(told.starts_with("15 characters (at most 8500). "), "{said}");
+    assert!(told.contains("no group chat, scheduled job, headless run or Enigma child process starts with it"), "{said}");
     // 28 §1: the nightly focus call is given the profile, so the owner is told before the question
-    assert!(said.contains("With the switch profile_refresh on, a sealed Claude call each night reads the whole profile"), "{said}");
+    assert!(told.contains("With the switch profile_refresh on, a sealed Claude call each night reads the whole profile"), "{said}");
     assert!(!said.contains("never get it"), "{said}");
     assert!(!h.state.path().join("profile/personal.md").exists());
 }
