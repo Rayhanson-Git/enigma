@@ -231,7 +231,7 @@ fn raw_var(name: &str) -> Option<String> {
 /// The payload of an inline base64 picture, sound or film (24 §1 rule 8); a wrapped payload's further lines are
 /// long runs of the base64 letters with no space, which no line of prose is.
 static INLINE_MEDIA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(data:(?:image|audio|video)/[A-Za-z0-9.+-]+;base64,)[A-Za-z0-9+/=]+(?:\r?\n[A-Za-z0-9+/=]{40,})*").expect("static regex"));
+    LazyLock::new(|| Regex::new(r"((?i:data:(?:image|audio|video)/[a-z0-9.+-]+;base64,))[A-Za-z0-9+/=]+(?:\r?\n[A-Za-z0-9+/=]{40,})*").expect("static regex"));
 
 impl Cli {
     /// Only the backend name is checked here; the executable is looked up at each invocation.

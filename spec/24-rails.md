@@ -40,7 +40,7 @@ CLIs' own help and documents; it is **unproven against a real login** until the 
    then stops its batch, records **no** attempt for that note, saves what it finished, and fails the run, so
    the night reports it (17 §3.2). A reply that is merely bad or slow stays a note's failure (06 §4).
 8. **Inline media stays home.** In the text of a sealed call, the payload of an inline `data:` URI whose type
-   is `image/…`, `audio/…` or `video/…` in base64 is replaced by `[inline media removed]`; the
+   is `image/…`, `audio/…` or `video/…` in base64 (in any letter case) is replaced by `[inline media removed]`; the
    `data:{type};base64,` before it stays, and so does every other `data:` URI and all other text. A payload
    wrapped over lines is taken with its further lines (runs of 40 or more base64 letters with no space). The
    note itself is never changed. A call that is not sealed sends the text as before.
