@@ -117,8 +117,9 @@ every document (`remove_documents`, 19 §1), before its deadline, the memory pre
 end it: switching `documents` off is how the owner says that no document's text is to be kept, and a text
 left behind would also go stale as its file changes. Media rows stay when media is switched off; they hold no
 text. Vectors stay too (19 §1), so a later run with the switch on converts every document once more and
-embeds only what is new. A switch file that cannot be read counts as off (22 §1) and so costs that one
-conversion, nothing else. A run that never begins removes nothing: one that finds the lock of 20 §2 step 1
+embeds only what is new. A damaged switch file without a usable good copy counts as off (22 §1) and so costs
+that one conversion, nothing else; with a usable copy the switch is read from the copy. A run that never
+begins removes nothing: one that finds the lock of 20 §2 step 1
 busy, and an `enigma-night embed` whose model settings are missing (health `pin`, 20 §4), end before the
 store is opened, and the text stays until a night with the switch off does run.
 

@@ -108,8 +108,8 @@ leaves those vectors alone, does not stop the reading.
 **Switched off, nothing is kept** (the rule of 32 §5). A run with the switch off first removes the text
 rows, the stored text and the read memory of every picture (`remove_picture_text`), before its deadline, the
 memory pressure or the model server can end it. Vectors stay, so a later run with the switch on reads every
-picture once more and embeds only what is new. A switch file that cannot be read counts as off and so costs
-that one reading.
+picture once more and embeds only what is new. A damaged switch file without a usable good copy counts as
+off (22 §1) and so costs that one reading; with a usable copy the switch is read from the copy.
 
 1. **Stamp.** `{model id}|{MAX_CHARS}|{picture text rules version}|{cap}|{langs}` is kept in `meta` as
    `picture_text_stamp`. When it differs, everything of `remove_picture_text` is removed and the new stamp
