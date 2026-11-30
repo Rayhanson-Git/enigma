@@ -320,3 +320,32 @@ fn cutover_co_13() {
     assert!(Command::new("shasum").args(["-a", "256", "-c", "--quiet", "SHA256SUMS"]).current_dir(&b).status().unwrap().success());
     assert_eq!(std::fs::read_dir(t.p("backups")).unwrap().count(), 1);
 }
+
+#[test]
+fn cutover_co_14() {
+    // 26 §3: the gate never passes on what it cannot tell. An install folder with a space in its name, and an old
+    // server whose start falls in the swap's own second, are both still found.
+    let t = Tree::new();
+    std::fs::create_dir_all(t.p("in stall")).unwrap();
+    std::fs::copy(t.p("install/enigma-mcp"), t.p("in stall/enigma-mcp")).unwrap();
+    let conf = std::fs::read_to_string(t.p("cutover.conf")).unwrap().replace(&format!("INSTALL_DIR={}", t.p("install").display()), &format!("INSTALL_DIR=\"{}\"", t.p("in stall").display()));
+    assert!(conf.contains("in stall"));
+    write_file(&t.p(""), "spaced.conf", &conf);
+    let mut server = Command::new(t.p("in stall/enigma-mcp")).arg("600").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let (code, out) = t.run("cutover.sh", &t.p("spaced.conf"), &[]);
+    assert_eq!(code, 1, "an old server under a path with a space must hold the gate: {out}");
+    assert!(out.contains("old build still running"), "{out}");
+    // the same second: the swap's time is set to the very second the old server started in
+    let lib = script("lib.sh");
+    let o = Command::new("bash").args(["-c", ". \"$1\"; epoch_of_pid \"$2\"", "_", lib.to_str().unwrap(), &server.id().to_string()]).output().unwrap();
+    let started = String::from_utf8_lossy(&o.stdout).trim().to_string();
+    assert!(started.parse::<u64>().is_ok(), "{started:?}");
+    std::fs::write(t.backup().join("SWAPPED_AT"), format!("{started}\n")).unwrap();
+    let (code, out) = t.run("stale-check.sh", &t.p("spaced.conf"), &[]);
+    assert_eq!(code, 1, "a start in the swap's own second counts as old: {out}");
+    server.kill().unwrap();
+    server.wait().unwrap();
+    let (code, out) = t.run("stale-check.sh", &t.p("spaced.conf"), &[]);
+    assert_eq!(code, 0, "{out}");
+}

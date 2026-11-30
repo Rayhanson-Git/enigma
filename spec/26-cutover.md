@@ -57,8 +57,10 @@ marker in a `CLAUDE.md` of the working folder's parents and in the user instruct
 
 ## 3. Stale gate
 
-`dev/cutover/stale-check.sh CONF` lists every process whose command line holds `INSTALL_DIR/enigma-mcp` as a word (the first, or the second after an interpreter)
-and that started before `SWAPPED_AT` of the newest backup: the servers still running the old build. It prints
+`dev/cutover/stale-check.sh CONF` lists every process whose command line holds `INSTALL_DIR/enigma-mcp` as a word (the first, or the second after an interpreter),
+whatever spaces the install folder's name holds,
+and that started before `SWAPPED_AT` of the newest backup or in that same second (such a start cannot be told
+from one before the rename, so it counts as old): the servers still running the old build. It prints
 their count and parent program names and exits 1 while there is any, 0 when there is none. Start times are read
 in the C locale, whatever the Terminal's language. A listed process that still runs but whose start time cannot
 be read counts as old and is named with `start time unreadable`: the gate never passes on what it cannot tell.

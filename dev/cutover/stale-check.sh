@@ -11,10 +11,16 @@ if ! listing="$(ps -Ao pid=,ppid=,args=)" || [ -z "$listing" ]; then
   exit 1
 fi
 stale=0
-while read -r pid ppid w1 w2 _; do
-  [ "$w1" = "$bin" ] || [ "$w2" = "$bin" ] || continue
+while read -r pid ppid args; do
+  # the binary as the first word, or the second after an interpreter; matched on the whole line, so a space in
+  # the install path cannot hide a server
+  case "$args" in
+  "$bin" | "$bin "*) ;;
+  *) case "${args#* }" in "$bin" | "$bin "*) ;; *) continue ;; esac ;;
+  esac
   if started="$(epoch_of_pid "$pid")"; then
-    [ "$started" -lt "$swapped" ] || continue
+    # a start in the swap's own second cannot be told from one before the rename: it counts as old
+    [ "$started" -le "$swapped" ] || continue
     why="old build still running"
   else
     ps -p "$pid" >/dev/null 2>&1 || continue # it ended since the listing
