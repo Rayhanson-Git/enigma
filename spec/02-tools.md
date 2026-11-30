@@ -161,7 +161,7 @@ is truthy (01 §7).
 | 22 | find_entity | ✓ | ✓ | — | — | — |
 | 23 | related_notes | ✓ | ✓ | — | — | — |
 | 24 | graph_stats | ✓ | ✓ | — | — | — |
-| 25 | consolidate_graph | ✓ | — | vault + state when apply | apply | apply=true |
+| 25 | consolidate_graph | ✓ | — | vault + state when apply; `allowance.json` whenever the judge is counted (27 §2) | apply | apply=true |
 
 Totals: full 25, read-only 15.
 

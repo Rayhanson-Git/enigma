@@ -297,7 +297,9 @@ Description: `Ask a model which graph entities are the same thing under differen
 Behaviour: build the consolidation extractor (06 §5.8; model
 `ENIGMA_CONSOLIDATE_MODEL`; it sends the normative prompt of 07 §3.1). apply=false: run consolidation as a dry run
 (entity vectors in memory only, no lock). apply=true: refused-apply check
-(01 §7), take the caretaker lock, run with apply. Returns:
+(01 §7), take the caretaker lock, run with apply. With or without apply, a
+counted judge (27 §2) reserves each of its calls, and records a halt after
+a usage-limit reply, in `allowance.json` in the state folder. Returns:
 
 | Key | Value |
 |---|---|
