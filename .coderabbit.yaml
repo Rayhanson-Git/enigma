@@ -1,0 +1,174 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# Enigma MCP: a Rust MCP server (stdio) that gives AI agents a shared memory kept as Markdown notes in an
+# Obsidian vault.
+# Reviews are limited to breaking bugs and serious, realistically exploitable security problems.
+
+language: en-US
+
+reviews:
+  profile: chill
+  poem: false
+  auto_review:
+    enabled: true
+
+  # Not reviewed: lockfiles, build output, generated and vendored code, images and other assets.
+  path_filters:
+    - "!Cargo.lock"
+    - "!target/**"
+    - "!assets/**"
+    - "!spec/fixtures/**"
+    - "!**/*.png"
+    - "!**/*.jpg"
+    - "!**/*.jpeg"
+    - "!**/*.gif"
+    - "!**/*.webp"
+    - "!**/*.avif"
+    - "!**/*.ico"
+    - "!**/*.icns"
+    - "!**/*.tiff"
+    - "!**/*.bmp"
+    - "!**/*.svg"
+    - "!**/*.mp3"
+    - "!**/*.wav"
+    - "!**/*.m4a"
+    - "!**/*.ogg"
+    - "!**/*.mp4"
+    - "!**/*.webm"
+    - "!**/*.mov"
+    - "!**/*.pdf"
+    - "!**/*.docx"
+    - "!**/*.pptx"
+    - "!**/*.woff"
+    - "!**/*.woff2"
+    - "!**/*.ttf"
+    - "!**/*.otf"
+
+  path_instructions:
+    - path: "**/*"
+      instructions: |-
+        Comment ONLY on:
+        (1) Bugs that break or will break the system: build failures, crashes, panics, data corruption,
+        deadlocks, wrong results, swallowed errors that hide failures.
+        (2) Serious, realistically exploitable security vulnerabilities that could harm users or the owner:
+        SQL/command/code injection, XSS, broken authentication or access control, exposed or hardcoded secrets,
+        path traversal, SSRF, unsafe deserialization, remote code execution, or anything that lets an attacker
+        steal, change or delete data or take over the system.
+        Stay SILENT on: style, naming, formatting, docs, refactors, performance nitpicks, 'consider'
+        suggestions, generic best practices, theoretical issues with no realistic attack path, and features that
+        collect, record or store data (audio, voice, camera, images, files, memories, logs) when that is what
+        the feature is for. If a finding would not break the system and could not realistically be exploited to
+        hurt someone, do not post it.
+
+    - path: "src/server.rs"
+      instructions: |-
+        MCP tool handlers. Every argument comes from an AI agent, and that agent may be relaying text from a
+        prompt-injected note or web page, so treat all tool arguments as untrusted. Flag:
+        - A tool argument that reaches the file system, SQL or a subprocess without validation.
+        - A write tool that can be made to skip the write rules or the explicit confirmation.
+        - A tool that changes something while the read-only profile (ENIGMA_READONLY) is on.
+        - A panic or unbounded loop on malformed arguments: it takes the server down for every connected agent.
+
+    - path: "src/{vault,notes,mover,organizer,cleanup,consolidate,lock}.rs"
+      instructions: |-
+        Vault paths, the write rules and file locking. Agents may write only inside the vault's own agent
+        folder; anything else needs an explicit confirmation. Flag:
+        - Path traversal: '..', absolute paths, symlinks, Windows drive or UNC prefixes, case or Unicode
+          normalisation tricks that let a tool read or write outside the vault or outside the allowed folder.
+        - A check made on one path and the write made on another (time-of-check to time-of-use).
+        - A create-only write that can overwrite an existing note.
+        - A move, cleanup or consolidation that can delete or lose a user's note.
+        - Writes that are not atomic and can leave a half-written note or state file.
+        - Deadlocks, locks not released on an error path, and races that let two agents overwrite each other.
+
+    - path: "src/{search,indexer,graph,recall,embed}.rs"
+      instructions: |-
+        SQLite index, hybrid search, knowledge graph and embeddings. Note text, titles, tags and tool arguments
+        are untrusted. Flag:
+        - SQL built by string formatting from any of those (injection); they must be bound parameters.
+        - Full-text query strings passed through unescaped where they can error or match everything.
+        - Graph walks or queries without a bound that an agent can use to hang the server.
+        - Index updates that can leave the index out of step with the vault, or a failed write that is reported
+          as success.
+
+    - path: "src/{extractor,librarian,nightly}.rs"
+      instructions: |-
+        These run an external model CLI (claude, codex) over the user's notes and spawn child processes. Note
+        content is untrusted and can contain instructions aimed at the model. Flag:
+        - Note text, titles or paths that can become a command-line flag, a shell string or the executable path
+          (command injection).
+        - The model being run with tools, network or write access when it should have none
+          (ENIGMA_EXTRACTOR_NO_TOOLS).
+        - Model output trusted to choose file paths or written into the vault without going through the vault
+          checks.
+        - An executable looked up on PATH in a way that can pick up a binary from the current directory or the
+          vault.
+
+    - path: "src/{provision,mcp_sync,hooks,schedule}.rs"
+      instructions: |-
+        Installer-side code. It downloads release files and the embedding model over HTTPS, edits other
+        programs' config files (MCP client configs, Claude settings and hooks) and installs scheduled jobs
+        (launchd, cron, Task Scheduler). Flag:
+        - Downloads over plain http, from a host or path the caller controls (SSRF), or loaded without the
+          integrity check the code expects.
+        - File names from the network used as local paths (traversal), and partial downloads left in place and
+          later loaded.
+        - Command injection through a path or name placed into a command line, plist, crontab line or PowerShell
+          string.
+        - Overwriting or corrupting a user's existing config file instead of merging into it.
+        - Installing a job or hook that runs a binary from a location another user can write.
+
+    - path: "src/launchd/**"
+      instructions: |-
+        launchd job definitions installed on the user's Mac. Flag a job that runs a path the user does not own,
+        runs with more privilege than a user agent, or would restart in a tight loop on failure.
+
+    - path: "src/{yaml,json,text,sheets}.rs"
+      instructions: |-
+        Hand-written parsers for YAML frontmatter, JSON, text and tables. The input is any file a person or an
+        agent put in the vault. Flag:
+        - Panics, infinite loops, unbounded recursion or unbounded memory growth on malformed or hostile input.
+        - A parse and re-write round trip that silently drops or changes the user's data.
+
+    - path: "src/{config,conventions}.rs"
+      instructions: |-
+        Configuration from environment variables and from the operating system, including unsafe FFI calls for
+        the user's name. Flag unsafe blocks with wrong buffer lengths or unchecked return values, and
+        configuration values used as paths without the vault checks.
+
+    - path: "src/main.rs"
+      instructions: |-
+        Command-line entry point and operator commands. Flag commands that change or delete vault data without
+        the same checks the MCP tools use, and exit codes that report success after a failure.
+
+    - path: "tests/**"
+      instructions: |-
+        Test code. Flag only tests that are broken (cannot compile or run, or assert the wrong thing) and tests
+        that pass falsely (assertions that can never fail, tests that are skipped, tests that do not exercise
+        the code they name).
+        Ignore unwrap(), expect() and panics in tests: a panic is how a test fails.
+
+    - path: ".github/workflows/**"
+      instructions: |-
+        GitHub Actions workflows. Flag:
+        - Script injection: ${{ github.event.* }} or other untrusted values interpolated straight into a run:
+          step.
+        - pull_request_target (or workflow_run) that checks out and runs code from a fork with secrets or a
+          write token.
+        - Secrets or tokens echoed to logs or written into committed files.
+        - Permissions wider than the job needs when the job handles untrusted input.
+        - A workflow that can trigger itself in a loop.
+        - A change that makes the build, test or release job stop running or always pass.
+        The publish workflow releases to crates.io and the MCP Registry: also flag anything that could leak
+        those tokens or publish from a ref that was not reviewed.
+
+    - path: "**/*.rs"
+      instructions: |-
+        Rust, non-test code only. Flag:
+        - unsafe blocks whose safety conditions are not upheld (invalid pointers, wrong buffer lengths,
+          unchecked FFI return values).
+        - unwrap() or expect() that can panic on input a user, an agent or a malformed file controls.
+        - Unchecked indexing or slicing that can go out of bounds on untrusted input.
+        - Results that are ignored (let _ =, .ok(), a dropped Result) where the failure would lose or corrupt
+          data.
+        Do not flag unwrap() or expect() on values that are provably present.
