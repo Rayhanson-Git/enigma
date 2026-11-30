@@ -82,7 +82,7 @@ take() {
 }
 
 restore() {
-  local name="$1" kind="$2" rel="$3" apply="$4" base src dst kept
+  local name="$1" kind="$2" rel="$3" apply="$4" base src dst kept="" new
   case "$rel" in '' | /* | .. | ../* | */.. | */../*)
     echo "restore: bad path" >&2
     return 2
@@ -118,11 +118,27 @@ restore() {
     if [ -d "$src" ]; then diff -rq "$src" "$dst" && echo same; else diff -u "$dst" "$src" && echo same; fi
     return 0
   fi
+  # the copy is made beside the target first, under a hidden name: when it fails, the target is still what it was
+  new="$(dirname "$dst")/.$(basename "$dst").enigma-restore.$$"
+  if ! { mkdir -p "$(dirname "$dst")" && clone "$src" "$new"; }; then
+    rm -rf "$new"
+    echo "restore: cannot copy $rel from $name; nothing was changed" >&2
+    return 1
+  fi
   if [ -e "$dst" ]; then
     kept="$SNAPSHOT_ROOT/replaced/$(date '+%F_%H%M%S')-$$/$kind/$rel"
-    mkdir -p "$(dirname "$kept")" && mv "$dst" "$kept" || return 1
+    if ! { mkdir -p "$(dirname "$kept")" && mv "$dst" "$kept"; }; then
+      rm -rf "$new"
+      echo "restore: cannot keep the present $rel; nothing was changed" >&2
+      return 1
+    fi
   fi
-  mkdir -p "$(dirname "$dst")" && clone "$src" "$dst" && echo "restored $dst"
+  if ! mv "$new" "$dst"; then
+    [ -z "$kept" ] || mv "$kept" "$dst"
+    rm -rf "$new"
+    return 1
+  fi
+  echo "restored $dst"
 }
 
 case "${1:-}" in

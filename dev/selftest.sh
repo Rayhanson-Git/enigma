@@ -194,6 +194,13 @@ snap restore latest vault Note.md --apply
 snap restore latest vault Folder --apply
 t SN-06 "one file and one folder restored byte for byte" 'cmp "$N/vault/Note.md" "$S/vault/Note.md" && diff -r "$N/vault/Folder" "$S/vault/Folder"'
 t SN-06 "the replaced versions are kept, not deleted" '[ -n "$(find "$N/snaps/replaced" -name Note.md)" ] && [ -n "$(find "$N/snaps/replaced" -name Extra.md)" ]'
+echo "note changed again" >"$N/vault/Note.md"
+chmod 000 "$S/vault/Note.md"
+snap restore latest vault Note.md --apply
+chmod 600 "$S/vault/Note.md"
+t SN-12 "a restore whose copy fails leaves the target as it was" '[ $rc -eq 1 ] && [ "$(cat "$N/vault/Note.md")" = "note changed again" ] && grep -q "restore: cannot copy Note.md" "$N/err" && [ "$(ls -A "$N/vault")" = "$(printf "Folder\nNote.md")" ]'
+snap restore latest vault Note.md --apply
+t SN-12 "the same restore then goes through" '[ $rc -eq 0 ] && cmp "$N/vault/Note.md" "$S/vault/Note.md"'
 before="$(find "$N/home" "$N/vault" -type f | sort | xargs shasum)"
 snap restore latest harness .codex/auth.json --apply
 t SN-07 "a credential file is refused" '[ $rc -eq 2 ] && grep -q "restore: refusing credential file .codex/auth.json" "$N/err"'

@@ -120,8 +120,10 @@ SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that 
 2. Target = REL under the vault, the state folder or `SNAPSHOT_HOME`. Without `--apply` it prints the difference
    between the snapshot copy and the target (`diff -rq` for a folder, `diff -u` for a file; `same` when none)
    and changes nothing; exit 0.
-3. With `--apply`: an existing target is first moved to `SNAPSHOT_ROOT/replaced/{stamp}-{pid}/{KIND}/{REL}` (nothing
-   is deleted), then the snapshot copy is copied to the target. Prints `restored {target}`.
+3. With `--apply`: the snapshot copy is first copied beside the target under a hidden temporary name. A copy
+   that fails → `restore: cannot copy {REL} from {SNAPSHOT}; nothing was changed`, exit 1, and the target is
+   what it was. Then an existing target is moved to `SNAPSHOT_ROOT/replaced/{stamp}-{pid}/{KIND}/{REL}` (nothing
+   is deleted) and the copy takes its place by rename. Prints `restored {target}`.
 
 ### 3.2 Night run
 
