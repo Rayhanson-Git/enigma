@@ -202,7 +202,9 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
         m.failures.clear();
     }
     let scan = scan_notes(v)?;
-    let (mut pending, skipped) = if o.force { (scan.keys().cloned().collect(), 0) } else { pending_notes(&m, &scan) };
+    // 24 §2 rule 2: a note the guards set aside is never pending, a forced run included
+    let forced = || scan.iter().filter(|(_, h)| h.as_str() != crate::guards::SKIPPED_HASH).map(|(p, _)| p.clone()).collect();
+    let (mut pending, skipped) = if o.force { (forced(), 0) } else { pending_notes(&m, &scan) };
     if o.changed_today {
         let today = chrono::Local::now().date_naive();
         let changed = |rel: &String| {

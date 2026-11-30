@@ -178,3 +178,32 @@ fn guards_gd_08() {
     switch(st.path(), true);
     enigma_mcp::graph::rebuild(&open(&d), &st.path().join("graph.db")).unwrap();
 }
+
+/// An extractor that counts what it is given.
+struct Counting(std::sync::Mutex<Vec<String>>);
+impl enigma_mcp::extractor::Extract for Counting {
+    fn extract(&self, path: &str, _: &str) -> enigma_mcp::error::Result<enigma_mcp::graph::Extraction> {
+        self.0.lock().unwrap().push(path.to_string());
+        Ok(Default::default())
+    }
+}
+
+#[test]
+fn guards_gd_09() {
+    // 24 §2 rule 2: a skipped note is never read by a model and uses no attempt, on a forced run too
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let d = mini_vault();
+    let st = tempfile::tempdir().unwrap();
+    let _l = lock(d.path(), "Locked.md", "x");
+    write_file(d.path(), ".Gone.md.icloud", "placeholder");
+    switch(st.path(), true);
+    let ex = Counting(std::sync::Mutex::new(vec![]));
+    let o = indexer::Options { force: true, batch: 100, ..Default::default() };
+    indexer::run(&open(&d), st.path(), &ex, None, &o, &common::now()).unwrap();
+    let seen = ex.0.lock().unwrap().clone();
+    assert!(!seen.iter().any(|p| p == "Locked.md" || p == "Gone.md"), "{seen:?}");
+    assert!(!seen.is_empty(), "the readable notes are still read");
+    let m = indexer::Manifest::load(st.path()).unwrap();
+    assert!(!m.failures.contains_key("Locked.md") && !m.failures.contains_key("Gone.md"), "{:?}", m.failures.keys().collect::<Vec<_>>());
+    switch(st.path(), false);
+}

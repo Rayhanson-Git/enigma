@@ -60,7 +60,7 @@ it look deleted. With `guards` on:
    (its first note when a document stands above it, 32 §6 step 3), `list_tasks` adds a last item `{"notice": …}`, and `recall_bundle` adds `health`, each saying
    `{n} note(s) could not be read and were skipped; nothing was counted as deleted`.
 2. **Never changed.** In the indexer's scan (06 §3) such a note gets the hash `-`, and a note with that hash is
-   never pending: it uses no attempt and is not read by a model.
+   never pending: it uses no attempt and is not read by a model. `index --force` leaves it out too.
 3. **Never deleted.** A note whose placeholder exists, or that is skipped by rule 1, counts as present for
    12 §2 (deleted notes). A walk that meets a folder it cannot list, or any other walk error, makes
    `deleted_notes` an error naming the folder: cleanup retracts nothing that night, and the sweep reports it.

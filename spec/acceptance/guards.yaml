@@ -9,3 +9,4 @@ cases:
   - {id: GD-06, given: "pulse and guards on, a fine night, LOCKED in Claude/Sessions", when: "the session-start hook runs", then: "it begins with 'Enigma health: 1 note(s) could not be read'"}
   - {id: GD-07, given: "a librarian_state.json of more than 100 KB", then: "librarian_status is at most 2,048 bytes and holds last_sweep and steps, the whole step summary a sweep stores with both jobs' vectors; a state whose steps alone are over the limit gives at most 2,048 bytes without them; with guards off it is the whole state"}
   - {id: GD-08, given: "LOCKED in Claude/Graph", then: "the graph rebuild succeeds without it"}
+  - {id: GD-09, given: "guards on; LOCKED, and a placeholder .Gone.md.icloud with no Gone.md", when: "index --force", then: "the extractor is given neither note and the manifest records no failure for either; the readable notes are read"}
