@@ -167,18 +167,22 @@ script runs `enigma-night stop` (§4): a step that was killed cannot stop its ow
 
 - The sweep's own result is never changed by this step: the finished stamp, the history line and the sweep's
   result line are written before it starts.
-- The script's exit code stays the sweep's code unless that is 0 and the step exits 10 to 14: then the script
-  exits 6 with `Enigma night: the embedding step needs attention (see nightly.log)`. Any other exit of the
-  step (0, 2, 3, 75, a killed step) leaves the script's exit code alone and is logged.
+- The script's exit code stays its code so far: the code of 17 §3.2 step 7 (the sweep's code, or 6 for a
+  settings finding), or 6 after a stages step that needs attention (below). Only when that code is 0 and the
+  step exits 10 to 14 does the script exit 6, with
+  `Enigma night: the embedding step needs attention (see nightly.log)`; a code that is not 0 keeps its own
+  alert text. Any other exit of the step (0, 2, 3, 75, a killed step) leaves the script's exit code alone
+  and is logged.
 
 **The stages step (27 §6).** With `night.conf` setting `STAGES_NIGHT=on` (default `off`), the script runs
 `enigma-night stages VAULT --state-dir STATE --deadline D` after the sweep's stamp and **before** the embedding
 step, with the same absolute deadline (the stage runner leaves the embedding step its `embed_minutes`, less at
 most 2 minutes for the new search keys' vectors when the cloud stages ran up to their stop, 27 §6). Each
 stage is still off until its own switch turns it on. The step's output goes to `nightly.log` with
-`stages step rc={n}`. When the sweep's code is 0 and the step exits anything but 0 or 3 (another run is working),
-or `ENIGMA_NIGHT_BIN` is not a program, the script exits 6 with `Enigma night: the stages step needs attention
-(see nightly.log)`.
+`stages step rc={n}`. When the script's code so far is 0 (17 §3.2 step 7: the sweep's code is 0 and the
+settings check has no finding) and the step exits anything but 0 or 3 (another run is working), or
+`ENIGMA_NIGHT_BIN` is not a program, the script exits 6 with `Enigma night: the stages step needs attention
+(see nightly.log)`. A code so far that is not 0 stays, with its own alert text.
 
 ## 6. Acceptance map
 
