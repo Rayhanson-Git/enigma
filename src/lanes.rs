@@ -81,6 +81,11 @@ pub fn reserve(state: &Path, lane: &str) -> Result<()> {
     let sw = Switches::load(state);
     let (cap, week_cap) = (number(&sw, "daily_calls"), number(&sw, "codex_week_calls"));
     with_allowance(state, |a| {
+        // a resting lane gets no call, whoever asks (27 §2): looked at under the same lock as the count
+        let rest = a.get("halts").and_then(|h| h.get(lane)).and_then(Value::as_str).and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok());
+        if let Some(until) = rest.filter(|until| *until > today()) {
+            return Err(Error::new(Kind::Deferred, format!("the {lane} lane rests until {until} after a usage limit")));
+        }
         let used = a.get("used").and_then(Value::as_u64).unwrap_or(0);
         if let Some(cap) = cap.filter(|c| used >= *c) {
             return Err(Error::new(Kind::CapReached, format!("cap reached: {used} of {cap} calls today")));

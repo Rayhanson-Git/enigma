@@ -238,3 +238,24 @@ fn focus_fc_11() {
     assert_eq!(kept.len(), 3);
     assert!(kept.contains(&before_refresh) && kept.contains(&before_apply));
 }
+
+#[test]
+fn lanes_ln_32() {
+    // 27 §2, LN-32: no counted call is made on a resting lane. The focus waits like every other night job.
+    let (d, st) = setup();
+    let tomorrow = (chrono::Local::now().date_naive() + chrono::Duration::days(1)).to_string();
+    std::fs::write(st.path().join("allowance.json"), json!({"halts": {"claude": tomorrow}}).to_string()).unwrap();
+    let stub = Stub { reply: json!({"focus": ["never asked for"]}), seen: Mutex::new(String::new()) };
+    let before = published(&st);
+    let e = focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &chrono::Local::now().naive_local()).unwrap_err();
+    assert_eq!(e.msg, format!("the claude lane rests until {tomorrow} after a usage limit"));
+    assert!(stub.seen.lock().unwrap().is_empty(), "the model was asked on a resting lane");
+    assert_eq!(published(&st), before);
+    let a: Value = serde_json::from_slice(&std::fs::read(st.path().join("allowance.json")).unwrap()).unwrap();
+    assert_eq!(a.get("used").and_then(Value::as_u64).unwrap_or(0), 0, "a refused reservation counts nothing: {a}");
+    // the other lane is not resting, and a rest that is over no longer holds
+    enigma_mcp::lanes::reserve(st.path(), "codex").unwrap();
+    let today = chrono::Local::now().date_naive().to_string();
+    std::fs::write(st.path().join("allowance.json"), json!({"halts": {"claude": today}}).to_string()).unwrap();
+    enigma_mcp::lanes::reserve(st.path(), "claude").unwrap();
+}

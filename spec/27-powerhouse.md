@@ -114,7 +114,10 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   check (17 §3.2), so a cap that cannot be read is never no cap without a word. The same holds for
   `codex_week_calls`.
 - **Weekly Codex budget.** The switch `codex_week_calls` caps Codex calls from Monday to Sunday the same way.
-- **Halts** are kept in `allowance.json` as `{lane: until-date}`.
+- **Halts** are kept in `allowance.json` as `{lane: until-date}`. A reservation on a resting lane is refused
+  under the same lock as the count, with `the {lane} lane rests until {date} after a usage limit`: no call is
+  made and nothing is counted, whichever job asks (a note, the merge judge, the profile's focus, the keys
+  stage, a retry).
 
 ## 3. Agent-called indexing touches only today
 
