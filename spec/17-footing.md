@@ -66,7 +66,7 @@ Configuration is a shell file named by `ENIGMA_NIGHT_CONF` (default: `night.conf
 | `ENIGMA_VAULT_PATH`, `ENIGMA_STATE_DIR` | as 01 |
 | `NIGHT_HOME` | folder for `nightly.log` and the stamps below |
 | `SNAPSHOT_ROOT` | snapshot folder: outside the vault and outside any synced folder |
-| `SNAPSHOT_KEEP` | how many dated days of snapshots to keep (default 14); anything but a whole number above 0 → exit 2 |
+| `SNAPSHOT_KEEP` | how many dated days of snapshots to keep (default 14); anything but a whole number above 0 → exit 2. Leading zeros do not change the number: `00` is zero and is refused, `014` is 14 |
 | `SNAPSHOT_HOME` | folder the harness files are relative to (default `$HOME`) |
 | `SNAPSHOT_FILES` | bash array of harness files to copy, relative to `SNAPSHOT_HOME` |
 | `ALERT_CMD` | optional command; run with the alert text as its one argument whenever a script exits non-zero |

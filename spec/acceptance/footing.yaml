@@ -20,7 +20,7 @@ cases:
   - {id: SN-11, given: "snapshot folders for 16 earlier dates; 'pin 2026-01-01_000000' was run", when: "take", then: "pin printed 'pinned 2026-01-01_000000'; the pinned snapshot is still there although it is the oldest, 2026-01-02 is gone; 'pin nope' exits 2 with 'pin: no snapshot nope'"}
   - {id: SN-08, given: "two whole snapshots and one *.partial folder", when: "list", then: "prints the two names, oldest first"}
   - {id: SN-09, then: "restore latest harness .claude --apply -> 'restore: harness files are restored one at a time', exit 2; the live folder and every file in it are untouched"}
-  - {id: SN-10, given: "SNAPSHOT_KEEP is 0 or not a number", then: "every night script exits 2 before doing anything"}
+  - {id: SN-10, given: "SNAPSHOT_KEEP is 0, 00 or not a number", then: "every night script exits 2 before doing anything, and no snapshot is removed; 014 is accepted as 14"}
   - {id: NW-01, given: "stub result: processed 5, failed 0, errors {}", then: "exit 0; a snapshot exists; night-finished.stamp holds exit 0, processed 5, failed 0, benched 0, outage false; night-history.jsonl has one line; ALERT_CMD is not run"}
   - {id: NW-02, given: "the vault folder does not exist", then: "exit 2; no finished stamp; the stub is never run; ALERT_CMD is run once"}
   - {id: NW-03, given: "NIGHT_LOCK held by a live process", then: "exit 3 (a forced skip is a failure); a snapshot was still taken; the stub is never run; the lock is untouched"}

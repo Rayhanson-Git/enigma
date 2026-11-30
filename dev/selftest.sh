@@ -204,6 +204,13 @@ t SN-09 "a harness folder is never restored whole" '[ $rc -eq 2 ] && grep -q "re
 echo "SNAPSHOT_KEEP=0" >>"$N/night.conf"
 snap take
 t SN-10 "SNAPSHOT_KEEP 0 is refused before anything runs" '[ $rc -eq 2 ] && grep -q "SNAPSHOT_KEEP must be a whole number above 0" "$N/err"'
+echo "SNAPSHOT_KEEP=00" >>"$N/night.conf"
+kept="$(ls "$N/snaps" | wc -l | tr -d ' ')"
+snap take
+t SN-10 "SNAPSHOT_KEEP 00 is zero too: refused, and no snapshot is removed" '[ $rc -eq 2 ] && grep -q "SNAPSHOT_KEEP must be a whole number above 0" "$N/err" && [ "$kept" -gt 0 ] && [ "$(ls "$N/snaps" | wc -l | tr -d " ")" = "$kept" ]'
+echo "SNAPSHOT_KEEP=014" >>"$N/night.conf"
+snap list
+t SN-10 "SNAPSHOT_KEEP 014 is fourteen: accepted" '[ $rc -eq 0 ] && [ ! -s "$N/err" ]'
 
 fresh
 for day in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16; do mkdir -p "$N/snaps/2026-01-${day}_000000"; done

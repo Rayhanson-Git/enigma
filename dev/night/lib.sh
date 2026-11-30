@@ -19,12 +19,12 @@ indexer_running() { pgrep -f "enigma-mcp index " >/dev/null; }
 for v in ENIGMA_BIN ENIGMA_VAULT_PATH ENIGMA_STATE_DIR NIGHT_HOME SNAPSHOT_ROOT; do
   [ -n "${!v:-}" ] || { echo "night: $v is not set in $conf" >&2; exit 2; }
 done
-case "$SNAPSHOT_KEEP" in '' | *[!0-9]* | 0)
-  # an empty or zero value would make the prune remove every snapshot, the new one included
+case "$SNAPSHOT_KEEP" in '' | *[!0-9]*) SNAPSHOT_KEEP=0 ;; esac
+# an empty or zero value, "00" included, would make the prune remove every snapshot, the new one included
+if [ "$((10#$SNAPSHOT_KEEP))" -eq 0 ]; then
   echo "night: SNAPSHOT_KEEP must be a whole number above 0" >&2
   exit 2
-  ;;
-esac
+fi
 export ENIGMA_VAULT_PATH ENIGMA_STATE_DIR
 mkdir -p "$NIGHT_HOME"
 LOG="$NIGHT_HOME/nightly.log"
