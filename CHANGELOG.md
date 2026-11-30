@@ -8,15 +8,16 @@
   VALUE` also writes the bytes it wrote to `switches.good.json` in the state folder. A damaged file is read
   from that copy, with one line in `problems` that says so, and no read writes anything. `enigma-mcp switch
   --restore` keeps the damaged bytes as `switches.damaged-{YYYYMMDD-HHMMSS}.json` and puts the copy's bytes in
-  place. It prints one line, and it exits 1 when the file is damaged and there is no usable copy. A set on a
-  damaged file is refused as before, and its message now names `--restore`. The night script
-  (`dev/night/librarian-nightly.sh`) asks for the restore once before the sweep. When a file was put back, when
-  a damaged file has no good copy or could not be put back, or when a readable file holds settings that are not
-  allowed, the night still runs and then exits 6 with a line that says which. An installed binary that does
-  not know `--restore` runs the night as before. The cutover's backup keeps `switches.good.json` and the
-  rollback puts it back. The copy is as old as the last `switch NAME VALUE`: what was changed in the file by
-  hand is not in it. A missing file is never put back, because removing it is how every part is switched off.
-  With no switch file nothing changes.
+  place. It prints one line that says what it found, and after it `settings not allowed: N` when a readable
+  file holds N values that are not allowed. It exits 1 when the file is damaged and was not put back: there is
+  no usable copy, or the copy could not be put in place. A set on a damaged file is refused as before, and its
+  message now names `--restore`. The night script (`dev/night/librarian-nightly.sh`) asks for the restore once
+  before the sweep. When a file was put back, when a damaged file has no good copy or could not be put back,
+  or when a readable file holds settings that are not allowed, the night still runs and then exits 6 with a
+  line that says which. An installed binary that does not know `--restore` runs the night as before. The
+  cutover's backup keeps `switches.good.json` and the rollback puts it back. The copy is as old as the last
+  `switch NAME VALUE`: what was changed in the file by hand is not in it. A missing file is never put back,
+  because removing it is how every part is switched off. With no switch file nothing changes.
 - **The merge judge follows the daily allowance and a resting lane** (spec 27 §2, 07 §3.3, 08 §3.5; switches
   `daily_calls`, `codex_week_calls`, `extractor_lane`). The model that judges merge candidates was not counted
   against `daily_calls` or `codex_week_calls`, and it went on calling while its lane rested after a usage limit,
