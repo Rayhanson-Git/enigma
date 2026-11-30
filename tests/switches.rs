@@ -341,3 +341,27 @@ fn switches_sw_19() {
     assert!(night.contains(&format!("\"{}\"", enigma_mcp::switches::NOT_PUT_BACK)));
     assert!(night.contains("\"settings not allowed: \""));
 }
+
+#[test]
+fn switches_sw_21() {
+    // 22 §1, 27 §2: a cap is a whole number. Anything else must never read as "no cap" without a word.
+    let d = tempfile::tempdir().unwrap();
+    for (name, bad) in [("daily_calls", "ten"), ("daily_calls", "+5"), ("daily_calls", "6 0"), ("codex_week_calls", "1.5")] {
+        let (code, _, err) = switch(d.path(), &[name, bad]);
+        assert_eq!(code, 2, "{name} {bad}");
+        assert!(err.contains(&format!("switch {name}: {bad} is not allowed")), "{err}");
+        assert!(!d.path().join("switches.json").exists(), "a refused set writes nothing");
+    }
+    let (code, v, _) = switch(d.path(), &["daily_calls", "60"]);
+    assert_eq!((code, &v["daily_calls"]), (0, &json!("60")));
+    let (code, v, _) = switch(d.path(), &["daily_calls", "unset"]);
+    assert_eq!((code, &v["daily_calls"]), (0, &Value::Null));
+    // written by hand: the key has its default, the problem is named, and the night's check counts it
+    put(d.path(), r#"{"daily_calls": "ten", "seal": "on"}"#);
+    let s = Switches::load(d.path());
+    assert_eq!(s.path("daily_calls"), None);
+    assert!(s.on("seal"));
+    assert_eq!(s.problems, [r#"switch daily_calls: "ten" is not allowed; it stays at its default"#]);
+    let (code, out, _) = run(d.path(), &["--restore"]);
+    assert_eq!((code, out.as_str()), (0, "switches.json is not damaged; nothing was changed\nsettings not allowed: 1\n"));
+}

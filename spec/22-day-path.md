@@ -31,7 +31,7 @@ cached between calls. One search reads it once and its lanes go by that reading.
 | `canary` | `off`, `on` | `off` | the session-start hook records what it can see (26 §2) |
 | `eg2_server`, `eg2_model`, `eg2_model_sha256` | a non-empty string | unset | the model server, text model and pin the day path starts (§3) |
 | `claude_bin`, `codex_bin`, `codex_home`, `call_timeout` | a non-empty string | unset | the sealed cloud command's programs, Codex home and time limit in seconds (24 §1) |
-| V3 keys: `extractor_lane`, `daily_calls`, `codex_week_calls`, `reread_snapshot`, `embed_minutes` (strings); `search_keys`, `reread`, `keys_stage`, `captions`, `ocr`, `media_files` (off/on); `claude_models`, `codex_models` (lists) | | off or unset | 27 |
+| V3 keys: `extractor_lane`, `reread_snapshot`, `embed_minutes` (strings); `daily_calls`, `codex_week_calls` (whole numbers, written as strings of digits); `search_keys`, `reread`, `keys_stage`, `captions`, `ocr`, `media_files` (off/on); `claude_models`, `codex_models` (lists) | | off or unset | 27 |
 | V4 keys: `profile_refresh`, `second_rating` (off/on); `timebound_sections` (list) | | off or empty | 28 |
 | V5 keys: `onboard_personal`, `repo_briefs` (off/on); `onboard_agents`, `repos` (lists) | | off or empty | 29 |
 | V6 keys: `router` (off/shadow/on/all); `code_memory` (off/on) | | off | 30 |
@@ -51,7 +51,7 @@ cached between calls. One search reads it once and its lanes go by that reading.
 - A file that cannot be read, is not JSON, or is not a JSON object is **damaged**. Without a usable good copy
   (below): every key has its default, and the problem is one line in `problems`.
 - A key whose value is not one of its values (a list must hold strings only; a path or string must be
-  non-empty): that key has its default, the others keep theirs, and the problem is one line in `problems`.
+  non-empty; a whole number must be digits only): that key has its default, the others keep theirs, and the problem is one line in `problems`.
   The good copy is never read for it.
 - A key this build does not know is kept in the file and otherwise ignored: a newer build may have added it.
 

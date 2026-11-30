@@ -108,7 +108,11 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   reserved under an OS lock on `allowance.lock` **before** it starts; the one retry after a reply that is not JSON
   (06 §5.7) is a call of its own and is reserved the same way. With the cap reached the call is not made:
   the error kind `CapReached` ends the batch cleanly, costs no attempt, and the run exits 0 with the line
-  `cap reached: {used} of {cap} calls today; {n} notes wait`. Unset → no cap.
+  `cap reached: {used} of {cap} calls today; {n} notes wait`. Unset → no cap. A value that is not a whole
+  number is not allowed (22 §1): `enigma-mcp switch` refuses it, and written into the file by hand it leaves
+  the key at its default with the problem named by `enigma-mcp switch` and counted by the night's settings
+  check (17 §3.2), so a cap that cannot be read is never no cap without a word. The same holds for
+  `codex_week_calls`.
 - **Weekly Codex budget.** The switch `codex_week_calls` caps Codex calls from Monday to Sunday the same way.
 - **Halts** are kept in `allowance.json` as `{lane: until-date}`.
 

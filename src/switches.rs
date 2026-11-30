@@ -10,6 +10,8 @@ enum Shape {
     Mode(&'static [&'static str]),
     List,
     Path,
+    /// A whole number written as a string (27 §2): a cap that does not parse must never read as "no cap".
+    Number,
 }
 
 const ON_OFF: &[&str] = &["off", "on"];
@@ -40,8 +42,8 @@ const KEYS: [(&str, Shape); 68] = [
     ("codex_home", Shape::Path),
     ("call_timeout", Shape::Path),
     ("extractor_lane", Shape::Path),
-    ("daily_calls", Shape::Path),
-    ("codex_week_calls", Shape::Path),
+    ("daily_calls", Shape::Number),
+    ("codex_week_calls", Shape::Number),
     ("search_keys", Shape::Mode(ON_OFF)),
     ("reread", Shape::Mode(ON_OFF)),
     ("reread_snapshot", Shape::Path),
@@ -97,6 +99,7 @@ fn valid(s: &Shape, v: &Value) -> bool {
         Shape::Mode(values) => v.as_str().is_some_and(|x| values.contains(&x)),
         Shape::List => v.as_array().is_some_and(|a| a.iter().all(Value::is_string)),
         Shape::Path => v.as_str().is_some_and(|x| !x.is_empty()),
+        Shape::Number => v.as_str().is_some_and(|x| x.bytes().all(|b| b.is_ascii_digit()) && x.parse::<u64>().is_ok()),
     }
 }
 
@@ -194,7 +197,7 @@ impl Switches {
             let v = match s {
                 Shape::Mode(_) => Value::String(self.mode(name).into()),
                 Shape::List => Value::from(self.list(name)),
-                Shape::Path => self.path(name).map_or(Value::Null, |p| Value::String(p.to_string_lossy().into_owned())),
+                Shape::Path | Shape::Number => self.path(name).map_or(Value::Null, |p| Value::String(p.to_string_lossy().into_owned())),
             };
             m.insert((*name).into(), v);
         }
@@ -208,7 +211,7 @@ pub fn set(state: &Path, name: &str, value: &str) -> std::result::Result<(), Str
     let s = shape(name).ok_or_else(|| format!("unknown switch {name}"))?;
     let v = match s {
         Shape::List => Value::from(value.split(',').map(str::trim).filter(|x| !x.is_empty()).collect::<Vec<_>>()),
-        Shape::Path if value == "unset" => Value::Null,
+        Shape::Path | Shape::Number if value == "unset" => Value::Null,
         _ => Value::String(value.into()),
     };
     if !v.is_null() && !valid(s, &v) {
