@@ -575,7 +575,7 @@ These run from a terminal and are never offered to agents as tools.
 | `enigma-mcp hook-sync [--check \| --install]` | Install the session-start and stop hooks |
 | `enigma-mcp schedule install\|uninstall\|print --job index\|librarian [vault]` | Manage the nightly launchd job (macOS) |
 | `enigma-mcp index-nightly <vault>` | The indexing-only runner the `index` job uses |
-| `enigma-mcp switch [--vault V] [NAME VALUE]` | Show the switches of the 2.0 parts, or set one |
+| `enigma-mcp switch [--vault V] [NAME VALUE \| --restore]` | Show the switches of the 2.0 parts, set one, or put back the last good copy of a damaged switch file |
 | `enigma-mcp profile publish FILE\|withdraw\|show\|proposals\|tick ID\|untick ID` | The personal profile kept in the state folder: publish it by a typed confirmation, withdraw or show it, list its proposed changes, approve or stop one |
 | `enigma-mcp shed <vault> [--retract --expect FILE \| --undo] [--apply]` | Count the vault's files by kind; let go of tracked notes that are no longer read, or undo that |
 | `enigma-mcp archive <vault> [--apply]` | Show the chat exchanges that would join the archive list `Claude/Archive.md`; write them with `--apply` |
@@ -623,6 +623,10 @@ enigma-mcp switch --vault "/path/to/vault"
 ```bash
 enigma-mcp switch --vault "/path/to/vault" search_lane on
 ```
+
+Each set also keeps a copy of the file as `switches.good.json`. If `switches.json` is later damaged, the parts
+keep the settings of that copy, `enigma-mcp switch` says so in `problems`, and `enigma-mcp switch --restore`
+puts the copy back. To switch every part off, remove `switches.json`: a missing file is never put back.
 
 The 2.0.0 section of the [changelog](CHANGELOG.md) says what each part does.
 [spec/22-day-path.md](spec/22-day-path.md) lists every switch in its first section.
