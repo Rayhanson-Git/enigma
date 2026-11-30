@@ -19,6 +19,9 @@ section when there is none. Each entry is one line: an empty entry, or one holdi
 the reply can never add a section. A reply that gives no line to write (no `focus`, not a list of strings, or no
 entry left) leaves the section as it is and is reported `focus: the reply held no focus; {n} new proposal(s)`;
 its proposals are still kept. The section lives only in the gated personal profile.
+The owner's own act stands: when the published profile is no longer the one the call was given (he withdrew
+it, or published another, while the model answered), nothing is written and the line is
+`focus: the profile changed during the call; nothing was written`.
 
 **Shrink guard.** A new build more than 20% shorter than the published one is refused and reported
 `profile refresh refused: it would shrink by {n}%`. A new build over the profile's cap (8,500 characters, 23 §2)

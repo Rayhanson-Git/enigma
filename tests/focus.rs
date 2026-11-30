@@ -274,3 +274,35 @@ fn focus_fc_12() {
     assert_eq!(kept.len(), 1, "the replaced profile is kept once");
     assert_eq!(std::fs::read_to_string(kept[0].path()).unwrap(), PROFILE);
 }
+
+/// A model that answers while the owner acts: `act` runs during the call.
+struct Meanwhile<F: Fn() + Send + Sync>(Value, F);
+impl<F: Fn() + Send + Sync> Complete for Meanwhile<F> {
+    fn complete_json(&self, _: &str) -> Result<Value> {
+        (self.1)();
+        Ok(self.0.clone())
+    }
+}
+
+#[test]
+fn focus_fc_13() {
+    // 28 §1: the owner's own act stands. A profile withdrawn, or published anew, while the model answers is not
+    // written over by the refresh that read the earlier one.
+    let reply = json!({"focus": ["Project Lighthouse"]});
+    let (d, st) = setup();
+    let state = st.path().to_path_buf();
+    let model = Meanwhile(reply.clone(), move || {
+        enigma_mcp::profile::withdraw(&state).unwrap();
+    });
+    let line = focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &model, &chrono::Local::now().naive_local()).unwrap();
+    assert_eq!(enigma_mcp::profile::published(st.path()), None, "a withdrawn profile was published again: {line}");
+    assert_eq!(line, "focus: the profile changed during the call; nothing was written");
+    let (d, st) = setup();
+    let state = st.path().to_path_buf();
+    let newer = "# Profile\n\n## Who he is\n- He moved.\n";
+    let model = Meanwhile(reply, move || {
+        enigma_mcp::profile::publish(&state, newer).unwrap();
+    });
+    focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &model, &chrono::Local::now().naive_local()).unwrap();
+    assert_eq!(published(&st), newer, "the owner's newer profile was written over");
+}
