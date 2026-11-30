@@ -254,3 +254,18 @@ console.log(out.join("\n"));"#,
     assert!(yes.contains("agent:main:telegram:group:1=\n") && yes.contains("agent:main:cron:x="), "{yes}");
     assert!(!run(false).contains("ENIGMA-PROFILE.md"));
 }
+
+#[test]
+fn reach_re_11() {
+    // 25 §5: a platform key in quotes is a platform too, or the personal part reaches a Hermes that messages
+    for config in ["model: x\n\"telegram\": enabled\n", "model: x\n  'discord' : {token: abc}\n"] {
+        let r = Rig::new();
+        r.publish("Owner facts.");
+        r.switches(json!({"personal": "on"}));
+        r.write("hermes/config.yaml", config);
+        r.channels(json!([r.personal_block("hermes-personal", "hermes/SOUL.md", true)]), json!({"hermes": {"config": r.p("hermes/config.yaml"), "cron_dir": r.p("hermes/cron")}}));
+        r.write("hermes/SOUL.md", "soul\n");
+        assert_eq!(r.check(true).0, 0);
+        assert_eq!(r.read("hermes/SOUL.md"), "soul\n", "{config:?}");
+    }
+}

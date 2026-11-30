@@ -12,7 +12,7 @@ pub const STATE: &str = "reach-state.json";
 const ALERT_AFTER: u64 = 2;
 const PLATFORMS: &str = "telegram|discord|slack|whatsapp|signal|matrix|email";
 static PLATFORM: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!(r"(?m)^\s*({PLATFORMS})\s*:[ \t]*(\S*)")).expect("static regex"));
+    LazyLock::new(|| Regex::new(&format!(r#"(?m)^\s*["']?({PLATFORMS})["']?\s*:[ \t]*(\S*)"#)).expect("static regex"));
 
 struct Block {
     name: String,
