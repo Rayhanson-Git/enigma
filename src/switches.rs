@@ -255,6 +255,10 @@ impl Restore {
     }
 }
 
+/// The line `enigma-mcp switch --restore` prints when `restore` fails; the night reads it too (17 §3.2).
+/// Every failure of `restore` leaves a damaged file that is read from its copy.
+pub const NOT_PUT_BACK: &str = "switches.json is damaged and could not be put back; the last good copy is in use";
+
 /// restore(state) (22 §1): a damaged file is kept beside itself, then the good copy's bytes take its place.
 pub fn restore(state: &Path) -> std::result::Result<Restore, String> {
     if read_file(state).is_ok() {

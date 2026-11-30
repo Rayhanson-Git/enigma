@@ -27,6 +27,7 @@ const GOOD: &str = "switches.good.json";
 const RESTORED: &str = "switches.json was damaged; the last good copy was put back\n";
 const NOT_DAMAGED: &str = "switches.json is not damaged; nothing was changed\n";
 const NO_COPY: &str = "switches.json is damaged and there is no good copy to put back; every new part is off\n";
+const NOT_PUT_BACK: &str = "switches.json is damaged and could not be put back; the last good copy is in use\n";
 
 /// Every name in the state folder with its bytes (a folder has none): what "nothing was changed" compares.
 fn folder(state: &Path) -> BTreeMap<String, Option<Vec<u8>>> {
@@ -284,14 +285,36 @@ fn switches_sw_17() {
         assert_eq!(run(d.path(), &["--restore"]), (1, NO_COPY.into(), String::new()), "{good:?}");
         assert_eq!(folder(d.path()), before, "{good:?}");
     }
+}
+
+/// A restore that cannot be done: the fixed line on stdout, a reason on stderr, exit 1, nothing changed.
+fn assert_not_put_back(state: &Path) {
+    let before = folder(state);
+    let (code, out, err) = run(state, &["--restore"]);
+    assert_eq!((code, out.as_str()), (1, NOT_PUT_BACK), "{err}");
+    assert!(err.contains("switches.json") && err.trim_end().lines().count() == 1, "{err}");
+    assert_eq!(folder(state), before);
+    assert!(Switches::load(state).on("pulse"), "the copy stays in use");
+}
+
+#[test]
+fn switches_sw_20() {
+    let d = tempfile::tempdir().unwrap();
+    fs::write(d.path().join(GOOD), r#"{"pulse": "on"}"#).unwrap();
     // a damaged file that cannot be read cannot be kept, so it is not replaced
     put_folder(d.path());
-    fs::write(d.path().join(GOOD), r#"{"pulse": "on"}"#).unwrap();
-    let before = folder(d.path());
-    let (code, out, err) = run(d.path(), &["--restore"]);
-    assert_eq!((code, out.as_str()), (1, ""), "{err}");
-    assert!(err.contains("switches.json"), "{err}");
-    assert_eq!(folder(d.path()), before);
+    assert_not_put_back(d.path());
+    // a damaged file that can be kept nowhere: the state folder takes no new file
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::remove_dir(d.path().join("switches.json")).unwrap();
+        put(d.path(), "not json");
+        fs::set_permissions(d.path(), fs::Permissions::from_mode(0o500)).unwrap();
+        let held = std::panic::catch_unwind(|| assert_not_put_back(d.path()));
+        fs::set_permissions(d.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        held.unwrap();
+    }
 }
 
 #[test]

@@ -85,11 +85,13 @@ error (14 §1).
 | damaged, with a usable copy | the damaged bytes are kept beside it as `switches.damaged-{YYYYMMDD-HHMMSS}.json` (local time, mode 600); then the copy's bytes are put in place, byte for byte: a temporary file, mode 600, a rename | `switches.json was damaged; the last good copy was put back` | 0 |
 | a JSON object, or missing | nothing | `switches.json is not damaged; nothing was changed` | 0 |
 | damaged, without a usable copy | nothing | `switches.json is damaged and there is no good copy to put back; every new part is off` | 1 |
+| damaged, with a usable copy that cannot be put back: the damaged bytes cannot be read, so they cannot be kept, or a file cannot be written | `switches.json` is left as it is | `switches.json is damaged and could not be put back; the last good copy is in use` | 1 |
 
 In the second row, when the file holds n > 0 values that are not allowed, one more line follows:
-`settings not allowed: {n}`. These lines are what the night reads (17 §3.2 step 6). In the first row, a
-damaged file whose bytes cannot be read cannot be kept, so it is not replaced: the reason on stderr, nothing on
-stdout, exit 1, nothing changed.
+`settings not allowed: {n}`. These lines are what the night reads (17 §3.2 step 6). In the last row the
+reason is one line on stderr as well, and every read goes on taking the keys from the copy. A damaged file
+whose bytes cannot be read cannot be kept, so it is never replaced: nothing is changed. When the kept file
+was written and the copy then could not be put in place, the kept file stays.
 
 ## 2. Passage lane
 

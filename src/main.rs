@@ -468,6 +468,8 @@ fn switch(vault: Option<PathBuf>, restore: bool, name: Option<String>, value: Op
             Ok(f) => f,
             Err(msg) => {
                 eprintln!("enigma-mcp switch: {msg}");
+                // on stdout too: the night reads nothing else
+                println!("{}", switches::NOT_PUT_BACK);
                 return ExitCode::from(1);
             }
         };
