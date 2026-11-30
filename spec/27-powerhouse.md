@@ -76,11 +76,24 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   after a stop: `stopped`, which is
   `cap reached: {used} of {cap} calls today`, `cap reached: {used} of {cap} Codex calls this week` or
   `the {lane} lane rests until {date} after a usage limit`; and `waiting_batches`, the number of batches not
-  judged. A batch that waits is not recorded as checked (08 §3.5 step 8), so the next pass takes its entities
-  up again. This holds on every way the judge is reached: `consolidate` with and without `--apply`,
-  `consolidate_graph` in the server and as a delegated child, and the Librarian's consolidate step with
-  `merge_model` `off`, `propose` or `on`. A dry run asks the judge too, so its calls are counted and
+  judged. The stop and these two keys hold on every way the judge is reached: `consolidate` with and without
+  `--apply`, `consolidate_graph` in the server and as a delegated child, and the Librarian's consolidate step
+  with `merge_model` `off`, `propose` or `on`. A dry run asks the judge too, so its calls are counted and
   `allowance.json` is written (LN-23 to LN-29).
+
+  Whether a batch that waits is taken up again depends on the way, because only one of them keeps a record
+  of what it checked between runs:
+  - **The Librarian's step** records what it checked (`checked_hash` and `cursor`), in a sweep that applies.
+    A batch that waits is not recorded as checked (08 §3.5 step 8), so the next sweep takes its entities up
+    again. Each sweep goes on from what the sweeps before it recorded, and that is how the whole graph is
+    worked through under a cap (LN-24). `librarian --dry-run` records nothing, so the sweep after it starts
+    where it started.
+  - **`consolidate` and `consolidate_graph`** keep no such record (07 §5). Every run builds its batches anew
+    over all the entities and starts at the first one. Under a cap smaller than the number of batches, a
+    run therefore asks about the same first batches again and does not reach the ones after them. It
+    reaches one only when an earlier batch no longer forms, as after `--apply` merged its duplicates. One
+    such run can also use all that is left of the day's allowance, or of the week's Codex budget, which
+    the other jobs share. Under a cap, the Librarian's nightly step is what works through the whole graph.
 
   A judge that is not counted (no lane and no such cap recorded, no switch file, or no state folder) runs as
   before: every batch gets its call, a usage limit is one skipped batch (07 §3.3), nothing is reserved, no

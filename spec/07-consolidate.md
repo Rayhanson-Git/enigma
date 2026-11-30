@@ -235,7 +235,9 @@ With `merge_model` not `off` (34 §6, §7) and at least one entity:
 After a stop (§3.3) steps 4 and 5 run on the merges of the batches judged
 before it, and the result also carries `stopped` (the sentence) and
 `waiting_batches` (the number), after every other key. A run that did not
-stop has neither key.
+stop has neither key. The run keeps no record of what it judged: the next
+run builds its batches anew and starts at the first one, so it reaches the
+batches that waited only as 27 §2 says.
 
 Used by the MCP tool `consolidate_graph(apply = false)` (02-tools, lock and
 `ENIGMA_NO_TOOL_APPLY` rules there) and the CLI `consolidate` (14-cli). The
