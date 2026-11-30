@@ -15,8 +15,11 @@ that ships the night program (V1-V7): `NEW_NIGHT` (the new `enigma-night`), and 
 night runs its scripts from) with `NEW_NIGHT_SCRIPTS` (a folder holding the new night scripts, such as a copy of
 `dev/night/`).
 
-1. **Refusals.** `CLAUDECODE` is set (an agent's shell) → exit 2. The time is from 04:15 to 06:30 (the night) →
-   exit 2. `NEW_MCP` missing, or `{NEW_MCP} --version` failing → exit 2. `NEW_NIGHT` set but not a program, or
+1. **Refusals.** `CLAUDECODE` is set (an agent's shell) → exit 2. A night of this install is running (a process of
+   `{INSTALL_DIR}/enigma-night`, of `{INSTALL_DIR}/enigma-mcp librarian` or `index`, or of
+   `{NIGHT_DIR}/librarian-nightly.sh`), at any hour, or the process list cannot be read → exit 2. A server of
+   the install is not a night and does not refuse the cutover; no hour of the clock does. `NEW_MCP` missing, or
+   `{NEW_MCP} --version` failing → exit 2. `NEW_NIGHT` set but not a program, or
    `{NEW_NIGHT} --version` failing → exit 2. Only one of `NIGHT_DIR` and `NEW_NIGHT_SCRIPTS` set, either not a
    folder, `NEW_NIGHT_SCRIPTS` holding no script, or `NIGHT_DIR` not an absolute path → exit 2. Nothing is
    changed by a refusal.

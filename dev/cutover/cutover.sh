@@ -2,8 +2,6 @@
 # V2 cutover, step 1: back up, swap the binaries and night scripts by rename, then the stale gate (spec/26-cutover.md §1).
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 [ -z "${CLAUDECODE:-}" ] || die "run this from a plain Terminal, not from an agent session (restarting the Desktop app would end it)"
-now=$((10#$(date +%H%M)))
-if [ "$now" -ge 415 ] && [ "$now" -lt 630 ]; then die "not between 04:15 and 06:30: the night runs then"; fi
 load_conf "${1:-}"
 [ -n "${NEW_MCP:-}" ] && [ -x "$NEW_MCP" ] || die "NEW_MCP is not an executable file"
 "$NEW_MCP" --version >/dev/null 2>&1 || die "$NEW_MCP --version failed; nothing was changed"
@@ -22,6 +20,12 @@ if [ -n "$NIGHT_DIR$NEW_NIGHT_SCRIPTS" ]; then
     scripts+=("${f##*/}")
   done
   [ "${#scripts[@]}" -gt 0 ] || die "NEW_NIGHT_SCRIPTS holds no script"
+fi
+# A night of this install must not be running: its programs and scripts are about to be swapped (26 §1).
+# shortcut: a night that starts in the moment after this check is not seen, upgrade to holding the night's lock if that ever bites
+listing="$(ps -Ao args=)" && [ -n "$listing" ] || die "the process list could not be read (ps failed); the cutover does not swap on what it cannot tell"
+if grep -q -F -e "$INSTALL_DIR/enigma-night" -e "$INSTALL_DIR/enigma-mcp librarian" -e "$INSTALL_DIR/enigma-mcp index" ${NIGHT_DIR:+-e "$NIGHT_DIR/librarian-nightly.sh"} <<<"$listing"; then
+  die "this install's night is running; run the cutover again when it has ended (nothing was changed)"
 fi
 
 backup="$BACKUP_ROOT/$(date +%Y%m%d-%H%M%S)"

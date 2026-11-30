@@ -269,3 +269,33 @@ fn cutover_co_11() {
     assert_eq!(code, 0, "{out}");
     assert_eq!([t.read("state/switches.json"), t.read("state/switches.good.json")], old);
 }
+
+#[test]
+fn cutover_co_12() {
+    // 26 §1: the cutover refuses while a night of this install runs, at any hour, and by nothing else of the clock
+    let t = Tree::new();
+    let before = t.read("install/enigma-mcp");
+    std::fs::copy(t.p("install/enigma-mcp"), t.p("install/enigma-night")).unwrap();
+    let mut night = Command::new(t.p("install/enigma-night")).arg("600").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let (code, out) = t.run("cutover.sh", &t.p("cutover.conf"), &[]);
+    night.kill().unwrap();
+    night.wait().unwrap();
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("night is running"), "{out}");
+    assert_eq!(t.read("install/enigma-mcp"), before);
+    assert!(!t.p("backups").exists());
+    // a process list that cannot be read is a refusal too: the cutover never swaps on what it cannot tell
+    write_file(&t.p("stubs"), "ps", "#!/bin/bash\nexit 1\n");
+    make_executable(&t.p("stubs/ps"));
+    let path = format!("{}:{}", t.p("stubs").display(), std::env::var("PATH").unwrap_or_default());
+    let (code, out) = t.run("cutover.sh", &t.p("cutover.conf"), &[("PATH", &path)]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("the process list could not be read"), "{out}");
+    assert_eq!(t.read("install/enigma-mcp"), before);
+    assert!(!t.p("backups").exists());
+    // with no night running it goes through
+    let (code, out) = t.run("cutover.sh", &t.p("cutover.conf"), &[]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(t.read("install/enigma-mcp"), t.read("new/enigma-mcp"));
+}
