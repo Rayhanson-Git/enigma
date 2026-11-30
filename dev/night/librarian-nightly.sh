@@ -52,6 +52,9 @@ case "$sw" in
 "switches.json is damaged and there is no good copy to put back; every new part is off")
   settings="the settings file is damaged and there is no good copy to put back; every new part is off"
   ;;
+"switches.json is damaged and could not be put back; the last good copy is in use")
+  settings="the settings file is damaged and could not be put back; the last good copy is in use"
+  ;;
 "switches.json is not damaged; nothing was changed"$'\n'"settings not allowed: "*)
   n="${sw#*allowed: }"
   case "$n" in '' | 0 | *[!0-9]*) ;; *) settings="$n setting(s) in the settings file are not allowed and stay at their default" ;; esac

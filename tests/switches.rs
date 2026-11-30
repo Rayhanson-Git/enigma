@@ -338,5 +338,6 @@ fn switches_sw_19() {
     for found in [Restore::Restored, Restore::NotDamaged, Restore::NoGoodCopy] {
         assert!(night.contains(&format!("\"{}\"", found.line())), "{found:?}");
     }
+    assert!(night.contains(&format!("\"{}\"", enigma_mcp::switches::NOT_PUT_BACK)));
     assert!(night.contains("\"settings not allowed: \""));
 }

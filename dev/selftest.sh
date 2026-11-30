@@ -406,6 +406,7 @@ t NW-15 "another run working (3) is no alert" '[ $rc -eq 0 ] && [ ! -e "$N/alert
 # NW-16…NW-20: the settings check before the sweep (spec/17 §3.2 step 6)
 RESTORED="switches.json was damaged; the last good copy was put back"
 NO_COPY="switches.json is damaged and there is no good copy to put back; every new part is off"
+NOT_PUT_BACK="switches.json is damaged and could not be put back; the last good copy is in use"
 SAME="switches.json is not damaged; nothing was changed"
 fresh
 settings 0 "$RESTORED"
@@ -428,6 +429,11 @@ fresh
 settings 1 "$NO_COPY"
 run_night
 t NW-17 "a damaged settings file without a good copy: the sweep still runs, then exit 6 with one alert" '[ $rc -eq 6 ] && [ "$(count "$N/stub.calls")" = 1 ] && [ "$(stamp exit)" = 0 ] && [ "$(cat "$N/alerts")" = "Enigma night: the settings file is damaged and there is no good copy to put back; every new part is off" ]'
+
+fresh
+settings 1 "$NOT_PUT_BACK"
+run_night
+t NW-21 "a damaged settings file that could not be put back: the sweep still runs, then exit 6 with one alert" '[ $rc -eq 6 ] && [ "$(count "$N/stub.calls")" = 1 ] && [ "$(stamp exit)" = 0 ] && [ "$(cat "$N/alerts")" = "Enigma night: the settings file is damaged and could not be put back; the last good copy is in use" ] && [ "$(grep -c "the settings file is damaged and could not be put back; the last good copy is in use" "$N/night/nightly.log")" = 1 ]'
 
 fresh
 settings 0 "$SAME" "settings not allowed: 2"

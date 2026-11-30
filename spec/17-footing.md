@@ -142,6 +142,7 @@ SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that 
 |---|---|
 | `switches.json was damaged; the last good copy was put back` | `the settings file was damaged; the last good copy was put back` |
 | `switches.json is damaged and there is no good copy to put back; every new part is off` | `the settings file is damaged and there is no good copy to put back; every new part is off` |
+| `switches.json is damaged and could not be put back; the last good copy is in use` | `the settings file is damaged and could not be put back; the last good copy is in use` |
 | `switches.json is not damaged; nothing was changed`, then the line `settings not allowed: {n}`, n a whole number above 0 | `{n} setting(s) in the settings file are not allowed and stay at their default` |
 
    A finding is one line of the log, and the night goes on: the sweep reads the settings as they now are.
@@ -207,5 +208,5 @@ No reason → exit 0, no output. `ALERT_CMD` runs as in §3.2.
 | CG-01…CG-08 | §2 |
 | SN-01…SN-10 | §3.1 |
 | NW-01…NW-10 | §3.2 |
-| NW-16…NW-20 | §3.2 step 6 |
+| NW-16…NW-21 | §3.2 step 6 |
 | MC-01…MC-05 | §3.3 |
