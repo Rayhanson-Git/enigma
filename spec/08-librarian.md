@@ -157,7 +157,11 @@ entities this sweep just unsupported.
    marker = now; attach the block to the state. After a stop (07 §3.3) no
    entity of a batch that was not judged is held in checked: its path is taken
    out, also when an earlier pass had recorded it, so the next pass takes it
-   up again (27 §2).
+   up again (27 §2). The same holds for a skipped batch of a counted judge
+   (27 §2): a batch whose call failed (the program could not run, or its
+   reply and the retry were not JSON) got no verdict, so its entities are
+   not held in checked either. A judge that is not counted records the
+   entities of a skipped batch as checked, as before.
 9. Return `{ran: true, reason, proposed, skipped_batches: skipped}`, after a
    stop followed by `stopped` and `waiting_batches` (07 §5).
 

@@ -23,6 +23,10 @@ pub trait Extract: Send + Sync {
 /// Sends a prompt and returns the reply's JSON object; tests substitute fakes.
 pub trait Complete: Send + Sync {
     fn complete_json(&self, prompt: &str) -> Result<Value>;
+    /// Is each call of this backend reserved against the allowance (27 §2)? Only the counted merge judge says yes.
+    fn counted(&self) -> bool {
+        false
+    }
 }
 
 /// What running a command produced.
@@ -446,6 +450,10 @@ impl Complete for Cli {
             Err(e) if e.kind == Kind::UsageLimit => Err(rests(crate::lanes::halt(state, lane)?)),
             reply => reply,
         }
+    }
+
+    fn counted(&self) -> bool {
+        self.counted
     }
 }
 

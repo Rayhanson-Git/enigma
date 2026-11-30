@@ -326,7 +326,13 @@ fn merge_id(m: &Merge) -> (String, String, Vec<String>) {
 /// adjudicate_batches (07 §3.3) → (merges, skipped, stop). stop: why a counted judge ended the pass early and how
 /// many batches it left (27 §2).
 pub fn adjudicate(backend: &dyn Complete, batches: &[Vec<Ent>], all: &[Ent]) -> (Vec<Merge>, i64, Option<(String, usize)>) {
-    let (mut merges, mut skipped) = (Vec::<Merge>::new(), 0);
+    let (merges, skipped, stop) = adjudicate_each(backend, batches, all);
+    (merges, skipped.len() as i64, stop)
+}
+
+/// adjudicate, with the skipped batches by their place: a batch whose call failed, so it got no verdict (08 §3.5 step 8).
+pub fn adjudicate_each(backend: &dyn Complete, batches: &[Vec<Ent>], all: &[Ent]) -> (Vec<Merge>, Vec<usize>, Option<(String, usize)>) {
+    let (mut merges, mut skipped) = (Vec::<Merge>::new(), vec![]);
     for (i, b) in batches.iter().enumerate() {
         match backend.complete_json(&prompt(b)) {
             Ok(reply) => {
@@ -338,7 +344,7 @@ pub fn adjudicate(backend: &dyn Complete, batches: &[Vec<Ent>], all: &[Ent]) -> 
             }
             // a spent allowance or a resting lane: only a counted judge gives these kinds, and this batch got no verdict
             Err(e) if matches!(e.kind, Kind::CapReached | Kind::Deferred) => return (merges, skipped, Some((e.msg, batches.len() - i))),
-            Err(_) => skipped += 1,
+            Err(_) => skipped.push(i),
         }
     }
     (merges, skipped, None)

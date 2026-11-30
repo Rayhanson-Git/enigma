@@ -316,7 +316,7 @@ fn consolidation_pass<F: Fn(&[consolidate::Ent]) -> Vec<Vec<consolidate::Ent>>>(
             &owned
         }
     };
-    let (merges, skipped, stop) = consolidate::adjudicate(backend, &batches, ents);
+    let (merges, skipped, stop) = consolidate::adjudicate_each(backend, &batches, ents);
     let proposed: Vec<Value> = merges.iter().map(|m| json!({"type": m.ty, "canonical": m.canonical, "duplicates": m.duplicates})).collect();
     let reason = if used { format!("backstop ({})", slice.len()) } else { format!("{} unchecked", slice.len()) };
     let mut keep = None;
@@ -329,6 +329,12 @@ fn consolidation_pass<F: Fn(&[consolidate::Ent]) -> Vec<Vec<consolidate::Ent>>>(
         for e in stop.iter().flat_map(|(_, waiting)| &batches[batches.len() - waiting..]).flatten() {
             checked.remove(&e.path);
         }
+        // nor was a batch whose call failed, when the judge is counted (08 §3.5 step 8); an uncounted judge is as before
+        if backend.counted() {
+            for e in skipped.iter().flat_map(|i| &batches[*i]) {
+                checked.remove(&e.path);
+            }
+        }
         block.insert("checked_hash".into(), Value::Object(checked));
         block.insert("cursor".into(), new_cursor.map_or(Value::Null, Value::String));
         block.insert(key.into(), Value::Array(proposed.clone()));
@@ -338,7 +344,7 @@ fn consolidation_pass<F: Fn(&[consolidate::Ent]) -> Vec<Vec<consolidate::Ent>>>(
         }
         keep = Some(block);
     }
-    let mut out = json!({"ran": true, "reason": reason, "proposed": proposed, "skipped_batches": skipped});
+    let mut out = json!({"ran": true, "reason": reason, "proposed": proposed, "skipped_batches": skipped.len()});
     if let Some((why, waiting)) = stop {
         out["stopped"] = json!(why);
         out["waiting_batches"] = json!(waiting);

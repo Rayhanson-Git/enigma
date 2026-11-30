@@ -558,3 +558,27 @@ fn ln_30_child() {
     assert_eq!(ran(&dir), (6, 0), "every batch still gets its call");
     assert!(!st.path().join("allowance.json").exists(), "nothing is reserved and no lane is halted");
 }
+
+#[test]
+fn lanes_ln_31() {
+    // 08 §3.5 step 8: a counted judge's batch whose call failed got no verdict; its entities are not held as checked
+    for merge_model in ["off", "propose"] {
+        let (dir, vault, st, _stand_ins) = paired(json!({"merge_model": merge_model}));
+        mode(&dir, "claude", "prose");
+        let first = sweep(&vault, st.path(), 0);
+        assert_eq!((&first["skipped_batches"], stop(&first)), (&json!(3), (None, None)), "{merge_model}: {first}");
+        assert_eq!(checked(st.path(), merge_model), 0, "{merge_model}: no batch got a verdict, so none is recorded as checked");
+        mode(&dir, "claude", "");
+        let second = sweep(&vault, st.path(), 0);
+        assert_eq!((&second["reason"], &second["skipped_batches"]), (&json!("100 unchecked"), &json!(0)), "{merge_model}: {second}");
+        assert_eq!(checked(st.path(), merge_model), 100, "{merge_model}: the next pass took them up");
+    }
+    // a judge that is not counted (no lane, no cap) records a skipped batch as before
+    let (dir, vault, st, _stand_ins) = paired(json!({"merge_model": "off"}));
+    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "claude_bin": dir.join("claude")}).to_string()).unwrap();
+    mode(&dir, "claude", "prose");
+    let deps = enigma_mcp::librarian::Deps { extractor: Some(&Nothing), consolidator: Some(&Cli::consolidation(Some("claude"), Some(st.path())).unwrap()), emb: &FnEmb(numbered) };
+    let r = enigma_mcp::librarian::run_sweep(&open(&vault), st.path(), &deps, true, None, &now(), false).unwrap();
+    assert_eq!(r["steps"]["consolidate"]["skipped_batches"], json!(3), "{r}");
+    assert_eq!(checked(st.path(), "off"), 100, "an uncounted judge is as in 1.3.1");
+}
