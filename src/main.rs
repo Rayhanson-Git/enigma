@@ -203,6 +203,9 @@ enum Cmd {
     Switch {
         #[arg(long)]
         vault: Option<PathBuf>,
+        /// Put back the last good copy of a damaged switch file
+        #[arg(long, conflicts_with = "name")]
+        restore: bool,
         name: Option<String>,
         value: Option<String>,
     },
@@ -455,11 +458,27 @@ fn profile(action: &str, file: Option<PathBuf>) -> ExitCode {
 }
 
 /// enigma-mcp switch (22 §1).
-fn switch(vault: Option<PathBuf>, name: Option<String>, value: Option<String>) -> ExitCode {
+fn switch(vault: Option<PathBuf>, restore: bool, name: Option<String>, value: Option<String>) -> ExitCode {
     let state = match config::state_dir(vault.as_deref()) {
         Ok(s) => s,
         Err(e) => return fail(e, 1),
     };
+    if restore {
+        let found = match switches::restore(&state) {
+            Ok(f) => f,
+            Err(msg) => {
+                eprintln!("enigma-mcp switch: {msg}");
+                return ExitCode::from(1);
+            }
+        };
+        println!("{}", found.line());
+        // the count the night reads (17 §3.2): only of a file that needed no restore
+        let not_allowed = if found == switches::Restore::NotDamaged { switches::Switches::load(&state).problems.len() } else { 0 };
+        if not_allowed > 0 {
+            println!("settings not allowed: {not_allowed}");
+        }
+        return ExitCode::from(u8::from(found == switches::Restore::NoGoodCopy));
+    }
     match (name, value) {
         (None, _) => {}
         (Some(_), None) => return usage_fail("switch", "a switch name needs a value"),
@@ -646,7 +665,7 @@ fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Some(Cmd::Switch { vault, name, value }) => switch(vault, name, value),
+        Some(Cmd::Switch { vault, restore, name, value }) => switch(vault, restore, name, value),
         Some(Cmd::Profile { action, file }) => profile(&action, file),
         Some(Cmd::Archive { vault, apply }) => {
             let run = || -> Result<Vec<String>> {

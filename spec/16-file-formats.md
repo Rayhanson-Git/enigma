@@ -27,11 +27,17 @@ The state dir is `~/.enigma-mcp/<digest>/` or `ENIGMA_STATE_DIR` (01 §4).
 | `embed_night.json` | compact JSON `{alerted, stalled}` | night embedding (20 §4) | yes (temp + rename) | 20 §4 |
 | `embed.lock` | empty file, OS lock | night embedding (20 §2) | — | 20 §2 |
 | `caretaker.lock` | empty file, OS lock | caretakers (03 §10) | — | §10 |
+| `switches.good.json` | the bytes of the last `switches.json` that `enigma-mcp switch NAME VALUE` wrote | `enigma-mcp switch NAME VALUE` only (22 §1) | yes (temp + rename) | 22 §1 |
+| `switches.damaged-{YYYYMMDD-HHMMSS}.json` | the bytes of a damaged `switches.json`, as they were | `enigma-mcp switch --restore` (22 §1) | yes (temp + rename) | 22 §1 |
 
 All text files are UTF-8 with LF line endings on every OS. Everything except
 the journal, the Librarian state, the organizer suggestions state (which
 holds the acknowledged suggestions) and the attachment sort's run folders
-(without them a sort cannot be undone) is derived and may be deleted.
+(without them a sort cannot be undone) is derived and may be deleted. The
+two `switches.*` files above are not derived either: the good copy is what a
+damaged `switches.json` is read from and put back from (without it every
+part is off), and a kept damaged file is only for the owner to look at.
+Neither is ever deleted by Enigma.
 
 ## 2. YAML
 
@@ -469,6 +475,7 @@ directory and tries once more.
 | `<cache name>.<8 chars>.tmp` | state dir | vector caches (§5) |
 | `librarian_state.json.tmp` | state dir | Librarian state (§7) |
 | `graph.tmp` | state dir | cache rebuild (§4) |
+| `<file name>.<process id>.tmp` | state dir | the switch file, its good copy and a kept damaged file (22 §1) |
 
 None remains after a successful operation.
 

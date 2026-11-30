@@ -3,6 +3,7 @@ mod common;
 use common::bin;
 use enigma_mcp::switches::Switches;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -11,10 +12,41 @@ fn put(state: &Path, v: &str) {
     fs::write(state.join("switches.json"), v).unwrap();
 }
 
-fn switch(state: &Path, args: &[&str]) -> (i32, Value, String) {
+/// `enigma-mcp switch ARGS`: exit code, stdout, stderr.
+fn run(state: &Path, args: &[&str]) -> (i32, String, String) {
     let o = Command::new(bin()).arg("switch").args(args).env_remove("ENIGMA_VAULT_PATH").env("ENIGMA_STATE_DIR", state).output().unwrap();
-    let out = serde_json::from_slice(&o.stdout).unwrap_or(Value::Null);
-    (o.status.code().unwrap_or(-1), out, String::from_utf8_lossy(&o.stderr).into_owned())
+    (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
+}
+
+fn switch(state: &Path, args: &[&str]) -> (i32, Value, String) {
+    let (code, out, err) = run(state, args);
+    (code, serde_json::from_str(&out).unwrap_or(Value::Null), err)
+}
+
+const GOOD: &str = "switches.good.json";
+const RESTORED: &str = "switches.json was damaged; the last good copy was put back\n";
+const NOT_DAMAGED: &str = "switches.json is not damaged; nothing was changed\n";
+const NO_COPY: &str = "switches.json is damaged and there is no good copy to put back; every new part is off\n";
+
+/// Every name in the state folder with its bytes (a folder has none): what "nothing was changed" compares.
+fn folder(state: &Path) -> BTreeMap<String, Option<Vec<u8>>> {
+    fs::read_dir(state).unwrap().flatten().map(|e| (e.file_name().to_string_lossy().into_owned(), fs::read(e.path()).ok())).collect()
+}
+
+fn assert_mode_600(file: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(file).unwrap().permissions().mode() & 0o777, 0o600, "{}", file.display());
+    }
+    #[cfg(not(unix))]
+    let _ = file;
+}
+
+/// A switches.json that cannot be read at all: a folder of that name.
+fn put_folder(state: &Path) {
+    let _ = fs::remove_file(state.join("switches.json"));
+    fs::create_dir(state.join("switches.json")).unwrap();
 }
 
 #[test]
@@ -122,4 +154,156 @@ fn switches_sw_09() {
     assert_eq!((code, &out["documents"]), (0, &json!("on")));
     assert_eq!(switch(d.path(), &["documents", "maybe"]).0, 2);
     assert!(Switches::load(d.path()).on("documents"));
+}
+
+#[test]
+fn switches_sw_10() {
+    let d = tempfile::tempdir().unwrap();
+    for args in [["pulse", "on"], ["search_lane", "shadow"]] {
+        assert_eq!(run(d.path(), &args).0, 0, "{args:?}");
+        let now = folder(d.path());
+        assert_eq!(now.keys().collect::<Vec<_>>(), [GOOD, "switches.json"], "no temporary file is left");
+        assert_eq!(now[GOOD], now["switches.json"], "{args:?}");
+        assert_mode_600(&d.path().join(GOOD));
+    }
+    assert_eq!(Switches::load(d.path()).mode("search_lane"), "shadow");
+}
+
+#[test]
+fn switches_sw_11() {
+    let d = tempfile::tempdir().unwrap();
+    fs::create_dir(d.path().join(GOOD)).unwrap();
+    let (code, out, err) = switch(d.path(), &["pulse", "on"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out["pulse"], "on");
+    assert!(Switches::load(d.path()).on("pulse"));
+    assert_eq!(err.lines().count(), 1, "{err}");
+    assert!(err.contains(GOOD), "{err}");
+    assert_eq!(folder(d.path()).keys().collect::<Vec<_>>(), [GOOD, "switches.json"], "no temporary file is left");
+}
+
+#[test]
+fn switches_sw_12() {
+    let d = tempfile::tempdir().unwrap();
+    fs::write(d.path().join(GOOD), r#"{"pulse": "on"}"#).unwrap();
+    let before = folder(d.path());
+    let s = Switches::load(d.path());
+    assert!(!s.on("pulse") && s.problems.is_empty(), "{:?}", s.problems);
+    assert_eq!(run(d.path(), &["--restore"]), (0, NOT_DAMAGED.into(), String::new()));
+    assert_eq!(folder(d.path()), before, "a missing file is never put back");
+}
+
+#[test]
+fn switches_sw_13() {
+    let d = tempfile::tempdir().unwrap();
+    fs::write(d.path().join(GOOD), r#"{"pulse": "on", "search_lane": "maybe"}"#).unwrap();
+    let line = format!("{}: damaged; the last good copy (switches.good.json) is in use", d.path().join("switches.json").display());
+    for bad in ["not json", "[1]", "a folder"] {
+        if bad == "a folder" { put_folder(d.path()) } else { put(d.path(), bad) }
+        let before = folder(d.path());
+        let s = Switches::load(d.path());
+        assert!(s.on("pulse"), "{bad}: {:?}", s.problems);
+        assert_eq!(s.mode("search_lane"), "off", "{bad}");
+        assert_eq!(s.problems.len(), 2, "{bad}: {:?}", s.problems);
+        assert_eq!(s.problems[0], line, "{bad}");
+        assert!(s.problems[1].starts_with("switch search_lane:"), "{bad}: {:?}", s.problems);
+        let (code, out, err) = switch(d.path(), &[]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!((&out["pulse"], &out["search_lane"], &out["problems"][0]), (&json!("on"), &json!("off"), &json!(line)), "{bad}");
+        assert_eq!(folder(d.path()), before, "a read writes nothing: {bad}");
+    }
+}
+
+#[test]
+fn switches_sw_14() {
+    let d = tempfile::tempdir().unwrap();
+    put(d.path(), "not json");
+    let alone = Switches::load(d.path()).problems;
+    assert_eq!(alone.len(), 1, "{alone:?}");
+    assert!(alone[0].contains("switches.json") && alone[0].ends_with("; every part is off"), "{alone:?}");
+    for bad in ["x", "[1]"] {
+        fs::write(d.path().join(GOOD), bad).unwrap();
+        let s = Switches::load(d.path());
+        assert!(!s.on("pulse"), "{bad}");
+        assert_eq!(s.problems, alone, "{bad}");
+    }
+    // the same damaged file beside a usable copy: only now is the copy read
+    fs::write(d.path().join(GOOD), r#"{"pulse": "on"}"#).unwrap();
+    assert!(Switches::load(d.path()).on("pulse"));
+}
+
+#[test]
+fn switches_sw_15() {
+    let d = tempfile::tempdir().unwrap();
+    put(d.path(), r#"{"search_lane": "maybe", "pulse": "on"}"#);
+    fs::write(d.path().join(GOOD), r#"{"search_lane": "on"}"#).unwrap();
+    let before = folder(d.path());
+    let s = Switches::load(d.path());
+    assert_eq!(s.mode("search_lane"), "off", "the good copy is never read for a value that is not allowed");
+    assert!(s.on("pulse"));
+    assert_eq!(s.problems.len(), 1, "{:?}", s.problems);
+    assert!(s.problems[0].starts_with("switch search_lane:"), "{:?}", s.problems);
+    assert_eq!(run(d.path(), &["--restore"]), (0, format!("{NOT_DAMAGED}settings not allowed: 1\n"), String::new()));
+    assert_eq!(folder(d.path()), before);
+}
+
+#[test]
+fn switches_sw_16() {
+    let d = tempfile::tempdir().unwrap();
+    let cut = "{\"pulse\": \"on\", ";
+    // a layout no writer of Enigma makes, and no line end: the bytes are put back, never written anew
+    let good = "{\"future_part\":\"x\",\n\n   \"pulse\" : \"on\"}";
+    put(d.path(), cut);
+    fs::write(d.path().join(GOOD), good).unwrap();
+    assert_eq!(run(d.path(), &["--restore"]), (0, RESTORED.into(), String::new()));
+    let now = folder(d.path());
+    assert_eq!(now["switches.json"].as_deref(), Some(good.as_bytes()));
+    assert_eq!(now[GOOD].as_deref(), Some(good.as_bytes()));
+    let kept: Vec<&String> = now.keys().filter(|n| n.starts_with("switches.damaged-")).collect();
+    assert_eq!((kept.len(), now.len()), (1, 3), "one kept file and no temporary file: {:?}", now.keys());
+    let stamp = kept[0].strip_prefix("switches.damaged-").and_then(|n| n.strip_suffix(".json")).unwrap();
+    assert!(stamp.len() == 15 && stamp.bytes().enumerate().all(|(i, b)| if i == 8 { b == b'-' } else { b.is_ascii_digit() }), "{stamp}");
+    assert_eq!(now[kept[0]].as_deref(), Some(cut.as_bytes()));
+    assert_mode_600(&d.path().join("switches.json"));
+    assert_mode_600(&d.path().join(kept[0]));
+    let s = Switches::load(d.path());
+    assert!(s.on("pulse") && s.problems.is_empty(), "{:?}", s.problems);
+    assert_eq!(run(d.path(), &["--restore"]), (0, NOT_DAMAGED.into(), String::new()));
+    assert_eq!(folder(d.path()), now, "a second restore changes nothing");
+}
+
+#[test]
+fn switches_sw_17() {
+    let d = tempfile::tempdir().unwrap();
+    put(d.path(), "not json");
+    for good in [None, Some("[1]")] {
+        if let Some(g) = good {
+            fs::write(d.path().join(GOOD), g).unwrap();
+        }
+        let before = folder(d.path());
+        assert_eq!(run(d.path(), &["--restore"]), (1, NO_COPY.into(), String::new()), "{good:?}");
+        assert_eq!(folder(d.path()), before, "{good:?}");
+    }
+    // a damaged file that cannot be read cannot be kept, so it is not replaced
+    put_folder(d.path());
+    fs::write(d.path().join(GOOD), r#"{"pulse": "on"}"#).unwrap();
+    let before = folder(d.path());
+    let (code, out, err) = run(d.path(), &["--restore"]);
+    assert_eq!((code, out.as_str()), (1, ""), "{err}");
+    assert!(err.contains("switches.json"), "{err}");
+    assert_eq!(folder(d.path()), before);
+}
+
+#[test]
+fn switches_sw_18() {
+    let d = tempfile::tempdir().unwrap();
+    put(d.path(), "not json");
+    fs::write(d.path().join(GOOD), r#"{"pulse": "on"}"#).unwrap();
+    let before = folder(d.path());
+    let (code, out, err) = run(d.path(), &["pulse", "off"]);
+    assert_eq!((code, out.as_str()), (2, ""), "{err}");
+    assert!(err.contains("--restore"), "{err}");
+    let (code, out, err) = run(d.path(), &["--restore", "pulse", "off"]);
+    assert_eq!((code, out.as_str()), (2, ""), "{err}");
+    assert_eq!(folder(d.path()), before);
 }

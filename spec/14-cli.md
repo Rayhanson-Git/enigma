@@ -191,15 +191,17 @@ file that is too long or not UTF-8, or publish without FILE.
 
 ### switch
 
-`enigma-mcp switch [--vault V] [NAME VALUE]` — 22 §1. Exit 0; 2 for an unknown
-switch, a value that is not allowed, or a name without a value.
+`enigma-mcp switch [--vault V] [NAME VALUE | --restore]` — 22 §1. Exit 0; 2 for an
+unknown switch, a value that is not allowed, a name without a value, a set on a
+damaged file, or `--restore` with a name (a usage error); 1 when `--restore`
+finds a damaged file and puts nothing back.
 
 ## 3. Exit code summary
 
 | Code | Meaning |
 |---|---|
 | 0 | success (also: recall and hook on any runtime failure; index-nightly skips) |
-| 1 | failure: an error, a librarian sweep with errors, sheets not clean, a check that found pending work, mcp-sync registration failure or read error, malformed hook data, an index-nightly round that failed, a schedule install whose launchctl bootstrap failed |
+| 1 | failure: an error, a librarian sweep with errors, sheets not clean, a check that found pending work, mcp-sync registration failure or read error, malformed hook data, an index-nightly round that failed, a schedule install whose launchctl bootstrap failed, a `switch --restore` that put nothing back for a damaged file |
 | 2 | usage error; schedule refusal; EvalConfigError; provision (without `--check`) on a missing vault; hook-sync SyncError; mcp-sync abort; unreadable vault in index-nightly |
 | 3 | mcp-sync could not find or start the claude CLI |
 

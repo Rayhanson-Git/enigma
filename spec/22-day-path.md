@@ -46,20 +46,50 @@ cached between calls. One search reads it once and its lanes go by that reading.
 | `organizer_model_min`, `organizer_model_neighbours`, `organizer_model_shape`, `organizer_model_k`, `organizer_model_centred`, `organizer_model_id`; `merge_model_min`, `merge_model_shape`, `merge_model_k`, `merge_model_mutual`, `merge_model_id` | a non-empty string | unset | each job's measured settings and the model id they were measured on (34 §5); the job, not the switch file, reads each as 34 §5 says, and with one missing or unreadable the job is not ready (34 §6) |
 | `note_lane` | `off`, `on` | `off` | search's meaning lane comes from the passage store and the small model is never asked (35) |
 
-- No file: every key has its default.
-- A file that cannot be read, is not JSON, or is not a JSON object: every key has its default, and the problem
-  is one line in `problems`.
+- No file: every key has its default. A missing file is never put back, and the good copy below is never read
+  for it: removing the file is how every part is switched off.
+- A file that cannot be read, is not JSON, or is not a JSON object is **damaged**. Without a usable good copy
+  (below): every key has its default, and the problem is one line in `problems`.
 - A key whose value is not one of its values (a list must hold strings only; a path or string must be
   non-empty): that key has its default, the others keep theirs, and the problem is one line in `problems`.
+  The good copy is never read for it.
 - A key this build does not know is kept in the file and otherwise ignored: a newer build may have added it.
 
-**`enigma-mcp switch [--vault V] [NAME VALUE]`.** The state folder is found as in 01 §4 (`ENIGMA_STATE_DIR`,
+**The last good copy.** `switches.good.json` in the state folder holds the bytes of the last file that
+`enigma-mcp switch NAME VALUE` wrote. That command is its only writer: after the rename of `switches.json` has
+succeeded it writes the same bytes there (a temporary file in the same folder, mode 600, then a rename). A copy
+that cannot be written does not undo the set: the reason is one line on stderr and the command ends as it
+would have. The copy is **usable** when it is there and is a JSON object.
+
+- A damaged `switches.json` with a usable copy: the keys are read from the copy, each checked as above, and
+  the first line of `problems` is `{path of switches.json}: damaged; the last good copy (switches.good.json)
+  is in use`.
+- A read never writes. No server, hook or night step puts the file back; only `switch --restore` does.
+- The copy is as old as the last set. What was written into `switches.json` by hand is not in it until the
+  next `switch NAME VALUE`.
+
+**`enigma-mcp switch [--vault V] [NAME VALUE | --restore]`.** The state folder is found as in 01 §4 (`ENIGMA_STATE_DIR`,
 else derived from `--vault` or `ENIGMA_VAULT_PATH`). Without NAME it prints the effective switches as one JSON
 object with a `problems` list and changes nothing. With NAME and VALUE it checks them (a list is written as
 comma-separated items, an empty VALUE is the empty list; `unset` removes a path key), then writes the file
 with every other key exactly as it was: a temporary file in the same folder, mode 600, then a rename. It
 prints the new effective switches. An unknown NAME or a VALUE that is not allowed → a message on stderr, exit
-2, and the file is unchanged.
+2, and the file is unchanged. A damaged file is never set, with or without a good copy: the message names
+`--restore`, exit 2, and nothing is changed.
+
+**`--restore`** puts the last good copy back. It sets no key and prints no switches; with NAME it is a usage
+error (14 §1).
+
+| `switches.json` | What is changed | stdout, one line | Exit |
+|---|---|---|---|
+| damaged, with a usable copy | the damaged bytes are kept beside it as `switches.damaged-{YYYYMMDD-HHMMSS}.json` (local time, mode 600); then the copy's bytes are put in place, byte for byte: a temporary file, mode 600, a rename | `switches.json was damaged; the last good copy was put back` | 0 |
+| a JSON object, or missing | nothing | `switches.json is not damaged; nothing was changed` | 0 |
+| damaged, without a usable copy | nothing | `switches.json is damaged and there is no good copy to put back; every new part is off` | 1 |
+
+In the second row, when the file holds n > 0 values that are not allowed, one more line follows:
+`settings not allowed: {n}`. These lines are what the night reads (17 §3.2 step 6). A damaged file that cannot
+be read cannot be kept, so it is never replaced: the reason on stderr, nothing on stdout, exit 1, nothing
+changed.
 
 ## 2. Passage lane
 

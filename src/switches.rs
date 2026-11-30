@@ -3,6 +3,8 @@ use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
 pub const FILE: &str = "switches.json";
+/// The bytes of the last file `set` wrote: what a damaged file is read from and put back from (22 §1).
+pub const GOOD: &str = "switches.good.json";
 
 enum Shape {
     Mode(&'static [&'static str]),
@@ -119,14 +121,39 @@ fn read_file(state: &Path) -> std::result::Result<Map<String, Value>, String> {
     }
 }
 
+/// The good copy's bytes and keys, when it is there and is a JSON object.
+fn good_copy(state: &Path) -> Option<(Vec<u8>, Map<String, Value>)> {
+    let bytes = std::fs::read(state.join(GOOD)).ok()?;
+    match serde_json::from_slice(&bytes) {
+        Ok(Value::Object(m)) => Some((bytes, m)),
+        _ => None,
+    }
+}
+
+/// Writes one file of the state folder whole: a temporary file beside it, mode 600, then a rename.
+fn put(state: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = state.join(format!("{name}.{}.tmp", std::process::id()));
+    let res = std::fs::write(&tmp, bytes).and_then(|_| crate::config::owner_only(&tmp, 0o600)).and_then(|_| std::fs::rename(&tmp, state.join(name)));
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
 impl Switches {
-    /// load(state) (22 §1): read now, nothing cached.
+    /// load(state) (22 §1): read now, nothing cached, nothing written.
     pub fn load(state: &Path) -> Switches {
+        let mut out = Switches::default();
         let raw = match read_file(state) {
             Ok(m) => m,
-            Err(p) => return Switches { values: Map::new(), problems: vec![p] },
+            Err(p) => match good_copy(state) {
+                Some((_, m)) => {
+                    out.problems.push(format!("{}: damaged; the last good copy ({GOOD}) is in use", state.join(FILE).display()));
+                    m
+                }
+                None => return Switches { values: Map::new(), problems: vec![p] },
+            },
         };
-        let mut out = Switches::default();
         for (name, s) in &KEYS {
             match raw.get(*name) {
                 None => {}
@@ -187,21 +214,62 @@ pub fn set(state: &Path, name: &str, value: &str) -> std::result::Result<(), Str
     if !v.is_null() && !valid(s, &v) {
         return Err(format!("switch {name}: {value} is not allowed"));
     }
-    let mut raw = read_file(state)?;
+    let mut raw = match read_file(state) {
+        Ok(m) => m,
+        // the line a read gives, so the refusal says whether the good copy is in use
+        Err(p) => {
+            let line = Switches::load(state).problems.into_iter().next().unwrap_or(p);
+            return Err(format!("{line}; nothing was set (`enigma-mcp switch --restore` puts back the last good copy)"));
+        }
+    };
     if v.is_null() {
         raw.remove(name);
     } else {
         raw.insert(name.into(), v);
     }
+    let text = crate::json::indented(&Value::Object(raw)) + "\n";
+    put(state, FILE, text.as_bytes()).map_err(|e| format!("{}: {e}", state.join(FILE).display()))?;
+    // the set stands without its copy: the file is the owner's choice, the copy only a net under it
+    if let Err(e) = put(state, GOOD, text.as_bytes()) {
+        eprintln!("enigma-mcp switch: {}: {e}; the switch is set, the last good copy was not written", state.join(GOOD).display());
+    }
+    Ok(())
+}
+
+/// What `restore` found (22 §1).
+#[derive(Debug, PartialEq)]
+pub enum Restore {
+    Restored,
+    NotDamaged,
+    NoGoodCopy,
+}
+
+impl Restore {
+    /// The one line `enigma-mcp switch --restore` prints; the night reads it (17 §3.2).
+    pub fn line(&self) -> &'static str {
+        match self {
+            Restore::Restored => "switches.json was damaged; the last good copy was put back",
+            Restore::NotDamaged => "switches.json is not damaged; nothing was changed",
+            Restore::NoGoodCopy => "switches.json is damaged and there is no good copy to put back; every new part is off",
+        }
+    }
+}
+
+/// restore(state) (22 §1): a damaged file is kept beside itself, then the good copy's bytes take its place.
+pub fn restore(state: &Path) -> std::result::Result<Restore, String> {
+    if read_file(state).is_ok() {
+        return Ok(Restore::NotDamaged);
+    }
+    let Some((good, _)) = good_copy(state) else {
+        return Ok(Restore::NoGoodCopy);
+    };
     let file = state.join(FILE);
-    let tmp = state.join(format!("{FILE}.{}.tmp", std::process::id()));
-    let res = std::fs::write(&tmp, crate::json::indented(&Value::Object(raw)) + "\n")
-        .and_then(|_| crate::config::owner_only(&tmp, 0o600))
-        .and_then(|_| std::fs::rename(&tmp, &file));
-    res.map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("{}: {e}", file.display())
-    })
+    // read before anything is written: what cannot be kept is never replaced
+    let damaged = std::fs::read(&file).map_err(|e| format!("{}: {e}; it cannot be kept, so nothing was changed", file.display()))?;
+    // shortcut: two restores in one second share a name and the later copy wins, upgrade if restores ever run in a loop
+    let kept = format!("switches.damaged-{}.json", crate::text::now().format("%Y%m%d-%H%M%S"));
+    put(state, &kept, &damaged).and_then(|_| put(state, FILE, &good)).map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(Restore::Restored)
 }
 
 // ---------------------------------------------------------------- this call
