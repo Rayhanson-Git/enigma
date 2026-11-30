@@ -373,6 +373,7 @@ run_night
 t NW-13 "a sweep error keeps its own exit code" '[ $rc -eq 1 ] && [ "$(stamp exit)" = 1 ]'
 
 # NW-14/15: the stages step runs before the embedding step, with the same deadline (spec/20 §5)
+# stages_stub STAGES_RC [EMBED_RC]
 stages_stub() {
   cat >"$N/embed" <<STUB
 #!/bin/bash
@@ -380,6 +381,7 @@ echo "\$*" >>"$N/embed.calls"
 [ -e "$N/night/night-finished.stamp" ] && echo stamped >>"$N/embed.calls"
 echo "\$1: stub output"
 [ "\$1" = stages ] && exit $1
+[ "\$1" = embed ] && exit ${2:-0}
 exit 0
 STUB
   chmod +x "$N/embed"
@@ -423,7 +425,7 @@ fresh
 settings 0 "$RESTORED"
 embed_stub 12
 run_night
-t NW-16 "an embedding step that needs attention does not replace the settings alert" '[ $rc -eq 6 ] && [ "$(cat "$N/alerts")" = "Enigma night: the settings file was damaged; the last good copy was put back" ]'
+t NW-16 "an embedding step that needs attention is named after the settings finding, in one alert" '[ $rc -eq 6 ] && [ "$(cat "$N/alerts")" = "Enigma night: the settings file was damaged; the last good copy was put back; the embedding step also needs attention (see nightly.log)" ]'
 
 fresh
 settings 1 "$NO_COPY"
@@ -459,6 +461,65 @@ fresh
 settings 0 "$SAME"
 run_night
 t NW-19 "a settings file that is not damaged: exit 0, no alert, not one more byte in the log" '[ $rc -eq 0 ] && [ ! -e "$N/alerts" ] && [ -n "$older" ] && [ "$(plain_log)" = "$older" ]'
+
+# NW-22…NW-26: a step that needs attention on a night with a settings finding (spec/17 §3.2 step 7, spec/20 §5)
+FOUND="Enigma night: the settings file was damaged; the last good copy was put back"
+ALSO_STAGES="; the stages step also needs attention (see nightly.log)"
+ALSO_EMBED="; the embedding step also needs attention (see nightly.log)"
+absent() { printf '%s=on\n' "$@" >>"$N/night.conf" && printf 'ENIGMA_NIGHT_BIN="%s/absent"\n' "$N" >>"$N/night.conf"; }
+fresh
+settings 0 "$RESTORED"
+stages_stub 2
+run_night
+t NW-22 "a settings finding and a stages step that fails: exit 6, one alert that names both; the embedding step still runs" '[ $rc -eq 6 ] && [ "$(cat "$N/alerts")" = "$FOUND$ALSO_STAGES" ] && [ "$(stamp exit)" = 0 ] && grep -q "^embed " "$N/embed.calls"'
+
+fresh
+settings 1 "$NO_COPY"
+absent STAGES_NIGHT
+run_night
+t NW-23 "a settings finding and a stages step switched on without a program: exit 6, one alert that names both" '[ $rc -eq 6 ] && [ "$(cat "$N/alerts")" = "Enigma night: the settings file is damaged and there is no good copy to put back; every new part is off$ALSO_STAGES" ] && grep -q "stages step: ENIGMA_NIGHT_BIN is not a program" "$N/night/nightly.log"'
+
+fresh
+settings 0 "$SAME" "settings not allowed: 2"
+embed_stub 12
+run_night
+t NW-24 "a settings finding and an embedding step that exits 12: exit 6, one alert that names both; the stamp is unchanged" '[ $rc -eq 6 ] && [ "$(cat "$N/alerts")" = "Enigma night: 2 setting(s) in the settings file are not allowed and stay at their default$ALSO_EMBED" ] && [ "$(stamp exit)" = 0 ] && [ "$(stamp processed)" = 5 ]'
+fresh
+settings 0 "$RESTORED"
+absent EMBED_NIGHT
+run_night
+t NW-24 "the same with the embedding step switched on without a program" '[ $rc -eq 6 ] && [ "$(cat "$N/alerts")" = "$FOUND$ALSO_EMBED" ]'
+
+fresh
+settings 0 "$RESTORED"
+stages_stub 2 12
+run_night
+t NW-25 "a settings finding and both steps failing: exit 6, one alert with both clauses in the order the steps run" '[ $rc -eq 6 ] && [ "$(cat "$N/alerts")" = "$FOUND$ALSO_STAGES$ALSO_EMBED" ] && [ "$(stamp exit)" = 0 ]'
+fresh
+settings 0 "$RESTORED"
+absent STAGES_NIGHT EMBED_NIGHT
+run_night
+t NW-25 "the same with both steps switched on without a program" '[ $rc -eq 6 ] && [ "$(cat "$N/alerts")" = "$FOUND$ALSO_STAGES$ALSO_EMBED" ]'
+
+fresh
+stages_stub 2 12
+run_night
+t NW-26 "without a settings finding both steps failing give the stages step's text alone, as before" '[ $rc -eq 6 ] && [ "$(cat "$N/alerts")" = "Enigma night: the stages step needs attention (see nightly.log)" ]'
+fresh
+embed_stub 12
+run_night
+t NW-26 "without a settings finding a failing embedding step gives its own text alone, as before" '[ $rc -eq 6 ] && [ "$(cat "$N/alerts")" = "Enigma night: the embedding step needs attention (see nightly.log)" ]'
+fresh
+settings 0 "$RESTORED"
+stages_stub 3 75
+run_night
+t NW-26 "with a finding, a stages step that exits 3 and an embedding step that exits 75 add nothing" '[ $rc -eq 6 ] && [ "$(cat "$N/alerts")" = "$FOUND" ] && grep -q "stages step rc=3" "$N/night/nightly.log" && grep -q "embedding step rc=75" "$N/night/nightly.log"'
+fresh
+settings 0 "$RESTORED"
+stages_stub 2 12
+result 5 0 '{"index": "boom"}'
+run_night
+t NW-26 "with a sweep error the alert stays the sweep's, whatever the finding and the steps" '[ $rc -eq 1 ] && [ "$(cat "$N/alerts")" = "Enigma night: the sweep reported an error (see nightly.log)" ]'
 
 fresh
 mkdir -p "$N/night"

@@ -14,7 +14,8 @@
   message now names `--restore`. The night script (`dev/night/librarian-nightly.sh`) asks for the restore once
   before the sweep. When a file was put back, when a damaged file has no good copy or could not be put back,
   or when a readable file holds settings that are not allowed, the night still runs and then exits 6 with a
-  line that says which. An installed binary that does not know `--restore` runs the night as before. The
+  line that says which, and that also says so when the stages step or the embedding step needs attention on
+  the same night. An installed binary that does not know `--restore` runs the night as before. The
   cutover's backup keeps `switches.good.json` and the rollback puts it back. The copy is as old as the last
   `switch NAME VALUE`: what was changed in the file by hand is not in it. A missing file is never put back,
   because removing it is how every part is switched off. With no switch file nothing changes.

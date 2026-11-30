@@ -81,27 +81,36 @@ if [ "$RC" -ne 0 ] || [ "$errors" -ne 0 ]; then
 fi
 night stamp "$NIGHT_HOME" "$MANIFEST" "$code" "$processed" "$failed" "$outage"
 say "librarian-nightly done rc=$code processed=$processed failed=$failed outage=$outage"
-# decided here, after the sweep's stamp and before the steps below, whose own code 6 must not replace this text
-[ -z "$settings" ] || [ "$code" -ne 0 ] || code=6 text="Enigma night: $settings"
+# decided here, after the sweep's stamp and before the steps below, whose own code 6 must not replace this text:
+# a step that needs attention on such a night adds its clause to it (spec/17-footing.md §3.2 step 7)
+found=false
+[ -z "$settings" ] || [ "$code" -ne 0 ] || code=6 found=true text="Enigma night: $settings"
+# attention STEP: the alert of a night that was clean so far, or one more clause after the settings finding's text.
+# Any other code so far keeps its own text.
+attention() {
+  if [ "$code" -eq 0 ]; then
+    code=6 text="Enigma night: the $1 step needs attention (see nightly.log)"
+  elif [ "$found" = true ]; then
+    text="$text; the $1 step also needs attention (see nightly.log)"
+  fi
+}
 # The stages step (spec/20-night-embedding.md §5, 27 §6) runs before the embedding step, which keeps its minutes.
 if [ "$STAGES_NIGHT" = on ] && [ -x "$ENIGMA_NIGHT_BIN" ]; then
   deadline=$(($(cat "$NIGHT_HOME/night-started.stamp") + EMBED_DEADLINE_MINUTES * 60))
   "$ENIGMA_NIGHT_BIN" stages "$ENIGMA_VAULT_PATH" --state-dir "$ENIGMA_STATE_DIR" --deadline "$deadline" >>"$LOG" 2>&1
   src=$?
   say "stages step rc=$src"
-  if [ "$code" -eq 0 ] && [ "$src" -ne 0 ] && [ "$src" -ne 3 ]; then
-    code=6 text="Enigma night: the stages step needs attention (see nightly.log)"
-  fi
+  if [ "$src" -ne 0 ] && [ "$src" -ne 3 ]; then attention stages; fi
 elif [ "$STAGES_NIGHT" = on ]; then
   say "stages step: ENIGMA_NIGHT_BIN is not a program"
-  [ "$code" -ne 0 ] || code=6 text="Enigma night: the stages step needs attention (see nightly.log)"
+  attention stages
 fi
 # The embedding step (spec/20-night-embedding.md §5) runs last: the sweep's result is already written, so the
 # step can never change it. Its deadline is absolute, counted from this script's start.
 if [ "$EMBED_NIGHT" = on ] && [ ! -x "$ENIGMA_NIGHT_BIN" ]; then
   # switched on but cannot run: it must be noticed, but it must never cost the backup or the sweep
   say "embedding step: ENIGMA_NIGHT_BIN is not a program"
-  [ "$code" -ne 0 ] || code=6 text="Enigma night: the embedding step needs attention (see nightly.log)"
+  attention embedding
 elif [ "$EMBED_NIGHT" = on ]; then
   deadline=$(($(cat "$NIGHT_HOME/night-started.stamp") + EMBED_DEADLINE_MINUTES * 60))
   "$ENIGMA_NIGHT_BIN" embed "$ENIGMA_VAULT_PATH" --state-dir "$ENIGMA_STATE_DIR" --deadline "$deadline" >>"$LOG" 2>&1
@@ -109,8 +118,6 @@ elif [ "$EMBED_NIGHT" = on ]; then
   say "embedding step rc=$erc"
   # a step that was killed cannot stop its own model server
   "$ENIGMA_NIGHT_BIN" stop "$ENIGMA_VAULT_PATH" --state-dir "$ENIGMA_STATE_DIR" >>"$LOG" 2>&1 || true
-  if [ "$code" -eq 0 ] && [ "$erc" -ge 10 ] && [ "$erc" -le 14 ]; then
-    code=6 text="Enigma night: the embedding step needs attention (see nightly.log)"
-  fi
+  if [ "$erc" -ge 10 ] && [ "$erc" -le 14 ]; then attention embedding; fi
 fi
 finish "$code" "$text"

@@ -173,6 +173,13 @@ script runs `enigma-night stop` (§4): a step that was killed cannot stop its ow
   `Enigma night: the embedding step needs attention (see nightly.log)`; a code that is not 0 keeps its own
   alert text. Any other exit of the step (0, 2, 3, 75, a killed step) leaves the script's exit code alone
   and is logged.
+- After a settings finding the step is named in that alert. When the code so far is 6 because of a settings
+  finding (17 §3.2 step 7) and the step needs attention (it exits 10 to 14, or `EMBED_NIGHT` is `on` and
+  `ENIGMA_NIGHT_BIN` is not a program), the code stays 6 and the alert is the settings text followed by
+  `; the embedding step also needs attention (see nightly.log)`. The step reports a health failure once
+  (§4) and a file that was put back is a finding for one night, so its own text must not be lost on that
+  night. No other code so far gains a clause: the sweep's 1 or 4 keeps the sweep's text alone, and a 6 that
+  came from the stages step keeps the stages text alone.
 
 **The stages step (27 §6).** With `night.conf` setting `STAGES_NIGHT=on` (default `off`), the script runs
 `enigma-night stages VAULT --state-dir STATE --deadline D` after the sweep's stamp and **before** the embedding
@@ -182,7 +189,11 @@ stage is still off until its own switch turns it on. The step's output goes to `
 `stages step rc={n}`. When the script's code so far is 0 (17 §3.2 step 7: the sweep's code is 0 and the
 settings check has no finding) and the step exits anything but 0 or 3 (another run is working), or
 `ENIGMA_NIGHT_BIN` is not a program, the script exits 6 with `Enigma night: the stages step needs attention
-(see nightly.log)`. A code so far that is not 0 stays, with its own alert text.
+(see nightly.log)`. A code so far that is not 0 stays, with its own alert text. Only when it is 6 because of a
+settings finding, and the step needs attention in that same way (such an exit, or not a program), does that
+text gain a clause: it is followed by `; the stages step also needs attention (see nightly.log)`. When both
+steps need attention after a settings finding the alert has both clauses, the stages step's first, and it is
+still one line.
 
 ## 6. Acceptance map
 
@@ -191,3 +202,4 @@ settings check has no finding) and the step exits anything but 0 or 3 (another r
 | ME-01…ME-06 | §1 |
 | NE-01…NE-18 | §2–§4, 19 §3.5 |
 | NW-11…NW-13 (`acceptance/footing.yaml`) | §5 |
+| NW-22…NW-26 (`acceptance/footing.yaml`) | §5, 17 §3.2 step 7 |
