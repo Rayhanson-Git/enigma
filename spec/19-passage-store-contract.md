@@ -120,6 +120,8 @@ note), `s{n}` (a section), each optionally followed by `.{k}` for the k-th windo
 The model runs in `llama-server` (llama.cpp) as its own process; Enigma talks to it over loopback HTTP
 (`POST /v1/embeddings`). Enigma never links the model, so a model crash cannot take an Enigma process down.
 Starting and stopping the server is POSIX-only; on other systems `start` fails with a `start` fault.
+The client goes to `127.0.0.1` directly: a proxy named in the environment (`ALL_PROXY`, `HTTP_PROXY`,
+`HTTPS_PROXY`) is not used and no redirect is followed, so the text to embed never leaves for another host.
 
 A failure is a **fault** with a message: `pin`, `start`, `server` or `deadline`. A **deadline** is an absolute
 wall-clock time, handed down by whoever started the work (the night script, 20 §4).

@@ -224,8 +224,10 @@ pub fn stop_leftover(state: &Path) -> bool {
     true
 }
 
+/// The client of the helper alone. It goes to loopback directly: no proxy of the environment and no redirect is
+/// followed, or the text to embed could leave for another host (19 §3).
 fn agent(timeout: Duration) -> ureq::Agent {
-    ureq::Agent::config_builder().timeout_global(Some(timeout)).http_status_as_error(false).build().into()
+    ureq::Agent::config_builder().timeout_global(Some(timeout)).http_status_as_error(false).proxy(None).max_redirects(0).build().into()
 }
 
 fn healthy(port: u16, within: Duration) -> bool {
