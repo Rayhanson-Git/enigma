@@ -6,12 +6,11 @@ use the project for someone else, they do not apply to you.
 ## Changes go through pull requests
 
 - Do not push to `main`. Put every change on a branch and open a pull request.
-- After opening the pull request, and after each later push to it, give CodeRabbit a window of up to five minutes
-  to review. Check a few times inside that window, then stop checking.
-- If CodeRabbit reports a bug that breaks something, or a security problem that can really be exploited, fix it on
-  the same branch and give it one more window.
-- If the review is clean, or the window closes with no review, and the checks pass, merge the pull request without
-  asking.
+- After opening the pull request, wait five minutes, then check CodeRabbit's feedback once. Do not keep checking.
+- If CodeRabbit is still reviewing at that check, wait five more minutes and check one more time.
+- If it reports a bug that breaks something, or a security problem that can really be exploited, fix it on the
+  same branch and push. CodeRabbit reviews the new commits by itself: wait five minutes and check once again.
+- If it reports nothing and the checks pass, merge the pull request without asking.
 - If a finding is unclear, or the fix is not obvious, ask Harvey before merging.
 
 ## CodeRabbit configuration
