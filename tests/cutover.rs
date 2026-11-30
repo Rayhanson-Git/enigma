@@ -299,3 +299,24 @@ fn cutover_co_12() {
     assert_eq!(code, 0, "{out}");
     assert_eq!(t.read("install/enigma-mcp"), t.read("new/enigma-mcp"));
 }
+
+#[test]
+fn cutover_co_13() {
+    // 26 §1: a backup folder is made once; a second cutover in the same second refuses and never writes into it
+    let t = Tree::new();
+    let old = t.read("install/enigma-mcp");
+    // a clock that stands still for the backup's name
+    write_file(&t.p("stubs"), "date", "#!/bin/bash\n[ \"${1:-}\" = +%Y%m%d-%H%M%S ] && { echo 20260101-000000; exit 0; }\nexec /bin/date \"$@\"\n");
+    make_executable(&t.p("stubs/date"));
+    let path = format!("{}:{}", t.p("stubs").display(), std::env::var("PATH").unwrap_or_default());
+    let (code, out) = t.run("cutover.sh", &t.p("cutover.conf"), &[("PATH", &path)]);
+    assert_eq!(code, 0, "{out}");
+    let b = t.backup();
+    assert_eq!(std::fs::read(b.join("bin/enigma-mcp")).unwrap(), old);
+    let (code, out) = t.run("cutover.sh", &t.p("cutover.conf"), &[("PATH", &path)]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("already exists"), "{out}");
+    assert_eq!(std::fs::read(b.join("bin/enigma-mcp")).unwrap(), old, "the first backup still holds the old build");
+    assert!(Command::new("shasum").args(["-a", "256", "-c", "--quiet", "SHA256SUMS"]).current_dir(&b).status().unwrap().success());
+    assert_eq!(std::fs::read_dir(t.p("backups")).unwrap().count(), 1);
+}

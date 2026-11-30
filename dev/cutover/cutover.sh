@@ -29,7 +29,10 @@ if grep -q -F -e "$INSTALL_DIR/enigma-night" -e "$INSTALL_DIR/enigma-mcp librari
 fi
 
 backup="$BACKUP_ROOT/$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$backup"; chmod 700 "$BACKUP_ROOT" "$backup"
+mkdir -p "$BACKUP_ROOT"
+# made once: a second cutover in the same second would write the swapped-in build over the kept old one
+mkdir "$backup" 2>/dev/null || die "the backup folder $backup already exists (a cutover in this same second); nothing was changed, run it again"
+chmod 700 "$BACKUP_ROOT" "$backup"
 : >"$backup/WHERE"
 keep() { # keep ORIGINAL NAME: a clone of a file or a folder, recorded in WHERE
   local from="$1" name="$2"

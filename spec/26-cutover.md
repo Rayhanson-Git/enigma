@@ -21,8 +21,10 @@ night runs its scripts from) with `NEW_NIGHT_SCRIPTS` (a folder holding the new 
    the install is not a night and does not refuse the cutover; no hour of the clock does. `NEW_MCP` missing, or
    `{NEW_MCP} --version` failing → exit 2. `NEW_NIGHT` set but not a program, or
    `{NEW_NIGHT} --version` failing → exit 2. Only one of `NIGHT_DIR` and `NEW_NIGHT_SCRIPTS` set, either not a
-   folder, `NEW_NIGHT_SCRIPTS` holding no script, or `NIGHT_DIR` not an absolute path → exit 2. Nothing is
-   changed by a refusal.
+   folder, `NEW_NIGHT_SCRIPTS` holding no script, or `NIGHT_DIR` not an absolute path → exit 2. The backup
+   folder of step 2 already there (a second cutover in the same second) → exit 2: a backup is made once and
+   never written into again, or the swapped-in build would replace the kept old one. Nothing is changed by a
+   refusal.
 2. **Backup.** `BACKUP = BACKUP_ROOT/{YYYYMMDD-HHMMSS}`, mode 700: the installed `enigma-mcp` (and `enigma-night`
    when present), `manifest.json`, `graph.db`, `switches.json` and its last good copy `switches.good.json`
    (22 §1) of `STATE_DIR` when present,
