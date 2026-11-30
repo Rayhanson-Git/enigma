@@ -38,8 +38,10 @@ git worktree and holds three files built by `dev/hooks/build-guard.sh VAULT_COPY
 | `vault-lines.txt` | every distinct line of the vault copy's text files (`.md`, `.txt`, `.json`, `.yaml`, `.yml`, `.csv`, `.canvas`, `.html`) that is at least 60 bytes long after trimming, trimmed |
 
 `build-guard.sh` runs inside the repository and leaves out what is already public there: a hash or line that
-also occurs in a tracked file is not vault material (the vault holds files Enigma itself installs, such as the
-constitution).
+also occurs in a committed file (the files of `HEAD`) is not vault material (the vault holds files Enigma itself
+installs, such as the constitution). An edit that is not committed is not public, staged or not: a rebuild
+never clears a line that a commit was just refused for. Only before the first commit, when nothing is
+committed yet, do the tracked files stand in.
 
 The hook looks at what is staged (added, copied, modified, renamed) and refuses the commit, exit 1, printing one
 line per finding to stderr as `commit refused: {path}: {reason}`, when:

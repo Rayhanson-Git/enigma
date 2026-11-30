@@ -83,6 +83,13 @@ unstage
 stage e.txt "$SHORT"
 commit two
 t CG-06 "a copied short line allowed" '[ $rc -eq 0 ]'
+# a refused line stays refused when the guard is rebuilt while the edit is still uncommitted
+stage d.txt "$(printf 'own words\n%s\n' "$LONG")"
+"$root/dev/hooks/build-guard.sh" "$vault" "$guard" >/dev/null
+commit three
+t CG-09 "a rebuild does not clear a vault line that is only staged or edited" '[ $rc -ne 0 ] && grep -q "d.txt: a line is copied from the vault" <<<"$out" && grep -qxF "$LONG" "$guard/vault-lines.txt"'
+t CG-09 "what is committed is still left out" '! grep -qxF "$PUBLIC" "$guard/vault-lines.txt" && ! grep -qx "$(shasum -a 256 <pub.txt | cut -d" " -f1)" "$guard/vault-hashes.txt"'
+unstage
 cd "$T" || exit 1
 
 # ---------- night sandbox ----------
