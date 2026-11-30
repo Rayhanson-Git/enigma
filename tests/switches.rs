@@ -365,3 +365,20 @@ fn switches_sw_21() {
     let (code, out, _) = run(d.path(), &["--restore"]);
     assert_eq!((code, out.as_str()), (0, "switches.json is not damaged; nothing was changed\nsettings not allowed: 1\n"));
 }
+
+#[test]
+fn switches_sw_22() {
+    // 22 §1: a cap written into the file by hand as a JSON number is that whole number, not a cap that is dropped
+    let d = tempfile::tempdir().unwrap();
+    put(d.path(), r#"{"daily_calls": 60, "codex_week_calls": 0}"#);
+    let s = Switches::load(d.path());
+    assert_eq!((s.path("daily_calls"), s.path("codex_week_calls")), (Some("60".into()), Some("0".into())));
+    assert!(s.problems.is_empty(), "{:?}", s.problems);
+    assert_eq!(s.report()["daily_calls"], json!("60"));
+    for bad in ["1.5", "-3", "true"] {
+        put(d.path(), &format!(r#"{{"daily_calls": {bad}}}"#));
+        let s = Switches::load(d.path());
+        assert_eq!(s.path("daily_calls"), None, "{bad}");
+        assert_eq!(s.problems, [format!("switch daily_calls: {bad} is not allowed; it stays at its default")]);
+    }
+}

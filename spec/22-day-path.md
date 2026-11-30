@@ -31,7 +31,7 @@ cached between calls. One search reads it once and its lanes go by that reading.
 | `canary` | `off`, `on` | `off` | the session-start hook records what it can see (26 §2) |
 | `eg2_server`, `eg2_model`, `eg2_model_sha256` | a non-empty string | unset | the model server, text model and pin the day path starts (§3) |
 | `claude_bin`, `codex_bin`, `codex_home`, `call_timeout` | a non-empty string | unset | the sealed cloud command's programs, Codex home and time limit in seconds (24 §1) |
-| V3 keys: `extractor_lane`, `reread_snapshot`, `embed_minutes` (strings); `daily_calls`, `codex_week_calls` (whole numbers, written as strings of digits); `search_keys`, `reread`, `keys_stage`, `captions`, `ocr`, `media_files` (off/on); `claude_models`, `codex_models` (lists) | | off or unset | 27 |
+| V3 keys: `extractor_lane`, `reread_snapshot`, `embed_minutes` (strings); `daily_calls`, `codex_week_calls` (whole numbers, written as strings of digits; a JSON whole number written into the file by hand is read as the same number); `search_keys`, `reread`, `keys_stage`, `captions`, `ocr`, `media_files` (off/on); `claude_models`, `codex_models` (lists) | | off or unset | 27 |
 | V4 keys: `profile_refresh`, `second_rating` (off/on); `timebound_sections` (list) | | off or empty | 28 |
 | V5 keys: `onboard_personal`, `repo_briefs` (off/on); `onboard_agents`, `repos` (lists) | | off or empty | 29 |
 | V6 keys: `router` (off/shadow/on/all); `code_memory` (off/on) | | off | 30 |

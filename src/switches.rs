@@ -160,6 +160,10 @@ impl Switches {
         for (name, s) in &KEYS {
             match raw.get(*name) {
                 None => {}
+                // a cap typed into the file as a JSON number means that number: it must not be dropped as "not a string"
+                Some(v) if matches!(s, Shape::Number) && v.is_u64() => {
+                    out.values.insert((*name).into(), Value::String(v.to_string()));
+                }
                 Some(v) if valid(s, v) => {
                     out.values.insert((*name).into(), v.clone());
                 }
