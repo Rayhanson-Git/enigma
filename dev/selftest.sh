@@ -278,6 +278,18 @@ run_night
 t NW-03 "a skipped night exits 3 but still backs up" '[ $rc -eq 3 ] && [ "$("$night/snapshot.sh" list | wc -l | tr -d " ")" = 1 ] && [ ! -e "$N/stub.calls" ] && [ "$(cat "$N/lock/pid")" = $$ ] && [ "$(count "$N/alerts")" = 1 ]'
 
 fresh
+mkdir "$N/lock"
+echo 1 >"$N/lock/pid"
+: >"$N/lock/keep.txt"
+run_night
+t NW-27 "a folder that holds more than a pid file is not a lock: skipped, and nothing in it is removed" '[ $rc -eq 3 ] && [ -f "$N/lock/keep.txt" ] && [ "$(cat "$N/lock/pid")" = 1 ] && [ ! -e "$N/stub.calls" ] && grep -q "is not a lock folder" "$N/alerts"'
+fresh
+mkdir "$N/lock"
+echo 1 >"$N/lock/pid"
+run_night
+t NW-27 "a stale lock (a dead pid and nothing else) is taken over, and released at the end" '[ $rc -eq 0 ] && [ -e "$N/stub.calls" ] && [ ! -e "$N/lock" ]'
+
+fresh
 echo '{"hashes": {"Note.md": "h1"}, "failures": {"a": {"error": "x", "attempts": 2}}}' >"$N/state/manifest.json"
 hook a b c
 result 0 3 '{}'

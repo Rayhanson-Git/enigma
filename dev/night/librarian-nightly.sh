@@ -7,6 +7,15 @@ night() { python3 -I "$here/night.py" "$@"; }
 MANIFEST="$ENIGMA_STATE_DIR/manifest.json"
 PRE="$NIGHT_HOME/failures.pre-run.json"
 
+# Removes the lock: its pid file, then the folder. A folder that holds anything else is not a lock and is left
+# as it is, whatever NIGHT_LOCK names: nothing here removes a folder with what is in it.
+unlock() {
+  [ -d "$NIGHT_LOCK" ] || return 0
+  [ -z "$(ls -A "$NIGHT_LOCK" 2>/dev/null | grep -vx pid)" ] || return 1
+  rm -f "$NIGHT_LOCK/pid"
+  rmdir "$NIGHT_LOCK" 2>/dev/null
+}
+
 date +%s >"$NIGHT_HOME/night-started.stamp"
 say "librarian-nightly start"
 if ! ls "$ENIGMA_VAULT_PATH" >/dev/null 2>&1; then
@@ -25,14 +34,17 @@ if ! mkdir "$NIGHT_LOCK" 2>/dev/null; then
     say "another sweep (pid $pid) is running; skipped"
     finish 3 "Enigma night: skipped, another sweep is running"
   fi
-  rm -rf "$NIGHT_LOCK"
+  if ! unlock; then
+    say "NIGHT_LOCK is not a lock folder; skipped"
+    finish 3 "Enigma night: skipped, NIGHT_LOCK is not a lock folder (it holds more than a pid file)"
+  fi
   if ! mkdir "$NIGHT_LOCK" 2>/dev/null; then
     say "lock race; skipped"
     finish 3 "Enigma night: skipped, lost the lock"
   fi
 fi
 echo $$ >"$NIGHT_LOCK/pid"
-trap 'rm -rf "$NIGHT_LOCK"' EXIT
+trap unlock EXIT
 if indexer_running; then
   say "indexer running; skipped"
   finish 3 "Enigma night: skipped, an index run is in progress"
