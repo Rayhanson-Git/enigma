@@ -41,6 +41,23 @@ fi
 # a copy left by an earlier night must never be put back, so it goes before the new one is written
 rm -f "$PRE"
 night save-failures "$MANIFEST" "$PRE" || say "could not save the pre-run failure records"
+# The settings file first (spec/17-footing.md §3.2 step 6): a damaged one is put back before the sweep reads it.
+# Only these exact answers are a finding; anything else, an older binary's usage error included, changes nothing.
+settings=""
+sw="$("$ENIGMA_BIN" switch --restore </dev/null 2>/dev/null)"
+case "$sw" in
+"switches.json was damaged; the last good copy was put back")
+  settings="the settings file was damaged; the last good copy was put back"
+  ;;
+"switches.json is damaged and there is no good copy to put back; every new part is off")
+  settings="the settings file is damaged and there is no good copy to put back; every new part is off"
+  ;;
+"switches.json is not damaged; nothing was changed"$'\n'"settings not allowed: "*)
+  n="${sw#*allowed: }"
+  case "$n" in '' | 0 | *[!0-9]*) ;; *) settings="$n setting(s) in the settings file are not allowed and stay at their default" ;; esac
+  ;;
+esac
+[ -z "$settings" ] || say "$settings"
 OUT="$("$ENIGMA_BIN" librarian "$ENIGMA_VAULT_PATH" ${LIBRARIAN_ARGS[@]+"${LIBRARIAN_ARGS[@]}"} 2>&1)"
 RC=$?
 printf '%s\n' "$OUT" | grep -v -E 'HTTP|Batches|Loading|Redirects|offline' >>"$LOG"
@@ -61,6 +78,8 @@ if [ "$RC" -ne 0 ] || [ "$errors" -ne 0 ]; then
 fi
 night stamp "$NIGHT_HOME" "$MANIFEST" "$code" "$processed" "$failed" "$outage"
 say "librarian-nightly done rc=$code processed=$processed failed=$failed outage=$outage"
+# decided here, after the sweep's stamp and before the steps below, whose own code 6 must not replace this text
+[ -z "$settings" ] || [ "$code" -ne 0 ] || code=6 text="Enigma night: $settings"
 # The stages step (spec/20-night-embedding.md §5, 27 §6) runs before the embedding step, which keeps its minutes.
 if [ "$STAGES_NIGHT" = on ] && [ -x "$ENIGMA_NIGHT_BIN" ]; then
   deadline=$(($(cat "$NIGHT_HOME/night-started.stamp") + EMBED_DEADLINE_MINUTES * 60))

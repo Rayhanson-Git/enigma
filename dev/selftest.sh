@@ -98,6 +98,13 @@ fresh() {
   echo 0 >"$N/stub.rc"
   cat >"$N/stub" <<EOF
 #!/bin/bash
+# the settings check (spec/17 §3.2 step 6): unless a case says otherwise, a binary that does not know --restore
+if [ "\$1" = switch ]; then
+  { echo "\$*"; [ ! -e "$N/stub.calls" ] || echo "after the sweep"; } >>"$N/stub.switch"
+  [ ! -e "$N/stub.settings" ] || { cat "$N/stub.settings"; exit "\$(cat "$N/stub.settings.rc")"; }
+  echo "error: unexpected argument '--restore' found" >&2
+  exit 2
+fi
 echo called >>"$N/stub.calls"
 [ ! -x "$N/stub.hook" ] || "$N/stub.hook"
 cat "$N/stub.out"
@@ -137,6 +144,14 @@ result() { printf 'Loading model\n{\n  "steps": {\n    "index": {\n      "proces
 hook() { printf '#!/bin/bash\n"%s/bump" %s\n' "$N" "$*" >"$N/stub.hook" && chmod +x "$N/stub.hook"; }
 # the same, failing the notes for a reason of their own
 hook_fault() { printf '#!/bin/bash\nBUMP_ERROR="IoError: disk hiccup" "%s/bump" %s\n' "$N" "$*" >"$N/stub.hook" && chmod +x "$N/stub.hook"; }
+# settings RC LINE…: what the stub answers to 'switch --restore'
+settings() {
+  echo "$1" >"$N/stub.settings.rc"
+  shift
+  printf '%s\n' "$@" >"$N/stub.settings"
+}
+# a night log without what differs between two runs: the clock, the folder names and the snapshot's name
+plain_log() { sed -e 's/^\[[^]]*\] //' -e "s|$N|N|g" -e 's/[0-9-]*_[0-9]*$/SNAP/' "$N/night/nightly.log"; }
 run_night() {
   out="$("$night/librarian-nightly.sh" 2>&1)"
   rc=$?
@@ -387,6 +402,57 @@ fresh
 stages_stub 3
 run_night
 t NW-15 "another run working (3) is no alert" '[ $rc -eq 0 ] && [ ! -e "$N/alerts" ]'
+
+# NW-16…NW-20: the settings check before the sweep (spec/17 §3.2 step 6)
+RESTORED="switches.json was damaged; the last good copy was put back"
+NO_COPY="switches.json is damaged and there is no good copy to put back; every new part is off"
+SAME="switches.json is not damaged; nothing was changed"
+fresh
+settings 0 "$RESTORED"
+run_night
+t NW-16 "a restored settings file: the sweep still runs, then exit 6 with the stamp at exit 0" '[ $rc -eq 6 ] && [ "$(count "$N/stub.calls")" = 1 ] && [ "$(stamp exit)" = 0 ] && [ "$(stamp processed)" = 5 ]'
+t NW-16 "the binary is asked once, before the sweep" '[ "$(cat "$N/stub.switch")" = "switch --restore" ]'
+t NW-16 "one alert and one log line say it" '[ "$(cat "$N/alerts")" = "Enigma night: the settings file was damaged; the last good copy was put back" ] && [ "$(grep -c "the settings file was damaged; the last good copy was put back" "$N/night/nightly.log")" = 1 ]'
+fresh
+settings 0 "$RESTORED"
+result 5 0 '{"index": "boom"}'
+run_night
+t NW-16 "a sweep error keeps its own exit code and alert" '[ $rc -eq 1 ] && [ "$(cat "$N/alerts")" = "Enigma night: the sweep reported an error (see nightly.log)" ]'
+fresh
+settings 0 "$RESTORED"
+embed_stub 12
+run_night
+t NW-16 "an embedding step that needs attention does not replace the settings alert" '[ $rc -eq 6 ] && [ "$(cat "$N/alerts")" = "Enigma night: the settings file was damaged; the last good copy was put back" ]'
+
+fresh
+settings 1 "$NO_COPY"
+run_night
+t NW-17 "a damaged settings file without a good copy: the sweep still runs, then exit 6 with one alert" '[ $rc -eq 6 ] && [ "$(count "$N/stub.calls")" = 1 ] && [ "$(stamp exit)" = 0 ] && [ "$(cat "$N/alerts")" = "Enigma night: the settings file is damaged and there is no good copy to put back; every new part is off" ]'
+
+fresh
+settings 0 "$SAME" "settings not allowed: 2"
+run_night
+t NW-18 "settings that are not allowed: the sweep still runs, then exit 6 with their number" '[ $rc -eq 6 ] && [ "$(count "$N/stub.calls")" = 1 ] && [ "$(cat "$N/alerts")" = "Enigma night: 2 setting(s) in the settings file are not allowed and stay at their default" ]'
+for odd in "settings not allowed: 0" "settings not allowed: two" "settings not allowed: 2"$'\n'"more: 3"; do
+  fresh
+  settings 0 "$SAME" "$odd"
+  run_night
+  t NW-18 "'${odd//$'\n'/ / }' is no finding" '[ $rc -eq 0 ] && [ ! -e "$N/alerts" ]'
+done
+
+fresh
+run_night
+older="$(plain_log)"
+t NW-20 "a binary that does not know --restore: exit 0, no alert, asked once" '[ $rc -eq 0 ] && [ ! -e "$N/alerts" ] && [ "$(cat "$N/stub.switch")" = "switch --restore" ]'
+t NW-20 "nothing of its answer is in the log" '! grep -q -i -e settings -e "unexpected argument" "$N/night/nightly.log"'
+fresh
+settings 0 "$(cat "$N/stub.out")"
+run_night
+t NW-20 "a binary that answers every command with the sweep's result: exit 0, no alert, the same log" '[ $rc -eq 0 ] && [ ! -e "$N/alerts" ] && [ "$(plain_log)" = "$older" ]'
+fresh
+settings 0 "$SAME"
+run_night
+t NW-19 "a settings file that is not damaged: exit 0, no alert, not one more byte in the log" '[ $rc -eq 0 ] && [ ! -e "$N/alerts" ] && [ -n "$older" ] && [ "$(plain_log)" = "$older" ]'
 
 fresh
 mkdir -p "$N/night"

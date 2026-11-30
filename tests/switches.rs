@@ -1,7 +1,7 @@
 //! acceptance/switches.yaml
 mod common;
 use common::bin;
-use enigma_mcp::switches::Switches;
+use enigma_mcp::switches::{Restore, Switches};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
@@ -306,4 +306,14 @@ fn switches_sw_18() {
     let (code, out, err) = run(d.path(), &["--restore", "pulse", "off"]);
     assert_eq!((code, out.as_str()), (2, ""), "{err}");
     assert_eq!(folder(d.path()), before);
+}
+
+#[test]
+fn switches_sw_19() {
+    // the night reads these lines whole (17 §3.2 step 6), so its script must hold each as the binary prints it
+    let night = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("dev/night/librarian-nightly.sh")).unwrap();
+    for found in [Restore::Restored, Restore::NotDamaged, Restore::NoGoodCopy] {
+        assert!(night.contains(&format!("\"{}\"", found.line())), "{found:?}");
+    }
+    assert!(night.contains("\"settings not allowed: \""));
 }

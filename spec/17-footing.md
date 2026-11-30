@@ -135,7 +135,20 @@ SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that 
 5. The pre-run failure records (`failures` of `manifest.json`, 06 §2) are saved to
    `NIGHT_HOME/failures.pre-run.json`, replacing any older copy. When they cannot be saved, no attempt is ever
    put back in step 7.
-6. `ENIGMA_BIN librarian VAULT LIBRARIAN_ARGS…` runs with `ENIGMA_EXTRACTOR` defaulting to `claude` and
+6. **The settings file first.** `ENIGMA_BIN switch --restore` runs once, with no input (22 §1). Only its stdout
+   is read, as a whole, and it is never written to the log. It is a **finding** when it is exactly one of:
+
+| stdout | Finding |
+|---|---|
+| `switches.json was damaged; the last good copy was put back` | `the settings file was damaged; the last good copy was put back` |
+| `switches.json is damaged and there is no good copy to put back; every new part is off` | `the settings file is damaged and there is no good copy to put back; every new part is off` |
+| `switches.json is not damaged; nothing was changed`, then the line `settings not allowed: {n}`, n a whole number above 0 | `{n} setting(s) in the settings file are not allowed and stay at their default` |
+
+   A finding is one line of the log, and the night goes on: the sweep reads the settings as they now are.
+   Any other stdout, whatever the exit code, is no finding: nothing is logged, and the night is byte for byte
+   what it is without this check. So an installed binary that does not know `--restore` runs the night as
+   before.
+   Then `ENIGMA_BIN librarian VAULT LIBRARIAN_ARGS…` runs with `ENIGMA_EXTRACTOR` defaulting to `claude` and
    `ENIGMA_EXTRACTOR_NO_TOOLS` to `1`. Its output goes to the log; its last JSON object is the result.
 7. Outcome, from the result's `steps.index` counts and `errors`:
 
@@ -144,6 +157,7 @@ SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that 
 | the binary exits non-zero, prints no result, or `errors` is not empty | 1 | sweep error |
 | otherwise, an **outage** (below) | 4 | every note tried failed for a reason outside the notes |
 | anything else, including some notes failing | 0 | a failing note is reported by the morning check, not by this exit code |
+| exit 0 so far, and step 6 has a finding | 6 | the settings file needs attention: the alert is `Enigma night: {finding}`. The stamp of step 8 keeps the sweep's exit 0. It is decided before the stages step (20 §5) and step 9, whose own exit 6 never replaces this text |
 | exit 0 so far, and the embedding step (step 9) reports a health failure | 6 | the embedding step needs attention; it reports each cause once (20 §4) |
 
    **Outage**, the same rule as 06 §4 step 10, read from the manifest so it also works with a binary that has
@@ -193,4 +207,5 @@ No reason → exit 0, no output. `ALERT_CMD` runs as in §3.2.
 | CG-01…CG-08 | §2 |
 | SN-01…SN-10 | §3.1 |
 | NW-01…NW-10 | §3.2 |
+| NW-16…NW-20 | §3.2 step 6 |
 | MC-01…MC-05 | §3.3 |
