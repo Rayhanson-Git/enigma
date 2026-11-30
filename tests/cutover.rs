@@ -249,3 +249,23 @@ fn cutover_co_10() {
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("the process list could not be read") && !out.contains("no server of the old build is running"), "{out}");
 }
+
+#[test]
+fn cutover_co_11() {
+    // 26 §1 step 2: the switch file's last good copy is kept and comes back like the file itself
+    let t = Tree::new();
+    write_file(&t.p(""), "state/switches.json", "{\"pulse\": \"on\"}\n");
+    write_file(&t.p(""), "state/switches.good.json", "{\"pulse\": \"on\", \"seal\": \"on\"}\n");
+    let old = [t.read("state/switches.json"), t.read("state/switches.good.json")];
+    let (code, out) = t.run("cutover.sh", &t.p("cutover.conf"), &[]);
+    assert_eq!(code, 0, "{out}");
+    let b = t.backup();
+    assert!(b.join("state/switches.good.json").is_file(), "the good copy is in the backup");
+    assert_eq!([std::fs::read(b.join("state/switches.json")).unwrap(), std::fs::read(b.join("state/switches.good.json")).unwrap()], old);
+    assert!(Command::new("shasum").args(["-a", "256", "-c", "--quiet", "SHA256SUMS"]).current_dir(&b).status().unwrap().success());
+    write_file(&t.p(""), "state/switches.json", "not json");
+    write_file(&t.p(""), "state/switches.good.json", "{}\n");
+    let (code, out) = t.run("rollback.sh", &b, &[]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!([t.read("state/switches.json"), t.read("state/switches.good.json")], old);
+}

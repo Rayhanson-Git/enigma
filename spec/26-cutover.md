@@ -21,7 +21,8 @@ night runs its scripts from) with `NEW_NIGHT_SCRIPTS` (a folder holding the new 
    folder, `NEW_NIGHT_SCRIPTS` holding no script, or `NIGHT_DIR` not an absolute path → exit 2. Nothing is
    changed by a refusal.
 2. **Backup.** `BACKUP = BACKUP_ROOT/{YYYYMMDD-HHMMSS}`, mode 700: the installed `enigma-mcp` (and `enigma-night`
-   when present), `manifest.json`, `graph.db` and `switches.json` of `STATE_DIR` when present,
+   when present), `manifest.json`, `graph.db`, `switches.json` and its last good copy `switches.good.json`
+   (22 §1) of `STATE_DIR` when present,
    `VAULT/Claude/Graph/` as a whole, every `HARNESS_FILES` entry that exists, and each file of `NIGHT_DIR` that
    a new night script will replace (never the folder as a whole: it may hold logs and stamps), each under a name
    that says where it came from, plus `SHA256SUMS` and `WHERE` (one `{copy}\t{original}` line per file). Copies
@@ -66,5 +67,5 @@ binary by copy to `.enigma-mcp.new` and rename; a folder file by file), and chec
 the copy's bytes. Each file it overwrites is first kept in `BACKUP/replaced-{stamp}/`. It deletes nothing: an
 entity note made after the cutover stays, and so does a file the cutover added where none was (a first
 `enigma-night`, a night script the old set did not have). The kept `enigma-night` and night scripts come back
-like every other file of `WHERE`. It prints the stale-gate
+like every other file of `WHERE`, and so does the switch file's last good copy. It prints the stale-gate
 reminder, because servers started on the new build keep running it until restarted.

@@ -36,7 +36,7 @@ keep() { # keep ORIGINAL NAME: a clone of a file or a folder, recorded in WHERE
 }
 keep "$INSTALL_DIR/enigma-mcp" bin/enigma-mcp
 keep "$INSTALL_DIR/enigma-night" bin/enigma-night
-for f in manifest.json graph.db switches.json; do keep "$STATE_DIR/$f" "state/$f"; done
+for f in manifest.json graph.db switches.json switches.good.json; do keep "$STATE_DIR/$f" "state/$f"; done
 keep "$VAULT/Claude/Graph" vault/Claude/Graph
 i=0
 for h in "${HARNESS_FILES[@]+"${HARNESS_FILES[@]}"}"; do i=$((i + 1)); keep "$h" "harness/$i-$(basename "$h")"; done
