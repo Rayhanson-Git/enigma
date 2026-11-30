@@ -133,7 +133,11 @@ pub fn check(state: &Path, apply: bool) -> Result<(Value, i32)> {
     let (mut lines, mut alerts, mut rows) = (vec![], vec![], vec![]);
     for b in channels.get("blocks").and_then(Value::as_array).into_iter().flatten().filter_map(block) {
         let wanted = !b.personal || (personal && !(b.quiet_hermes && busy));
-        let text = std::fs::read_to_string(&b.file).unwrap_or_default();
+        // only a file that is not there is empty: one that cannot be read as text is never rebuilt from the block alone
+        let (text, readable) = match std::fs::read_to_string(&b.file) {
+            Ok(t) => (t, true),
+            Err(e) => (String::new(), e.kind() == std::io::ErrorKind::NotFound),
+        };
         let present = span(&text, &b);
         let mut action = "none";
         if wanted && present.is_none() {
@@ -142,7 +146,7 @@ pub fn check(state: &Path, apply: bool) -> Result<(Value, i32)> {
                 let master = std::fs::read_to_string(&b.master).unwrap_or_default();
                 let sep = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
                 let new = format!("{text}{sep}{}\n{}\n{}\n", b.start, master.trim_end(), b.end);
-                let ok = !master.trim().is_empty() && rewrite(&b.file, &new).is_ok() && std::fs::read_to_string(&b.file).is_ok_and(|t| span(&t, &b).is_some());
+                let ok = readable && !master.trim().is_empty() && rewrite(&b.file, &new).is_ok() && std::fs::read_to_string(&b.file).is_ok_and(|t| span(&t, &b).is_some());
                 if ok {
                     action = "put back";
                     lines.push(format!("put back the Enigma block {} in {}", b.name, b.file.display()));

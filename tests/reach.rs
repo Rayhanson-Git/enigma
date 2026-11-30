@@ -269,3 +269,17 @@ fn reach_re_11() {
         assert_eq!(r.read("hermes/SOUL.md"), "soul\n", "{config:?}");
     }
 }
+
+#[test]
+fn reach_re_12() {
+    // 25 §3: a harness file that is there but cannot be read as text is never replaced by the block alone
+    let r = Rig::new();
+    r.channels(json!([r.open_block()]), json!({}));
+    let file = r.p("codex/AGENTS.md");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let bytes = b"owner's rules \xff\xfe not UTF-8\n".to_vec();
+    std::fs::write(&file, &bytes).unwrap();
+    let (_, out) = r.check(true);
+    assert_eq!(std::fs::read(&file).unwrap(), bytes, "the file was replaced: {out}");
+    assert!(out.contains("could not put back the Enigma block codex-open"), "{out}");
+}
