@@ -87,9 +87,9 @@ error (14 §1).
 | damaged, without a usable copy | nothing | `switches.json is damaged and there is no good copy to put back; every new part is off` | 1 |
 
 In the second row, when the file holds n > 0 values that are not allowed, one more line follows:
-`settings not allowed: {n}`. These lines are what the night reads (17 §3.2 step 6). A damaged file that cannot
-be read cannot be kept, so it is never replaced: the reason on stderr, nothing on stdout, exit 1, nothing
-changed.
+`settings not allowed: {n}`. These lines are what the night reads (17 §3.2 step 6). In the first row, a
+damaged file whose bytes cannot be read cannot be kept, so it is not replaced: the reason on stderr, nothing on
+stdout, exit 1, nothing changed.
 
 ## 2. Passage lane
 
