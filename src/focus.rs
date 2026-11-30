@@ -74,9 +74,10 @@ fn plain(line: &str) -> &str {
 
 /// The Current focus section's body as raw lines, and where it starts and ends in the profile.
 fn focus_body(profile: &str) -> Option<(usize, usize, Vec<String>)> {
-    let at = profile.find(HEADING)?;
-    let start = profile[at..].find('\n').map_or(profile.len(), |i| at + i + 1);
-    let end = profile[start..].find("\n## ").map_or(profile.len(), |i| start + i + 1);
+    // both looked for from the heading's own line end: an empty section ends where the next heading begins
+    let after = profile.find(HEADING)? + HEADING.len();
+    let start = profile[after..].find('\n').map_or(profile.len(), |i| after + i + 1);
+    let end = profile[after..].find("\n## ").map_or(profile.len(), |i| after + i + 1);
     Some((start, end, profile[start..end].split_inclusive('\n').map(String::from).collect()))
 }
 

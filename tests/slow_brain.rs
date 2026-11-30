@@ -314,6 +314,29 @@ fn slow_brain_sb_11() {
 }
 
 #[test]
+fn slow_brain_sb_29() {
+    // 31 §5: a checked edit touches the Current focus only. With that section empty and the next heading right
+    // under it, the lines of the next section are not the focus.
+    let d = common::mini_vault();
+    let src = "Claude/Sessions/2026-11-18 Harbour.md";
+    common::write_file(d.path(), src, "Started the harbour project.");
+    let st = tempfile::tempdir().unwrap();
+    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "profile_refresh": "on", "focus_edits": "on"}).to_string()).unwrap();
+    let profile = "# Profile\n\n## Current focus\n## Who he is\n- He lives in New York.\n";
+    enigma_mcp::profile::publish(st.path(), profile).unwrap();
+    let reply = json!({"edits": [
+        {"op": "replace", "old": "He lives in New York.", "new": "He lives elsewhere.", "source": src},
+        {"op": "remove", "old": "## Who he is", "source": src},
+    ]});
+    let line = night(&d, &st, reply, 0);
+    assert_eq!(enigma_mcp::profile::published(st.path()).unwrap(), profile, "a line outside the focus was edited: {line}");
+    assert!(line.starts_with("focus: 0 checked edit(s) applied"), "{line}");
+    // an add still lands in the focus, above the next heading
+    let line = night(&d, &st, json!({"edits": [{"op": "add", "new": "Starting the harbour project.", "source": src}]}), 0);
+    assert_eq!(enigma_mcp::profile::published(st.path()).unwrap(), "# Profile\n\n## Current focus\n- Starting the harbour project.\n## Who he is\n- He lives in New York.\n", "{line}");
+}
+
+#[test]
 fn slow_brain_sb_12() {
     for on in [true, false] {
         let st = tempfile::tempdir().unwrap();
