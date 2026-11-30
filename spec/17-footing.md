@@ -159,7 +159,7 @@ SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that 
 | otherwise, an **outage** (below) | 4 | every note tried failed for a reason outside the notes |
 | anything else, including some notes failing | 0 | a failing note is reported by the morning check, not by this exit code |
 | exit 0 so far, and step 6 has a finding | 6 | the settings file needs attention: the alert is `Enigma night: {finding}`. The stamp of step 8 keeps the sweep's exit 0. It is decided before the stages step (20 §5) and step 9, whose own exit 6 never replaces this text. When one of them needs attention on that night (20 §5), the exit stays 6 and the alert is this text followed by `; the stages step also needs attention (see nightly.log)` or by `; the embedding step also needs attention (see nightly.log)`; when both do, by both, in the order the steps run |
-| exit 0 so far, and the embedding step (step 9) reports a health failure | 6 | the embedding step needs attention; it reports each cause once (20 §4), so on a night with a finding of step 6 the row above names it in that alert |
+| exit 0 so far, and the embedding step (step 9) reports a health failure | 6 | the embedding step needs attention; it reports each cause once (20 §4), so on a night that exits 6 by the row above, that row's alert names it |
 
    **Outage**, the same rule as 06 §4 step 10, read from the manifest so it also works with a binary that has
    no such rule: `processed` = 0, two or more notes have more attempts than in the pre-run records, and none
@@ -178,8 +178,10 @@ SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that 
    is the start time of step 1 plus `EMBED_DEADLINE_MINUTES`. Its output goes to `nightly.log`, followed by
    a line `embedding step rc={n}`, and then `ENIGMA_NIGHT_BIN stop VAULT --state-dir STATE` is run, whatever
    the step's exit. When steps 6–7 gave exit 0 and the step exits 10 to 14, this script exits 6;
-   no other exit of the step changes this script's exit code. After a finding of step 6 the exit is 6
-   already: a step that is not a program, or that exits 10 to 14, then adds its clause to that alert (step 7).
+   no other exit of the step changes this script's exit code. When steps 6–7 gave exit 6 for a finding of
+   step 6, the exit stays 6: a step that is not a program, or that exits 10 to 14, then adds its clause to
+   that alert (step 7). When they gave exit 1 or 4, the step changes neither the exit nor the alert, whatever
+   step 6 found.
 10. `ALERT_CMD`, when set, runs with one line of text for every non-zero exit of this script.
 
 A scheduler that switches a job off after repeated failures is therefore only ever fed run-level failures; one
