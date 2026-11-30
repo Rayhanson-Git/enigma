@@ -38,7 +38,8 @@ folder as `profile/personal.md` (mode 600), never in the vault, so it is never i
   publishes; anything else changes nothing, exit 1. A file over 8,500 characters or not UTF-8 → refused, exit 2,
   before the question. A profile already published is first moved to
   `profile/replaced/personal-{YYYYMMDD-HHMMSS}.md`. The new one is written through a temporary file and a
-  rename.
+  rename. The temporary file is written first and the published profile is copied to `replaced/`, not moved,
+  so a publication that cannot be written leaves the profile published as it was.
 - **`enigma-mcp profile withdraw`** moves the published profile to `profile/withdrawn/personal-{stamp}.md`
   (nothing is deleted) and prints where; with none published it says so, exit 0.
 - **`enigma-mcp profile show`** prints `{published, characters, path}` and changes nothing.

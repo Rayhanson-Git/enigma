@@ -16,6 +16,11 @@ fn stamp() -> String {
 
 /// Moves the published profile into `profile/{folder}/` (nothing is deleted) → where it went.
 fn set_aside(state: &Path, folder: &str) -> std::io::Result<Option<PathBuf>> {
+    set_aside_as(state, folder, true)
+}
+
+/// The published profile kept in `folder` under a dated name: moved there, or copied when it stays published.
+fn set_aside_as(state: &Path, folder: &str, moved: bool) -> std::io::Result<Option<PathBuf>> {
     let current = file(state);
     if !current.exists() {
         return Ok(None);
@@ -29,7 +34,12 @@ fn set_aside(state: &Path, folder: &str) -> std::io::Result<Option<PathBuf>> {
         }
         to = dir.join(format!("personal-{}-{n}.md", stamp()));
     }
-    std::fs::rename(&current, &to)?;
+    if moved {
+        std::fs::rename(&current, &to)?;
+    } else {
+        std::fs::copy(&current, &to)?;
+        crate::config::owner_only(&to, 0o600)?;
+    }
     Ok(Some(to))
 }
 
@@ -49,10 +59,14 @@ pub fn publish(state: &Path, text: &str) -> std::io::Result<PathBuf> {
     let target = file(state);
     std::fs::create_dir_all(target.parent().expect("has a parent"))?;
     crate::config::owner_only(&state.join("profile"), 0o700)?;
-    set_aside(state, "replaced")?;
+    // written first, and the present one copied aside, not moved: a publication that fails leaves it published
     let tmp = target.with_extension("md.tmp");
-    std::fs::write(&tmp, text).and_then(|_| crate::config::owner_only(&tmp, 0o600)).and_then(|_| std::fs::rename(&tmp, &target))?;
-    Ok(target)
+    std::fs::write(&tmp, text).and_then(|_| crate::config::owner_only(&tmp, 0o600))?;
+    let done = set_aside_as(state, "replaced", false).and_then(|_| std::fs::rename(&tmp, &target));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    done.map(|_| target)
 }
 
 pub fn withdraw(state: &Path) -> std::io::Result<Option<PathBuf>> {

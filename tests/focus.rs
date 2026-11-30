@@ -259,3 +259,18 @@ fn lanes_ln_32() {
     std::fs::write(st.path().join("allowance.json"), json!({"halts": {"claude": today}}).to_string()).unwrap();
     enigma_mcp::lanes::reserve(st.path(), "claude").unwrap();
 }
+
+#[test]
+fn focus_fc_12() {
+    // 23 §2: a publication that cannot be written leaves the published profile where it is
+    let (_d, st) = setup();
+    std::fs::create_dir(st.path().join("profile/personal.md.tmp")).unwrap();
+    assert!(enigma_mcp::profile::publish(st.path(), "# Profile\n\n## Who he is\n- New text.\n").is_err());
+    assert_eq!(enigma_mcp::profile::published(st.path()).as_deref(), Some(PROFILE), "a failed publish withdrew the profile");
+    std::fs::remove_dir(st.path().join("profile/personal.md.tmp")).unwrap();
+    enigma_mcp::profile::publish(st.path(), "# Profile\n\n## Who he is\n- New text.\n").unwrap();
+    assert_eq!(published(&st), "# Profile\n\n## Who he is\n- New text.\n");
+    let kept: Vec<_> = std::fs::read_dir(st.path().join("profile/replaced")).unwrap().flatten().collect();
+    assert_eq!(kept.len(), 1, "the replaced profile is kept once");
+    assert_eq!(std::fs::read_to_string(kept[0].path()).unwrap(), PROFILE);
+}
