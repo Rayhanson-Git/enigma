@@ -20,7 +20,8 @@ the rule. All scripts are POSIX-only (bash, macOS and Linux) and use `python3 -I
    `staged-test: no build work between 04:15 and 06:30`, exit 2.
 3. `ENIGMA_VAULT_PATH` and `ENIGMA_STATE_DIR` are unset.
 4. The command runs from the repository root under a system sandbox profile that allows everything except
-   writing to any path listed in `.enigma-staged` (macOS `sandbox-exec`). `/bin/ps` alone runs outside the
+   writing to any path listed in `.enigma-staged` (macOS `sandbox-exec`): every line that is not empty and
+   not a `#` comment, the last one also when the file does not end with a line break. `/bin/ps` alone runs outside the
    profile, because a sandbox cannot start a setuid program and the nightly runner reads the process list.
    The command's exit code is the runner's.
 

@@ -11,7 +11,8 @@ if [ "$now" -ge 415 ] && [ "$now" -lt 630 ]; then echo "staged-test: no build wo
 unset ENIGMA_VAULT_PATH ENIGMA_STATE_DIR
 # ps is setuid, which a sandbox refuses to start; the nightly runner's tests need the process list
 profile='(version 1)(allow default)(allow process-exec (literal "/bin/ps") (with no-sandbox))'
-while IFS= read -r line; do
+# "|| [ -n ... ]": a last line without a line break is a path too, or it would run with no rule for it
+while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in '' | '#'*) continue ;; esac
   esc=${line//\\/\\\\}
   esc=${esc//\"/\\\"}

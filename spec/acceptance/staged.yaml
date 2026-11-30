@@ -14,3 +14,4 @@ cases:
   - {id: SG-10, given: "marker lists temp/live", then: "install-conventions temp/live, provision temp/live (with and without --check) and evals --init-live with ENIGMA_VAULT_PATH = temp/live each exit non-zero with the refusal; temp/live still holds only Note.md"}
   - {id: SG-11, given: "marker lists temp/live/inner", then: "opening temp/live as a vault is refused (a refused path lies below it); temp/test is not"}
   - {id: SG-12, given: "marker holds the relative line 'live'", then: "every vault is refused"}
+  - {id: SG-13, given: "a marker with a comment, a path, an empty line and a last path with no line break after it", when: "dev/staged-test.sh with a sandbox program that prints its profile", then: "the profile denies writing to both paths and to nothing else"}

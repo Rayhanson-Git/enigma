@@ -184,3 +184,27 @@ fn staged_sg_12() {
         assert_eq!(s.rebuild(vault, Some(&s.p("state"))).status.code(), Some(1), "{vault}");
     }
 }
+
+#[test]
+fn staged_sg_13() {
+    // 17 §1: every line of the marker is a denied path, the last one too when the file does not end with a line break
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path().canonicalize().unwrap();
+    fs::create_dir_all(r.join("repo/dev")).unwrap();
+    fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/dev/staged-test.sh"), r.join("repo/dev/staged-test.sh")).unwrap();
+    fs::write(r.join("repo/.enigma-staged"), "# comment\n/first/path\n\n/last/path").unwrap();
+    // stand-ins: the sandbox program prints the profile it was given, and the clock is outside the night window
+    write_file(&r, "stubs/sandbox-exec", "#!/bin/bash\nprintf '%s\\n' \"$2\"\n");
+    write_file(&r, "stubs/date", "#!/bin/bash\n[ \"${1:-}\" = +%H%M ] && { echo 1200; exit 0; }\nexec /bin/date \"$@\"\n");
+    for s in ["stubs/sandbox-exec", "stubs/date"] {
+        make_executable(&r.join(s));
+    }
+    let path = format!("{}:{}", r.join("stubs").display(), std::env::var("PATH").unwrap_or_default());
+    let o = Command::new("bash").arg(r.join("repo/dev/staged-test.sh")).arg("true").env("PATH", path).output().unwrap();
+    assert!(o.status.success(), "{}", err(&o));
+    let profile = String::from_utf8_lossy(&o.stdout).into_owned();
+    for p in ["/first/path", "/last/path"] {
+        assert!(profile.contains(&format!("(deny file-write* (subpath \"{p}\"))")), "{p} is not denied: {profile}");
+    }
+    assert_eq!(profile.matches("(deny file-write*").count(), 2, "{profile}");
+}
