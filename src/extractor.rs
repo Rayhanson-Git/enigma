@@ -224,6 +224,11 @@ fn raw_var(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
+/// The payload of an inline base64 picture, sound or film (24 §1 rule 8); a wrapped payload's further lines are
+/// long runs of the base64 letters with no space, which no line of prose is.
+static INLINE_MEDIA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(data:(?:image|audio|video)/[A-Za-z0-9.+-]+;base64,)[A-Za-z0-9+/=]+(?:\r?\n[A-Za-z0-9+/=]{40,})*").expect("static regex"));
+
 impl Cli {
     /// Only the backend name is checked here; the executable is looked up at each invocation.
     pub fn new(backend: Option<&str>, model: &str, which: Which, runner: Runner) -> Result<Cli> {
@@ -285,6 +290,9 @@ impl Cli {
 
     /// One sealed call (24 §1) → the reply text.
     fn invoke_sealed(&self, seal: &Seal, prompt: &str) -> Result<String> {
+        // rule 8: a picture, sound or film written into a note as a data: URI stays home
+        let prompt = INLINE_MEDIA.replace_all(prompt, "${1}[inline media removed]");
+        let prompt = prompt.as_ref();
         let b = self.backend.clone();
         let clock = Instant::now();
         let folder = std::env::temp_dir().join(format!("enigma-seal-{}-{}", std::process::id(), clock.elapsed().as_nanos() ^ fastrand::u64(..) as u128));

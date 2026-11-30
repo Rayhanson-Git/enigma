@@ -212,3 +212,22 @@ fn seal_sl_11() {
     let ex = Cli::extraction(Some("claude"), Some(s.state.path())).unwrap();
     assert_eq!(ex.extract("A.md", "# A").unwrap_err().kind, Kind::ExtractorError);
 }
+
+#[test]
+fn seal_sl_12() {
+    // 24 §1 rule 8: inline media stays home. The payload of an inline picture or sound is not in a sealed call.
+    let s = Stub::new("claude");
+    s.switches(json!({}));
+    let payload = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk".repeat(20);
+    let wrapped = format!("{}\n{}", &payload[..76], &payload[76..152]);
+    let note = format!(
+        "# A\n\nbefore ![shot](data:image/png;base64,{payload}) after\n<audio src=\"data:audio/mpeg;base64,{wrapped}\">\nthe next line of plain words stays\nplain data:text/plain;base64,aGVsbG8= stays\n"
+    );
+    let ex = Cli::extraction(Some("claude"), Some(s.state.path())).unwrap();
+    ex.extract("A.md", &note).unwrap();
+    let sent = s.file("stdin");
+    assert!(!sent.contains(&payload[..40]) && !sent.contains(&payload[76..120]), "a payload was sent");
+    assert!(sent.contains("before ![shot](data:image/png;base64,[inline media removed]) after"), "{sent}");
+    assert!(sent.contains("<audio src=\"data:audio/mpeg;base64,[inline media removed]\">\nthe next line of plain words stays"), "{sent}");
+    assert!(sent.contains("plain data:text/plain;base64,aGVsbG8= stays"), "text is not media: {sent}");
+}
