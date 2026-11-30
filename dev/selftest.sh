@@ -5,7 +5,8 @@ set -u
 unset ENIGMA_VAULT_PATH ENIGMA_STATE_DIR ENIGMA_NIGHT_CONF GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
 root="$(cd "$(dirname "$0")/.." && pwd)"
 night="$root/dev/night"
-T="$(cd "$(mktemp -d)" && pwd -P)"
+# checked before the trap is set: with no folder made, `cd ""` stays where it is and the trap would remove that
+T="$(mktemp -d)" && [ -n "$T" ] && T="$(cd "$T" && pwd -P)" && [ -n "$T" ] || { echo "selftest: no temporary folder could be made" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
 fails=0 seq=0 out="" rc=0
 
