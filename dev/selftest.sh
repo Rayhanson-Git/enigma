@@ -520,6 +520,15 @@ stages_stub 2 12
 result 5 0 '{"index": "boom"}'
 run_night
 t NW-26 "with a sweep error the alert stays the sweep's, whatever the finding and the steps" '[ $rc -eq 1 ] && [ "$(cat "$N/alerts")" = "Enigma night: the sweep reported an error (see nightly.log)" ]'
+# the outage of NW-04: a clause keyed on the finding alone, or on "not a sweep error", would show here
+fresh
+echo '{"hashes": {"Note.md": "h1"}, "failures": {"a": {"error": "x", "attempts": 2}}}' >"$N/state/manifest.json"
+hook a b c
+result 0 3 '{}'
+settings 0 "$RESTORED"
+stages_stub 2 12
+run_night
+t NW-26 "with an outage the alert stays the outage's, whatever the finding and the steps" '[ $rc -eq 4 ] && [ "$(cat "$N/alerts")" = "Enigma night: all 3 notes failed (outage?). No note lost a try." ] && grep -q "the settings file was damaged; the last good copy was put back" "$N/night/nightly.log" && grep -q "stages step rc=2" "$N/night/nightly.log" && grep -q "embedding step rc=12" "$N/night/nightly.log"'
 
 fresh
 mkdir -p "$N/night"
