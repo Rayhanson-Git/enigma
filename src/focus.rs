@@ -242,13 +242,14 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &chrono::N
             kept += 1;
         }
     }
+    // the owner may have withdrawn the profile, or published another, while the model answered: his act stands,
+    // and nothing of this reply is kept, its proposals included (28 §1)
+    if crate::profile::published(state).as_deref() != Some(profile.as_str()) {
+        return Ok("focus: the profile changed during the call; nothing was written".into());
+    }
     std::fs::create_dir_all(dir(state)).map_err(|e| Error::io(&e, &dir(state)))?;
     save(state, &all)?;
     if built != profile {
-        // the owner may have withdrawn the profile, or published another, while the model answered: his act stands
-        if crate::profile::published(state).as_deref() != Some(profile.as_str()) {
-            return Ok("focus: the profile changed during the call; nothing was written".into());
-        }
         keep_history(state, &profile, now)?;
         crate::profile::publish(state, &built).map_err(|e| Error::io(&e, state))?;
     }

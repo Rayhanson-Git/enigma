@@ -297,6 +297,17 @@ fn focus_fc_13() {
     let line = focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &model, &chrono::Local::now().naive_local()).unwrap();
     assert_eq!(enigma_mcp::profile::published(st.path()), None, "a withdrawn profile was published again: {line}");
     assert_eq!(line, "focus: the profile changed during the call; nothing was written");
+    // nothing means nothing: a proposal against the profile that was withdrawn is not kept either
+    write_file(d.path(), "Claude/Sessions/2026-07-04 Move.md", "Moved to Boston.");
+    enigma_mcp::profile::publish(st.path(), PROFILE).unwrap();
+    let state = st.path().to_path_buf();
+    let proposing = json!({"focus": ["Project Lighthouse"], "proposals": [{"old": "- He lives in New York.", "new": "- He lives in Boston.", "source": "Claude/Sessions/2026-07-04 Move.md"}]});
+    let model = Meanwhile(proposing, move || {
+        enigma_mcp::profile::withdraw(&state).unwrap();
+    });
+    let line = focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &model, &chrono::Local::now().naive_local()).unwrap();
+    assert_eq!(line, "focus: the profile changed during the call; nothing was written");
+    assert!(!st.path().join("profile/proposals.json").exists(), "a proposal was kept");
     let (d, st) = setup();
     let state = st.path().to_path_buf();
     let newer = "# Profile\n\n## Who he is\n- He moved.\n";
