@@ -2,6 +2,37 @@
 
 ## 2.0.0
 
+- **Fixes from a review of the whole build** (a second model read every part against the four guarantees: no
+  switch file is 1.3.1, nothing private leaves the Mac except sealed and counted Claude calls, nothing is
+  deleted, a refusal changes nothing). Each has its specification sentence and acceptance case.
+  - Privacy. The embedding helper's client goes to loopback directly: a proxy named in the environment
+    (`ALL_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY`) is no longer used, and no redirect is followed (19 §3, EH-13). A
+    sealed call leaves out the payload of an inline base64 picture, sound or film, in any letter case and with
+    or without type parameters; the note itself is unchanged (24 §1 rule 8, SL-12). A Hermes platform key
+    written in quotes counts as a platform (25 §5, RE-11). A passage store that an earlier build made with
+    another mode is made owner-only when opened (32, ST-12).
+  - The daily allowance. `daily_calls` and `codex_week_calls` are whole numbers: `switch` refuses anything
+    else, and a value typed by hand that is not one is a named problem (22 §1, SW-21); a JSON whole number typed
+    by hand is read as that number (SW-22). A reservation on a resting lane is refused under the count's lock,
+    whichever job asks, the profile's focus included (27 §2, LN-32). A counted merge judge's batch whose call
+    failed is no longer recorded as checked, so the next sweep asks again (08 §3.5, LN-31).
+  - The profile. A publication that cannot be written leaves the profile published (23 §2, FC-12). When the
+    owner withdraws or publishes the profile while the nightly focus call runs, nothing of that reply is kept:
+    no profile, no proposal, no pinned reference (28 §1, FC-13). A checked focus edit cannot reach the section
+    under an empty focus (31 §5, SB-29).
+  - Nothing deleted, a refusal changes nothing. A cutover makes its backup folder once and refuses a second one
+    in the same second (26 §1, CO-13). The stale gate finds an old server under a path with a space, and one
+    started in the swap's own second (26 §3, CO-14). `SNAPSHOT_KEEP=00` is refused like 0 (17 §3, SN-10). A
+    snapshot restore whose copy fails leaves the target as it was (SN-12). The night removes its lock as a pid
+    file and an empty folder, never a folder with what is in it, and skips the night when `NIGHT_LOCK` holds
+    anything else (17 §3.2, NW-27). Reach leaves a harness file it cannot read as text (25 §3, RE-12).
+    `index --force` leaves out the notes the read guards set aside (24 §2, GD-09).
+  - Build tools. The guarded test runner denies the marker's last path when the file has no final line break
+    (17 §1, SG-13). Rebuilding the commit guard leaves out what is committed, not an uncommitted edit (17 §2,
+    CG-09). The self-test stops when no temporary folder can be made, and removes nothing.
+  - Known limit added: a merge-check batch whose call fails every night is asked again every night, and its
+    calls count against the day.
+
 - **A damaged switch file is reported, and its last good copy is put back** (spec 22 §1, 17 §3.2, 26 §1;
   `enigma-mcp switch --restore`). A `switches.json` that could not be read as a JSON object switched every part
   off, and said so only in the `problems` list that `enigma-mcp switch` prints. Now `enigma-mcp switch NAME
