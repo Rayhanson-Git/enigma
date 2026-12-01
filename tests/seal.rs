@@ -221,7 +221,7 @@ fn seal_sl_12() {
     let payload = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk".repeat(20);
     let wrapped = format!("{}\n{}", &payload[..76], &payload[76..152]);
     let note = format!(
-        "# A\n\nbefore ![shot](data:image/png;base64,{payload}) after\n<audio src=\"data:audio/mpeg;base64,{wrapped}\">\nthe next line of plain words stays\nplain data:text/plain;base64,aGVsbG8= stays\nupper ![x](DATA:IMAGE/PNG;BASE64,{payload}) case\n"
+        "# A\n\nbefore ![shot](data:image/png;base64,{payload}) after\n<audio src=\"data:audio/mpeg;base64,{wrapped}\">\nthe next line of plain words stays\nplain data:text/plain;base64,aGVsbG8= stays\nupper ![x](DATA:IMAGE/PNG;BASE64,{payload}) case\nnamed ![y](data:image/png;name=shot.png;base64,{payload}) too\n"
     );
     let ex = Cli::extraction(Some("claude"), Some(s.state.path())).unwrap();
     ex.extract("A.md", &note).unwrap();
@@ -231,4 +231,5 @@ fn seal_sl_12() {
     assert!(sent.contains("<audio src=\"data:audio/mpeg;base64,[inline media removed]\">\nthe next line of plain words stays"), "{sent}");
     assert!(sent.contains("plain data:text/plain;base64,aGVsbG8= stays"), "text is not media: {sent}");
     assert!(sent.contains("upper ![x](DATA:IMAGE/PNG;BASE64,[inline media removed]) case"), "the type's letter case does not matter: {sent}");
+    assert!(sent.contains("named ![y](data:image/png;name=shot.png;base64,[inline media removed]) too"), "a parameter of the type does not matter: {sent}");
 }
