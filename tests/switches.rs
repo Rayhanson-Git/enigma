@@ -382,3 +382,17 @@ fn switches_sw_22() {
         assert_eq!(s.problems, [format!("switch daily_calls: {bad} is not allowed; it stays at its default")]);
     }
 }
+
+#[test]
+fn switches_sw_23() {
+    // 22 §1, SW-01: with no file every key, all of them, is off, empty or unset: no new part acts
+    let d = tempfile::tempdir().unwrap();
+    let r = Switches::load(d.path()).report();
+    let m = r.as_object().unwrap();
+    assert_eq!(m.len(), 69, "68 keys and problems");
+    for (k, v) in m {
+        let off = v == &json!("off") || v == &json!([]) || v.is_null();
+        assert!(off, "{k} is {v} with no switch file");
+    }
+    assert!(!d.path().join("switches.json").exists() && !d.path().join("switches.good.json").exists(), "a read writes nothing");
+}
