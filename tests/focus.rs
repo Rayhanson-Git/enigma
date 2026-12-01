@@ -308,6 +308,17 @@ fn focus_fc_13() {
     let line = focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &model, &chrono::Local::now().naive_local()).unwrap();
     assert_eq!(line, "focus: the profile changed during the call; nothing was written");
     assert!(!st.path().join("profile/proposals.json").exists(), "a proposal was kept");
+    // with checked edits on and no reference pinned yet, the withdrawn profile is not pinned as one either
+    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "focus_edits": "on"}).to_string()).unwrap();
+    enigma_mcp::profile::publish(st.path(), PROFILE).unwrap();
+    let _ = std::fs::remove_file(st.path().join("profile/reference.md"));
+    let state = st.path().to_path_buf();
+    let model = Meanwhile(json!({"edits": []}), move || {
+        enigma_mcp::profile::withdraw(&state).unwrap();
+    });
+    let line = focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &model, &chrono::Local::now().naive_local()).unwrap();
+    assert_eq!(line, "focus: the profile changed during the call; nothing was written");
+    assert!(!st.path().join("profile/reference.md").exists(), "the withdrawn profile was pinned as the reference");
     let (d, st) = setup();
     let state = st.path().to_path_buf();
     let newer = "# Profile\n\n## Who he is\n- He moved.\n";

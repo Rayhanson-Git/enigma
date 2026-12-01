@@ -201,6 +201,11 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &chrono::N
     let edits_on = sw.on("focus_edits");
     let prompt = if edits_on { EDITS_PROMPT } else { PROMPT };
     let reply = complete.complete_json(&format!("{prompt}\n--- the profile ---\n{profile}\n{}", sources(v, now.date())))?;
+    // the owner may have withdrawn the profile, or published another, while the model answered: his act stands,
+    // and nothing of this reply is kept: no proposal, no pinned reference, no profile (28 §1)
+    if crate::profile::published(state).as_deref() != Some(profile.as_str()) {
+        return Ok("focus: the profile changed during the call; nothing was written".into());
+    }
     let (built, edited, against, count) = if edits_on {
         // 31 §5: small checked edits, measured against the pinned reference so nightly shrinks cannot compound
         let reference = match std::fs::read_to_string(dir(state).join(REFERENCE)) {
@@ -241,11 +246,6 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &chrono::N
             all.push(json!({"id": id, "section": section, "old": old, "new": new, "source": source, "created": now.date().to_string(), "status": "pending"}));
             kept += 1;
         }
-    }
-    // the owner may have withdrawn the profile, or published another, while the model answered: his act stands,
-    // and nothing of this reply is kept, its proposals included (28 §1)
-    if crate::profile::published(state).as_deref() != Some(profile.as_str()) {
-        return Ok("focus: the profile changed during the call; nothing was written".into());
     }
     std::fs::create_dir_all(dir(state)).map_err(|e| Error::io(&e, &dir(state)))?;
     save(state, &all)?;

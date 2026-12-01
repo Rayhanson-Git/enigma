@@ -20,7 +20,7 @@ the reply can never add a section. A reply that gives no line to write (no `focu
 entry left) leaves the section as it is and is reported `focus: the reply held no focus; {n} new proposal(s)`;
 its proposals are still kept. The section lives only in the gated personal profile.
 The owner's own act stands: when the published profile is no longer the one the call was given (he withdrew
-it, or published another, while the model answered), nothing is written, its proposals included, and the line is
+it, or published another, while the model answered), nothing is written (no proposal, no pinned reference of 31 §5, no profile), and the line is
 `focus: the profile changed during the call; nothing was written`.
 
 **Shrink guard.** A new build more than 20% shorter than the published one is refused and reported
