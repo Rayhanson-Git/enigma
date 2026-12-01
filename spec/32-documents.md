@@ -95,7 +95,8 @@ converter cannot be run for every hit, so an excerpt and a read come from what t
   has run with the switch off (§5).
 - The text is kept in the state folder and in the nightly snapshots of it (below) only, owner-only like the
   rest of `passages.db`: the store file and the two files SQLite keeps beside it (19 §1) have mode 600 from
-  before the first unit is written, and a state folder that `enigma-night` makes for `--state-dir` has mode
+  before the first unit is written (a store an earlier build made with another mode is set to 600 when it is
+  opened), and a state folder that `enigma-night` makes for `--state-dir` has mode
   700, as the one of 01 §4 has.
 - **Known limit: the nightly snapshot.** The snapshot of 17 §3.1 copies the state folder whole, `passages.db`
   and the files beside it included; their copies are owner-only too. The night script takes it before the

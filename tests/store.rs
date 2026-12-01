@@ -169,6 +169,13 @@ fn store_st_12() {
     std::fs::set_permissions(&wal, std::fs::Permissions::from_mode(0o644)).unwrap();
     let _again = Store::open(d.path()).unwrap();
     assert_eq!(mode(&wal), 0o600);
+    // the store itself, left by a build that made it with the default mode
+    let other = tempfile::tempdir().unwrap();
+    drop(Store::open(other.path()).unwrap());
+    let db = other.path().join("passages.db");
+    std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o644)).unwrap();
+    drop(Store::open(other.path()).unwrap());
+    assert_eq!(mode(&db), 0o600, "an existing store keeps a mode another account can read");
 }
 
 #[test]

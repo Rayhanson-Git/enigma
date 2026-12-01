@@ -82,6 +82,8 @@ impl Store {
         crate::config::refuse_live(&file)?;
         // made owner-only before SQLite writes: its -wal and -shm files take the mode this file has when they are made
         owner_file(&file).map_err(|e| Error::io(&e, &file))?;
+        // one made with the default mode by an earlier build is made owner-only too, before any text is written (32 §3)
+        crate::config::owner_only(&file, 0o600).map_err(|e| Error::io(&e, &file))?;
         let store = Store { db: Connection::open(&file).map_err(|e| Error::new(Kind::IoError, format!("{e}: {}", file.display())))?, file };
         // WAL: a day server may read while the night writes. secure_delete: a removed document's text is overwritten (19 §1)
         store.run(|db| db.execute_batch(&format!("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON; {SCHEMA}")))?;
