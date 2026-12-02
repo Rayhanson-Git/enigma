@@ -124,9 +124,10 @@ fn main() -> Res<()> {
     let mut pick = None;
     for i in 0..=40 {
         let t = lo + (hi - lo) * i as f32 / 40.0;
-        let (p, n, ..) = rate(t, 0);
+        let (p, n, _, _, nc, nn) = rate(t, 0);
         println!("  {t:.3}  {p:>3}%  {n:>3}%");
-        if pick.is_none() && n <= 5 {
+        // the counts, not the rounded-down percentage: 1 of 19 is 5.26%, over the bar
+        if pick.is_none() && nc * 100 <= 5 * nn {
             pick = Some(t);
         }
     }
