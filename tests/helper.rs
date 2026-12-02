@@ -216,7 +216,7 @@ fn helper_eh_15() {
     std::fs::write(root.join("b.lock"), b.to_string()).unwrap();
     let mut cmd = std::process::Command::new("/bin/sh");
     cmd.arg(&a).arg(root.join("b.lock")).arg(rig.state.join("helper.lock")).arg(root.join("trapped")).args(["--port", "5", "x"]);
-    let child = std::os::unix::process::CommandExt::process_group(&mut cmd, 0).spawn().unwrap();
+    let mut child = std::os::unix::process::CommandExt::process_group(&mut cmd, 0).spawn().unwrap();
     let mine = json!({"pid": child.id(), "port": 5, "load": "text", "model": "m", "server": a.to_string_lossy()});
     std::fs::write(rig.state.join("helper.lock"), mine.to_string()).unwrap();
     let until = Instant::now() + Duration::from_secs(10);
@@ -226,5 +226,6 @@ fn helper_eh_15() {
     }
     assert!(helper::stop_leftover(&rig.state));
     assert!(!alive(child.id()));
+    let _ = child.wait(); // most likely collected already by stop_leftover
     assert_eq!(lock(&rig), b, "the lock of the server recorded after A died stays");
 }
