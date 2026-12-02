@@ -181,7 +181,12 @@ fn seal_sl_08() {
     let s = Stub::new("claude");
     std::fs::write(s.state.path().join("switches.json"), json!({"seal": "off"}).to_string()).unwrap();
     let ex = Cli::new(Some("claude"), "haiku", Box::new(|_: &str| Some(PathBuf::from("/x/claude"))), Box::new(|_: &[String], _: &str| enigma_mcp::extractor::RunOutcome::SpawnError("x".into()))).unwrap();
-    assert_eq!(ex.argv().unwrap(), ["/x/claude", "-p", "--model", "haiku", "--tools", "", "--strict-mcp-config"]);
+    // ENIGMA_EXTRACTOR_NO_TOOLS is a user setting: a falsy value in the shell that runs the tests keeps the tools
+    let mut want = vec!["/x/claude", "-p", "--model", "haiku"];
+    if !enigma_mcp::config::falsy("ENIGMA_EXTRACTOR_NO_TOOLS") {
+        want.extend(["--tools", "", "--strict-mcp-config"]);
+    }
+    assert_eq!(ex.argv().unwrap(), want);
     // the stub path stands in for PATH, so the case holds on a machine without the claude CLI
     let which = Box::new(|_: &str| Some(PathBuf::from("/x/claude")));
     let ex = Cli::new(Some("claude"), "haiku", which, Box::new(|_: &[String], _: &str| enigma_mcp::extractor::RunOutcome::SpawnError("x".into()))).unwrap().sealed_by(Some(s.state.path()));
