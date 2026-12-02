@@ -113,6 +113,8 @@ separate state for this vault.
    created; `attachment-sort/{run}/before/…` holds a copy of every file that will be rewritten. `{run}` is
    the local time, `YYYYMMDD-HHMMSS`. Its status is `applying`.
 4. Files are moved by rename, and never onto an existing file: a destination that exists stops the sort.
+   The move itself refuses a destination (an exclusive rename on macOS, else a hard link then the old name's
+   removal), so a file a sync client or an editor makes there after the check is never replaced.
    Notes and catalogs are rewritten through a temporary file and a rename, and keep their permissions and
    their old modification time: a sort must not make sixty old chats look as if they changed today. A file
    that changed since the plan read it is not rewritten: the sort stops before anything moves.

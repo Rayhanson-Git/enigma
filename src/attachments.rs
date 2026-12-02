@@ -557,7 +557,32 @@ fn rename(from: &Path, to: &Path) -> Result<()> {
     if let Some(dir) = to.parent() {
         std::fs::create_dir_all(dir).map_err(io(dir))?;
     }
-    std::fs::rename(from, to).map_err(io(to))
+    move_new(from, to).map_err(io(to))
+}
+
+/// Moves a file only if nothing is at `to` at that moment: a file made there since the check above (a sync client,
+/// an editor) makes it fail instead of being replaced.
+fn move_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(target_vendor = "apple")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput));
+        let (f, t) = (c(from)?, c(to)?);
+        // SAFETY: two NUL-terminated paths that outlive the call
+        if unsafe { libc::renamex_np(f.as_ptr(), t.as_ptr(), libc::RENAME_EXCL) } == 0 {
+            return Ok(());
+        }
+        let e = std::io::Error::last_os_error();
+        // a file system without the exclusive rename falls through to the link below
+        if !matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EINVAL)) {
+            return Err(e);
+        }
+    }
+    // a hard link fails when `to` exists; when the old name cannot then go, the new one does, so one name is left
+    std::fs::hard_link(from, to)?;
+    std::fs::remove_file(from).inspect_err(|_| {
+        let _ = std::fs::remove_file(to);
+    })
 }
 
 /// Replaces a file's bytes and gives it the given modification time; its permissions stay.
@@ -781,4 +806,20 @@ pub fn undo(v: &Vault, states: &[PathBuf], apply: bool) -> Result<Vec<String>> {
         )]);
     }
     undo_run(v, states, &run, &mut journal)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_move_never_replaces_a_file() {
+        let d = tempfile::tempdir().unwrap();
+        let (a, b, c) = (d.path().join("a"), d.path().join("b"), d.path().join("c"));
+        std::fs::write(&a, "a").unwrap();
+        std::fs::write(&b, "b").unwrap();
+        assert!(super::move_new(&a, &b).is_err());
+        assert_eq!((std::fs::read_to_string(&a).unwrap(), std::fs::read_to_string(&b).unwrap()), ("a".into(), "b".into()));
+        super::move_new(&a, &c).unwrap();
+        assert!(!a.exists());
+        assert_eq!(std::fs::read_to_string(&c).unwrap(), "a");
+    }
 }
