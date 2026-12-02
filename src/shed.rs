@@ -56,13 +56,14 @@ fn copy_tree(from: &Path, to: &Path) -> Result<()> {
 
 /// The attended retraction (24 §4 rule 5) → its report; Err InvalidArgument when the list is not the expected one.
 pub fn retract(v: &Vault, state: &Path, expect: &Path, apply: bool) -> Result<Value> {
-    let list: BTreeSet<String> = reclassified(state)?.into_iter().collect();
     let want = expected(expect)?;
+    // with --apply the list is read under the lock, so no other caretaker changes it between the check and the work
+    let _lock = if apply { Some(crate::lock::acquire(state)?) } else { None };
+    let list: BTreeSet<String> = reclassified(state)?.into_iter().collect();
     let equal = list == want;
     if !apply {
         return Ok(json!({"list": list, "equal": equal}));
     }
-    let _lock = crate::lock::acquire(state)?;
     if !equal {
         return Err(Error::invalid(format!("the list of {} note(s) is not the expected list of {}; nothing was changed", list.len(), want.len())));
     }
