@@ -34,8 +34,8 @@
 </p>
 
 <p align="center">
-  <a href="https://glama.ai/mcp/servers/Rayhanson-Git/enigma"><img src="assets/listing-glama.svg" width="400" alt="Enigma MCP on Glama: license A, quality A, maintenance B, 25 tools"></a>
-  <a href="https://mcprush.com/to/rayhanson-git-enigma-mcp?ref=badge"><img src="assets/listing-mcprush.svg" width="400" alt="Enigma MCP on mcprush: security A, no sign-in, works with 14 clients"></a>
+  <a href="https://glama.ai/mcp/servers/Rayhanson-Git/enigma"><img src="assets/listing-glama.svg" width="400" alt="Enigma MCP on Glama, with its current grades"></a>
+  <a href="https://mcprush.com/to/rayhanson-git-enigma-mcp?ref=badge"><img src="assets/listing-mcprush.svg" width="400" alt="Enigma MCP on mcprush, with its current security grade and client count"></a>
 </p>
 
 ## About
