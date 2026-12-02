@@ -29,6 +29,10 @@ fn main() -> Res<()> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let (vault, state, questions) = (Path::new(&a[0]), Path::new(&a[1]), Path::new(&a[2]));
     let v = Vault::open(vault)?;
+    // the run writes its own switches.json and removes it: an owner's file there would be lost
+    if state.join("switches.json").exists() {
+        return Err("the state already has a switches.json; run on a clone without one".into());
+    }
     let qs: Vec<Value> = std::fs::read_to_string(questions)?.lines().filter(|l| !l.trim().is_empty()).map(serde_json::from_str).collect::<Result<_, _>>()?;
     let emb = Bge::load()?;
     let s = Settings::from_env().map_err(|e| e.to_string())?;
