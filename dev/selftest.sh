@@ -295,6 +295,15 @@ mkdir "$N/lock"
 echo 1 >"$N/lock/pid"
 run_night
 t NW-27 "a stale lock (a dead pid and nothing else) is taken over, and released at the end" '[ $rc -eq 0 ] && [ -e "$N/stub.calls" ] && [ ! -e "$N/lock" ]'
+fresh
+mkdir "$N/lock"
+run_night
+t NW-29 "a lock folder without a pid, made just now, is live: skipped, and left as it is" '[ $rc -eq 3 ] && [ -d "$N/lock" ] && [ ! -e "$N/lock/pid" ] && [ ! -e "$N/stub.calls" ]'
+fresh
+mkdir "$N/lock"
+python3 -I -c 'import os, sys, time; t = time.time() - 300; os.utime(sys.argv[1], (t, t))' "$N/lock"
+run_night
+t NW-29 "the same lock five minutes old is abandoned: taken over, and released at the end" '[ $rc -eq 0 ] && [ -e "$N/stub.calls" ] && [ ! -e "$N/lock" ]'
 
 fresh
 echo '{"hashes": {"Note.md": "h1"}, "failures": {"a": {"error": "x", "attempts": 2}}}' >"$N/state/manifest.json"

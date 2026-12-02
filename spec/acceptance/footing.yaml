@@ -52,6 +52,7 @@ cases:
   - {id: NW-27, given: "NIGHT_LOCK is a folder holding a pid file of a process that is gone and one other file; separately, only such a pid file", then: "with the other file: exit 3, one alert naming 'is not a lock folder', the stub is never run and both files are as they were; with the pid file alone the lock is taken over, the night runs, and the folder is gone at the end"}
   - {id: NW-10, given: "an older failures.pre-run.json naming note z; manifest.json is not valid JSON at the start of the night; the stub writes a valid manifest with a and b failing and reports processed 0, failed 2", then: "no attempt is put back and note z is not written into the manifest: stale pre-run records are never used"}
   - {id: NW-28, given: "the embedding step on, and the sweep rewriting night-started.stamp to a later time (as a second run does before it skips)", then: "exit 0; the embed step's --deadline is the run's own start + 55 minutes"}
+  - {id: NW-29, given: "NIGHT_LOCK an empty folder (no pid file)", then: "made just now: exit 3, the folder left as it is and no sweep; made five minutes ago: taken over, exit 0, and removed at the end"}
   - {id: MC-01, given: "a finished stamp newer than the started stamp, benched 0", then: "exit 0, no output"}
   - {id: MC-02, given: "no finished stamp", then: "exit 1; prints 'night did not finish' and the retry command with --retry-failures; ALERT_CMD is run once"}
   - {id: MC-03, given: "started stamp newer than the finished stamp, or a finished stamp older than 20 hours", then: "exit 1 'night did not finish'"}

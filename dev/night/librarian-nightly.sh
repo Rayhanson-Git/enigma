@@ -36,6 +36,11 @@ if ! mkdir "$NIGHT_LOCK" 2>/dev/null; then
     say "another sweep (pid $pid) is running; skipped"
     finish 3 "Enigma night: skipped, another sweep is running"
   fi
+  # a lock with no pid yet is one being made (mkdir, then the pid): live until it is a minute old
+  if [ -z "$pid" ] && [ -z "$(find "$NIGHT_LOCK" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
+    say "a lock without a pid, made under a minute ago; skipped"
+    finish 3 "Enigma night: skipped, another sweep is starting"
+  fi
   if ! unlock; then
     say "NIGHT_LOCK is not a lock folder; skipped"
     finish 3 "Enigma night: skipped, NIGHT_LOCK is not a lock folder (it holds more than a pid file)"
@@ -46,7 +51,8 @@ if ! mkdir "$NIGHT_LOCK" 2>/dev/null; then
   fi
 fi
 echo $$ >"$NIGHT_LOCK/pid"
-trap unlock EXIT
+# only a lock this run holds is removed at the end
+trap '[ "$(cat "$NIGHT_LOCK/pid" 2>/dev/null)" = $$ ] && unlock' EXIT
 if indexer_running; then
   say "indexer running; skipped"
   finish 3 "Enigma night: skipped, an index run is in progress"

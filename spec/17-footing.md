@@ -137,7 +137,9 @@ SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that 
 3. **Snapshot first** (§3.1 `take`), before any lock or skip check, so a skipped night still backs up. A failed
    snapshot is a run-level failure: no sweep runs, exit 5.
 4. Lock `NIGHT_LOCK` (a folder holding `pid`). Held by a live process, or lost in a race → **skipped**, exit 3.
-   A lock left by a process that no longer runs is taken over. The lock is removed as its `pid` file and then
+   A lock left by a process that no longer runs is taken over. A lock folder with no `pid` yet is one another
+   run is making, and counts as held until it is a minute old; after that it is abandoned and taken over. At the
+   end a run removes the lock only while its `pid` is the run's own. The lock is removed as its `pid` file and then
    the empty folder, never with what is in it: a folder that holds anything but `pid` is not a lock, the night
    is skipped (exit 3, `NIGHT_LOCK is not a lock folder`) and nothing in it is touched.
    A process whose command line contains `enigma-mcp index ` is running → skipped, exit 3. A skip is a failure because a
