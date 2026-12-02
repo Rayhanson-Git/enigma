@@ -95,7 +95,8 @@ else a `YYYY-MM-DD` at the start of its file name, else null. Steps:
    earlier night stored of it was removed when the run began.
 7. **Forget what is gone.** Only now, after the complete walk: `remove_missing` for every path that is no
    longer an embedded note or a media file. A walk that found no file at all removes nothing: that is a vault
-   that went away, not a vault that was emptied.
+   that went away, not a vault that was emptied. Nor does a walk with an entry it could not read (a folder that
+   could not be listed): that is known from the same walks that found the files, never from a later one.
 8. **Embed.** One window per request. Text first, then media; within each, windows of files the store
    already knew (today's changes) before windows of new files (the backfill), each in walk order. A media
    file is decoded when its turn comes: its rows are written, then its windows embedded. Before every window

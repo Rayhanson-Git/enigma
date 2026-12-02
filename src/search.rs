@@ -28,14 +28,20 @@ pub fn walk(v: &Vault, folder: Option<&str>) -> Result<Vec<(PathBuf, String)>> {
 
 /// The same walk over the notes only, or over every file that is not a note (20 §2).
 pub fn walk_files(v: &Vault, folder: Option<&str>, notes: bool) -> Result<Vec<(PathBuf, String)>> {
+    walk_checked(v, folder, notes).map(|(out, _)| out)
+}
+
+/// walk_files, and whether every entry of this same walk could be read (20 §2 step 7): a folder that could not be
+/// listed would make its files look gone.
+pub fn walk_checked(v: &Vault, folder: Option<&str>, notes: bool) -> Result<(Vec<(PathBuf, String)>, bool)> {
     let base = match folder {
         Some(f) if !f.is_empty() => v.resolve(f)?,
         _ => v.root.clone(),
     };
     if !base.is_dir() {
-        return Ok(vec![]);
+        return Ok((vec![], true));
     }
-    let mut out = Vec::new();
+    let (mut out, mut complete) = (Vec::new(), true);
     let walker = WalkDir::new(&base).min_depth(1);
     #[cfg(not(windows))]
     let walker = walker.sort_by_file_name();
@@ -44,7 +50,11 @@ pub fn walk_files(v: &Vault, folder: Option<&str>, notes: bool) -> Result<Vec<(P
     let entries = walker
         .into_iter()
         .filter_entry(|e| !(e.file_type().is_dir() && e.file_name().to_str().is_some_and(|n| SKIPPED.contains(&n))));
-    for e in entries.flatten() {
+    for e in entries {
+        let Ok(e) = e else {
+            complete = false;
+            continue;
+        };
         if crate::vault::is_md(&e.file_name().to_string_lossy()) != notes || (!notes && e.file_type().is_dir()) {
             continue;
         }
@@ -58,7 +68,7 @@ pub fn walk_files(v: &Vault, folder: Option<&str>, notes: bool) -> Result<Vec<(P
         }
         out.push((e.into_path(), rel));
     }
-    Ok(out)
+    Ok((out, complete))
 }
 
 /// The casefolded tag subset test of 04 §3.

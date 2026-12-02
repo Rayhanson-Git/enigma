@@ -332,12 +332,12 @@ struct Pass<'a> {
 
 impl Pass<'_> {
     /// Steps 5 and 7 for notes: rows written, the windows that need a vector returned (known files first).
-    fn scan_notes(&mut self, v: &Vault, present: &mut HashSet<String>) -> Result<Windows> {
+    fn scan_notes(&mut self, notes: Vec<(PathBuf, String)>, present: &mut HashSet<String>) -> Result<Windows> {
         let model = self.helper.model.clone();
         let stamp = format!("{model}|{MAX_CHARS}|{}", passages::RULES);
         let same_rules = self.store.meta("stamp")?.as_deref() == Some(stamp.as_str());
         let (mut queue, mut queued): (Vec<(bool, String, String)>, HashSet<String>) = (vec![], HashSet::new());
-        for (abs, rel) in crate::search::walk(v, None)? {
+        for (abs, rel) in notes {
             let Ok(bytes) = std::fs::read(&abs) else {
                 self.rep.unreadable += 1;
                 present.insert(rel);
@@ -659,13 +659,15 @@ impl Pass<'_> {
             return Ok(());
         }
         let mut present = HashSet::new();
-        let texts = self.scan_notes(v, &mut present)?;
-        let files = crate::search::walk_files(v, None, false)?;
+        // completeness comes from the very walks that fill `present`: a later walk cannot vouch for them
+        let (notes, notes_complete) = crate::search::walk_checked(v, None, true)?;
+        let texts = self.scan_notes(notes, &mut present)?;
+        let (files, files_complete) = crate::search::walk_checked(v, None, false)?;
         let media = self.scan_media(&files, &mut present)?;
         // with documents switched off none is counted: a vault left with only documents is a vault that went away, as before
         let (unit_texts, docs) = self.scan_documents(&files, &mut present)?;
         let (picture_units, pictures) = self.scan_pictures(&files)?;
-        if !present.is_empty() && walk_complete(v) {
+        if !present.is_empty() && notes_complete && files_complete {
             // only here, after the complete walk; a walk that found nothing at all is a vault that went away
             self.store.remove_missing(&present)?;
         }
@@ -706,13 +708,6 @@ impl Pass<'_> {
         }
         Ok(())
     }
-}
-
-/// Could every folder of the vault be listed? One that could not would make its files look gone (20 §2 step 7).
-fn walk_complete(v: &Vault) -> bool {
-    const SKIPPED: [&str; 3] = [".obsidian", ".trash", ".git"]; // the folders the vault walk skips (search::walk_files)
-    let skipped = |e: &walkdir::DirEntry| e.file_type().is_dir() && e.file_name().to_str().is_some_and(|n| SKIPPED.contains(&n));
-    walkdir::WalkDir::new(&v.root).min_depth(1).into_iter().filter_entry(|e| !skipped(e)).all(|e| e.is_ok())
 }
 
 /// The window hash of window n of a media file (20 §1).
