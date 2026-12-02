@@ -131,8 +131,12 @@ fn bundle(v: &Vault, state_dir: &Path, project: &str, limit: usize, light: bool)
         }),
         "tasks": section(|| {
             let open = if light {
-                let rel = "Claude/Tasks.md";
-                if v.resolve(rel)?.is_file() { crate::notes::tasks_of(rel, &v.read(rel)?, false) } else { vec![] }
+                // read as list_tasks reads it (lenient, guarded), so one bad byte does not drop the section
+                let (rel, abs) = ("Claude/Tasks.md", v.resolve("Claude/Tasks.md")?);
+                match abs.is_file().then(|| crate::guards::read_walked(&v.root, &abs, rel)).transpose()?.flatten() {
+                    Some(text) => crate::notes::tasks_of(rel, &text, false),
+                    None => vec![],
+                }
             } else {
                 crate::notes::list_tasks(v, false, None)?
             };

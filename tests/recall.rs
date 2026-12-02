@@ -223,3 +223,13 @@ fn recall_rc_17() {
     assert!(block.contains("Open task: flux check"), "{block}");
     assert!(!block.contains("flux elsewhere"), "{block}");
 }
+
+#[test]
+fn recall_rc_17_lenient() {
+    // CR111: one malformed byte in Claude/Tasks.md does not drop the tasks from the session-start block
+    let d = mini_vault();
+    let st = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("Claude/Tasks.md"), [&b"# Tasks\n\n- [ ] ship orbit\n\nnote \xff here\n"[..]].concat()).unwrap();
+    let block = context_block(&open(&d), st.path(), "orbit", 2000);
+    assert!(block.contains("Open task: ship orbit"), "{block}");
+}
