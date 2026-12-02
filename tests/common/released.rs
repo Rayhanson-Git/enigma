@@ -1,7 +1,7 @@
 //! The released setup of acceptance/housekeeping.yaml HM-25 and lanes.yaml LN-19: one vault with its passage
 //! store, the switches, and stand-in programs for the merge judge. Never a real LLM CLI.
 #![allow(dead_code)]
-use super::{make_executable, vault_with, write_file};
+use super::{vault_with, write_file};
 use enigma_mcp::store::{Row, Store, sha256_hex, window_hash};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -101,8 +101,7 @@ pub fn judges() -> TempDir {
     );
     let codex = format!("#!/bin/bash\necho run >> \"{o}/codex.runs\"\ncat > /dev/null\n{limit}echo '{{\"merges\": []}}'\n", o = o.display(), limit = limit("codex"));
     for (name, script) in [("claude", claude), ("codex", codex)] {
-        std::fs::write(o.join(name), script).unwrap();
-        make_executable(&o.join(name));
+        super::write_program(&o.join(name), &script);
     }
     d
 }
