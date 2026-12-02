@@ -141,6 +141,10 @@ fn reach_re_03_and_04() {
 
 #[test]
 fn reach_re_05() {
+    if unsafe { libc::geteuid() } == 0 {
+        eprintln!("running as root, which writes past folder modes: RE-05 not run");
+        return;
+    }
     let r = Rig::new();
     r.channels(json!([r.open_block()]), json!({}));
     r.write("codex/AGENTS.md", "# Codex\n");
