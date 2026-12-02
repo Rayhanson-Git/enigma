@@ -593,28 +593,25 @@ pub fn run_command(mut cmd: Command, stdin: &str, timeout_secs: u64, group: bool
         #[cfg(not(unix))]
         let _ = pid;
     };
+    // a program it started may still hold a pipe after it exits: that is waited for within the same deadline, and the
+    // child is reaped only once its output is in, so until then its id, and so its group, cannot be anyone else's
     let status = loop {
-        match child.try_wait() {
-            Ok(Some(st)) => break st,
-            Ok(None) if start.elapsed() >= limit => {
-                kill_group(child.id());
-                let _ = child.kill();
-                let _ = child.wait();
-                return RunOutcome::Timeout;
+        if feeder.is_finished() && out.is_finished() && errs.is_finished() {
+            match child.try_wait() {
+                Ok(Some(st)) => break st,
+                Ok(None) => {}
+                Err(e) => return RunOutcome::SpawnError(e.to_string()),
             }
-            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-            Err(e) => return RunOutcome::SpawnError(e.to_string()),
         }
-    };
-    // a program it started may still hold a pipe: it is waited for within the same deadline, never for ever
-    while !(feeder.is_finished() && out.is_finished() && errs.is_finished()) {
         if start.elapsed() >= limit {
-            // the readers are left behind: one blocked by a holder outside the group must not hold the call
+            // readers still blocked by a holder outside the group are left behind: they must not hold the call
             kill_group(child.id());
+            let _ = child.kill();
+            let _ = child.wait();
             return RunOutcome::Timeout;
         }
         std::thread::sleep(Duration::from_millis(20));
-    }
+    };
     let _ = feeder.join();
     let stdout = String::from_utf8_lossy(&out.join().unwrap_or_default()).into_owned();
     let stderr = String::from_utf8_lossy(&errs.join().unwrap_or_default()).into_owned();

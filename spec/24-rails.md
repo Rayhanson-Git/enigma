@@ -27,7 +27,8 @@ CLIs' own help and documents; it is **unproven against a real login** until the 
    `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, and for codex `CODEX_HOME={codex_home}`. codex without `codex_home` → a
    run failure: only a home of its own keeps the owner's `AGENTS.md` out (round 7).
 5. **Time.** The call may take `call_timeout` seconds (switch; default 120). At the deadline its whole process
-   group is killed (POSIX: the child starts its own group; elsewhere the child alone).
+   group is killed (POSIX: the child starts its own group; elsewhere the child alone). The time covers its output
+   too: a program it started that still holds stdout or stderr after it exits ends the call at the deadline (06 §5.5).
 6. **What answered.** claude's JSON reply gives the text (`result`) and the model that answered (the keys of
    `modelUsage`). Each call appends `{at, backend, asked, used, ms, outcome}` to `calls.jsonl` in the state
    folder; no prompt or reply text.
