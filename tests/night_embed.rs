@@ -572,3 +572,13 @@ fn night_embed_ne_21() {
     faults::reset();
     assert_eq!((rep.unreadable, anchors(&rig, "Media/pic.png"), anchors(&rig, "Media/clip.wav")), (2, vec!["m1".to_string()], vec!["m1".to_string()]), "their rows stay");
 }
+
+#[test]
+fn night_embed_ne_22() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = Store::open(d.path()).unwrap();
+    // keyed before its first embed: keys, and no passages row yet
+    s.put_keys("Chats/x.md", "t2", &[("context".into(), "about boats".into(), enigma_mcp::store::window_hash("m", "key: about boats"))]).unwrap();
+    assert_eq!(s.remove_missing(&std::collections::HashSet::from(["Other.md".to_string()])).unwrap(), 1);
+    assert!(s.keyed().unwrap().is_empty(), "the keys of a deleted note leave with it");
+}
