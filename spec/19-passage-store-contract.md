@@ -177,11 +177,13 @@ message cut to 200 characters; a request cut off by the deadline is a `deadline`
 
 | Input | Shape |
 |---|---|
-| document | the string `title: {note name} | text: {passage}` |
-| query | the string `task: search result | query: {text}` |
+| document | the string `title: {note name} \| text: {passage}` |
+| query | the string `task: search result \| query: {text}` |
 | image | part `{"type": "image_url", "image_url": {"url": "data:{mime};base64,{bytes}"}}` |
 | audio | part `{"type": "input_audio", "input_audio": {"data": "{base64}", "format": "wav"}}`; mono, 16 kHz |
 | video | part `{"type": "input_video", "input_video": {"data": "{base64}"}}` |
+
+(In this table `\|` stands for one plain `|`.)
 
 Media takes no prefix.
 
