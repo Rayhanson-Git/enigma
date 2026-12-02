@@ -45,7 +45,8 @@ and `documents` is switched on (32).
 
 The sizes follow the model: about 327 seconds of sound and about 58 frames fit in one vector.
 A file that cannot be read or converted (no converter, a converter error, no window at all) is a **failed
-file** for this run: it gets no rows, is reported, and is tried again the next night.
+file** for this run: it gets no new rows, is reported, and is tried again the next night. Rows an earlier night
+wrote for its old bytes stay until it converts, as an unreadable file's do (§2 step 5).
 
 The store row of window n has anchor `m{n}`, the window's type as its kind, no date, and the window hash of
 19 §1 with the window size 0, 300 or 50.
