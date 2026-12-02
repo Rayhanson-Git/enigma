@@ -67,17 +67,21 @@ pub fn retract(v: &Vault, state: &Path, expect: &Path, apply: bool) -> Result<Va
     if !equal {
         return Err(Error::invalid(format!("the list of {} note(s) is not the expected list of {}; nothing was changed", list.len(), want.len())));
     }
-    let undo = state.join(UNDO).join(crate::text::now().format("%Y%m%d-%H%M%S").to_string());
-    std::fs::create_dir_all(&undo).map_err(|e| Error::io(&e, &undo))?;
+    let stamp = crate::text::now().format("%Y%m%d-%H%M%S").to_string();
+    // made under a name `newest` skips, and given its stamp only once whole: a failed copy is never undone to
+    let partial = state.join(UNDO).join(format!(".partial-{stamp}"));
+    let undo = state.join(UNDO).join(&stamp);
+    std::fs::create_dir_all(&partial).map_err(|e| Error::io(&e, &partial))?;
     for f in ["manifest.json", "graph.db"] {
         if state.join(f).is_file() {
-            std::fs::copy(state.join(f), undo.join(f)).map_err(|e| Error::io(&e, &undo.join(f)))?;
+            std::fs::copy(state.join(f), partial.join(f)).map_err(|e| Error::io(&e, &partial.join(f)))?;
         }
     }
     let graph = v.root.join(GRAPH);
     if graph.is_dir() {
-        copy_tree(&graph, &undo.join(GRAPH))?;
+        copy_tree(&graph, &partial.join(GRAPH))?;
     }
+    std::fs::rename(&partial, &undo).map_err(|e| Error::io(&e, &undo))?;
     let notes: Vec<String> = list.iter().cloned().collect();
     let removed = crate::cleanup::retract_notes(v, state, &notes)?;
     crate::graph::rebuild(v, &state.join("graph.db"))?;
@@ -86,7 +90,7 @@ pub fn retract(v: &Vault, state: &Path, expect: &Path, apply: bool) -> Result<Va
 
 fn newest(state: &Path) -> Result<PathBuf> {
     let dir = state.join(UNDO);
-    let mut runs: Vec<PathBuf> = std::fs::read_dir(&dir).map_err(|e| Error::io(&e, &dir))?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    let mut runs: Vec<PathBuf> = std::fs::read_dir(&dir).map_err(|e| Error::io(&e, &dir))?.flatten().filter(|e| !e.file_name().to_string_lossy().starts_with('.')).map(|e| e.path()).filter(|p| p.is_dir()).collect();
     runs.sort();
     runs.pop().ok_or_else(|| Error::vault("there is no shed undo copy"))
 }

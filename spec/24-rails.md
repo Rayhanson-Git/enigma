@@ -110,9 +110,11 @@ on, the kind (18 §1) decides instead; the ignored folder stays, as an ignore an
    expected paths, one per line. Without `--apply` it prints the list and whether it equals FILE. With
    `--apply`, under the caretaker lock: the list must equal FILE exactly (as sets), else nothing changes and the
    exit is 2. Then `manifest.json`, `graph.db` and the folder `Claude/Graph/` are copied to
-   `shed-undo/{YYYYMMDD-HHMMSS}/` in the state folder, every mention of each listed note is removed from the
+   `shed-undo/.partial-{YYYYMMDD-HHMMSS}/` in the state folder and the folder is renamed to
+   `shed-undo/{YYYYMMDD-HHMMSS}/` once every copy is made (a failed copy stops the run and its `.partial-` folder
+   stays, unused); then every mention of each listed note is removed from the
    entity notes (12 §3), the notes leave the manifest, and the graph cache is rebuilt.
-6. **Undo.** `enigma-mcp shed VAULT --undo [--apply]` takes the newest copy. Without `--apply` it lists the
+6. **Undo.** `enigma-mcp shed VAULT --undo [--apply]` takes the newest copy (never a `.partial-` one). Without `--apply` it lists the
    files that differ. With `--apply` it first copies the present versions of those files to
    `shed-undo/{stamp}/replaced/`, then puts the copy's `manifest.json`, `graph.db` and every entity note that
    differs back. Nothing is deleted: an entity note made after the copy stays.

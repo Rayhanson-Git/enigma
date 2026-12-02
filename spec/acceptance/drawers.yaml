@@ -10,3 +10,4 @@ cases:
   - {id: DR-06, when: "shed --retract --expect {a list naming another path} --apply, then with [AGENTS.md]", then: "first exit 2 and nothing changed; then T.md no longer mentions AGENTS.md but still mentions Plain.md, the manifest no longer tracks AGENTS.md, and shed-undo/{stamp}/ holds manifest.json, graph.db and Claude/Graph/Topics/T.md"}
   - {id: DR-07, given: "after DR-06", then: "deleted_notes is empty"}
   - {id: DR-08, given: "after DR-06", when: "shed --undo --apply", then: "manifest.json, graph.db and T.md are byte for byte as before the retraction"}
+  - {id: DR-09, given: "after a retraction, a second one whose copy of graph.db fails", when: "shed --undo", then: "the second run exits with an error and retracts nothing; undo names the first run's copy, whose files are unchanged"}
