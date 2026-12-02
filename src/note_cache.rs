@@ -86,6 +86,17 @@ impl Note {
         let Some(w) = self.words.get() else { return 0 };
         w.tf.binary_search_by_key(&word, |(id, _)| *id).map_or(0, |i| w.tf[i].1 as usize)
     }
+
+    /// (slot, tf) of each of `listed` (word number, slot; by number) the note has: the shorter list is walked and the
+    /// other searched, so the work never grows with the corpus times the query (04 §4).
+    pub fn counts_of(&self, listed: &[(u32, usize)]) -> Vec<(usize, usize)> {
+        let Some(w) = self.words.get() else { return vec![] };
+        if w.tf.len() < listed.len() {
+            w.tf.iter().filter_map(|(id, n)| listed.binary_search_by_key(id, |(word, _)| *word).ok().map(|i| (listed[i].1, *n as usize))).collect()
+        } else {
+            listed.iter().filter_map(|(id, slot)| w.tf.binary_search_by_key(id, |(word, _)| *word).ok().map(|i| (*slot, w.tf[i].1 as usize))).collect()
+        }
+    }
 }
 
 #[derive(Default)]

@@ -522,3 +522,47 @@ fn search_private_state() {
     enigma_mcp::config::owner_only(&fresh, 0o700).unwrap();
     assert_eq!(std::fs::metadata(&fresh).unwrap().permissions().mode() & 0o777, 0o700);
 }
+
+/// BM-10's corpus: titles, repeated words, and a query that asks some words twice.
+fn bm_10_docs() -> Vec<(String, String)> {
+    let words = ["freight", "harbour", "pilot", "tide", "buoy", "lens", "ship", "quay", "crane", "dock"];
+    (0..40)
+        .map(|d| {
+            let text: Vec<&str> = (0..(d % 7 + 3)).map(|i| words[(d * 3 + i * i) % words.len()]).collect();
+            (format!("Notes/{} {d}.md", words[d % words.len()]), text.join(" "))
+        })
+        .collect()
+}
+
+#[test]
+fn search_bm_10() {
+    // CR026: rank's scores are the same bit for bit, for a short query and one past LOOKED_THROUGH
+    let docs = bm_10_docs();
+    let long: String = (0..40).map(|i| format!("x{i} ")).collect::<String>() + "harbour freight pilot harbour crane";
+    // the sha256 of each result's {(path, score bits)} list, taken before the change
+    let want = [
+        ("freight harbour freight pilot zeta harbour", 36, "82b296f5264da29c8d99cf58c83878a6ffc4d853d7a429039967fa1ddf6054e0"),
+        (long.as_str(), 38, "10bcc05036547640f5803383c847acd6c812fadb77e66a7d8306ddf8f206d825"),
+    ];
+    for (q, n, hash) in want {
+        let got: Vec<(String, u64)> = rank(&docs, q, 100).into_iter().map(|(p, s)| (p, s.to_bits())).collect();
+        assert_eq!((got.len(), enigma_mcp::store::sha256_hex(format!("{got:?}").as_bytes()).as_str()), (n, hash), "{q:?}: {got:?}");
+    }
+}
+
+#[test]
+fn search_bm_11() {
+    // CR026: 100,000 one-word documents: a 5,000-word query costs about what a 3-word one does, not 5,000 times more
+    let docs: Vec<(String, String)> = (0..100_000).map(|d| (format!("N{d}.md"), format!("w{}", d % 7000))).collect();
+    let long = (0..5000).map(|i| format!("w{i}")).collect::<Vec<_>>().join(" ");
+    let best = |q: &str| {
+        let run = || {
+            let clock = std::time::Instant::now();
+            assert!(!rank(&docs, q, 50).is_empty());
+            clock.elapsed()
+        };
+        (0..2).map(|_| run()).min().unwrap()
+    };
+    let (three, many) = (best("w1 w2 w3"), best(&long));
+    assert!(many < three * 20, "three words {three:?}, 5,000 words {many:?}");
+}

@@ -169,13 +169,17 @@ impl Counts {
             Some(root) => crate::note_cache::counted(root, corpus, &asked.distinct),
             None => (vec![], vec![]),
         };
-        let (mut out, mut row) = (Counts::default(), vec![0; asked.distinct.len()]);
+        // the query's listed words as (word number, slot) by number, for the kept notes
+        let mut listed: Vec<(u32, usize)> = ids.iter().enumerate().filter_map(|(slot, id)| Some(((*id)?, slot))).collect();
+        listed.sort_unstable();
+        let (mut out, mut row, mut set) = (Counts::default(), vec![0; asked.distinct.len()], Vec::new());
         for (i, (rel, text)) in corpus.iter().enumerate() {
             match held.get(i).and_then(Option::as_ref) {
-                Some(note) => out.push(note.tokens(), ids.iter().enumerate().filter_map(|(slot, id)| Some((slot, note.count((*id)?))))),
+                Some(note) => out.push(note.tokens(), note.counts_of(&listed).into_iter()),
                 None => {
-                    let len = count_tokens(rel, text, asked, &mut row);
-                    out.push(len, row.iter().copied().enumerate());
+                    // only the slots this document set are read and cleared: never the whole row
+                    let len = count_tokens(rel, text, asked, &mut row, &mut set);
+                    out.push(len, set.iter().map(|slot| (*slot, std::mem::take(&mut row[*slot]))));
                 }
             }
         }
@@ -212,13 +216,17 @@ pub fn rank_counts(root: Option<&Path>, corpus: &[(String, String)], query: &str
 
 /// One document's token count (04 §4 step 2: its text, and its title three more times) and, into `counts`, how
 /// often each of the query's different tokens is among them. df is only asked for query tokens, so no other token is kept.
-fn count_tokens(rel: &str, text: &str, asked: &Asked, counts: &mut [usize]) -> usize {
-    counts.fill(0);
+/// `counts` must be all zero; `set` gets the slots it sets.
+fn count_tokens(rel: &str, text: &str, asked: &Asked, counts: &mut [usize], set: &mut Vec<usize>) -> usize {
+    set.clear();
     let mut len = 0;
     for (part, weight) in [(text, 1), (stem_of(rel), TITLE_WEIGHT)] {
         for token in tokens(&part.to_lowercase()) {
             len += weight;
             if let Some(slot) = asked.slot(token) {
+                if counts[slot] == 0 {
+                    set.push(slot);
+                }
                 counts[slot] += weight;
             }
         }
@@ -234,24 +242,23 @@ fn best(corpus: &[(String, String)], counts: &Counts, asked: &Asked, limit: usiz
     let mut df = vec![0usize; asked.distinct.len()];
     counts.held.iter().for_each(|(slot, _)| df[*slot] += 1);
     let idf: Vec<f64> = df.iter().map(|d| (n + 1.0).ln() - (*d as f64 + 0.5).ln()).collect();
-    // one document's counts by slot: set for it, and cleared after it by the slots it set
-    let mut row = vec![0usize; df.len()];
-    let mut start = 0;
+    // each slot's places in the query: a document sums only the places of the slots it has, in query order, so
+    // its work grows with what it holds, not with the query, and the sum is the same bit for bit
+    let mut places: Vec<Vec<usize>> = vec![vec![]; df.len()];
+    asked.slots.iter().enumerate().for_each(|(at, slot)| places[*slot].push(at));
+    let (mut start, mut order) = (0, Vec::new());
     let mut scored: Vec<(String, f64)> = Vec::with_capacity(corpus.len());
     for (((rel, _), dl), end) in corpus.iter().zip(&counts.lens).zip(&counts.ends) {
         let has = &counts.held[start..*end];
         start = *end;
-        has.iter().for_each(|(slot, tf)| row[*slot] = *tf);
+        order.clear();
+        has.iter().for_each(|(slot, tf)| order.extend(places[*slot].iter().map(|at| (*at, *slot, *tf))));
+        order.sort_unstable();
         let mut score = 0.0;
-        for slot in &asked.slots {
-            let tf = row[*slot] as f64;
-            if tf == 0.0 {
-                continue;
-            }
-            let c = tf / (1.0 - B + B * dl / avgdl);
+        for (_, slot, tf) in &order {
+            let c = *tf as f64 / (1.0 - B + B * dl / avgdl);
             score += idf[*slot] * (K1 + 1.0) * (c + DELTA) / (K1 + c + DELTA);
         }
-        has.iter().for_each(|(slot, _)| row[*slot] = 0);
         scored.push((rel.clone(), score));
     }
     scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
