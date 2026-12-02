@@ -565,6 +565,11 @@ impl Pass<'_> {
                 return Ok(true);
             }
         };
+        // 33 §3: what is kept was read from the bytes its hash names; a picture changed meanwhile waits for the next night
+        if file_sha256(&f.abs).ok().as_deref() != Some(f.hash.as_str()) {
+            pictures.failed += 1;
+            return Ok(true);
+        }
         pictures.read += 1;
         let (mut rows, mut texts, mut inputs) = (vec![], vec![], vec![]);
         for (anchor, unit) in picture_text::units(&text, MAX_CHARS) {

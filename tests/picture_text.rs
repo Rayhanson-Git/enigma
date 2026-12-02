@@ -1395,3 +1395,19 @@ fn picture_text_pt_34() {
     assert_eq!(picture_text::start_failure(&fault), "the model server cannot be started: pin fault");
     assert!(rig.starts().is_empty(), "no server was run");
 }
+
+#[test]
+fn picture_text_pt_35() {
+    let (rig, vault) = (Rig::new(), picture_vault());
+    let shot = vault.path().join(SHOT);
+    // READER that finds the picture replaced while it reads it
+    let program = reader_program(rig.dir.path(), &format!("case \"$1\" in *shot*) printf 'GIF89a another shot' > \"$1\"; echo '{SHOT_SAID}';; esac"));
+    let rep = night(&rig, &vault, Some(reader(&program)));
+    let s = store(&rig);
+    assert_eq!(s.picture_read(SHOT).unwrap(), None, "never the text of other bytes under the first bytes' hash");
+    assert!(unit_anchors(&rig, SHOT).is_empty() && s.document_texts(SHOT).unwrap().is_empty());
+    assert_eq!(pictures(&rep).failed, 1);
+    let rep = night(&rig, &vault, Some(reader(&by_name(rig.dir.path()))));
+    assert_eq!(store(&rig).picture_read(SHOT).unwrap(), Some(sha256_hex(&std::fs::read(&shot).unwrap())), "read again the next night");
+    assert_eq!(pictures(&rep).failed, 0);
+}
