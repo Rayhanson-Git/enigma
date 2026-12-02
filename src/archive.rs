@@ -119,7 +119,7 @@ pub fn propose(v: &Vault, state: &Path, apply: bool, today: &str) -> Result<Vec<
     let existing = merge(copies.iter().filter_map(|(_, t)| t.as_deref().ok()));
     // 31 §4: an exchange whose fact is stated again elsewhere is never listed
     let restated = if crate::switches::Switches::load(state).on("facts") { crate::facts::restated(state) } else { HashSet::new() };
-    let (mut new, mut total) = (vec![], 0usize);
+    let (mut new, mut live) = (vec![], HashSet::new());
     for (abs, rel) in crate::search::walk(v, None)? {
         let Ok(text) = crate::vault::read_lenient(&abs) else { continue };
         if crate::passages::kind(&rel, Some(&text)) != crate::passages::Kind::Chat {
@@ -129,15 +129,17 @@ pub fn propose(v: &Vault, state: &Path, apply: bool, today: &str) -> Result<Vec<
             if !anchor.starts_with('t') {
                 continue;
             }
-            total += 1;
             let key = (rel.clone(), anchor.clone());
+            live.insert(key.clone());
             let low = first.get(&key).is_some_and(|x| *x <= LOW) && second.get(&key).is_some_and(|x| *x <= LOW);
             if (low || approved.contains(&key)) && !existing.contains_key(&key) && !restated.contains(&key) && !protected(&rel, &text[a..b], &names) {
                 new.push(key);
             }
         }
     }
-    let after = existing.values().filter(|t| !**t).count() + new.len();
+    // a line whose note or exchange is gone archives nothing, so it does not count against the cap (29 §1)
+    let total = live.len();
+    let after = existing.iter().filter(|(k, t)| !**t && live.contains(*k)).count() + new.len();
     if total > 0 && after as f64 > CAP * total as f64 {
         return Err(Error::invalid(format!("refused: {after} of {total} exchanges would be archived, more than 10%; nothing changed")));
     }

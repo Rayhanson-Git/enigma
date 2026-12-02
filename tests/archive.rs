@@ -133,3 +133,12 @@ fn archive_ar_09() {
     assert!(archive::archived(&v).contains(&("Chats/notes.md.md".to_string(), "t3".to_string())));
     assert!(archive::propose(&v, st.path(), true, "2026-11-20").unwrap().is_empty());
 }
+
+#[test]
+fn archive_ar_10() {
+    // CR074: a line for a note that no longer exists archives nothing and does not count against the 10%
+    let (d, st) = setup();
+    write_file(d.path(), "Claude/Archive.md", "# Archive\n\n- [ ] [[Chats/Long#t5]] 2026-10-01\n- [ ] [[Chats/Gone#t1]] 2026-10-01\n");
+    let lines = archive::propose(&Vault::open(d.path()).unwrap(), st.path(), true, "2026-11-19").unwrap();
+    assert_eq!(lines, ["- [ ] [[Chats/Long#t3]] 2026-11-19"]);
+}
