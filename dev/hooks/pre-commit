@@ -31,7 +31,8 @@ while IFS= read -r -d '' path; do
     refuse "$path: is a file from the vault"
   fi
   # -a: a file git would call binary is still read line by line
-  if git diff --cached -a --no-ext-diff --no-textconv -U0 --no-color -- "$path" | LC_ALL=C grep -a '^+' | LC_ALL=C grep -av '^+++ ' | cut -c2- | trim_long | in_list "$guard/vault-lines.txt"; then
+  # only the lines after a hunk header: an added line that starts with '++ ' reads '+++ ' and is content too
+  if git diff --cached -a --no-ext-diff --no-textconv -U0 --no-color -- "$path" | LC_ALL=C awk '/^diff --git /{h=0} /^@@/{h=1; next} h && /^\+/' | cut -c2- | trim_long | in_list "$guard/vault-lines.txt"; then
     refuse "$path: a line is copied from the vault"
   fi
 done < <(git diff --cached --name-only --diff-filter=ACMR -z)

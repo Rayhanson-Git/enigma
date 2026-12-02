@@ -51,7 +51,8 @@ line per finding to stderr as `commit refused: {path}: {reason}`, when:
 2. a staged path contains a `deny.txt` string → reason `path names private material`;
 3. a staged file's content contains a `deny.txt` string → reason `contains a private string`;
 4. a staged file's SHA-256 is in `vault-hashes.txt` → reason `is a file from the vault`;
-5. a line added by the commit, trimmed and at least 60 characters long, equals a line of `vault-lines.txt` →
+5. a line added by the commit (every `+` line after a hunk header of the staged diff, so a line that itself starts
+   with `++ ` counts too), trimmed and at least 60 characters long, equals a line of `vault-lines.txt` →
    reason `a line is copied from the vault`.
 
 Blank `deny.txt` lines are ignored. Findings never print the matched private text. No finding → exit 0, no output.

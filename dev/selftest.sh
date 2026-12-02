@@ -25,9 +25,10 @@ json() { python3 -I -c 'import json,sys; print(json.dumps(json.load(open(sys.arg
 repo="$T/repo" guard="$T/guard" vault="$T/vault"
 LONG="This is a private sentence from a vault note that is clearly longer than sixty bytes."
 SHORT="short private line"
+PLUS="++ This private vault line begins with two plus signs and runs past sixty bytes."
 PUBLIC="This sentence is published in the repository and also sits in the vault, sixty plus."
 mkdir -p "$repo" "$vault/Notes" "$guard"
-printf '# Note\n\n%s\n%s\n%s\n' "$LONG" "$SHORT" "$PUBLIC" >"$vault/Notes/Note.md"
+printf '# Note\n\n%s\n%s\n%s\n%s\n' "$LONG" "$SHORT" "$PUBLIC" "$PLUS" >"$vault/Notes/Note.md"
 printf 'binary\0attachment' >"$vault/Notes/pic.bin"
 printf '%s\n' "$PUBLIC" >"$vault/pub.txt"
 git init -q "$repo"
@@ -91,6 +92,10 @@ stage d.txt "$(printf 'own words\n%s\n' "$LONG")"
 commit three
 t CG-09 "a rebuild does not clear a vault line that is only staged or edited" '[ $rc -ne 0 ] && grep -q "d.txt: a line is copied from the vault" <<<"$out" && grep -qxF "$LONG" "$guard/vault-lines.txt"'
 t CG-09 "what is committed is still left out" '! grep -qxF "$PUBLIC" "$guard/vault-lines.txt" && ! grep -qx "$(shasum -a 256 <pub.txt | cut -d" " -f1)" "$guard/vault-hashes.txt"'
+unstage
+stage f.txt "$(printf 'own words\n%s\n' "$PLUS")"
+commit four
+t CG-10 "a copied line that starts with '++ ' is refused, though its diff line reads '+++ '" '[ $rc -ne 0 ] && grep -q "f.txt: a line is copied from the vault" <<<"$out"'
 unstage
 cd "$T" || exit 1
 
