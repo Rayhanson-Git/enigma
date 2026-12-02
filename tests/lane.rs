@@ -193,3 +193,21 @@ fn lane_pl_14() {
         assert_eq!(reason.contains("date window"), !other, "{reason}");
     }
 }
+
+#[test]
+fn lane_pl_15() {
+    // CR094: a passage and its key rows share an anchor; the note's anchors are distinct units
+    let row = |anchor: &str, kind: &str, x: f32| lane::Vec32 {
+        path: "Chats/Sea.md".into(),
+        anchor: anchor.into(),
+        kind: kind.into(),
+        date: None,
+        note_hash: "h".into(),
+        model: "m".into(),
+        vector: vec![x, (1.0 - x * x).sqrt(), 0.0, 0.0],
+    };
+    let rows = [row("t1", "chat", 0.9), row("t1", lane::KEY, 0.85), row("t1", lane::KEY, 0.8), row("t2", "chat", 0.7)];
+    let hits = lane::rank(&rows, "m", &Q, |_| true).unwrap();
+    assert_eq!(hits[0].anchors, ["t1", "t2"]);
+    assert!((hits[0].score - 0.9).abs() < 1e-6);
+}

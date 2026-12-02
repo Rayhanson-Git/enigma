@@ -167,7 +167,13 @@ pub fn rank(rows: &[Vec32], model: &str, q: &[f32], keep: impl Fn(&Vec32) -> boo
         .into_iter()
         .map(|(path, (mut scored, note_hash))| {
             scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1)));
-            let anchors = scored.iter().take(ANCHORS).map(|(_, a)| a.to_string()).collect();
+            // a passage and its key rows share an anchor: a note's anchors are its best distinct units (22 §2 step 3)
+            let mut anchors: Vec<String> = Vec::with_capacity(ANCHORS);
+            for (_, a) in &scored {
+                if anchors.len() < ANCHORS && !anchors.iter().any(|x| x == a) {
+                    anchors.push(a.to_string());
+                }
+            }
             NoteHit { path: path.into(), score: scored[0].0, anchors, note_hash: note_hash.into() }
         })
         .collect();
