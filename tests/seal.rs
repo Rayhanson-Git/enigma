@@ -132,10 +132,14 @@ fn seal_sl_04() {
     let e = ex.extract("A.md", "# A").unwrap_err();
     assert!(e.msg.contains("timed out"), "{}", e.msg);
     assert!(clock.elapsed() < Duration::from_secs(6));
-    std::thread::sleep(Duration::from_millis(300));
+    // a killed child no one reaps stays a zombie, which still answers signal 0: wait until it is gone or a zombie
     for f in ["pid", "bgpid"] {
-        let pid: i32 = s.file(f).trim().parse().unwrap();
-        assert!(unsafe { libc::kill(pid, 0) } != 0, "{f} {pid} is still alive");
+        let pid: u32 = s.file(f).trim().parse().unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        while common::fake_server::alive(pid) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!common::fake_server::alive(pid), "{f} {pid} is still alive");
     }
 }
 
