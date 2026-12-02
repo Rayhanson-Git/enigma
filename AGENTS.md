@@ -19,6 +19,7 @@ Check first, and stop with a clear message if something is missing:
 Then run these in order. `<vault>` is the path the user gave you.
 
 1. Build: `cargo build --release`. The binary is `target/release/enigma-mcp`; use its absolute path below.
+   The build also makes `target/release/enigma-night`, the night program of the 2.0 parts. No step here uses it.
 2. Fetch the embedding model: `pip install -U huggingface_hub && hf download TaylorAI/bge-micro-v2 config.json tokenizer.json model.safetensors`.
 3. Install the vault guides and the `Claude/` folders: `enigma-mcp install-conventions <vault>`.
    It never overwrites an existing file. Show the user the list it prints.
@@ -35,6 +36,12 @@ Then run these in order. `<vault>` is the path the user gave you.
    start on a large vault.
 8. Preview the nightly run: `enigma-mcp librarian <vault> --dry-run`. Show the report. Do not schedule
    anything unless the user asks; `enigma-mcp schedule` is macOS only.
+
+Leave the 2.0 parts off unless the user asks for one. Every part 2.0 adds is behind a switch in `switches.json`
+in the state folder, and every switch is off by default, so the steps above turn none on.
+`enigma-mcp switch --vault <vault>` shows the switches and sets none. Before you turn one on, read "The 2.0
+parts" in the README: the parts that read the passage store need `enigma-night embed` and the night script
+`dev/night/librarian-nightly.sh`, which the job of `enigma-mcp schedule` does not run.
 
 Tell the user what only they can do:
 

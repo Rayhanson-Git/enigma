@@ -3,7 +3,7 @@ use enigma_mcp::error::{Error, Kind, Result};
 use enigma_mcp::vault::Vault;
 use enigma_mcp::{
     cleanup, config, consolidate, conventions, embed, evals, extractor, graph, hooks, indexer, json, librarian, lock, mcp_sync, nightly, organizer,
-    provision, recall, schedule, server, sheets, text,
+    provision, recall, schedule, server, sheets, switches, text,
 };
 use std::path::Path;
 use rmcp::ServiceExt;
@@ -36,6 +36,9 @@ enum Cmd {
         retry_failures: bool,
         #[arg(long)]
         rebuild_only: bool,
+        /// Only notes changed today (27 §3)
+        #[arg(long)]
+        changed_today: bool,
     },
     /// Merge duplicate graph entities (dry run by default)
     Consolidate {
@@ -141,8 +144,18 @@ enum Cmd {
     },
     /// Claude Code hook entry points
     Hook {
-        #[arg(value_parser = ["session-start", "stop-nudge"])]
+        #[arg(value_parser = ["session-start", "stop-nudge", "first-touch"])]
         name: String,
+        /// The Codex form of session-start (25 §1)
+        #[arg(long)]
+        codex: bool,
+    },
+    /// Step 2 reach: the delivery check of Enigma's harness blocks (25 §3)
+    Reach {
+        #[arg(value_parser = ["check"])]
+        action: String,
+        #[arg(long)]
+        apply: bool,
     },
     /// Install, remove or print the nightly launchd job
     Schedule {
@@ -162,11 +175,45 @@ enum Cmd {
         #[arg(long)]
         check: bool,
     },
+    /// The archive list: show the new lines, or write them with --apply (29 §1)
+    Archive {
+        vault: PathBuf,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Drawer counts, the attended retraction and its undo (24 §4)
+    Shed {
+        vault: PathBuf,
+        #[arg(long)]
+        retract: bool,
+        #[arg(long)]
+        expect: Option<PathBuf>,
+        #[arg(long)]
+        undo: bool,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Publish, withdraw or show the personal profile (23 §2)
+    Profile {
+        #[arg(value_parser = ["publish", "withdraw", "show", "proposals", "tick", "untick"])]
+        action: String,
+        file: Option<PathBuf>,
+    },
+    /// Show the switches, or set one (22 §1)
+    Switch {
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        /// Put back the last good copy of a damaged switch file
+        #[arg(long, conflicts_with = "name")]
+        restore: bool,
+        name: Option<String>,
+        value: Option<String>,
+    },
 }
 
-const SUBCOMMANDS: [&str; 16] = [
+const SUBCOMMANDS: [&str; 21] = [
     "index", "consolidate", "organize", "librarian", "cleanup", "sheets", "recall", "evals", "index-nightly",
-    "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "schedule", "provision",
+    "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "schedule", "provision", "switch", "profile", "shed", "reach", "archive",
 ];
 
 fn usage_error(e: clap::Error) -> ExitCode {
@@ -198,13 +245,13 @@ fn librarian(vault: &Path, dry_run: bool, max_moves: Option<i64>, auto_cleanup: 
     }
     let run = || -> Result<Option<serde_json::Value>> {
         let v = Vault::open(vault)?;
-        let st = config::state_dir(Some(&v.root))?;
+        let st = guarded_state(&v)?;
         if !dry_run && !confirm_first_run && !librarian::state_path(&st).exists() {
             return Ok(None);
         }
         let _lock = if dry_run { None } else { Some(lock::acquire(&st)?) };
-        let emb = load_model()?;
-        let deps = librarian::Deps { extractor: None, consolidator: None, emb: &emb };
+        let emb = small_model(&st, &["note_lane", "organizer_model", "merge_model"])?;
+        let deps = librarian::Deps { extractor: None, consolidator: None, emb: emb.as_ref() };
         let auto = auto_cleanup || config::truthy("ENIGMA_AUTO_CLEANUP");
         librarian::run_sweep(&v, &st, &deps, !dry_run, max_moves, &text::now(), auto).map(Some)
     };
@@ -246,7 +293,7 @@ fn evals(vault: Option<PathBuf>, golden: Option<PathBuf>, live: bool, as_json: b
         (vault.unwrap_or_else(evals::fixture_vault), golden.unwrap_or_else(evals::fixture_golden))
     };
     if init_live {
-        return match evals::init_live(&vault) {
+        return match config::refuse_live_tree(&vault).and_then(|()| evals::init_live(&vault)) {
             Ok(created) => {
                 println!("{}: {}", if created { "created" } else { "already exists" }, golden.display());
                 ExitCode::SUCCESS
@@ -257,9 +304,10 @@ fn evals(vault: Option<PathBuf>, golden: Option<PathBuf>, live: bool, as_json: b
     let run = || -> Result<(evals::Report, PathBuf)> {
         let queries = evals::load_golden(&golden)?;
         let v = Vault::open(&vault)?;
-        let st = config::state_dir(Some(&v.root))?;
-        let emb = load_model()?;
-        Ok((evals::run(&v, &st, &emb, &queries, live)?, st))
+        let st = guarded_state(&v)?;
+        // 35 §2: with the note lane its searches never ask the small model, so it is not loaded for them
+        let emb: Box<dyn embed::Embedder> = if switches::Switches::load(&st).on("note_lane") { Box::new(embed::Lazy::new()) } else { Box::new(load_model()?) };
+        Ok((evals::run(&v, &st, emb.as_ref(), &queries, live)?, st))
     };
     match run() {
         Ok((r, st)) => {
@@ -276,13 +324,11 @@ fn evals(vault: Option<PathBuf>, golden: Option<PathBuf>, live: bool, as_json: b
 
 fn serve() -> ExitCode {
     let profile = config::profile();
-    let emb = match embed::Bge::load() {
-        Ok(m) => m,
-        Err(e) => {
-            eprintln!("enigma-mcp: cannot load embedding model {}: {}", embed::MODEL, e.lines().next().unwrap_or_default());
-            return ExitCode::from(1);
-        }
-    };
+    if std::env::var_os("RAYON_NUM_THREADS").is_none() {
+        // SAFETY: nothing else runs yet: no thread is started before the runtime below (24 §3: two threads per server)
+        unsafe { std::env::set_var("RAYON_NUM_THREADS", "2") };
+    }
+    let emb = embed::Lazy::new();
     let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
         Ok(rt) => rt,
         Err(e) => {
@@ -305,39 +351,192 @@ fn serve() -> ExitCode {
     }
 }
 
+/// The state folder of a vault, with the read guards set from its switches (24 §2).
+fn guarded_state(v: &Vault) -> Result<PathBuf> {
+    let st = config::state_dir(Some(&v.root))?;
+    enigma_mcp::guards::refresh(&st);
+    Ok(st)
+}
+
+/// enigma-mcp shed (24 §4).
+fn shed(vault: &Path, retract: bool, expect: Option<PathBuf>, undo: bool, apply: bool) -> ExitCode {
+    let run = || -> Result<serde_json::Value> {
+        let v = Vault::open(vault)?;
+        let st = guarded_state(&v)?;
+        match (retract, undo, expect) {
+            (true, false, Some(e)) => enigma_mcp::shed::retract(&v, &st, &e, apply),
+            (true, _, None) => Err(Error::invalid("--retract needs --expect FILE")),
+            (false, true, _) => enigma_mcp::shed::undo(&v, &st, apply),
+            (false, false, _) => enigma_mcp::shed::drawers(&v, &st),
+            (true, true, _) => Err(Error::invalid("--retract and --undo are separate steps")),
+        }
+    };
+    match run() {
+        Ok(r) => {
+            println!("{}", json::indented(&r));
+            ExitCode::SUCCESS
+        }
+        Err(e) if e.kind.is(Kind::InvalidArgument) => {
+            eprintln!("enigma-mcp shed: {}", e.msg);
+            ExitCode::from(2)
+        }
+        Err(e) => fail(e, 1),
+    }
+}
+
+/// enigma-mcp profile (23 §2).
+fn profile(action: &str, file: Option<PathBuf>) -> ExitCode {
+    let state = match config::state_dir(None) {
+        Ok(s) => s,
+        Err(e) => return fail(e, 1),
+    };
+    match action {
+        "proposals" => {
+            println!("{}", json::indented(&enigma_mcp::focus::proposals(&state)));
+            ExitCode::SUCCESS
+        }
+        "tick" | "untick" => {
+            let Some(id) = file else { return usage_fail("profile", "tick and untick need a proposal id") };
+            match enigma_mcp::focus::mark(&state, &id.to_string_lossy(), action == "tick") {
+                Ok(()) => {
+                    println!("{action}ed {}", id.display());
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(e, 1),
+            }
+        }
+        "show" => {
+            let text = std::fs::read_to_string(enigma_mcp::profile::file(&state)).ok();
+            let shown = serde_json::json!({"published": text.is_some(), "characters": text.as_deref().map_or(0, |t| t.chars().count()), "path": enigma_mcp::profile::file(&state)});
+            println!("{}", json::indented(&shown));
+            ExitCode::SUCCESS
+        }
+        "withdraw" => match enigma_mcp::profile::withdraw(&state) {
+            Ok(Some(to)) => {
+                println!("withdrawn: the personal profile is no longer shown; kept at {}", to.display());
+                ExitCode::SUCCESS
+            }
+            Ok(None) => {
+                println!("no personal profile is published");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(Error::io(&e, &state), 1),
+        },
+        _ => {
+            let Some(draft) = file else { return usage_fail("profile", "publish needs the profile file") };
+            let text = match enigma_mcp::profile::check(&draft) {
+                Ok(t) => t,
+                Err(msg) => {
+                    eprintln!("enigma-mcp profile: {msg}");
+                    return ExitCode::from(2);
+                }
+            };
+            println!(
+                "{} characters (at most {}). Once published, interactive sessions allowed by the switches start with it; no group chat, scheduled job, headless run or Enigma child process starts with it. With the switch profile_refresh on, a sealed Claude call each night reads the whole profile to keep it current.",
+                text.chars().count(),
+                enigma_mcp::profile::CAP
+            );
+            println!("Type publish to confirm:");
+            let mut line = String::new();
+            let _ = std::io::stdin().read_line(&mut line);
+            if line.trim() != "publish" {
+                println!("not published");
+                return ExitCode::from(1);
+            }
+            match enigma_mcp::profile::publish(&state, &text) {
+                Ok(at) => {
+                    if let Err(e) = enigma_mcp::focus::owner_published(&state, &text) {
+                        return fail(e, 1);
+                    }
+                    println!("published: {}", at.display());
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(Error::io(&e, &state), 1),
+            }
+        }
+    }
+}
+
+/// enigma-mcp switch (22 §1).
+fn switch(vault: Option<PathBuf>, restore: bool, name: Option<String>, value: Option<String>) -> ExitCode {
+    let state = match config::state_dir(vault.as_deref()) {
+        Ok(s) => s,
+        Err(e) => return fail(e, 1),
+    };
+    if restore {
+        let found = match switches::restore(&state) {
+            Ok(f) => f,
+            Err(msg) => {
+                eprintln!("enigma-mcp switch: {msg}");
+                // on stdout too: the night reads nothing else
+                println!("{}", switches::NOT_PUT_BACK);
+                return ExitCode::from(1);
+            }
+        };
+        println!("{}", found.line());
+        // the count the night reads (17 §3.2): only of a file that needed no restore
+        let not_allowed = if found == switches::Restore::NotDamaged { switches::Switches::load(&state).problems.len() } else { 0 };
+        if not_allowed > 0 {
+            println!("settings not allowed: {not_allowed}");
+        }
+        return ExitCode::from(u8::from(found == switches::Restore::NoGoodCopy));
+    }
+    match (name, value) {
+        (None, _) => {}
+        (Some(_), None) => return usage_fail("switch", "a switch name needs a value"),
+        (Some(n), Some(v)) => {
+            if let Err(msg) = switches::set(&state, &n, &v) {
+                eprintln!("enigma-mcp switch: {msg}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    println!("{}", json::indented(&switches::Switches::load(&state).report()));
+    ExitCode::SUCCESS
+}
+
 fn load_model() -> Result<embed::Bge> {
     embed::Bge::load().map_err(|e| Error::new(Kind::Internal, format!("cannot load embedding model {}: {e}", embed::MODEL)))
+}
+
+/// The small model for a command: loaded now, so a missing model fails before anything moves, unless every switch
+/// named is set so that no path of the command asks it (34 §7.4); then it is never loaded.
+fn small_model(st: &Path, switches: &[&str]) -> Result<Box<dyn embed::Embedder>> {
+    let sw = switches::Switches::load(st);
+    let google_only = switches.iter().all(|k| if *k == "note_lane" { sw.on(k) } else { sw.mode(k) != "off" });
+    Ok(if google_only { Box::new(embed::Lazy::new()) } else { Box::new(load_model()?) })
 }
 
 /// enigma-mcp index (14 §2).
 fn index(vault: &Path, backend: Option<&str>, opts: indexer::Options, rebuild_only: bool) -> Result<String> {
     let v = Vault::open(vault)?;
-    let st = config::state_dir(Some(&v.root))?;
+    let st = guarded_state(&v)?;
     let _lock = lock::acquire(&st)?;
     if rebuild_only {
         let db = st.join("graph.db");
         graph::rebuild(&v, &db)?;
         return Ok(json::compact(&serde_json::json!({"rebuilt": true, "db": db.to_string_lossy()})));
     }
-    let ex = extractor::Cli::extraction(backend)?;
-    let emb = load_model()?;
-    let counts = indexer::run(&v, &st, &ex, Some(&emb), &opts, &text::now())?;
+    let ex = enigma_mcp::lanes::extractor(backend, &st)?;
+    // 35 §2: the model is loaded only for the precompute, which the note lane leaves out
+    let emb = if switches::Switches::load(&st).on("note_lane") { None } else { Some(load_model()?) };
+    let counts = indexer::run(&v, &st, ex.as_ref(), emb.as_ref().map(|e| e as &dyn embed::Embedder), &opts, &text::now())?;
     Ok(json::indented(&counts))
 }
 
 /// enigma-mcp organize (14 §2).
 fn organize(vault: &Path, dry_run: bool) -> Result<String> {
     let v = Vault::open(vault)?;
-    let st = config::state_dir(Some(&v.root))?;
+    let st = guarded_state(&v)?;
     let _lock = if dry_run { None } else { Some(lock::acquire(&st)?) };
-    let emb = load_model()?;
-    Ok(json::indented(&organizer::run(&v, &st, &emb, !dry_run, None, &text::now())?))
+    let emb = small_model(&st, &["note_lane", "organizer_model"])?;
+    Ok(json::indented(&organizer::run(&v, &st, emb.as_ref(), !dry_run, None, &text::now())?))
 }
 
 /// enigma-mcp cleanup (12 §9).
 fn cleanup(vault: &Path, apply_repairs: bool, force: bool, apply_retirements: bool, paths: Option<Vec<String>>) -> Result<String> {
     let v = Vault::open(vault)?;
-    let st = config::state_dir(Some(&v.root))?;
+    let st = guarded_state(&v)?;
     if !apply_repairs && !apply_retirements {
         return Ok(json::indented(&cleanup::report(&v, &st)?));
     }
@@ -353,11 +552,11 @@ fn cleanup(vault: &Path, apply_repairs: bool, force: bool, apply_retirements: bo
 /// enigma-mcp consolidate (14 §2).
 fn consolidate(vault: &Path, backend: Option<&str>, apply: bool) -> Result<String> {
     let v = Vault::open(vault)?;
-    let st = config::state_dir(Some(&v.root))?;
-    let ex = extractor::Cli::consolidation(backend)?;
+    let st = guarded_state(&v)?;
+    let ex = extractor::Cli::consolidation(backend, Some(&st))?;
     let _lock = if apply { Some(lock::acquire(&st)?) } else { None };
-    let emb = load_model()?;
-    Ok(json::indented(&consolidate::run(&v, &st, &ex, apply, &emb, &text::now())?))
+    let emb = small_model(&st, &["merge_model"])?;
+    Ok(json::indented(&consolidate::run(&v, &st, &ex, apply, emb.as_ref(), &text::now())?))
 }
 
 fn report(r: Result<String>) -> ExitCode {
@@ -380,8 +579,8 @@ fn main() -> ExitCode {
     };
     match cli.cmd {
         None => serve(),
-        Some(Cmd::Index { vault, backend, batch, force, retry_failures, rebuild_only }) => {
-            let opts = indexer::Options { batch: batch.unwrap_or(indexer::DEFAULT_BATCH), force, retry_failures };
+        Some(Cmd::Index { vault, backend, batch, force, retry_failures, rebuild_only, changed_today }) => {
+            let opts = indexer::Options { batch: batch.unwrap_or(indexer::DEFAULT_BATCH), force, retry_failures, changed_today };
             report(index(&vault, backend.as_deref(), opts, rebuild_only))
         }
         Some(Cmd::Consolidate { vault, backend, apply }) => report(consolidate(&vault, backend.as_deref(), apply)),
@@ -393,7 +592,7 @@ fn main() -> ExitCode {
             // every runtime failure is swallowed: the session-start hook relies on it (11 §5)
             if context
                 && let Ok(v) = Vault::open(&vault)
-                && let Ok(st) = config::state_dir(Some(&v.root))
+                && let Ok(st) = guarded_state(&v)
             {
                 print!("{}", recall::context_block(&v, &st, project.as_deref().unwrap_or(""), budget));
             }
@@ -421,7 +620,7 @@ fn main() -> ExitCode {
         Some(Cmd::McpSync { check, vault, manifest, config }) => mcp_sync(check, vault, manifest, config),
         Some(Cmd::SkillSync { check, force, dest }) => {
             let dest = dest.unwrap_or_else(|| config::home().join(".claude/skills"));
-            match conventions::skill_sync(&dest, check, force) {
+            match config::refuse_live(&dest).and_then(|()| conventions::skill_sync(&dest, check, force)) {
                 Ok(r) => {
                     println!("{}", json::indented(&r));
                     let pending = ["installed", "drift"].iter().any(|k| r[k].as_array().is_some_and(|a| !a.is_empty()));
@@ -434,7 +633,8 @@ fn main() -> ExitCode {
             if !check && !install {
                 return usage_fail("hook-sync", "specify --check or --install");
             }
-            match hooks::hook_sync(&hooks::settings_path(), &hooks::exe(), install && !check) {
+            let settings = hooks::settings_path();
+            match config::refuse_live(&settings).and_then(|()| hooks::hook_sync(&settings, &hooks::exe(), install && !check)) {
                 Ok(r) => {
                     println!("{}", json::indented(&r));
                     let pending = ["missing", "drift"].iter().any(|k| r[k].as_array().is_some_and(|a| !a.is_empty()));
@@ -443,11 +643,21 @@ fn main() -> ExitCode {
                 Err(e) => fail(e, 2),
             }
         }
-        Some(Cmd::Hook { name }) => {
+        Some(Cmd::Hook { name, codex }) => {
             let mut bytes = Vec::new();
             let _ = std::io::Read::read_to_end(&mut std::io::stdin(), &mut bytes);
+            if codex && name == "session-start" {
+                print!("{}", hooks::session_start_codex());
+                return ExitCode::SUCCESS;
+            }
             // undecodable stdin is not JSON: silence, like any other bad payload
             let stdin = String::from_utf8(bytes).unwrap_or_else(|_| "\u{0}".into());
+            if name == "first-touch" {
+                if let Some(out) = hooks::first_touch(&stdin) {
+                    println!("{out}");
+                }
+                return ExitCode::SUCCESS;
+            }
             if name == "session-start" {
                 let (out, err) = hooks::session_start(&stdin);
                 print!("{out}");
@@ -457,10 +667,45 @@ fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        Some(Cmd::Switch { vault, restore, name, value }) => switch(vault, restore, name, value),
+        Some(Cmd::Profile { action, file }) => profile(&action, file),
+        Some(Cmd::Archive { vault, apply }) => {
+            let run = || -> Result<Vec<String>> {
+                let v = Vault::open(&vault)?;
+                let st = guarded_state(&v)?;
+                enigma_mcp::archive::propose(&v, &st, apply, &text::now().format("%Y-%m-%d").to_string())
+            };
+            match run() {
+                Ok(lines) => {
+                    println!("{} new line(s){}", lines.len(), if apply { ", written" } else { " (not written: pass --apply)" });
+                    for l in lines {
+                        println!("{l}");
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(e) if e.kind.is(Kind::InvalidArgument) => {
+                    eprintln!("enigma-mcp archive: {}", e.msg);
+                    ExitCode::from(2)
+                }
+                Err(e) => fail(e, 1),
+            }
+        }
+        Some(Cmd::Shed { vault, retract, expect, undo, apply }) => shed(&vault, retract, expect, undo, apply),
+        Some(Cmd::Reach { apply, .. }) => match config::state_dir(None).and_then(|st| enigma_mcp::reach::check(&st, apply)) {
+            Ok((report, code)) => {
+                for line in report["lines"].as_array().into_iter().flatten().filter_map(|l| l.as_str()) {
+                    println!("{line}");
+                }
+                println!("{}", json::indented(&report));
+                ExitCode::from(code as u8)
+            }
+            Err(e) => fail(e, 1),
+        },
         Some(Cmd::Schedule { action, job, vault, force, dry_run }) => {
             let exe = hooks::exe();
             let j = schedule::Job { name: &job, force, dry_run: dry_run || action == "print", exe: &exe };
             match (action.as_str(), vault) {
+                _ if let Err(e) = ["Library/LaunchAgents", ".enigma-mcp"].iter().try_for_each(|d| config::refuse_live(&config::home().join(d))) => fail(e, 1),
                 ("uninstall", _) => ExitCode::from(schedule::uninstall(&j)),
                 (_, Some(vault)) => ExitCode::from(schedule::install(&j, &vault)),
                 (_, None) => usage_fail("schedule", "the following required arguments were not provided: <VAULT>"),
@@ -468,7 +713,8 @@ fn main() -> ExitCode {
         }
         Some(Cmd::Provision { vault, check }) => {
             let lock = provision::bundled_lock();
-            let r = if check { provision::check(&vault, &lock) } else { provision::provision(&vault, &lock, &provision::Http) };
+            let run = |()| if check { provision::check(&vault, &lock) } else { provision::provision(&vault, &lock, &provision::Http) };
+            let r = config::refuse_live_tree(&vault).and_then(run);
             match r {
                 Ok(report) => {
                     println!("{}", json::indented(&report));
@@ -504,7 +750,7 @@ fn install_conventions(vault: &Path) -> ExitCode {
         eprintln!("Vault not found: {}", vault.display());
         return ExitCode::from(1);
     }
-    match conventions::install(vault, None) {
+    match config::refuse_live_tree(vault).and_then(|()| conventions::install(vault, None)) {
         Ok(c) if c.is_empty() => {
             println!("Created: nothing (already installed)");
             ExitCode::SUCCESS
@@ -530,5 +776,8 @@ fn mcp_sync(check: bool, vault: Option<PathBuf>, manifest: Option<PathBuf>, conf
         config: config.unwrap_or_else(|| config::home().join(".claude.json")),
         exe: hooks::exe(),
     };
+    if let Err(e) = config::refuse_live(&o.config) {
+        return fail(e, 1);
+    }
     ExitCode::from(mcp_sync::run(&o, &mut std::io::stdout()) as u8)
 }

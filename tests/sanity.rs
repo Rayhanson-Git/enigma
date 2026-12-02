@@ -46,7 +46,9 @@ fn sanity_sn_03() {
     assert!(toml.contains(&format!("version = \"{VERSION}\"")));
     for e in walkdir::WalkDir::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("src")).into_iter().flatten() {
         if e.file_type().is_file() {
-            assert!(!std::fs::read_to_string(e.path()).unwrap().contains(VERSION), "{} hard-codes the version", e.path().display());
+            // a file that is not text (a Finder .DS_Store) is not source and cannot hard-code anything
+            let hard_coded = std::fs::read_to_string(e.path()).is_ok_and(|text| text.contains(VERSION));
+            assert!(!hard_coded, "{} hard-codes the version", e.path().display());
         }
     }
 }
@@ -113,7 +115,7 @@ fn sanity_sn_07() {
         commands,
         [
             "index", "consolidate", "organize", "librarian", "cleanup", "sheets", "recall", "evals", "index-nightly",
-            "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "schedule", "provision"
+            "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "reach", "schedule", "provision", "archive", "shed", "profile", "switch"
         ]
     );
 }

@@ -297,7 +297,9 @@ Description: `Ask a model which graph entities are the same thing under differen
 Behaviour: build the consolidation extractor (06 §5.8; model
 `ENIGMA_CONSOLIDATE_MODEL`; it sends the normative prompt of 07 §3.1). apply=false: run consolidation as a dry run
 (entity vectors in memory only, no lock). apply=true: refused-apply check
-(01 §7), take the caretaker lock, run with apply. Returns:
+(01 §7), take the caretaker lock, run with apply. With or without apply, a
+counted judge (27 §2) reserves each of its calls, and records a halt after
+a usage-limit reply, in `allowance.json` in the state folder. Returns:
 
 | Key | Value |
 |---|---|
@@ -306,6 +308,8 @@ Behaviour: build the consolidation extractor (06 §5.8; model
 | `applied` | true only if apply and at least one merge was applied |
 | `merged_entities` | number of duplicates merged |
 | `skipped_batches` | number of adjudication batches whose LLM call failed |
+| `stopped` | only after a counted judge stopped the run (27 §2): the sentence that says why |
+| `waiting_batches` | only then: the number of batches not judged |
 
 With no live entities the result is returned at once (entities 0) and the
 backend is never called. Example (SV-11, after indexing one entity, backend
@@ -320,6 +324,12 @@ replies `{"merges": []}`):
   "skipped_batches": 0
 }
 ```
+
+With `merge_model` not `off` and at least one live entity (07 §5, 34 §7) the
+result also carries `vectors`. In `propose` the merges are under
+`would_merge`, `proposed` is empty, nothing is merged, and a call with apply
+adds `message`. A stop is not an error: the merges judged before it are
+returned, and applied when apply is set (07 §5).
 
 Errors: refused apply; LockBusy; ExtractorError while building the extractor.
 Side effects (apply): canonical notes gain mentions, relations and aliases;

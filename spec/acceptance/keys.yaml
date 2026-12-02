@@ -1,0 +1,10 @@
+# Acceptance: search keys (spec/27-powerhouse.md §5, §6). The rig of lane.yaml; a stand-in completer.
+cases:
+  - {id: KY-01, given: "keys for a path, then remove_missing without that path", then: "its keys are gone; passages and coverage are unchanged by keys"}
+  - {id: KY-02, given: "note X whose passages point away from the query but whose t3 key points to it, and note Y with a passage near it", then: "search_keys on: X first with anchor t3 and the raw passage as excerpt; off: Y first"}
+  - {id: KY-03, given: "a chat of three exchanges and a completer that answers keys for each anchor it is given", when: "the keys stage runs twice", then: "first run: keys stored for t1, t3, t5 (value kept, not embedded); second run makes no call"}
+  - {id: KY-04, given: "the keys stage, then embed_missing with the model server", then: "search with search_keys on finds the keyed note with no vector planted by hand"}
+  - {id: KY-05, given: "a chat whose t1 answer runs past one window, a word only in its last part, a dated claim per exchange, facts on", when: "the keys stage, then the ledger", then: "the call's text holds that word; t3, which fits one window, keeps the passage hash of its window; t1's claim is in the ledger"}
+  - {id: KY-06, given: "a key stored and embedded under an older model id", when: "embed_missing with the model server of the present model", then: "the key gets the present model's hash and vector, with no completer call; search with search_keys on finds the keyed note"}
+  - {id: KY-07, given: "keys_stage on, a key without a vector, and enigma-night stages whose stop has already passed (embed_minutes longer than the run)", then: "the keys stage stops with no call and the key is still embedded: 'keys embedded: 1'"}
+  - {id: KY-08, given: "a chat with two exchanges (t1, t3) in one pack, and a reply that names t1 twice", when: "the keys stage", then: "one call, one exchange keyed, one left"}

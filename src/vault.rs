@@ -273,7 +273,17 @@ pub(crate) fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// Lenient text read of a walked note (00 §3.1).
 pub fn read_lenient(path: &Path) -> Result<String> {
     let bytes = fs::read(path).map_err(|e| Error::io(&e, path))?;
-    Ok(normalize_newlines(&decode_lenient(&bytes)))
+    Ok(lenient(bytes))
+}
+
+/// The lenient decode and the newline rule of 00 §3.1 over a file's bytes. The usual note is valid UTF-8 with no
+/// carriage return and is its own result: it is checked once and not copied again.
+fn lenient(bytes: Vec<u8>) -> String {
+    match String::from_utf8(bytes) {
+        Ok(text) if !text.as_bytes().contains(&b'\r') => text,
+        Ok(text) => normalize_newlines(&text),
+        Err(e) => normalize_newlines(&decode_lenient(e.as_bytes())),
+    }
 }
 
 // ------------------------------------------------------------ frontmatter

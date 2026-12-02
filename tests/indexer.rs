@@ -46,7 +46,7 @@ fn fake_for(path: &str) -> Fake {
 }
 
 fn opts(batch: usize, force: bool, retry: bool) -> Options {
-    Options { batch, force, retry_failures: retry }
+    Options { batch, force, retry_failures: retry, changed_today: false }
 }
 
 fn go(d: &tempfile::TempDir, st: &Path, ex: &Fake, o: &Options) -> Counts {
@@ -71,7 +71,7 @@ fn indexer_ix_02() {
     write_file(d.path(), "Claude/Librarian.md", "l");
     let scan = scan_notes(&open(&d)).unwrap();
     assert!(!scan.contains_key("Claude/Organizer.md") && !scan.contains_key("Claude/Librarian.md"));
-    assert_eq!(CARETAKER_NOTES, ["Claude/Organizer.md", "Claude/Librarian.md"]);
+    assert_eq!(CARETAKER_NOTES, ["Claude/Organizer.md", "Claude/Librarian.md", "Claude/Archive.md"]);
 }
 
 #[test]
@@ -317,17 +317,19 @@ fn cli_without_extractors(args: &[&str], env: &[(&str, &str)]) -> std::process::
 
 #[test]
 fn indexer_ix_19() {
-    // no codex on PATH: each note fails on its own, the run carries on and exits 0 (D1)
+    // no codex on PATH: every note of the batch fails for the same outside reason, an outage (06 §4 step 10)
     let d = mini_vault();
     let st = tempfile::tempdir().unwrap();
     let o = cli_without_extractors(&["index", d.path().to_str().unwrap(), "--batch", "2"], &[("ENIGMA_STATE_DIR", st.path().to_str().unwrap())]);
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    let counts: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
-    assert_eq!((counts["processed"].as_i64(), counts["failed"].as_i64(), counts["remaining"].as_i64()), (Some(0), Some(2), Some(2)));
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&o.stderr),
+        "error: ExtractorError: index outage: all 2 notes tried failed (codex CLI not found on PATH); no attempt was counted\n"
+    );
     let m = Manifest::load(st.path()).unwrap();
     assert_eq!(m.failures.len(), 2);
     for f in m.failures.values() {
-        assert_eq!((f.error.as_str(), f.attempts), ("codex CLI not found on PATH", 1));
+        assert_eq!((f.error.as_str(), f.attempts), ("codex CLI not found on PATH", 0));
     }
     assert!(st.path().join("graph.db").exists());
 }
@@ -351,14 +353,14 @@ fn indexer_ix_20() {
 
 #[test]
 fn indexer_ix_21() {
-    // errors never stop a run: no CLI on the first run, CLI present on the next; the notes get indexed and their failures clear
+    // an outage costs nothing: no CLI on the first run, CLI present on the next; the notes get indexed and their failures clear
     let d = mini_vault();
     let st = tempfile::tempdir().unwrap();
     let (v, state) = (d.path().to_str().unwrap(), ("ENIGMA_STATE_DIR", st.path().to_str().unwrap()));
     let o = cli_without_extractors(&["index", v], &[state]);
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(o.status.code(), Some(1));
     let first = Manifest::load(st.path()).unwrap();
-    assert!(!first.failures.is_empty() && first.failures.values().all(|f| f.attempts == 1));
+    assert!(!first.failures.is_empty() && first.failures.values().all(|f| f.attempts == 0));
     let fake = fake_codex_dir();
     let path = sandbox_path(fake.path());
     let o = cli_without_extractors(&["index", v], &[state, ("PATH", &path)]);
@@ -463,4 +465,120 @@ fn indexer_ix_25() {
     saved.save(st.path()).unwrap();
     assert!(!st.path().join("manifest.json.tmp").exists());
     assert_eq!(Manifest::load(st.path()).unwrap().hashes, saved.hashes);
+}
+
+/// Every extraction fails the way a dead login does.
+struct Down;
+
+impl Extract for Down {
+    fn extract(&self, _path: &str, _content: &str) -> Result<Extraction> {
+        Err(Error::new(Kind::ExtractorError, "login expired"))
+    }
+}
+
+#[test]
+fn indexer_ix_26() {
+    let d = mini_vault();
+    let st = tempfile::tempdir().unwrap();
+    std::fs::write(st.path().join("manifest.json"), r#"{"hashes": {}, "failures": {"Daily.md": {"error": "old", "attempts": 2}}}"#).unwrap();
+    for _ in 0..3 {
+        let e = run(&open(&d), st.path(), &Down, None, &Options::default(), &now()).unwrap_err();
+        assert_eq!((e.kind, e.msg.as_str()), (Kind::ExtractorError, "index outage: all 4 notes tried failed (login expired); no attempt was counted"));
+        let m = Manifest::load(st.path()).unwrap();
+        assert!(m.hashes.is_empty());
+        assert_eq!(m.failures.len(), 4);
+        for (path, f) in &m.failures {
+            assert_eq!((f.error.as_str(), f.attempts), ("login expired", if path == "Daily.md" { 2 } else { 0 }), "{path}");
+        }
+        let (pending, benched) = pending_notes(&m, &scan_notes(&open(&d)).unwrap());
+        assert_eq!((pending.len(), benched), (4, 0), "every note stays pending, none is benched");
+    }
+    assert!(st.path().join("graph.db").exists());
+}
+
+#[test]
+fn indexer_ix_27() {
+    let d = mini_vault();
+    let st = tempfile::tempdir().unwrap();
+    let ex = Fake { fail: HashSet::from(["Daily.md".to_string()]), ..Default::default() };
+    for attempt in 1..=3 {
+        assert_eq!(go(&d, st.path(), &ex, &Options::default()).failed, 1);
+        assert_eq!(Manifest::load(st.path()).unwrap().failures["Daily.md"].attempts, attempt);
+    }
+}
+
+/// Daily.md fails as a note fault, every other note as an extractor fault.
+struct Mixed;
+
+impl Extract for Mixed {
+    fn extract(&self, path: &str, _content: &str) -> Result<Extraction> {
+        Err(if path == "Daily.md" { Error::new(Kind::IoError, "disk hiccup") } else { Error::new(Kind::ExtractorError, "boom") })
+    }
+}
+
+#[test]
+fn indexer_ix_28() {
+    let d = vault_with(&[("A.md", "a"), ("Daily.md", "d")]);
+    let st = tempfile::tempdir().unwrap();
+    let c = run(&open(&d), st.path(), &Mixed, None, &Options::default(), &now()).unwrap();
+    assert_eq!((c.processed, c.failed), (0, 2));
+    let failures = Manifest::load(st.path()).unwrap().failures;
+    let attempts: std::collections::BTreeMap<&str, i64> = failures.iter().map(|(p, f)| (p.as_str(), f.attempts)).collect();
+    assert_eq!(attempts, [("A.md", 1), ("Daily.md", 1)].into());
+}
+
+#[test]
+fn indexer_ix_29() {
+    let d = vault_with(&[("A.md", "a")]);
+    let st = tempfile::tempdir().unwrap();
+    let c = run(&open(&d), st.path(), &Down, None, &Options::default(), &now()).unwrap();
+    assert_eq!((c.processed, c.failed), (0, 1));
+    assert_eq!(Manifest::load(st.path()).unwrap().failures["A.md"].attempts, 1);
+}
+
+/// The first note it reads gives Orbital Freight; then the sign-in fails for the rest of the run.
+struct SignedOut(Mutex<usize>);
+
+impl Extract for SignedOut {
+    fn extract(&self, _path: &str, _content: &str) -> Result<Extraction> {
+        let mut n = self.0.lock().unwrap();
+        *n += 1;
+        if *n == 1 { Ok(orbital()) } else { Err(Error::new(Kind::RunFailure, "not logged in")) }
+    }
+}
+
+#[test]
+fn indexer_ix_30() {
+    // CR089: the note done before a run failure is no longer pending, so the cache holds its entity at once
+    let d = vault_with(&[("A.md", "a"), ("B.md", "b")]);
+    let st = tempfile::tempdir().unwrap();
+    let e = run(&open(&d), st.path(), &SignedOut(Mutex::new(0)), None, &Options::default(), &now()).unwrap_err();
+    assert_eq!((e.kind, e.msg.as_str()), (Kind::RunFailure, "not logged in"));
+    assert_eq!(Manifest::load(st.path()).unwrap().hashes.len(), 1);
+    assert!(!Graph::load(&st.path().join("graph.db")).unwrap().find("orbital", None).is_empty());
+}
+
+/// Daily.md waits for its lane, every other note fails the way a dead login does.
+struct DownButDaily;
+
+impl Extract for DownButDaily {
+    fn extract(&self, path: &str, _content: &str) -> Result<Extraction> {
+        Err(if path == "Daily.md" { Error::new(Kind::Deferred, "lane resting") } else { Error::new(Kind::ExtractorError, "login expired") })
+    }
+}
+
+#[test]
+fn indexer_ix_31() {
+    // 06 §4 step 10: an outage gives back only the attempts this run counted; a waiting note keeps its own
+    let d = mini_vault();
+    let st = tempfile::tempdir().unwrap();
+    std::fs::write(st.path().join("manifest.json"), r#"{"hashes": {}, "failures": {"Daily.md": {"error": "old", "attempts": 2}}}"#).unwrap();
+    for _ in 0..2 {
+        let e = run(&open(&d), st.path(), &DownButDaily, None, &Options::default(), &now()).unwrap_err();
+        assert_eq!((e.kind, e.msg.as_str()), (Kind::ExtractorError, "index outage: all 3 notes tried failed (login expired); no attempt was counted"));
+        let m = Manifest::load(st.path()).unwrap();
+        for (path, f) in &m.failures {
+            assert_eq!(f.attempts, if path == "Daily.md" { 2 } else { 0 }, "{path}");
+        }
+    }
 }

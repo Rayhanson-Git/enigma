@@ -1,0 +1,17 @@
+# Acceptance: staged builds (spec/01-config.md §10).
+# Setup: a copy of the binary in temp/stage/bin/, the mini vault MV in temp/live, a second vault in temp/test,
+# HOME = temp/home, ENIGMA_STATE_DIR as stated. "marker" is temp/stage/.enigma-staged.
+cases:
+  - {id: SG-01, given: "marker lists temp/live", when: "enigma-mcp index temp/live --rebuild-only with ENIGMA_STATE_DIR = temp/state", then: "exit 1; stderr is 'error: VaultError: staged build refuses live path: ' + the resolved temp/live + LF; temp/state is not created"}
+  - {id: SG-02, given: "marker lists temp/live", when: "the same command on temp/test", then: "exit 0 and stdout contains '\"rebuilt\": true'"}
+  - {id: SG-03, given: "marker lists temp/state-live", when: "index temp/test --rebuild-only with ENIGMA_STATE_DIR = temp/state-live/sub", then: "exit 1 with the refusal naming temp/state-live/sub; nothing is created below temp/state-live"}
+  - {id: SG-04, given: "marker lists temp/home/.enigma-mcp; ENIGMA_STATE_DIR unset", when: "index temp/test --rebuild-only", then: "exit 1: the derived state directory is refused too"}
+  - {id: SG-05, given: "marker lists temp/home/.claude and temp/home/.claude.json", then: "skill-sync (default destination), hook-sync --install (default settings file) and mcp-sync --vault temp/test (default config) each exit non-zero with the refusal and create nothing below temp/home"}
+  - {id: SG-06, given: "no marker in any parent folder of the binary", then: "the SG-01 command exits 0"}
+  - {id: SG-07, given: "marker lists temp/li", then: "temp/live is not refused: only whole path components match"}
+  - {id: SG-08, given: "marker holds bytes that are not UTF-8", then: "every vault is refused"}
+  - {id: SG-09, given: "marker with a blank line, a '# comment' line and temp/live", then: "temp/live is refused and temp/test is not"}
+  - {id: SG-10, given: "marker lists temp/live", then: "install-conventions temp/live, provision temp/live (with and without --check) and evals --init-live with ENIGMA_VAULT_PATH = temp/live each exit non-zero with the refusal; temp/live still holds only Note.md"}
+  - {id: SG-11, given: "marker lists temp/live/inner", then: "opening temp/live as a vault is refused (a refused path lies below it); temp/test is not"}
+  - {id: SG-12, given: "marker holds the relative line 'live'", then: "every vault is refused"}
+  - {id: SG-13, given: "a marker with a comment, a path, an empty line and a last path with no line break after it", when: "dev/staged-test.sh with a sandbox program that prints its profile", then: "the profile denies writing to both paths and to nothing else"}

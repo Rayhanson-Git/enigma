@@ -206,3 +206,30 @@ fn recall_rc_15() {
     assert_eq!(out.status.code(), Some(0));
     assert!(out.stdout.is_empty());
 }
+
+#[test]
+#[cfg(unix)]
+fn recall_rc_17() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = mini_vault();
+    let st = tempfile::tempdir().unwrap();
+    common::write_file(d.path(), "Claude/Tasks.md", "# Tasks\n\n- [ ] flux check\n");
+    common::write_file(d.path(), "Projects/Plan.md", "# Plan\n\n- [ ] flux elsewhere\n");
+    common::write_file(d.path(), "Projects/Locked.md", "secret");
+    std::fs::set_permissions(d.path().join("Projects/Locked.md"), std::fs::Permissions::from_mode(0o000)).unwrap();
+    std::fs::write(st.path().join("graph.db"), "not a database").unwrap();
+    let block = context_block(&open(&d), st.path(), "flux", 2000);
+    std::fs::set_permissions(d.path().join("Projects/Locked.md"), std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(block.contains("Open task: flux check"), "{block}");
+    assert!(!block.contains("flux elsewhere"), "{block}");
+}
+
+#[test]
+fn recall_rc_17_lenient() {
+    // CR111: one malformed byte in Claude/Tasks.md does not drop the tasks from the session-start block
+    let d = mini_vault();
+    let st = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("Claude/Tasks.md"), [&b"# Tasks\n\n- [ ] ship orbit\n\nnote \xff here\n"[..]].concat()).unwrap();
+    let block = context_block(&open(&d), st.path(), "orbit", 2000);
+    assert!(block.contains("Open task: ship orbit"), "{block}");
+}

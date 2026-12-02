@@ -29,6 +29,7 @@ The fake embedder used in caretaker tests maps a text to [len(text), 0.0] (deter
 | notes.yaml, tasks.yaml, multi_agent.yaml | 03-vault-rules, 02-tools |
 | locking.yaml | 03-vault-rules, 14-cli |
 | search.yaml (bm25, helpers, hybrid, embeddings, smart-connections) | 04-search |
+| search_cache.yaml | 04-search §9 |
 | graph.yaml (query, cache, graphstore) | 05-graph |
 | indexer.yaml, extractor.yaml | 06-indexer-extractor |
 | consolidate.yaml, blocking.yaml | 07-consolidate |
@@ -41,3 +42,14 @@ The fake embedder used in caretaker tests maps a text to [len(text), 0.0] (deter
 | server.yaml | 02-tools, 01-config |
 | sync.yaml (mcp-sync, skill-sync, hook-sync, hooks, provision, conventions, nightly, platform) | 15-sync-and-provision, 14-cli |
 | sanity.yaml (binary, CLI surface, server start) | 14-cli, 00-overview, 02-tools |
+| staged.yaml | 01-config §10 |
+| footing.yaml (commit guard, snapshot, night wrapper, morning check) | 17-footing |
+| passages.yaml (kinds, exchanges, sections, windows) | 18-passages |
+| store.yaml | 19-passage-store-contract §1 |
+| helper.yaml | 19-passage-store-contract §3 |
+| night_embed.yaml (media windows, the pass, the program) | 20-night-embedding |
+| documents.yaml (document types, converters, the night, search, privacy) | 32-documents |
+| picture_text.yaml (the reader, the switch, the night, search, the order, privacy) | 33-picture-text |
+| housekeeping.yaml (the switches, the store reader, the bars, the harness) | 34-housekeeping-model |
+| note_lane.yaml (the note lane, the small model never asked) | 35-note-lane |
+| attachments.yaml (links, inventory, sort, undo) | 21-attachment-sort |

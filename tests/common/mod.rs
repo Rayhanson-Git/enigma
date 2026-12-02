@@ -12,6 +12,13 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tempfile::TempDir;
 
+#[cfg(unix)]
+pub mod fake_server;
+#[cfg(unix)]
+pub mod lane_rig;
+#[cfg(unix)]
+pub mod released;
+
 pub const LIGHTHOUSE: &str = "---\ntags: [project, grid]\n---\n\n# Lighthouse Grid\n\nGrid outage ingestion pipeline with a queue-free architecture.\n";
 
 pub fn write_file(root: &Path, rel: &str, text: &str) {
@@ -41,6 +48,13 @@ pub fn vault_with(notes: &[(&str, &str)]) -> TempDir {
         write_file(d.path(), rel, text);
     }
     d
+}
+
+/// A query of `n` different words, the words of `have` among words no note has, then three repeats.
+pub fn long_query(have: &[&str], n: usize) -> String {
+    let mut q: Vec<String> = (0..n).map(|i| if i % 2 == 0 && i / 2 < have.len() { have[i / 2].to_string() } else { format!("absent{i}") }).collect();
+    q.extend([have[0].to_string(), "absent1".to_string(), have[1].to_string()]);
+    q.join(" ")
 }
 
 pub fn open(d: &TempDir) -> Vault {
@@ -246,6 +260,27 @@ pub fn make_executable(p: &Path) {
     let _ = p;
 }
 
+/// Writes a program the tests start. On POSIX a child process writes it: a write descriptor of this process could
+/// be held by another test thread's fork when the program is started, which Linux refuses ("Text file busy").
+pub fn write_program(path: &Path, text: &str) {
+    #[cfg(unix)]
+    {
+        let source = path.with_file_name(format!("{}.src", path.file_name().unwrap().to_string_lossy()));
+        fs::write(&source, text).unwrap();
+        install_program(&source, path);
+        fs::remove_file(&source).unwrap();
+    }
+    #[cfg(not(unix))]
+    fs::write(path, text).unwrap();
+}
+
+/// Copies a program into place, runnable, by a child process (see write_program).
+#[cfg(unix)]
+pub fn install_program(from: &Path, to: &Path) {
+    let done = Command::new("install").arg("-m").arg("755").arg(from).arg(to).status().unwrap();
+    assert!(done.success(), "install {} {}: {done}", from.display(), to.display());
+}
+
 /// Puts a stand-in program called `name` in `dir`: the POSIX shell script `sh`,
 /// or on Windows `name.cmd` running the PowerShell script `ps`.
 pub fn stub_program(dir: &Path, name: &str, sh: &str, ps: &str) -> PathBuf {
@@ -256,8 +291,7 @@ pub fn stub_program(dir: &Path, name: &str, sh: &str, ps: &str) -> PathBuf {
         cmd
     } else {
         let script = dir.join(name);
-        fs::write(&script, sh).unwrap();
-        make_executable(&script);
+        write_program(&script, sh);
         script
     }
 }

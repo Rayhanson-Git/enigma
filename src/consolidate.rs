@@ -1,6 +1,6 @@
 //! Entity consolidation and candidate blocking (07).
 use crate::embed::Embedder;
-use crate::error::Result;
+use crate::error::{Kind, Result};
 use crate::extractor::{Complete, ENTITY_TYPES, json_to_y};
 use crate::graph::{self, MENTIONS, RELATIONS, entity_summary, find_entity_note, folder, section_lines, stem, strip_md, truthy};
 use crate::search::{Cache, Entry, cosine, load_cache, save_cache};
@@ -12,9 +12,9 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-const SIM_THRESHOLD: f64 = 0.85;
+pub const SIM_THRESHOLD: f64 = 0.85;
 pub const K_NEIGHBORS: usize = 5;
-const MAX_CLUSTER: usize = 10;
+pub const MAX_CLUSTER: usize = 10;
 pub const SLICE_SIZE: usize = 200;
 pub const MAX_ENTITIES_PER_CALL: usize = 40;
 
@@ -108,6 +108,11 @@ pub fn prune_entity_vectors(state_dir: &Path, live: &[String]) -> Result<usize> 
 
 /// Candidate pairs (07 §2.3); k is K_NEIGHBORS outside tests.
 pub fn candidate_pairs(slice: &[Ent], all: &[Ent], vecs: &HashMap<String, Vec<f64>>, k: usize) -> BTreeSet<(String, String)> {
+    candidate_pairs_at(slice, all, vecs, k, SIM_THRESHOLD)
+}
+
+/// Candidate pairs at another threshold, for measuring a model (34 §8.2).
+pub fn candidate_pairs_at(slice: &[Ent], all: &[Ent], vecs: &HashMap<String, Vec<f64>>, k: usize, threshold: f64) -> BTreeSet<(String, String)> {
     let mut pairs = BTreeSet::new();
     for s in slice {
         let Some(sv) = vecs.get(&s.path) else { continue };
@@ -115,7 +120,7 @@ pub fn candidate_pairs(slice: &[Ent], all: &[Ent], vecs: &HashMap<String, Vec<f6
             .iter()
             .filter(|o| o.ty == s.ty && o.path != s.path)
             .filter_map(|o| vecs.get(&o.path).map(|ov| (cosine(sv, ov), o.path.as_str())))
-            .filter(|(c, _)| *c >= SIM_THRESHOLD)
+            .filter(|(c, _)| *c >= threshold)
             .collect();
         near.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then_with(|| b.1.cmp(a.1)));
         for (_, p) in near.into_iter().take(k) {
@@ -128,6 +133,25 @@ pub fn candidate_pairs(slice: &[Ent], all: &[Ent], vecs: &HashMap<String, Vec<f6
 
 /// Clusters of paths (07 §2.4 steps 1–3).
 pub fn clusters(pairs: &BTreeSet<(String, String)>) -> Vec<Vec<String>> {
+    let mut out = Vec::new();
+    for g in components(pairs) {
+        let n = g.len();
+        if n <= MAX_CLUSTER {
+            out.push(g);
+            continue;
+        }
+        let k = n.div_ceil(MAX_CLUSTER);
+        let (base, extra) = (n / k, n % k);
+        let mut it = g.into_iter();
+        for i in 0..k {
+            out.push(it.by_ref().take(base + usize::from(i < extra)).collect());
+        }
+    }
+    out
+}
+
+/// The connected components of the pairs before any is cut (07 §2.4 steps 1–2), sorted.
+pub fn components(pairs: &BTreeSet<(String, String)>) -> Vec<Vec<String>> {
     let mut parent: BTreeMap<String, String> = BTreeMap::new();
     fn find(p: &mut BTreeMap<String, String>, x: &str) -> String {
         let up = p.get(x).cloned().unwrap_or_else(|| x.to_string());
@@ -158,26 +182,22 @@ pub fn clusters(pairs: &BTreeSet<(String, String)>) -> Vec<Vec<String>> {
         g
     }).collect();
     groups.sort_by(|a, b| a[0].cmp(&b[0]));
-    let mut out = Vec::new();
-    for g in groups {
-        let n = g.len();
-        if n <= MAX_CLUSTER {
-            out.push(g);
-            continue;
-        }
-        let k = n.div_ceil(MAX_CLUSTER);
-        let (base, extra) = (n / k, n % k);
-        let mut it = g.into_iter();
-        for i in 0..k {
-            out.push(it.by_ref().take(base + usize::from(i < extra)).collect());
-        }
-    }
-    out
+    groups
 }
 
 /// candidate_clusters (07 §2.4).
 pub fn candidate_clusters(slice: &[Ent], all: &[Ent], vecs: &HashMap<String, Vec<f64>>) -> Vec<Vec<Ent>> {
-    clusters(&candidate_pairs(slice, all, vecs, K_NEIGHBORS))
+    candidate_clusters_at(slice, all, vecs, SIM_THRESHOLD)
+}
+
+/// Candidate clusters at another threshold, for measuring a model (34 §8.2).
+pub fn candidate_clusters_at(slice: &[Ent], all: &[Ent], vecs: &HashMap<String, Vec<f64>>, threshold: f64) -> Vec<Vec<Ent>> {
+    clusters_of(&candidate_pairs_at(slice, all, vecs, K_NEIGHBORS, threshold), all)
+}
+
+/// The clusters of candidate pairs as entities, two or more each (07 §2.4).
+pub fn clusters_of(pairs: &BTreeSet<(String, String)>, all: &[Ent]) -> Vec<Vec<Ent>> {
+    clusters(pairs)
         .into_iter()
         .map(|c| c.iter().filter_map(|p| all.iter().find(|e| e.path == *p).cloned()).collect::<Vec<_>>())
         .filter(|c| c.len() >= 2)
@@ -303,10 +323,17 @@ fn merge_id(m: &Merge) -> (String, String, Vec<String>) {
     (m.ty.clone(), casefold(&m.canonical), d)
 }
 
-/// adjudicate_batches (07 §3.3) → (merges, skipped).
-pub fn adjudicate(backend: &dyn Complete, batches: &[Vec<Ent>], all: &[Ent]) -> (Vec<Merge>, i64) {
-    let (mut merges, mut skipped) = (Vec::<Merge>::new(), 0);
-    for b in batches {
+/// adjudicate_batches (07 §3.3) → (merges, skipped, stop). stop: why a counted judge ended the pass early and how
+/// many batches it left (27 §2).
+pub fn adjudicate(backend: &dyn Complete, batches: &[Vec<Ent>], all: &[Ent]) -> (Vec<Merge>, i64, Option<(String, usize)>) {
+    let (merges, skipped, stop) = adjudicate_each(backend, batches, all);
+    (merges, skipped.len() as i64, stop)
+}
+
+/// adjudicate, with the skipped batches by their place: a batch whose call failed, so it got no verdict (08 §3.5 step 8).
+pub fn adjudicate_each(backend: &dyn Complete, batches: &[Vec<Ent>], all: &[Ent]) -> (Vec<Merge>, Vec<usize>, Option<(String, usize)>) {
+    let (mut merges, mut skipped) = (Vec::<Merge>::new(), vec![]);
+    for (i, b) in batches.iter().enumerate() {
         match backend.complete_json(&prompt(b)) {
             Ok(reply) => {
                 for m in validate(&reply, all) {
@@ -315,10 +342,12 @@ pub fn adjudicate(backend: &dyn Complete, batches: &[Vec<Ent>], all: &[Ent]) -> 
                     }
                 }
             }
-            Err(_) => skipped += 1,
+            // a spent allowance or a resting lane: only a counted judge gives these kinds, and this batch got no verdict
+            Err(e) if matches!(e.kind, Kind::CapReached | Kind::Deferred) => return (merges, skipped, Some((e.msg, batches.len() - i))),
+            Err(_) => skipped.push(i),
         }
     }
-    (merges, skipped)
+    (merges, skipped, None)
 }
 
 fn dup_note(v: &Vault, ty: &str, d: &str) -> Result<Option<String>> {
@@ -385,12 +414,37 @@ pub fn run(v: &Vault, state_dir: &Path, backend: &dyn Complete, apply: bool, emb
     if ents.is_empty() {
         return Ok(result);
     }
-    let vecs = compute_entity_vectors(state_dir, &ents, emb, apply)?;
-    let batches = batch_clusters(candidate_clusters(&ents, &ents, &vecs), MAX_ENTITIES_PER_CALL);
-    let (merges, skipped) = adjudicate(backend, &batches, &ents);
-    result["proposed"] = merges.iter().map(|m| json!({"type": m.ty, "canonical": m.canonical, "duplicates": m.duplicates})).collect();
+    let sw = crate::switches::Switches::load(state_dir);
+    let mode = sw.mode("merge_model");
+    let propose = mode == "propose";
+    if propose && apply {
+        result["message"] = json!(crate::housekeeping_jobs::propose_message("merge_model", "merged"));
+    }
+    // 34 §6: the old model's vectors are read only with the switch off
+    let clusters = if mode == "off" {
+        candidate_clusters(&ents, &ents, &compute_entity_vectors(state_dir, &ents, emb, apply)?)
+    } else {
+        match crate::housekeeping_jobs::merge_space(&v.root, state_dir, &sw, &ents) {
+            Ok(space) => {
+                result["vectors"] = crate::housekeeping_jobs::vectors(mode, None, Some(space.coverage));
+                space.clusters(&ents, &ents)
+            }
+            Err(vectors) => {
+                result["vectors"] = vectors;
+                return Ok(result);
+            }
+        }
+    };
+    let batches = batch_clusters(clusters, MAX_ENTITIES_PER_CALL);
+    let (merges, skipped, stop) = adjudicate(backend, &batches, &ents);
+    let proposed: Value = merges.iter().map(|m| json!({"type": m.ty, "canonical": m.canonical, "duplicates": m.duplicates})).collect();
+    result[if propose { "would_merge" } else { "proposed" }] = proposed;
     result["skipped_batches"] = json!(skipped);
-    if apply && !merges.is_empty() {
+    if let Some((why, waiting)) = stop {
+        result["stopped"] = json!(why);
+        result["waiting_batches"] = json!(waiting);
+    }
+    if apply && !propose && !merges.is_empty() {
         let mut merged = 0;
         for m in &merges {
             apply_merge(v, m, now)?;

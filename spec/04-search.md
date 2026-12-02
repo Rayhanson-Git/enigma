@@ -86,6 +86,16 @@ letters split tokens.
 7. Keep scores strictly greater than 0; return the first limit
    `(rel, score)` pairs.
 
+**Cost.** rank needs tf and df only for the query's tokens, so no other
+token of a document is kept. Its work grows with the text of the corpus and
+with the length of the query, never with one times the other: a document's
+token is matched to the query's different tokens in one step however many
+there are (up to 16 are simply looked through). What rank holds in memory
+follows the same rule: per document one count for each different query token
+the document has, and none for a token it does not have, so a long query over
+many notes holds no more than the notes' own words. No query is cut short.
+The sum of step 5 still runs over the query tokens in order and with repeats.
+
 Examples: in `{a.md: "the lighthouse grid pipeline ingests outage data",
 b.md: "an unrelated note about weather patterns"}` the query
 `lighthouse pipeline` returns `[a.md]` only; `zephyr` ranks a note containing
@@ -179,6 +189,9 @@ file):
 
 ## 7. Hybrid search
 
+Release V2 adds an optional third lane, the passage lane, off by default (22 §2). With it off, this section is the
+whole of `hybrid`.
+
 hybrid(query, tags = null, folder = null, limit = 20) → list of
 `{path, excerpt}`:
 
@@ -240,4 +253,100 @@ Examples (fixture mini vault, 00 and acceptance README):
 
 Each query re-reads candidate notes, re-tokenizes and re-ranks; vectors are
 re-read from the memoised caches and only stale notes are embedded. A vault
-of a few thousand notes is the design target.
+of a few thousand notes is the design target. With `search_cache` on (§9)
+that work is done once per note and again only for a note whose file changed.
+
+## 9. Per-note search cache
+
+**Normative.** Acceptance: `acceptance/search_cache.yaml` (SC cases). Code:
+`src/note_cache.rs`, `src/search.rs`. Switch: `search_cache` (22 §1), off by
+default. With the switch off nothing of this section runs.
+
+A search reads, tokenizes and hashes every candidate note. With the switch on,
+the server process keeps that work per note and repeats it only for a note
+whose file changed.
+
+1. **Same answers.** With the switch on, `search_brain`, `context_bundle` and
+   the similar-notes line of a write (31 §6) return exactly what they return
+   with it off: the same hits in the same order with the same excerpts,
+   anchors, `why`, `facts`, `code` and notices, and the same errors, for every
+   mix of tags, folder, scope, date window, router mode and archive list, on
+   the first call and on every later one. BM25L scores are the same 64-bit
+   values: the formula of §4, summed over the query tokens in the same order,
+   with the same N, avgdl and df, and the same stable order of ties.
+2. **What is kept**, per note, in the memory of the process only; nothing is
+   written to disk:
+   - its text, as §3 reads it;
+   - its token counts of §4 step 2 (text and weighted title) as
+     (word number, count) pairs sorted by word number, over one list of words
+     shared by all kept notes; they are counted the first time the note is
+     ranked;
+   - its content hash (§5), worked out the first time it is needed.
+3. **When a kept note answers.** A note's file is known by its modified time
+   in nanoseconds and its size and, where the system has them, its change
+   time, device and inode. The kept text is given out only while all of these
+   are the same; otherwise the note is read again exactly as without the
+   cache. A note is kept only when both its modified time and its change
+   time lie at least 2 seconds before the moment it was read: a file clock
+   may tick only once a second or two, and a change of the same size in the
+   tick of the last one would leave every one of these the same. A note
+   changed more recently, or dated ahead of the clock, is read on each
+   search until it has been left alone that long; the read that finds it so
+   replaces what was kept for it. Until then the text kept before the change
+   stays in memory, counted in the 64 MB of rule 6, and is never given out.
+   A note whose bytes are not on this
+   machine (24 §2) is never answered from the cache: it goes through the read
+   of 24 §2 with its skip and its count, or without the guards through the
+   plain read and its error. A read that fails keeps nothing. On a system
+   that gives a file no change time, device and inode (Windows), a note
+   rewritten to the same size with its modified time put back could not be
+   told from the old one: there no note is kept at all, every note is read
+   as without the cache, and the switch changes nothing.
+4. **Whose counts.** Token counts and the hash are used for a (path, text)
+   pair only when the text handed in is byte for byte the kept text of that
+   path. Any other text (a note read without its archived exchanges, 29 §1;
+   an archived exchange of `scope=archive`) is tokenized and hashed as
+   without the cache.
+5. **Phrase lane.** The lane's rule is unchanged (§7, 30 §2). Before a kept
+   note is searched line by line, its words decide whether a line could hold
+   the lowercased query at all. For each maximal run of `a-z0-9` in it: a run
+   with another character on both sides must be one of the note's tokens; a
+   run that starts the query must end a token, a run that ends it must begin
+   one, and a query that is one run must lie inside a token. A run that more
+   than 32 listed words could complete decides nothing. A note that fails is
+   not searched line by line; its title is still tested. The lane's result is
+   the same.
+6. **Leaving and bounds.**
+   - After a walk of the whole vault, the kept notes that were not walked are
+     dropped. A walk of one folder drops nothing; a search narrowed to a
+     folder still walks the whole vault for its vectors (§7), and that walk
+     drops them. A search that asks for no vectors (30 §2) walks its folder
+     only and drops nothing.
+   - At most 64 MB of note text is kept; a note that does not fit is read
+     each time, as without the cache.
+   - The list of words is counted each time it has doubled (never below
+     50,000 words): when fewer than half of its words are still in a kept
+     note, everything kept is dropped and the next search keeps it again.
+   - When the cache has not been used for 15 minutes, everything kept is
+     dropped, so a server that sits idle gives the memory back. A use is a
+     note kept, a kept note given out (to a search or to a tool of rule 7)
+     or a search's counts taken, so a search that ranks nothing, or a
+     server that only lists tasks, does not lose the notes under it. One
+     thread of the process looks once a minute; it ends when it has dropped
+     what was kept, and the next use of the cache starts it again.
+   - One process keeps the notes of at most 4 vaults; one more drops the
+     others.
+7. **Other tools.** With the switch on, `list_tasks`, `query_notes`,
+   `get_backlinks` and `recall_bundle` take a walked note's kept text when
+   rule 3 allows it and read the note as before when it does not; they keep
+   nothing themselves. `organize_vault` reads the whole vault through rules 3
+   and 4 once a search of the same process has kept notes; a process that
+   never searched (a night run) keeps none. Their results are the same.
+8. **Many calls at once.** Tool calls may run at the same time. What is kept
+   changes under one lock that is never held while a model embeds. A kept
+   note never changes once made, and a search takes its notes and its word
+   numbers under one hold of the lock, so it finishes with what it started
+   with even when the cache is emptied meanwhile. The phrase lane decides
+   which notes their words rule out (rule 5) inside one hold too: a note
+   whose words another search counts meanwhile is never tested against a
+   list of words taken before that.

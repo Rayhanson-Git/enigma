@@ -13,7 +13,7 @@ use std::path::Path;
 pub const EXCLUDED_DIRS: [&str; 7] = ["Claude", "00 - Maps of Content", ".obsidian", ".smart-env", ".trash", ".space", "copilot"];
 pub const EXCLUDED_ROOT_FILES: [&str; 3] = ["CLAUDE.md", "AGENTS.md", "README.md"];
 const VOTE_K: usize = 10;
-const VOTE_THRESHOLD: f64 = 0.7;
+pub const VOTE_THRESHOLD: f64 = 0.7;
 /// Days a suggestion may stay unticked before it is dropped (09 §3.1).
 pub const SUGGESTION_TTL_DAYS: i64 = 15;
 pub const SUGGESTIONS_FILE: &str = "organizer_suggestions.json";
@@ -105,7 +105,10 @@ fn round3(x: f64) -> f64 {
 
 /// run(vault, embedder, apply, max_moves) (09 §3).
 pub fn run(v: &Vault, state_dir: &Path, emb: &dyn Embedder, apply: bool, max_moves: Option<i64>, now: &NaiveDateTime) -> Result<Value> {
-    let vectors: HashMap<String, Vec<f64>> = note_vectors(v, state_dir, emb, None, apply)?.into_iter().collect();
+    let sw = crate::switches::Switches::load(state_dir);
+    let mode = sw.mode("organizer_model");
+    // 34 §6: the old model's vectors are read only with the switch off
+    let vectors: HashMap<String, Vec<f64>> = if mode == "off" { note_vectors(v, state_dir, emb, None, apply)?.into_iter().collect() } else { HashMap::new() };
     let mut sugg = load_suggestions(state_dir)?;
     let note = v.read(mover::LOG_NOTE).ok();
     let ticked = note.as_deref().map(ticked_pairs).unwrap_or_default();
@@ -115,11 +118,33 @@ pub fn run(v: &Vault, state_dir: &Path, emb: &dyn Embedder, apply: bool, max_mov
     let tax = taxonomy(v)?;
     let labelled = organized(v, &tax)?;
     let cands = candidates(v, &labelled)?;
+    let propose = mode == "propose";
+    let message = (propose && apply).then(|| crate::housekeeping_jobs::propose_message("organizer_model", "moved and no suggestion was written"));
+    let space = match mode {
+        "off" => None,
+        _ => match crate::housekeeping_jobs::note_space(&v.root, state_dir, &sw, &labelled, &cands) {
+            Ok(s) => Some(s),
+            Err(vectors) => {
+                // 34 §6: not ready proposes nothing and acts on nothing
+                let mut out = json!({"moved": [], "proposals": [], "skipped": [], "cache_rebuilt": false, "vectors": vectors});
+                if let Some(m) = message {
+                    out["message"] = json!(m);
+                }
+                return Ok(out);
+            }
+        },
+    };
+    let min = space.as_ref().map_or(VOTE_THRESHOLD, |s| s.settings.min);
+    // 34 §7: propose never acts; its applying runs are previews
+    let acting = apply && !propose;
     let (mut moved, mut proposals, mut skipped) = (Vec::<Value>::new(), Vec::<Value>::new(), Vec::<Value>::new());
     let skip = |p: &str, r: &str| json!({"path": p, "reason": r});
     for c in &cands {
         let current = c.split_once('/').map(|(f, _)| f.to_string()).filter(|f| tax.contains(f));
-        let (folder, share, neigh) = classify(c, &vectors, &labelled);
+        let (folder, share, neigh) = match &space {
+            Some(s) => s.classify(c),
+            None => classify(c, &vectors, &labelled),
+        };
         let three: Vec<&String> = neigh.iter().take(3).collect();
         let propose = |sug: &str, reason: &str| json!({"path": c, "suggested": sug, "share": round3(share), "neighbors": three, "reason": reason});
         let Some(folder) = folder else {
@@ -130,7 +155,7 @@ pub fn run(v: &Vault, state_dir: &Path, emb: &dyn Embedder, apply: bool, max_mov
             skipped.push(skip(c, "already correctly filed"));
             continue;
         }
-        if share < VOTE_THRESHOLD {
+        if share < min {
             match current {
                 None => proposals.push(propose(&folder, "low confidence")),
                 Some(_) => skipped.push(skip(c, "low-confidence disagreement")),
@@ -147,13 +172,17 @@ pub fn run(v: &Vault, state_dir: &Path, emb: &dyn Embedder, apply: bool, max_mov
         }
         let target = format!("{folder}/{}", c.rsplit('/').next().unwrap_or(c));
         let sheet_reason = |paths: Vec<String>| format!("linked from sheet rows: {}", paths.into_iter().take(3).collect::<Vec<_>>().join(", "));
-        if !apply {
+        if !acting {
             let hit: Vec<String> = mover::plan(v, c, &target)?.into_iter().map(|(rel, ..)| rel).filter(|r| in_sheet_folder(v, r)).collect();
             if !hit.is_empty() {
                 proposals.push(propose(&folder, &sheet_reason(hit)));
                 continue;
             }
         } else {
+            // 34 §7.4: the refresh below needs the small model, so a server that cannot load it fails before the first move
+            if space.is_some() && moved.is_empty() && !sw.on("note_lane") {
+                emb.embed(&[])?;
+            }
             let protect = |p: &str| in_sheet_folder(v, p);
             mover::journal_ready(state_dir)?;
             match mover::move_note(v, state_dir, c, &target, Some(&protect)) {
@@ -171,16 +200,31 @@ pub fn run(v: &Vault, state_dir: &Path, emb: &dyn Embedder, apply: bool, max_mov
     let (acknowledged, proposals): (Vec<Value>, Vec<Value>) =
         proposals.into_iter().partition(|p| acked(p["path"].as_str().unwrap_or_default(), p["suggested"].as_str().unwrap_or_default()));
     skipped.extend(acknowledged.iter().map(|p| skip(p["path"].as_str().unwrap_or_default(), "suggestion acknowledged")));
-    let cache_rebuilt = apply && !moved.is_empty();
+    let cache_rebuilt = acting && !moved.is_empty();
     if cache_rebuilt {
         crate::graph::rebuild(v, &state_dir.join("graph.db"))?;
-        // moved notes have new paths and rewritten notes new text: embed them now, not next sweep
-        note_vectors(v, state_dir, emb, None, true)?;
+        // moved notes have new paths and rewritten notes new text: embed them now, not next sweep (35 §2: only for search)
+        if !sw.on("note_lane") {
+            note_vectors(v, state_dir, emb, None, true)?;
+        }
     }
-    if apply {
-        update_block(v, state_dir, &mut sugg, &ticked, &proposals, now)?;
+    if acting {
+        // 34 §7.1 step 4: a candidate with no vector in the new space was not judged
+        let unjudged: Vec<&str> = space.iter().flat_map(|s| cands.iter().map(String::as_str).filter(move |c| !s.has(c))).collect();
+        update_block(v, state_dir, &mut sugg, &ticked, &proposals, &unjudged, now)?;
     }
-    Ok(json!({"moved": moved, "proposals": proposals, "skipped": skipped, "cache_rebuilt": cache_rebuilt}))
+    let mut out = json!({"moved": moved, "proposals": proposals, "skipped": skipped, "cache_rebuilt": cache_rebuilt});
+    if let Some(s) = &space {
+        out["vectors"] = crate::housekeeping_jobs::vectors(mode, None, Some(s.coverage));
+    }
+    if propose {
+        out["would_move"] = out["moved"].take();
+        out["moved"] = json!([]);
+    }
+    if let Some(m) = message {
+        out["message"] = json!(m);
+    }
+    Ok(out)
 }
 
 // ---------------------------------------------------------------- suggestions block (09 §3.1)
@@ -245,8 +289,8 @@ pub fn render_block(open: &[Open]) -> String {
     s
 }
 
-/// Steps 1–7 of 09 §3.1 for an applying run.
-fn update_block(v: &Vault, state_dir: &Path, sugg: &mut Suggestions, ticked: &[(String, String)], proposals: &[Value], now: &NaiveDateTime) -> Result<()> {
+/// Steps 1–7 of 09 §3.1 for an applying run; `unjudged` are the candidates the new space had no vector for (34 §7.1 step 4).
+fn update_block(v: &Vault, state_dir: &Path, sugg: &mut Suggestions, ticked: &[(String, String)], proposals: &[Value], unjudged: &[&str], now: &NaiveDateTime) -> Result<()> {
     let before = sugg.clone();
     let stamp = mover::second_stamp(now);
     let today = now.date();
@@ -267,14 +311,17 @@ fn update_block(v: &Vault, state_dir: &Path, sugg: &mut Suggestions, ticked: &[(
         }
         match current.iter().find(|(p, f, _)| (*p, *f) == (o.path.as_str(), o.suggested.as_str())) {
             None if !v.root.join(&o.path).is_file() => log("suggestion dropped (note moved or deleted)", &o.path, &o.suggested),
-            None => log("suggestion dropped (no longer applies)", &o.path, &o.suggested),
-            Some((_, _, reason)) => {
+            None if !unjudged.contains(&o.path.as_str()) => log("suggestion dropped (no longer applies)", &o.path, &o.suggested),
+            // in P, or not judged and so counted as in P with its own reason
+            found => {
                 let age = chrono::NaiveDate::parse_from_str(&o.proposed, "%Y-%m-%d").map_or(SUGGESTION_TTL_DAYS, |d| (today - d).num_days());
                 if age >= SUGGESTION_TTL_DAYS {
                     log("suggestion expired after 15 days", &o.path, &o.suggested);
                     expired.push((o.path.clone(), o.suggested.clone()));
                 } else {
-                    o.reason = reason.to_string();
+                    if let Some((_, _, reason)) = found {
+                        o.reason = reason.to_string();
+                    }
                     open.push(o);
                 }
             }

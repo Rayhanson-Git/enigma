@@ -161,7 +161,7 @@ is truthy (01 §7).
 | 22 | find_entity | ✓ | ✓ | — | — | — |
 | 23 | related_notes | ✓ | ✓ | — | — | — |
 | 24 | graph_stats | ✓ | ✓ | — | — | — |
-| 25 | consolidate_graph | ✓ | — | vault + state when apply | apply | apply=true |
+| 25 | consolidate_graph | ✓ | — | vault + state when apply; `allowance.json` whenever the judge is counted (27 §2) | apply | apply=true |
 
 Totals: full 25, read-only 15.
 
@@ -181,7 +181,7 @@ none). `string?` means string or null.
 
 ### 5.1 search_brain
 
-Description: `Find notes by exact words and by meaning at once: a keyword ranking and an embedding ranking are merged into one list. Narrow it with frontmatter tags or a folder. Each result is a note path with a short excerpt, most relevant first.`
+Description: `Find notes by exact words and by meaning at once: a keyword ranking and an embedding ranking are merged into one list. Narrow it with frontmatter tags or a folder, scope='chats' or scope='media' (pictures, voice clips and video, given as the conversation that holds them), scope='archive' or scope='code' (set-aside exchanges, notes about listed repositories) on purpose, and after/before dates (YYYY-MM-DD). Each result is a note path with a short excerpt, most relevant first; a hit with anchors can be opened at one with read_note.`
 
 | Parameter | Type | Default |
 |---|---|---|
@@ -189,9 +189,13 @@ Description: `Find notes by exact words and by meaning at once: a keyword rankin
 | tags | array of string? | null |
 | folder | string? | null |
 | limit | integer | 20 |
+| scope | string? | null |
+| after | string? | null |
+| before | string? | null |
 
-Behaviour: hybrid(query, tags, folder, limit) (04 §7). Returns a list of
-`{"path": string, "excerpt": string}`.
+Behaviour: hybrid(query, tags, folder, limit) (04 §7), with the passage lane (22 §2) and the hints (22 §5).
+Returns a list of `{"path": string, "excerpt": string}`; a hit may also have `anchors`, `media` and `notice`
+(22 §2, §5).
 
 Example (mini vault): `search_brain(query="ingestion pipeline")` → first
 content block:
@@ -285,6 +289,10 @@ an agent's call moves nothing unless the owner set a cap). Returns:
 
 `share` is rounded to 3 decimals; `neighbors` has at most 3 paths. A dry run
 reports the moves it would make in `moved` and moves nothing.
+
+With `organizer_model` not `off` (09 §3, 34 §7) the result also has `vectors`.
+In `propose` the would-be moves are under `would_move`, `moved` is empty in
+dry and applying runs alike, and an applying run adds `message`.
 
 Example (SV-15, dry run):
 
@@ -442,13 +450,16 @@ marks the journal entry undone, appends to `Claude/Organizer.md` (09).
 
 ### 5.10 read_note
 
-Description: `Return the text of one note. path is relative to the vault root, for example 'Claude/Index.md'.`
+Description: `Return the text of one note. path is relative to the vault root, for example 'Claude/Index.md'. Pass a search hit's anchor to get only that part, at most about 8,000 characters; a reply that ends with a 'next offset' line continues when you pass that offset.`
 
 | Parameter | Type | Default |
 |---|---|---|
 | path | string | required |
+| anchor | string or null | null |
+| offset | integer or null | null |
 
-Returns the note text (strict read, 03 §4) as a string. Errors: escape,
+Returns the note text (strict read, 03 §4) as a string. With `anchor` or `offset` the reply is bounded as
+22 §4; without them it is the whole note. Errors: escape,
 `'{path}' is a directory, not a note.`, `Note not found: {path}`,
 DecodeError.
 

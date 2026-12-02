@@ -28,3 +28,4 @@ cases:
   - {id: VA-23, given: "opening for append fails twice with a lock error", then: "third succeeds; content '- captured\n'"}
   - {id: VA-24, given: "opening for append always fails", then: "lock error surfaces"}
   - {id: VA-25, given: "the append write fails after writing half the bytes", then: "error surfaces, no retry; file contains exactly the first half ('- cap')"}
+  - {id: VA-26, given: "files holding 'a\r\nb\rc\n', 'caf\xff\xfe\xc3\xa9\r\n', a byte order mark then 'x\n', 'plain \xc3\xa9\n', and nothing", when: "each is read leniently (00 §3.1)", then: "'a\nb\nc\n', 'café\n', U+FEFF then 'x\n', 'plain é\n' and the empty text"}

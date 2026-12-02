@@ -1,0 +1,228 @@
+# 27 — Release V3: the powerhouse night and media understood
+
+Author: Harvey Rayhanson (Rayhanson-Git). A section is normative once it says so and names its acceptance file.
+Switches are 22 §1; the sealed command is 24 §1. Nothing here runs a real model in a test: stand-in programs only.
+
+---
+
+## 1. Redaction
+
+**Normative.** Acceptance: `acceptance/redact.yaml` (RD cases). Code: `src/redact.rs`.
+
+`redact(text)` → (text, count). Each match below becomes `[redacted]`; a labelled value keeps its label:
+PEM private key blocks; `AKIA` + 16 capitals or digits; `gh[pousr]_` + 30 or more word characters; `sk-` (and
+`sk-ant-`) + 20 or more word characters or dashes; `xox[abprs]-` tokens; `AIza` + 35 characters; three
+dot-joined base64url parts starting `eyJ` (a JWT); `Bearer` + 20 or more token characters; a label
+`password`, `passwd`, `pwd`, `secret`, `token` or `api key` (any case, `_`/`-`/space between words), alone, at
+the end of a longer word (`clientSecret`, `dbpassword`) or as one part of a name joined by `_` or `-`
+(`DB_PASSWORD`, `SECRET_KEY`), the name maybe in quotes (a JSON key), followed by `:` or `=` and a value of 6 or
+more characters (the value only; a value in quotes is taken whole, spaces included, with whatever is glued to its
+end; quotes that hold fewer than 6 characters, or an opening quote with no closing one, are read as part of a plain
+value, so `password="abcde"` counts: a short quoted value is over-redacted rather than a secret let through). A note is **sensitive** when its count is above 0.
+Text sent to Codex is always redacted first; a sensitive note goes to the Claude lane only (§2).
+
+## 2. Lanes, allowance and budgets
+
+**Normative.** Acceptance: `acceptance/lanes.yaml` (LN cases). Code: `src/lanes.rs`, `src/extractor.rs`, `src/indexer.rs`.
+
+- **Lane setting.** The switch `extractor_lane` is `claude`, `codex` or `both`; unset → the backend of 06 §5.4
+  as today. `both` runs both lanes on a note and keeps the union of their entities and relations (by casefolded
+  name and type). A recorded lane wins over `--backend` and over `ENIGMA_EXTRACTOR`. A `--backend` name that is
+  not `claude` or `codex` is refused first as `Unknown backend: {name}` (14 §2), whatever lane or cap is
+  recorded, and no program starts. With no lane recorded a cap changes nothing about the name: it is the flag,
+  else `ENIGMA_EXTRACTOR` (an empty value is a value), else `codex` (06 §5.4), and a name that is not `claude`
+  or `codex` is refused the same way, wherever it comes from; `both` is a value of the switch only. Under a
+  recorded lane the variable chooses nothing and is not checked.
+- **Who may use Codex.** The Codex lane is used for a note only when `seal` is on, `codex_home` is set, the
+  Codex preflight has recorded a pass in `codex-preflight.json` (a planted secret not returned, an empty tool
+  list; the preflight itself is not built yet, so Codex stays off), the note is not sensitive (§1), and the lane
+  is not halted. Text for Codex is redacted inside the one command builder, whoever calls it. Otherwise the note goes to Claude; with Claude not
+  allowed either (`extractor_lane` is `codex` only), the note waits and costs no attempt.
+- **The merge judge follows the lane.** The consolidation extractor (06 §5.8) asks the model which entities
+  are the same (07 §3.1). It is built in one place, so the `consolidate` command, `consolidate_graph` (in the
+  server and as a delegated child, 24 §5) and the Librarian's consolidate step (08 §3.5) all follow these rules:
+  - `extractor_lane` is `claude` or `both`: the judge's backend is claude. A recorded lane wins over
+    `--backend` and over `ENIGMA_EXTRACTOR`, as it does for index.
+  - `extractor_lane` is `codex`: the backend is codex only when `seal` is on, `codex_home` is set and the
+    Codex preflight has recorded a pass (the first three conditions of "Who may use Codex"; code keeps them in
+    one place for the notes and the judge). Otherwise building the judge fails with ExtractorError
+    `the merge judge cannot use Codex: extractor_lane is codex, and Codex needs seal on, codex_home set and a passed preflight`.
+  - No lane is recorded and `merge_model` (34 §1) is `propose` or `on`: building the judge fails with
+    ExtractorError `the merge judge needs a recorded lane while merge_model is not off: record extractor_lane first`,
+    whatever `--backend` and `ENIGMA_EXTRACTOR` say.
+  - No lane is recorded and `merge_model` is `off`, or there is no switch file, or no state folder is given:
+    nothing changes. The backend is that of 06 §5.4: the flag, else `ENIGMA_EXTRACTOR`, else `codex`.
+  - A recorded lane that is not `claude`, `codex` or `both` is the error index gives:
+    `extractor_lane must be claude, codex or both, got {value}`. A `--backend` name that is not `claude` or
+    `codex` is refused first as `Unknown backend: {name}` (06 §5.4), lane or no lane.
+
+  A judge that cannot be built makes no call and starts no program. The command and the tool build the judge
+  before the job reads the store, so this refusal comes before a not-ready result (34 §6): the command prints
+  `error: ExtractorError: …` and exits 1, and the tool returns the error. The Librarian builds the judge only
+  when a slice has something to check (08 §3.5 step 7), so there the refusal is the consolidate step's error.
+  The judge keeps its own model (06 §5.8).
+- **The merge judge follows the allowance and the halts.** The judge is **counted** when its backend comes
+  from the recorded lane, when `daily_calls` is recorded, or when `codex_week_calls` is recorded and its
+  backend is codex. Its lane is its backend. For each batch it is given (07 §3.3), in this order:
+  1. Its lane rests (a halt to a later day): no call is made.
+  2. The call is reserved before it starts, as an extraction call is, and so is its one retry (06 §5.7). A
+     refused reservation makes no call.
+  3. A reply that is a usage limit halts the lane, as an extraction reply does.
+
+  Each of the three ends the pass at that batch. That batch and every batch after it are not judged and
+  wait. No further program starts: in 1 and at a refused first call none started for that batch; in 3, and
+  when it is the retry that is refused, that batch's own call was made and counted, and its reply gave no
+  verdict. The merges of the batches judged before it are kept, and the run ends as a run without a stop
+  does: the command exits 0 and the tool returns its result. The result says so in two keys, present only
+  after a stop: `stopped`, which is
+  `cap reached: {used} of {cap} calls today`, `cap reached: {used} of {cap} Codex calls this week` or
+  `the {lane} lane rests until {date} after a usage limit`; and `waiting_batches`, the number of batches not
+  judged. The stop and these two keys hold on every way the judge is reached: `consolidate` with and without
+  `--apply`, `consolidate_graph` in the server and as a delegated child, and the Librarian's consolidate step
+  with `merge_model` `off`, `propose` or `on`. A dry run asks the judge too, so its calls are counted and
+  `allowance.json` is written (LN-23 to LN-29).
+
+  Whether a batch that waits is taken up again depends on the way, because only one of them keeps a record
+  of what it checked between runs:
+  - **The Librarian's step** records what it checked (`checked_hash` and `cursor`), in a sweep that applies.
+    A batch that waits is not recorded as checked (08 §3.5 step 8), so the next sweep takes its entities up
+    again. Each sweep goes on from what the sweeps before it recorded, and that is how the whole graph is
+    worked through under a cap (LN-24). `librarian --dry-run` records nothing, so the sweep after it starts
+    where it started.
+  - **`consolidate` and `consolidate_graph`** keep no such record (07 §5). Every run builds its batches anew
+    over all the entities and starts at the first one. Under a cap smaller than the number of batches, a
+    run therefore asks about the same first batches again and does not reach the ones after them. It
+    reaches one only when an earlier batch no longer forms, as after `--apply` merged its duplicates. One
+    such run can also use all that is left of the day's allowance, or of the week's Codex budget, which
+    the other jobs share. Under a cap, the Librarian's nightly step is what works through the whole graph.
+
+  A judge that is not counted (no lane and no such cap recorded, no switch file, or no state folder) runs as
+  before: every batch gets its call, a usage limit is one skipped batch (07 §3.3), nothing is reserved, no
+  lane is halted and `allowance.json` is not written (LN-30).
+- **Usage limits are their own outcome.** A failing call whose last stderr line, or a claude reply with
+  `is_error` (on any exit code), speaks of a usage limit, a rate limit, a quota, `429` or "too many requests" is the error kind
+  `UsageLimit`, not `RunFailure` (24 §1 rule 7 no longer matches "usage limit"). The indexer then stops that
+  lane: no attempt is recorded, the batch ends, the run exits 0, and the report has one alert line. A Codex
+  usage limit halts the Codex lane until the next Monday; a Claude one until the next day.
+- **One daily allowance.** The switch `daily_calls` (a whole number) caps the cloud calls of one local day,
+  counted in `allowance.json` in the state folder, shared by the night, manual runs and the server. A call is
+  reserved under an OS lock on `allowance.lock` **before** it starts; the one retry after a reply that is not JSON
+  (06 §5.7) is a call of its own and is reserved the same way. With the cap reached the call is not made:
+  the error kind `CapReached` ends the batch cleanly, costs no attempt, and the run exits 0 with the line
+  `cap reached: {used} of {cap} calls today; {n} notes wait`. Unset → no cap. A value that is not a whole
+  number is not allowed (22 §1): `enigma-mcp switch` refuses it, and written into the file by hand it leaves
+  the key at its default with the problem named by `enigma-mcp switch` and counted by the night's settings
+  check (17 §3.2), so a cap that cannot be read is never no cap without a word. The same holds for
+  `codex_week_calls`.
+- **Weekly Codex budget.** The switch `codex_week_calls` caps Codex calls from Monday to Sunday the same way.
+- **Halts** are kept in `allowance.json` as `{lane: until-date}`. A reservation on a resting lane is refused
+  under the same lock as the count, with `the {lane} lane rests until {date} after a usage limit`: no call is
+  made and nothing is counted, whichever job asks (a note, the merge judge, the profile's focus, the keys
+  stage, a retry).
+
+## 3. Agent-called indexing touches only today
+
+**Normative.** Acceptance: `acceptance/lanes.yaml` (LN-08). `enigma-mcp index VAULT --changed-today` handles only
+pending notes whose file changed on the local day. Delegation (24 §5) passes it, so an agent's `index_brain`
+never starts the re-read or a backlog.
+
+## 4. Media found by meaning and by their exchange
+
+**Normative.** Acceptance: `acceptance/media.yaml` (MD cases). Code: `src/lane.rs`, `src/media_map.rs`.
+
+1. **Parents.** A media file's parent exchange is, first, the unit (22 §4) of a chat holding an asset pointer
+   `[asset: {scheme}://{id}]` whose `{id}` (at least 8 characters) starts the file's name; else the unit holding
+   the first markdown link to it (22 §5 step 3).
+2. **Scores.** With `scope=media`, a media file scores the best of its own vector's score and its parent
+   exchange's passage score, so a picture or voice clip is found by what was said around it. Files that share an
+   exchange are ordered by their own vector's score. The exchange scores as in the passage lane: its key rows
+   only with `search_keys` on (§5). Parents are read from the whole chat, archived exchanges included, and a
+   file whose parent is archived never scores (29 §1). Nor does a file whose parent's unit lies outside the date
+   window (22 §5 step 2: a unit's date is that of its first turn heading), so every anchor lies in the window.
+3. **The file itself.** A hit gives the conversation, its anchor, `media` (the kind) and, unless the file is
+   **flagged**, `file` (its vault path). Pictures are flagged until the upload gate (§7) has cleared them; voice
+   clips and video are not flagged. A flagged file is found and its conversation returned, never its path.
+
+## 5. Search keys
+
+**Normative.** Acceptance: `acceptance/keys.yaml` (KY cases). Code: `src/store.rs`, `src/keys.rs`, `src/lane.rs`,
+`src/night_embed.rs`.
+
+- **What.** Per exchange, written by the picked model from what the user and the assistant said: one situating
+  sentence, two or three questions the exchange answers, name aliases, a value rating 1-5 and dated claims. The
+  model reads the whole exchange, however many windows (18 §4) it spans: its text is the exchange's passage
+  text (18 §2) uncut, so an exchange that fits one window reads exactly its window.
+- **Where.** Table `keys` in `passages.db`: `path`, `anchor`, `field` (`context`, `question`, `alias`, `claim`),
+  `seq`, `text`, `hash` (19 §1 window hash of `{model id}` and `key: {text}`). Vectors share the `vectors` table.
+  `passages` rows, anchors, coverage and `remove_missing` are unchanged; keys of a path that leaves `passages`
+  are removed with it. The value rating is kept in `keys` as field `value`, never embedded. The same holds for
+  the second family's `value2` (28 §3) and the keyed-text hash `passage` (31 §2): never embedded, never scored.
+- **Embedding.** Right after the keys stage, the stage runner embeds every key without a vector with the night's
+  model server (text load), as documents titled `search key`. A key whose hash was made under another model id
+  (the model file changed, 20 §2) first gets its hash under the night's model, so it is embedded again locally,
+  with no new call.
+- **Search.** With the switch `search_keys` on, a key row scores like a passage row of its `(path, anchor)`; the
+  passage keeps its anchor and its raw excerpt (22 §2 step 6): a key never replaces what was said.
+- **Pass bar, set before measuring:** with keys on, first place and top 3 on the known-chat and drafted sets
+  improve or stay, and the short-note and known-item top 10 lose nothing (exit test 6).
+
+## 6. The stage runner and the re-read
+
+**Normative.** Acceptance: `acceptance/stages.yaml` (SG cases). Code: `src/stages.rs`, `src/bin/enigma-night.rs`.
+
+- **`enigma-night stages VAULT [--state-dir S] (--deadline T | --attended --minutes M)`** runs the cloud stages in
+  order (`reread`, `keys`, `captions`), each resumable, each stopping at the deadline less the reserved EG2 slice
+  (the switch `embed_minutes`, default 10), at the daily allowance (§2) or when its queue is empty. The EG2
+  embedding (20) stays the night script's own next step; the stage runner embeds only the new search keys, by the
+  stages' stop or, when that has passed (a stage ran up to it), within 2 minutes taken from the EG2 slice, never
+  past the deadline. It prints one progress line per stage: done, left, and nights needed at today's pace.
+  A manual run is the same command and shares the allowance; `enigma-night`'s night lock keeps two from running.
+- **Order and shares.** The profile focus (28 §1, one call) runs first, then the re-read, then the keys. The
+  re-read stops for the night once half of the day's allowance (`daily_calls`) is used, so the keys stage and
+  the focus always get theirs; a call the allowance refused is not counted as made.
+- **Both cloud stages refuse** unless `seal` is on (and, for the re-read, `extractor_lane` is set): no unsealed
+  or default-lane call ever reads every note. The re-read holds the caretaker lock while it writes entity notes.
+- **The re-read** (switch `reread`, off): every note of kind `chat`, `note` or `session` is read once more,
+  packed by exchange (units of 22 §4 joined up to 6,000 characters). It refuses to start unless the switch
+  `reread_snapshot` names an existing folder (the pinned snapshot, 17 §3.1). Each reply is stored whole in
+  `reread/replies/` in the state folder. Replies are applied to the graph only while the entity count stays
+  within 130% of the count when the re-read began and the duplicate share (entities whose casefolded names
+  are equal) stays below 5%; outside those bounds the stage holds and reports `re-read held: {reason}`.
+  Its progress, `reread/state.json` (the start count and the packs applied), is saved before the first call and
+  after each applied pack (temporary file, rename), so a run that ends early or is killed never bills an applied
+  pack again. A reply that cannot be applied leaves its pack for the next night and the run goes on, its line
+  ending `(a reply was not applied, its pack comes back next night: {error})`; a second one
+  in the same run stops the stage with `re-read stopped: {error}`, so a vault that cannot be written costs two calls.
+- **Keys** (switch `keys_stage`): per pack (whole exchanges joined up to 6,000 characters; a longer exchange is a
+  pack of its own), one call returns the keys of §5 for each exchange; stored as §5.
+- **Captions** (switch `captions`): only pictures the upload gate cleared (§7); with none cleared it does nothing.
+
+## 7. The upload gate
+
+**Normative.** Acceptance: `acceptance/media.yaml` (MD-05). Code: `src/gate.rs`.
+
+A picture may leave the Mac (for a caption) only when the gate clears it, and the gate fails closed: no text
+reader → nothing is cleared. The text reader is Apple's on-device recognition, which needs the `objc2` crates
+(not installed: the owner's yes). With a reader, a picture is held when its text, redacted (§1), had anything
+redacted, or holds code, a password field, or ID-document words; held pictures stay on the Mac for good, found
+by their local vector only. The send list and the skip list are written to `gate/` in the state folder and
+nothing is sent before the owner has seen them (switch `captions` stays off until then).
+
+**The reader of 33 is not the gate's reader.** With `picture_text` on, a program reads the words inside each
+picture at night so that a plain search can find it (33). The gate does not look at that text and is not
+opened by it: a picture is cleared only when `gate/cleared.txt` names it, no program writes that file, and the
+switch `ocr`, which only words the gate's reason for holding a picture, keeps its meaning. So with `picture_text`
+on and whatever was read, nothing is cleared, the captions stage (only with `captions` on) still writes its
+lists and sends nothing, and no picture and no picture's text reaches a cloud stage (33 §8, PT-25).
+
+## 8. Model pick
+
+**Normative.** Acceptance: `acceptance/pick.yaml` (PK cases). Code: `src/pick.rs`.
+
+For one night job, arms `A`, `B` and `A+B` are scored per item (higher is better). `pick(scores)`: the
+**smallest detectable gap** is the half-width of a 95% bootstrap interval (1,000 resamples, fixed seed) of the
+difference between the two best arms. The pair is picked only when it beats the best single arm by more than
+that gap; otherwise the best single arm (a tie goes to the cheaper: one call). Each pick appends
+`{job, arm, score, gap, model}` to `picks.jsonl`. Model names are data (switches `claude_models`,
+`codex_models`); a picked model missing from its list is reported `model {name} is retired; pick again`, a new
+name in a list with no pick yet as `model {name} is new; pick again`.

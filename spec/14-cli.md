@@ -14,7 +14,7 @@ subcommand; without a subcommand it is the MCP server.
 | Topic | Rule |
 |---|---|
 | no subcommand | Run the stdio MCP server (01, 02). Closing stdin ends it with exit 0. |
-| `--version`, `-V` | Print `enigma-mcp {VERSION}` + LF to stdout, nothing to stderr, exit 0. VERSION is the Cargo.toml package version (today `enigma-mcp 1.3.1`). Never reads the environment, loads the model, opens a vault or creates a state dir. |
+| `--version`, `-V` | Print `enigma-mcp {VERSION}` + LF to stdout, nothing to stderr, exit 0. VERSION is the Cargo.toml package version (today `enigma-mcp 2.0.1`). Never reads the environment, loads the model, opens a vault or creates a state dir. |
 | `--help`, `-h` | Print usage to stdout naming the binary and every subcommand of §2; exit 0. Each subcommand also accepts `--help`. |
 | usage errors | Unknown subcommand or flag, missing or malformed argument (except the missing VAULT of `index-nightly` and `install-conventions`, which exit 1 as written in §2), or a rule below marked *usage error*: usage text on stderr ending with the line `enigma-mcp {subcommand}: error: {message}` (`enigma-mcp: error: …` at top level), nothing on stdout, exit 2. The usage text itself is not normative; the message is where this spec writes it. |
 | other failures | Unless a subcommand says otherwise, an error ends the command with stderr `error: {Kind}: {message}` + LF (kind display name of 00 §5) and exit 1. |
@@ -36,7 +36,10 @@ precomputed) with the extraction extractor for `--backend` (else
 `--backend` accepts any string when the arguments are parsed; the name is
 checked when the extractor is created, so an unknown backend is stderr
 `error: ExtractorError: Unknown backend: {name}` + LF, exit 1 (not a usage
-error). A note that fails is not a command error: a missing extractor CLI
+error). With the switch `extractor_lane` set (27 §2) the lanes decide who
+reads a note, so `--backend` and `ENIGMA_EXTRACTOR` choose nothing; a
+`--backend` name is still checked.
+A note that fails is not a command error: a missing extractor CLI
 (`{backend} CLI not found on PATH`), a note that is not valid UTF-8 or cannot
 be read, or any other per-note error is recorded in the manifest (06 §4,
 §5.4), and the command still prints the counts and exits 0. Only the run
@@ -47,9 +50,13 @@ errors listed in 06 §4 exit 1.
 `enigma-mcp consolidate VAULT [--backend NAME] [--apply]`
 
 07 §5 with the consolidation extractor; `--backend` is checked as for `index`
-(unknown → ExtractorError, exit 1). Dry run by default (no lock);
-`--apply` takes the caretaker lock and applies merges. Prints the result as
-indented File JSON + LF; exit 0.
+(unknown → ExtractorError, exit 1). With `extractor_lane` recorded the lane
+decides the backend, not `--backend`; a judge that may not be built (27 §2)
+is `error: ExtractorError: …`, exit 1, before the store is read. Dry run by
+default (no lock); `--apply` takes the caretaker lock and applies merges.
+Prints the result as indented File JSON + LF; exit 0. A counted judge that
+stops at a cap or a resting lane (27 §2) is not an error: the result has
+`stopped` and `waiting_batches`, and the exit is 0.
 
 ### organize
 
@@ -163,18 +170,44 @@ without `--force`).
 missing vault → `error: Vault root does not exist: {vault}`, exit 2; `--check`
 never checks the vault and reports every plugin missing.
 
+### reach
+
+`enigma-mcp reach check [--apply]` — 25 §3. Exit 0; 3 with an alert (a block could not be put back twice, an entry missing twice, the OpenClaw gate not written); 1 for other
+errors. `enigma-mcp hook session-start --codex` is the Codex form of the hook (25 §1).
+
+### archive
+
+`enigma-mcp archive VAULT [--apply]` — 29 §1. Exit 0; 2 when the list would pass 10%.
+
+### shed
+
+`enigma-mcp shed VAULT [--retract --expect FILE | --undo] [--apply]` — 24 §4. Exit 0; 2 when the retraction's
+list is not the expected one, or for a bad flag combination; 1 for other errors.
+
+### profile
+
+`enigma-mcp profile (publish FILE|withdraw|show|proposals|tick ID|untick ID)` — 23 §2, 28 §2. Exit 0; 1 when publish was not confirmed; 2 for a
+file that is too long or not UTF-8, or publish without FILE.
+
+### switch
+
+`enigma-mcp switch [--vault V] [NAME VALUE | --restore]` — 22 §1. Exit 0; 2 for an
+unknown switch, a value that is not allowed, a name without a value, a set on a
+damaged file, or `--restore` with a name (a usage error); 1 when `--restore`
+finds a damaged file and puts nothing back.
+
 ## 3. Exit code summary
 
 | Code | Meaning |
 |---|---|
 | 0 | success (also: recall and hook on any runtime failure; index-nightly skips) |
-| 1 | failure: an error, a librarian sweep with errors, sheets not clean, a check that found pending work, mcp-sync registration failure or read error, malformed hook data, an index-nightly round that failed, a schedule install whose launchctl bootstrap failed |
+| 1 | failure: an error, a librarian sweep with errors, sheets not clean, a check that found pending work, mcp-sync registration failure or read error, malformed hook data, an index-nightly round that failed, a schedule install whose launchctl bootstrap failed, a `switch --restore` that put nothing back for a damaged file |
 | 2 | usage error; schedule refusal; EvalConfigError; provision (without `--check`) on a missing vault; hook-sync SyncError; mcp-sync abort; unreadable vault in index-nightly |
 | 3 | mcp-sync could not find or start the claude CLI |
 
 ## 4. Sanity case
 
 `enigma-mcp --version` with no environment at all prints exactly
-`enigma-mcp 1.3.1` + LF and exits 0 (SN-01, SN-04). It is the first check of
+`enigma-mcp 2.0.1` + LF and exits 0 (SN-01, SN-04). It is the first check of
 every build and replaces the reference's import smoke test; the handshake and
 smoke call of SN-05/SN-06 replace its probe script.

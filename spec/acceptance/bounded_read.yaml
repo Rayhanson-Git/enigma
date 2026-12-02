@@ -1,0 +1,12 @@
+# Acceptance: bounded reads (spec/22-day-path.md §4). Temporary vaults; no model.
+# CHAT = a chat note with a head, User/Assistant/Tool turns 1..6 (exchanges t1, t3, t5), turn 3's assistant body 20,000 characters long.
+cases:
+  - {id: BR-01, given: "a 30 KB plain note", when: "read_note(path)", then: "the whole note, byte for byte, no truncation line"}
+  - {id: BR-02, given: CHAT, when: "read_note(path, anchor=t5)", then: "exactly the raw text of turns 5 and 6, from the turn 5 heading, tool turn included; no truncation line"}
+  - {id: BR-03, given: CHAT, when: "read_note(path, anchor=t3)", then: "at most 8,000 characters of text, starting at the turn 3 heading, ending in '[truncated: N more characters; next offset K]'; reading on at offset K continues the text with nothing lost or repeated, until a read without the line"}
+  - {id: BR-04, given: CHAT, when: "read_note(path, anchor=t4) and anchor=t9", then: "t4 shows t3, t9 shows t5, each starting with '[anchor … is not in this note; showing …]'"}
+  - {id: BR-05, given: CHAT, when: "read_note(path, anchor='t3.2') and read_note('{path}#t5')", then: "t3.2 reads the t3 unit; the reference reads the t5 unit"}
+  - {id: BR-06, given: "a note with three short sections and one of 9,000 characters", when: "read_note(path, anchor=s1)", then: "the packed sections of passage s1; the long section's anchor reads that section, cut with a next offset line"}
+  - {id: BR-07, given: "a 30 KB plain note", when: "read_note(path, offset=0)", then: "the first 8,000 characters or less with a next offset line; an offset past the end gives an empty text"}
+  - {id: BR-08, given: "a note with non-ASCII text (é, 日本, emoji) longer than 8,000 characters", when: "read_note(path, offset=0)", then: "at most 8,000 characters counted as characters, not bytes; the next read starts exactly after"}
+  - {id: BR-09, given: "CHAT in a vault served over stdio", when: "tools/call read_note {path, anchor: t3}", then: "the reply text starts at the turn 3 heading and ends with a next offset line; {path} alone returns the whole note"}

@@ -1,10 +1,10 @@
 # Acceptance: the binary builds, runs and reports its version (spec/14-cli.md, spec/00-overview.md,
 # spec/02-tools.md). These are the first cases any build must pass; they need no vault content except SN-05.
-# "VERSION" below is the package version in Cargo.toml ([package] version, currently 1.3.1).
+# "VERSION" below is the package version in Cargo.toml ([package] version, currently 2.0.1).
 cases:
   - id: SN-01 version flag
     when: "enigma-mcp --version"
-    then: "exit 0; stdout is exactly 'enigma-mcp VERSION' followed by one LF (today: 'enigma-mcp 1.3.1\\n'); stderr is empty"
+    then: "exit 0; stdout is exactly 'enigma-mcp VERSION' followed by one LF (today: 'enigma-mcp 2.0.1\\n'); stderr is empty"
 
   - id: SN-02 short version flag
     when: "enigma-mcp -V"
@@ -36,7 +36,7 @@ cases:
 
   - id: SN-07 help
     when: "enigma-mcp --help"
-    then: "exit 0; stdout names the binary and lists exactly the subcommands of 14 §2, no more and no fewer: index, consolidate, organize, librarian, cleanup, sheets, recall, evals, index-nightly, install-conventions, mcp-sync, skill-sync, hook-sync, hook, schedule, provision"
+    then: "exit 0; stdout names the binary and lists exactly the subcommands of 14 §2, no more and no fewer: index, consolidate, organize, librarian, cleanup, sheets, recall, evals, index-nightly, install-conventions, mcp-sync, skill-sync, hook-sync, hook, reach, schedule, provision, archive, shed, profile, switch"
 
   - id: SN-08 unknown subcommand
     when: "enigma-mcp no-such-command"

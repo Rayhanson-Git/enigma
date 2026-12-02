@@ -74,6 +74,13 @@ cosine ≥ 0.85; order them by (cosine, path) descending; take the first 5. Each
 kept neighbour forms the unordered pair {slice path, neighbour path}, stored as
 (smaller path, larger path). The result is a set of pairs.
 
+With `merge_model` not `off` (22 §1), the vectors of §2.2 and the pairs of
+this section are those of 34 §7.2: the passage store's vectors and the
+recorded rule. Choosing the pairs then asks no embedder and neither reads nor
+writes `entity_vectors.json`. §2.4 and §2.5 hold as written, and so does §2.6
+over the entities that have a stored vector (34 §7.3). With the switch `off`,
+§2 as written is the whole of blocking.
+
 ### 2.4 Clusters
 
 1. Walk the pairs in ascending order and union their two paths (disjoint-set
@@ -162,12 +169,17 @@ file stems; aliases do not count). For each element of the reply's `merges`
    of the six entity types, (type, canonical casefold) is known and every
    (type, duplicate casefold) is known. Result `{type, canonical, duplicates}`.
 
-### 3.3 adjudicate_batches(backend, batches, all entities) → (merges, skipped)
+### 3.3 adjudicate_batches(backend, batches, all entities) → (merges, skipped, stop)
 
 For each batch in order: call the backend; **any** failure of that call
 (including parse failures) increments `skipped` and moves on. Valid merges are
 appended unless an identical one was already kept, identity being (type,
 casefolded canonical, sorted casefolded duplicates).
+
+A counted judge (27 §2) may give no verdict on a batch: a cap is reached, its
+lane rests, or its reply is a usage limit. That is not a failure. The pass
+ends at that batch, and stop = (the sentence of 27 §2, the number of batches
+not judged, that batch among them). Otherwise stop is none.
 
 ---
 
@@ -208,6 +220,25 @@ For merge (type, canonical, duplicates), with one timestamp `now` for the run:
    number of proposed duplicates of each merge; applied = true; rebuild the
    graph cache in **this vault's** state directory.
 
+With `merge_model` not `off` (34 §6, §7) and at least one entity:
+
+- Step 2 and the clusters of step 3 are those of 34 §7.2. The result also
+  carries `vectors`.
+- A run that is not ready (34 §6) returns the result of step 1 with
+  `vectors`: no judge is asked and nothing is applied.
+- In `propose` the merges are listed under `would_merge`, `proposed` stays
+  empty and step 5 does not run. A run asked to apply also carries `message`,
+  ready or not.
+- The added keys come after `skipped_batches`, in the order `message`,
+  `vectors`, `would_merge`.
+
+After a stop (§3.3) steps 4 and 5 run on the merges of the batches judged
+before it, and the result also carries `stopped` (the sentence) and
+`waiting_batches` (the number), after every other key. A run that did not
+stop has neither key. The run keeps no record of what it judged: the next
+run builds its batches anew and starts at the first one, so it reaches the
+batches that waited only as 27 §2 says.
+
 Used by the MCP tool `consolidate_graph(apply = false)` (02-tools, lock and
 `ENIGMA_NO_TOOL_APPLY` rules there) and the CLI `consolidate` (14-cli). The
 Librarian uses blocking and adjudication incrementally (08 §3.5) and never
@@ -229,4 +260,5 @@ elements are ignored rather than aborting.
 
 ## 7. Acceptance map
 
-CO-01…CO-11 → §§1, 3–5; BL-01…BL-16 → §2.
+CO-01…CO-11 → §§1, 3–5; BL-01…BL-16 → §2; LN-23…LN-30 (`acceptance/lanes.yaml`) →
+§3.3 and §5 (a counted judge's stop).

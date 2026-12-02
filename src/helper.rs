@@ -1,0 +1,535 @@
+//! The embedding helper (19 §3): `llama-server` as its own process, reached over loopback HTTP.
+use crate::store::file_sha256;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, SystemTime};
+
+pub const LOCK: &str = "helper.lock";
+pub const LOG: &str = "helper.log";
+/// Exit code of a process ended by its guard (19 §3.5).
+pub const GUARD_EXIT: i32 = 75;
+// measured, not taste: video fails at the server's default batch of 512
+const MODEL_FLAGS: [&str; 11] = ["--embedding", "-c", "8192", "-b", "8192", "-ub", "8192", "-np", "1", "--video-fps", "1"];
+const READY_WITHIN: Duration = Duration::from_secs(120);
+const HEALTH_WITHIN: Duration = Duration::from_secs(2);
+const REQUEST_CAP: Duration = Duration::from_secs(600);
+const TERM_GRACE: Duration = Duration::from_secs(5);
+const GUARD_GRACE: Duration = Duration::from_secs(15);
+const DEFAULT_IDLE_SECONDS: u64 = 30;
+const REPLY_LIMIT: u64 = 64 << 20;
+const START_TRIES: usize = 2;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fault {
+    Pin,
+    Start,
+    Server,
+    Deadline,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    pub fault: Fault,
+    pub msg: String,
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} fault: {}", format!("{:?}", self.fault).to_lowercase(), self.msg)
+    }
+}
+
+pub type Res<T> = std::result::Result<T, Failure>;
+
+fn fail<T>(fault: Fault, msg: impl Into<String>) -> Res<T> {
+    Err(Failure { fault, msg: msg.into() })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Load {
+    Text,
+    Full,
+}
+
+impl Load {
+    fn name(self) -> &'static str {
+        if self == Load::Full { "full" } else { "text" }
+    }
+}
+
+/// 19 §3.1.
+#[derive(Debug, Clone)]
+pub struct Settings {
+    pub server: PathBuf,
+    pub model: PathBuf,
+    pub model_sha256: String,
+    pub mmproj: Option<PathBuf>,
+    pub mmproj_sha256: Option<String>,
+    pub idle_seconds: u64,
+}
+
+impl Settings {
+    pub fn from(var: impl Fn(&str) -> Option<String>) -> Res<Settings> {
+        let need = |name: &str| var(name).ok_or_else(|| Failure { fault: Fault::Pin, msg: format!("{name} is not set") });
+        Ok(Settings {
+            server: var("ENIGMA_EG2_SERVER").unwrap_or_else(|| "llama-server".into()).into(),
+            model: need("ENIGMA_EG2_MODEL")?.into(),
+            model_sha256: need("ENIGMA_EG2_MODEL_SHA256")?,
+            mmproj: var("ENIGMA_EG2_MMPROJ").map(PathBuf::from),
+            mmproj_sha256: var("ENIGMA_EG2_MMPROJ_SHA256"),
+            idle_seconds: var("ENIGMA_EG2_IDLE_SECONDS").and_then(|v| v.trim().parse().ok()).unwrap_or(DEFAULT_IDLE_SECONDS),
+        })
+    }
+
+    pub fn from_env() -> Res<Settings> {
+        Self::from(crate::config::var)
+    }
+}
+
+/// The model id (19 §3.1): the text model's file name and the start of its pin.
+pub fn model_id(s: &Settings) -> String {
+    let stem = s.model.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    format!("{stem}:{}", s.model_sha256.to_lowercase().chars().take(16).collect::<String>())
+}
+
+type PinKey = (PathBuf, u128, u64);
+// a file whose time and size did not change keeps its hash: the text model is half a gigabyte (22 §3 step 6)
+static PINS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<PinKey, String>>> = std::sync::LazyLock::new(Default::default);
+
+fn hash_of(file: &Path) -> std::io::Result<String> {
+    let m = std::fs::metadata(file)?;
+    let at = m.modified()?.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let key = (file.to_path_buf(), at, m.len());
+    if let Some(h) = PINS.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return Ok(h.clone());
+    }
+    let h = file_sha256(file)?;
+    PINS.lock().unwrap_or_else(|e| e.into_inner()).insert(key, h.clone());
+    Ok(h)
+}
+
+fn check_pin(file: &Path, pin: &str) -> Res<()> {
+    match hash_of(file) {
+        Ok(found) if found.eq_ignore_ascii_case(pin.trim()) => Ok(()),
+        Ok(_) => fail(Fault::Pin, format!("{} does not match its pinned SHA-256", file.display())),
+        Err(e) => fail(Fault::Pin, format!("{e}: {}", file.display())),
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Lock {
+    pid: u32,
+    port: u16,
+    load: String,
+    model: String,
+    server: String,
+}
+
+fn read_lock(state: &Path) -> Option<Lock> {
+    serde_json::from_slice(&std::fs::read(state.join(LOCK)).ok()?).ok()
+}
+
+/// Is the lock's process alive and still the server it recorded, on the port it recorded?
+fn is_server(lock: &Lock) -> bool {
+    let line = if os::alive(lock.pid) { os::command_line(lock.pid) } else { String::new() };
+    line.contains(&lock.server) && line.contains(&format!("--port {} ", lock.port))
+}
+
+#[cfg(unix)]
+mod os {
+    use std::process::Command;
+
+    pub fn alive(pid: u32) -> bool {
+        let Ok(pid) = libc::pid_t::try_from(pid) else { return false };
+        // collected first when it is our own child: a child that has exited still answers signal 0
+        pid > 1 && unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) != pid && libc::kill(pid, 0) == 0 }
+    }
+
+    pub fn signal_group(pid: u32, kill: bool) {
+        if let Ok(pid) = libc::pid_t::try_from(pid)
+            && pid > 1
+        {
+            unsafe { libc::kill(-pid, if kill { libc::SIGKILL } else { libc::SIGTERM }) };
+        }
+    }
+
+    pub fn command_line(pid: u32) -> String {
+        let out = Command::new("ps").args(["-o", "command=", "-p", &pid.to_string()]).output();
+        out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
+    }
+
+    /// Starts the command in its own process group, so the group can be stopped as one.
+    pub fn spawn(cmd: &mut Command) -> std::io::Result<u32> {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0).spawn().map(|child| child.id())
+    }
+
+    pub fn parent() -> u32 {
+        unsafe { libc::getppid() }.cast_unsigned()
+    }
+}
+
+#[cfg(not(unix))]
+mod os {
+    pub fn alive(_: u32) -> bool {
+        false
+    }
+    pub fn signal_group(_: u32, _: bool) {}
+    pub fn command_line(_: u32) -> String {
+        String::new()
+    }
+    pub fn spawn(_: &mut std::process::Command) -> std::io::Result<u32> {
+        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "the embedding helper starts its server on POSIX systems only"))
+    }
+    pub fn parent() -> u32 {
+        0
+    }
+}
+
+fn wait_gone(pid: u32, within: Duration) -> bool {
+    let until = std::time::Instant::now() + within;
+    while os::alive(pid) {
+        if std::time::Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    true
+}
+
+/// SIGTERM to the server's group, SIGKILL when it is still there after the grace (19 §3.4).
+fn stop_group(pid: u32) {
+    os::signal_group(pid, false);
+    if !wait_gone(pid, TERM_GRACE) {
+        os::signal_group(pid, true);
+        wait_gone(pid, TERM_GRACE);
+    }
+}
+
+/// stop_leftover(state) (19 §3.4): true when there was a lock.
+pub fn stop_leftover(state: &Path) -> bool {
+    let file = state.join(LOCK);
+    if !file.exists() {
+        return false;
+    }
+    // only the recorded server is ever signalled: the pid may belong to something else by now
+    let read = read_lock(state);
+    if let Some(lock) = &read
+        && is_server(lock)
+    {
+        stop_group(lock.pid);
+    }
+    // once this server died, a query may have recorded its own: that lock stays
+    if read.is_none() || read_lock(state).map(|l| l.pid) == read.map(|r| r.pid) {
+        let _ = std::fs::remove_file(file);
+    }
+    true
+}
+
+/// The client of the helper alone. It goes to loopback directly: no proxy of the environment and no redirect is
+/// followed, or the text to embed could leave for another host (19 §3).
+fn agent(timeout: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder().timeout_global(Some(timeout)).http_status_as_error(false).proxy(None).max_redirects(0).build().into()
+}
+
+fn healthy(port: u16, within: Duration) -> bool {
+    agent(within).get(&format!("http://127.0.0.1:{port}/health")).call().is_ok_and(|r| r.status().as_u16() == 200)
+}
+
+fn log_tail(state: &Path) -> String {
+    let text = std::fs::read(state.join(LOG)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().rev().take(3).collect();
+    lines.into_iter().rev().collect::<Vec<_>>().join(" | ")
+}
+
+pub struct Helper {
+    pub pid: u32,
+    pub port: u16,
+    pub model: String,
+    state: PathBuf,
+}
+
+/// start(state, settings, load, deadline) (19 §3.2): under helper.start.lock, waited for until the deadline.
+pub fn start(state: &Path, s: &Settings, load: Load, deadline: SystemTime) -> Res<Helper> {
+    let at = state.join(START_LOCK);
+    let failed = |e: std::io::Error| Failure { fault: Fault::Start, msg: format!("{e}: {}", at.display()) };
+    std::fs::create_dir_all(state).map_err(failed)?;
+    let turn = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&at).map_err(failed)?;
+    // a query's start under way is never stopped by this one, nor run beside it (22 §3 step 3)
+    loop {
+        match turn.try_lock() {
+            Ok(()) => break,
+            Err(std::fs::TryLockError::WouldBlock) if SystemTime::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
+            Err(std::fs::TryLockError::WouldBlock) => return fail(Fault::Start, format!("a query's start held {} until the deadline", at.display())),
+            Err(std::fs::TryLockError::Error(e)) => return Err(failed(e)),
+        }
+    }
+    start_held(state, s, load, deadline)
+}
+
+/// start with helper.start.lock already held by the caller.
+fn start_held(state: &Path, s: &Settings, load: Load, deadline: SystemTime) -> Res<Helper> {
+    check_pin(&s.model, &s.model_sha256)?;
+    let media = match (load, &s.mmproj, &s.mmproj_sha256) {
+        (Load::Text, ..) => None,
+        (Load::Full, Some(file), Some(pin)) => {
+            check_pin(file, pin)?;
+            Some(file)
+        }
+        (Load::Full, ..) => return fail(Fault::Pin, "a full load needs ENIGMA_EG2_MMPROJ and ENIGMA_EG2_MMPROJ_SHA256"),
+    };
+    let model = model_id(s);
+    std::fs::create_dir_all(state).map_err(|e| Failure { fault: Fault::Start, msg: format!("{e}: {}", state.display()) })?;
+    if let Some(lock) = read_lock(state) {
+        let covers = lock.load == Load::Full.name() || load == Load::Text;
+        let ours = lock.model == model && covers && is_server(&lock);
+        if ours && healthy(lock.port, HEALTH_WITHIN) {
+            return Ok(Helper { pid: lock.pid, port: lock.port, model, state: state.to_path_buf() });
+        }
+    }
+    stop_leftover(state);
+    let limit = deadline.min(SystemTime::now() + READY_WITHIN);
+    for attempt in 1.. {
+        match launch(state, s, media, load, &model, limit) {
+            // another program can take the free port before the server binds it: once more, on another port
+            Err((true, failure)) if attempt < START_TRIES => eprintln!("embedding helper: {}; starting it once more", failure.msg),
+            done => return done.map_err(|(_, failure)| failure),
+        }
+    }
+    unreachable!("the loop returns")
+}
+
+/// One start of the server (19 §3.2 step 3). The flag of an error says the server exited by itself.
+fn launch(state: &Path, s: &Settings, media: Option<&PathBuf>, load: Load, model: &str, limit: SystemTime) -> std::result::Result<Helper, (bool, Failure)> {
+    let start_fault = |what: String| (false, Failure { fault: Fault::Start, msg: what });
+    let port = std::net::TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| start_fault(format!("no loopback port: {e}")))?.port();
+    let log = std::fs::File::create(state.join(LOG)).map_err(|e| start_fault(format!("{e}: {}", state.join(LOG).display())))?;
+    let errors = log.try_clone().map_err(|e| start_fault(e.to_string()))?;
+    let mut cmd = Command::new(&s.server);
+    cmd.arg("-m").arg(&s.model);
+    if let Some(file) = media {
+        cmd.arg("--mmproj").arg(file);
+    }
+    cmd.args(MODEL_FLAGS).args(["--host", "127.0.0.1", "--port", &port.to_string()]);
+    cmd.args(["--sleep-idle-seconds", &s.idle_seconds.to_string(), "--offline", "--no-webui"]);
+    cmd.stdin(Stdio::null()).stdout(log).stderr(errors);
+    let pid = os::spawn(&mut cmd).map_err(|e| start_fault(format!("cannot start {}: {e}", s.server.display())))?;
+    let lock = Lock { pid, port, load: load.name().into(), model: model.to_string(), server: s.server.to_string_lossy().into_owned() };
+    let helper = Helper { pid, port, model: model.to_string(), state: state.to_path_buf() };
+    if let Err(e) = std::fs::write(state.join(LOCK), serde_json::to_vec(&lock).unwrap_or_default()) {
+        helper.stop();
+        return Err(start_fault(format!("{e}: {}", state.join(LOCK).display())));
+    }
+    loop {
+        let exited = !os::alive(pid);
+        // alive first: after losing the port, a health answer would come from whoever took it
+        if !exited && healthy(port, HEALTH_WITHIN) {
+            return Ok(helper);
+        }
+        if exited || SystemTime::now() >= limit {
+            helper.stop();
+            let why = if exited { "the model server exited while starting" } else { "the model server was not ready in time" };
+            return Err((exited, Failure { fault: Fault::Start, msg: format!("{why}: {}", log_tail(state)) }));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn cut(text: &str) -> String {
+    text.chars().take(200).collect()
+}
+
+impl Helper {
+    /// embed(inputs, deadline) (19 §3.3) → the vectors and the prompt tokens the server counted.
+    pub fn embed(&self, inputs: &[Value], deadline: SystemTime) -> Res<(Vec<Vec<f32>>, u64)> {
+        let Ok(left) = deadline.duration_since(SystemTime::now()) else { return fail(Fault::Deadline, "the deadline has passed") };
+        let late = |e: String| {
+            let fault = if SystemTime::now() >= deadline { Fault::Deadline } else { Fault::Server };
+            Failure { fault, msg: cut(&e) }
+        };
+        let body = serde_json::to_vec(&json!({"input": inputs, "encoding_format": "float"})).map_err(|e| late(e.to_string()))?;
+        let url = format!("http://127.0.0.1:{}/v1/embeddings", self.port);
+        let mut resp = agent(left.min(REQUEST_CAP)).post(&url).header("Content-Type", "application/json").send(&body[..]).map_err(|e| late(e.to_string()))?;
+        let status = resp.status().as_u16();
+        let bytes = resp.body_mut().with_config().limit(REPLY_LIMIT).read_to_vec().map_err(|e| late(e.to_string()))?;
+        if status != 200 {
+            return fail(Fault::Server, format!("HTTP {status}: {}", cut(&String::from_utf8_lossy(&bytes))));
+        }
+        let out: Value = serde_json::from_slice(&bytes).map_err(|e| late(format!("unreadable reply: {e}")))?;
+        // a coordinate that is not a finite number (NaN is sent as null) makes the whole vector unreadable
+        let vector = |d: &Value| d["embedding"].as_array()?.iter().map(|x| x.as_f64().map(|f| f as f32).filter(|f| f.is_finite())).collect::<Option<Vec<f32>>>();
+        let vectors: Vec<Vec<f32>> = out["data"].as_array().map(|data| data.iter().filter_map(vector).collect()).unwrap_or_default();
+        if vectors.len() != inputs.len() || vectors.iter().any(Vec::is_empty) {
+            return fail(Fault::Server, format!("{} vectors for {} inputs", vectors.len(), inputs.len()));
+        }
+        Ok((vectors, out["usage"]["prompt_tokens"].as_u64().unwrap_or(0)))
+    }
+
+    /// stop (19 §3.4).
+    pub fn stop(self) {
+        stop_group(self.pid);
+        // once this server died, a query may have recorded its own: that lock stays
+        if read_lock(&self.state).is_some_and(|l| l.pid == self.pid) {
+            let _ = std::fs::remove_file(self.state.join(LOCK));
+        }
+    }
+}
+
+/// guard(state, deadline) (19 §3.5): a process that must not outlive its night.
+pub fn guard(state: &Path, deadline: SystemTime) {
+    let (state, parent) = (state.to_path_buf(), os::parent());
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+            if SystemTime::now() >= deadline + GUARD_GRACE || os::parent() != parent {
+                stop_leftover(&state);
+                crate::documents::stop_running(); // 32 §2 step 6: a converter is in a group of its own
+                std::process::exit(GUARD_EXIT);
+            }
+        }
+    });
+}
+
+/// query_vector(state, text, budget) (19 §3.6): the query's vector, or nothing; never an error, never a start.
+pub fn query_vector(state: &Path, text: &str, budget: Duration) -> Option<Vec<f32>> {
+    query_embedding(state, text, budget).ok().map(|(_, v)| v)
+}
+
+/// The same with the model id that made the vector, or the reason there is none (22 §2).
+pub fn query_embedding(state: &Path, text: &str, budget: Duration) -> std::result::Result<(String, Vec<f32>), String> {
+    let lock = read_lock(state).ok_or("no model server is running")?;
+    if !is_server(&lock) {
+        return Err("the recorded model server is gone".into()); // the query text goes to the recorded server or to nobody
+    }
+    let helper = Helper { pid: lock.pid, port: lock.port, model: lock.model, state: state.to_path_buf() };
+    match helper.embed(&[json!(query(text))], SystemTime::now() + budget) {
+        Ok((vectors, _)) => vectors.into_iter().next().map(|v| (helper.model, v)).ok_or_else(|| "the model server sent no vector".into()),
+        Err(f) if f.fault == Fault::Deadline => Err(format!("the model server did not answer within {} seconds", budget.as_secs_f32())),
+        Err(f) => Err(format!("the model server failed: {}", f.msg)),
+    }
+}
+
+pub fn document(title: &str, text: &str) -> String {
+    format!("title: {title} | text: {text}")
+}
+
+pub fn query(text: &str) -> String {
+    format!("task: search result | query: {text}")
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let byte = |i: usize| u32::from(chunk.get(i).copied().unwrap_or(0));
+        let n = byte(0) << 16 | byte(1) << 8 | byte(2);
+        for i in 0..4 {
+            out.push(if i <= chunk.len() { TABLE[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
+}
+
+pub fn image(bytes: &[u8], name: &str) -> Value {
+    let mime = match name.rsplit('.').next().unwrap_or_default().to_ascii_lowercase().as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        _ => "application/octet-stream",
+    };
+    json!({"content": [{"type": "image_url", "image_url": {"url": format!("data:{mime};base64,{}", base64(bytes))}}]})
+}
+
+/// A mono 16 kHz WAV file.
+pub fn audio(wav: &[u8]) -> Value {
+    json!({"content": [{"type": "input_audio", "input_audio": {"data": base64(wav), "format": "wav"}}]})
+}
+
+pub fn video(bytes: &[u8]) -> Value {
+    json!({"content": [{"type": "input_video", "input_video": {"data": base64(bytes)}}]})
+}
+
+// ------------------------------------------------------------------ day path (22 §3)
+
+pub const START_LOCK: &str = "helper.start.lock";
+const NIGHT_LOCK: &str = "embed.lock";
+const RETRY_AFTER: Duration = Duration::from_secs(600);
+
+type FailKey = (PathBuf, PathBuf, String);
+static FAILED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<FailKey, (std::time::Instant, String)>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn fail_key(state: &Path, s: &Settings) -> FailKey {
+    (state.to_path_buf(), s.model.clone(), s.model_sha256.clone())
+}
+
+fn recent_failure(state: &Path, s: &Settings) -> Option<String> {
+    let failed = FAILED.lock().unwrap_or_else(|e| e.into_inner());
+    failed.get(&fail_key(state, s)).filter(|(at, _)| at.elapsed() < RETRY_AFTER).map(|(_, why)| why.clone())
+}
+
+/// Is a live server recorded, whatever its health?
+fn recorded_alive(state: &Path) -> bool {
+    read_lock(state).is_some_and(|l| is_server(&l))
+}
+
+/// Is the night's embedding run holding its lock (20 §2 step 1)?
+pub fn night_busy(state: &Path) -> bool {
+    let Ok(f) = std::fs::File::open(state.join(NIGHT_LOCK)) else { return false };
+    matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock))
+}
+
+/// One background start under helper.start.lock, never waited for (22 §3 step 3).
+fn start_in_background(state: &Path, s: &Settings) {
+    let (state, s) = (state.to_path_buf(), s.clone());
+    std::thread::spawn(move || {
+        let _ = std::fs::create_dir_all(&state);
+        let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(state.join(START_LOCK)) else { return };
+        if f.try_lock().is_err() || recorded_alive(&state) || night_busy(&state) {
+            return;
+        }
+        if let Err(e) = start_held(&state, &s, Load::Text, SystemTime::now() + READY_WITHIN) {
+            FAILED.lock().unwrap_or_else(|e| e.into_inner()).insert(fail_key(&state, &s), (std::time::Instant::now(), e.to_string()));
+        }
+    });
+}
+
+/// query_or_start(state, settings, text, budget) (22 §3): attach, or start a text server when allowed and wait within the budget.
+pub fn query_or_start(state: &Path, s: Option<&Settings>, text: &str, budget: Duration) -> std::result::Result<(String, Vec<f32>), String> {
+    let clock = std::time::Instant::now();
+    let first = query_embedding(state, text, budget);
+    let Some(s) = s else { return first };
+    // a live server is never replaced by a query, only waited for (22 §3 step 5): it may still be loading
+    let starting = !recorded_alive(state);
+    if first.is_ok() || (!starting && clock.elapsed() >= budget) {
+        return first;
+    }
+    if starting {
+        if let Some(why) = recent_failure(state, s) {
+            return Err(format!("the model server could not start: {why}"));
+        }
+        if night_busy(state) {
+            return Err("the night is using the model".into());
+        }
+        start_in_background(state, s);
+    }
+    loop {
+        let left = budget.saturating_sub(clock.elapsed());
+        if starting && let Some(why) = recent_failure(state, s) {
+            return Err(format!("the model server could not start: {why}"));
+        }
+        if let Some(lock) = read_lock(state)
+            && is_server(&lock)
+            && healthy(lock.port, left.min(Duration::from_millis(300)))
+        {
+            return query_embedding(state, text, budget.saturating_sub(clock.elapsed()));
+        }
+        if left.is_zero() {
+            return Err("the model server is starting".into());
+        }
+        std::thread::sleep(Duration::from_millis(100).min(left));
+    }
+}

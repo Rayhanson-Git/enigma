@@ -3,7 +3,7 @@ use crate::error::{Error, Result};
 use crate::text::strip;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 /// An ENIGMA_* variable; empty counts as unset.
 pub fn var(name: &str) -> Option<String> {
@@ -19,9 +19,51 @@ pub fn truthy(name: &str) -> bool {
     var(name).is_some_and(|v| matches!(strip(&v).to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
 }
 
+/// Path comparison form for the staged rule: case is folded where the file system ignores it.
+fn fold(p: &Path) -> PathBuf {
+    if cfg!(any(windows, target_os = "macos")) { PathBuf::from(p.to_string_lossy().to_lowercase()) } else { p.to_path_buf() }
+}
+
+/// The refused paths of a staged build (01 §10): None when not staged, Err when the marker cannot be read.
+fn refused_paths() -> &'static Option<std::result::Result<Vec<PathBuf>, ()>> {
+    static REFUSED: OnceLock<Option<std::result::Result<Vec<PathBuf>, ()>>> = OnceLock::new();
+    REFUSED.get_or_init(|| {
+        let exe = std::env::current_exe().and_then(|p| p.canonicalize()).ok()?;
+        // a marker whose presence cannot be checked counts as present; reading it then fails and refuses everything
+        let marker = exe.ancestors().skip(1).map(|d| d.join(".enigma-staged")).find(|m| m.try_exists().unwrap_or(true))?;
+        Some(std::fs::read_to_string(&marker).map_err(|_| ()).and_then(|text| {
+            let lines = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'));
+            // a relative line would match nothing, which is a guard that looks on and is off
+            lines.map(|l| Path::new(l).is_absolute().then(|| fold(&crate::vault::resolve_path(Path::new(l)))).ok_or(())).collect()
+        }))
+    })
+}
+
+fn refusal(p: &Path, tree: bool) -> Result<()> {
+    let Some(list) = refused_paths() else { return Ok(()) };
+    let shown = crate::vault::resolve_path(&std::path::absolute(p).map_err(|e| Error::io(&e, p))?);
+    let folded = fold(&shown);
+    let hit = |r: &PathBuf| folded.starts_with(r) || (tree && r.starts_with(&folded));
+    match list {
+        Ok(l) if !l.iter().any(hit) => Ok(()),
+        _ => Err(Error::vault(format!("staged build refuses live path: {}", plain(shown).display()))),
+    }
+}
+
+/// Errors when a staged build is asked to touch a live path (01 §10); a no-op for an installed binary.
+pub fn refuse_live(p: &Path) -> Result<()> {
+    refusal(p, false)
+}
+
+/// The same for a folder that is used as a whole tree (a vault root, the state dir): a refused path below it counts too.
+pub fn refuse_live_tree(p: &Path) -> Result<()> {
+    refusal(p, true)
+}
+
 /// Resolves a vault folder (01 §3, 03 §1).
 pub fn open_root(p: &Path) -> Result<PathBuf> {
     let abs = std::path::absolute(p).map_err(|e| Error::io(&e, p))?;
+    refuse_live_tree(&abs)?;
     match std::fs::canonicalize(&abs) {
         Ok(c) if c.is_dir() => Ok(plain(c)),
         Ok(c) => Err(Error::vault(format!("Vault root does not exist: {}", plain(c).display()))),
@@ -85,12 +127,19 @@ pub fn state_dir(vault_root: Option<&Path>) -> Result<PathBuf> {
             derived_state_dir(&root)?
         }
     };
-    let fresh = !dir.exists();
-    std::fs::create_dir_all(&dir).map_err(|e| Error::io(&e, &dir))?;
-    if fresh {
-        owner_only(&dir, 0o700).map_err(|e| Error::io(&e, &dir))?; // the state holds private note vectors
-    }
+    make_state_dir(&dir)?;
     Ok(dir)
+}
+
+/// Makes a state folder that is not there yet, owner-only: the state holds private note vectors and document text.
+pub fn make_state_dir(dir: &Path) -> Result<()> {
+    refuse_live_tree(dir)?;
+    let fresh = !dir.exists();
+    std::fs::create_dir_all(dir).map_err(|e| Error::io(&e, dir))?;
+    if fresh {
+        owner_only(dir, 0o700).map_err(|e| Error::io(&e, dir))?;
+    }
+    Ok(())
 }
 
 /// Limits a file or folder to its owner (no-op where the system has no such modes).

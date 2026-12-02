@@ -18,7 +18,8 @@ The tests load the real embedding model. Put it in your Hugging Face cache once:
 pip install -U huggingface_hub && hf download TaylorAI/bge-micro-v2 config.json tokenizer.json model.safetensors
 ```
 
-A clean test run is 512 passing tests on macOS or Linux (494 on Windows) and no clippy warnings. CI runs the
+A clean test run is 1029 passing tests on macOS and no clippy warnings (Linux and Windows were last counted
+before the night program: 543 and 512). CI runs the
 same on macOS, Ubuntu and Windows.
 
 Code that differs by system goes behind `cfg(unix)` or `cfg(windows)`, with the other systems left as they were.
@@ -32,6 +33,10 @@ Windows behaviour gets its own case in `tests/windows.rs`.
 2. **Then the code**, as small as it can be while still handling errors.
 3. **Then a test** in `tests/` named after the acceptance case.
 4. One change per commit.
+
+Agents and anyone with a live install on the same machine run the tests through `dev/staged-test.sh`, which
+needs a `.enigma-staged` file (spec 01 §10) and blocks writes to the paths listed in it. Turn the commit guard
+on once per clone: `git config core.hooksPath dev/hooks` (spec 17 §2).
 
 ## Rules
 

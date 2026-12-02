@@ -1,5 +1,351 @@
 # Changelog
 
+## 2.0.1
+
+- **Runs on Linux and Windows as well as macOS.** CI builds and tests on all three. Windows: the call
+  allowance can be locked, and the build lints clean. Linux: the self-test reads file modes the Linux way.
+- **Fixes from the later review rounds.** A night lock still being made is not taken over as stale; the
+  night's step deadlines count from its own start; a picture read cut by the night's deadline waits for the
+  next night; undo finishes a sort's move that stopped halfway and never removes a file put in its place
+  meanwhile; taking a block out of a harness file keeps every other byte.
+- **Changed behaviour.** When `allowance.json`, `reread/state.json` or `selftest/queue.json` cannot be read,
+  that job now stops each night with a named problem until the file is repaired, instead of starting over
+  from empty.
+
+## 2.0.0
+
+- **Fixes from a review of the whole build** (a second model read every part against the four guarantees: no
+  switch file is 1.3.1, nothing private leaves the Mac except sealed and counted Claude calls, nothing is
+  deleted, a refusal changes nothing). Each has its specification sentence and acceptance case.
+  - Privacy. The embedding helper's client goes to loopback directly: a proxy named in the environment
+    (`ALL_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY`) is no longer used, and no redirect is followed (19 §3, EH-13). A
+    sealed call leaves out the payload of an inline base64 picture, sound or film, in any letter case and with
+    or without type parameters; the note itself is unchanged (24 §1 rule 8, SL-12). A Hermes platform key
+    written in quotes counts as a platform (25 §5, RE-11). A passage store that an earlier build made with
+    another mode is made owner-only when opened (32, ST-12).
+  - The daily allowance. `daily_calls` and `codex_week_calls` are whole numbers: `switch` refuses anything
+    else, and a value typed by hand that is not one is a named problem (22 §1, SW-21); a JSON whole number typed
+    by hand is read as that number (SW-22). A reservation on a resting lane is refused under the count's lock,
+    whichever job asks, the profile's focus included (27 §2, LN-32). A counted merge judge's batch whose call
+    failed is no longer recorded as checked, so the next sweep asks again (08 §3.5, LN-31).
+  - The profile. A publication that cannot be written leaves the profile published (23 §2, FC-12). When the
+    owner withdraws or publishes the profile while the nightly focus call runs, nothing of that reply is kept:
+    no profile, no proposal, no pinned reference (28 §1, FC-13). A checked focus edit cannot reach the section
+    under an empty focus (31 §5, SB-29).
+  - Nothing deleted, a refusal changes nothing. A cutover makes its backup folder once and refuses a second one
+    in the same second (26 §1, CO-13). The stale gate finds an old server under a path with a space, and one
+    started in the swap's own second (26 §3, CO-14). `SNAPSHOT_KEEP=00` is refused like 0 (17 §3, SN-10). A
+    snapshot restore whose copy fails leaves the target as it was (SN-12). The night removes its lock as a pid
+    file and an empty folder, never a folder with what is in it, and skips the night when `NIGHT_LOCK` holds
+    anything else (17 §3.2, NW-27). Reach leaves a harness file it cannot read as text (25 §3, RE-12).
+    `index --force` leaves out the notes the read guards set aside (24 §2, GD-09).
+  - Build tools. The guarded test runner denies the marker's last path when the file has no final line break
+    (17 §1, SG-13). Rebuilding the commit guard leaves out what is committed, not an uncommitted edit (17 §2,
+    CG-09). The self-test stops when no temporary folder can be made, and removes nothing.
+  - Known limit added: a merge-check batch whose call fails every night is asked again every night, and its
+    calls count against the day.
+
+- **A damaged switch file is reported, and its last good copy is put back** (spec 22 §1, 17 §3.2, 26 §1;
+  `enigma-mcp switch --restore`). A `switches.json` that could not be read as a JSON object switched every part
+  off, and said so only in the `problems` list that `enigma-mcp switch` prints. Now `enigma-mcp switch NAME
+  VALUE` also writes the bytes it wrote to `switches.good.json` in the state folder. A damaged file is read
+  from that copy, with one line in `problems` that says so, and no read writes anything. `enigma-mcp switch
+  --restore` keeps the damaged bytes as `switches.damaged-{YYYYMMDD-HHMMSS}.json` and puts the copy's bytes in
+  place. It prints one line that says what it found, and after it `settings not allowed: N` when a readable
+  file holds N values that are not allowed. It exits 1 when the file is damaged and was not put back: there is
+  no usable copy, or the copy could not be put in place. A set on a damaged file is refused as before, and its
+  message now names `--restore`. The night script (`dev/night/librarian-nightly.sh`) asks for the restore once
+  before the sweep. When a file was put back, when a damaged file has no good copy or could not be put back,
+  or when a readable file holds settings that are not allowed, the night still runs and then exits 6 with a
+  line that says which, and that also says so when the stages step or the embedding step needs attention on
+  the same night. An installed binary that does not know `--restore` runs the night as before. The
+  cutover's backup keeps `switches.good.json` and the rollback puts it back. The copy is as old as the last
+  `switch NAME VALUE`: what was changed in the file by hand is not in it. A missing file is never put back,
+  because removing it is how every part is switched off. With no switch file nothing changes.
+- **The merge judge follows the daily allowance and a resting lane** (spec 27 §2, 07 §3.3, 08 §3.5; switches
+  `daily_calls`, `codex_week_calls`, `extractor_lane`). The model that judges merge candidates was not counted
+  against `daily_calls` or `codex_week_calls`, and it went on calling while its lane rested after a usage limit,
+  though the other night jobs stop in both cases. Now, when a lane is recorded, or `daily_calls`, or
+  `codex_week_calls` for a Codex judge, each of its calls and its one retry is reserved before it starts. A
+  spent cap, a resting lane, or a reply that is a usage limit (which rests the lane, as it does for index) ends
+  the pass at that batch: no further program starts, the merges already judged are kept, and the run exits
+  0. The result then has `stopped`, the sentence that says why (`cap reached: 2 of 2 calls today`,
+  `the claude lane rests until DATE after a usage limit`), and `waiting_batches`, the number of batches not
+  judged. The Librarian keeps both in its stored summary and ends its report line with them. The stop and the
+  two keys hold for `enigma-mcp consolidate` with and without `--apply`, `consolidate_graph` and the
+  Librarian's consolidate step, with `merge_model` off, `propose` or `on`. A dry run asks the judge too, so its
+  calls are counted. Only a Librarian sweep that applies records what it checked: it does not record the
+  entities of a waiting batch, so the next sweep takes them up again, and under a cap it is the nightly
+  sweeps that work through the whole graph. `consolidate` and `consolidate_graph` keep no record of what
+  they judged: each run starts at the first batch again, so under a cap smaller than the number of batches it
+  does not reach the later ones, and one run can use all that is left of the day's allowance. With no lane
+  and no cap recorded, or with no switch file, nothing changes.
+- **`index` checks a name in `ENIGMA_EXTRACTOR` under a cap** (spec 27 §2, 06 §5.4; switches `daily_calls`,
+  `codex_week_calls`). With a cap recorded and no `extractor_lane`, `enigma-mcp index` without `--backend` took
+  the name in `ENIGMA_EXTRACTOR` unchecked: `both` was taken as a lane and the batch ran, a mistyped name was
+  refused as `extractor_lane must be claude, codex or both, got NAME` though no lane is recorded, and an empty
+  value ran Codex. Now the name is checked as it is without a cap: one that is not `claude` or `codex`, the
+  empty one too, is refused as `Unknown backend: NAME` before any program starts. The Librarian's index step
+  and `index_brain` build their extractor the same way and refuse the same names. Under a recorded lane the
+  variable still chooses nothing and is not checked. With `claude`, `codex` or no value in the variable, with
+  no cap recorded, or with no switch file, nothing changes.
+- **The picture text check says a model server it cannot start as a fixed sentence** (spec 33 §7;
+  `examples/picture_text_check.rs`). When its model server could not be started, the check ended with the
+  fault's own words on standard error. Those words hold a path: of the state copy when `helper.start.lock`,
+  `helper.log` or `helper.lock` cannot be used there, of the model file on a wrong pin, of the server program
+  when it cannot be run. Now the check ends with `the model server cannot be started: start fault` or
+  `… pin fault`: the fault's kind and none of its words. Only the check changes: the model server, the night
+  and their own error texts are as they were.
+- **The settings to record can be run as printed, whatever the model file is called** (spec 34 §10;
+  `examples/housekeeping_check.rs`). The check prints `settings to record: enigma-mcp switch …` lines for the
+  owner to run. A model id begins with the model file's name and was printed as it stood: with a space or a
+  shell character in that name the line could not be run, the id was not recorded, and the job stayed not
+  ready. Now a value that is not a plain word is printed in single quotes, and after `--` when it starts with
+  `-`. A line whose value is a plain word (letters, digits and `.`, `_`, `:`, `+`, `-`) is printed exactly as
+  before. Only the check's lines change: the switch command and the jobs are as they were.
+- **The housekeeping check refuses a chosen K the organizer cannot read** (spec 34 §5, §10;
+  `examples/housekeeping_check.rs`). `notes-explore` with a chosen method took any K from 1 up and printed an
+  `enigma-mcp switch organizer_model_k` line for it, though the organizer reads only 1 to 50. Recorded, a
+  higher K left the organizer not ready with `organizer_model_k is missing or unreadable`, and it moved nothing
+  until the setting was recorded again. Now a chosen K above 50 is refused with the usage line, as a merge K
+  above 5 already was. Only the check changes: the jobs read their settings as before.
+- **A night started to ignore a signal is not ended by it** (spec 32 §2 step 6; switches `documents`,
+  `picture_text`). With either switch on, `enigma-night embed` ends its converter or reader first when it gets
+  an interrupt, a hang-up or a termination signal, and then dies of that signal. It did so also for a signal
+  it was started to ignore: a night script run under `nohup` lost its embedding step to a hang-up that the
+  step would otherwise never have noticed, and the rest was embedded another night. Now a signal that is
+  ignored when the step starts stays ignored, and the night and its converter go on. The converter still ends
+  with its conversion, at its time limit, or by the guard when the night's starter is gone. A signal that is
+  not ignored ends the converter and then the night, as before. With both switches off, or with no switch
+  file, no handler is set and nothing changes.
+- **A file too short to be a picture is not given to the picture reader** (spec 33 §1; switch `picture_text`).
+  The reader is started only for a file that begins with a picture's signature, because it takes any other
+  file as a list of files to read, which could lie outside the vault. It knows a file's type by its first 12
+  bytes, so a shorter file was still a list to it whatever it began with: a vault file of the 10 bytes
+  `GIF89a.png` passed the check, and the reader then looked for a picture of that name in the folder the night
+  ran in. Now a file shorter than 12 bytes is a failed picture and the reader is not started for it; no
+  picture is that short. The rules version stays 2, so a text stored for such a file by an earlier night is
+  kept until the file changes. With `picture_text` off, or with no switch file, no picture is read and
+  nothing changes.
+- **`index --backend` checks its name under a lane or a cap** (spec 14 §2, 27 §2; switches `extractor_lane`,
+  `daily_calls`, `codex_week_calls`). With `extractor_lane` recorded, `enigma-mcp index --backend NAME` took
+  any name: a mistyped one ran the batch on the recorded lane and exited 0, where the specification asks for
+  `error: ExtractorError: Unknown backend: NAME` and exit 1. With only a cap recorded the name was refused, but
+  as `extractor_lane must be claude, codex or both, got NAME`, and `--backend both` was taken as a lane. Now a
+  `--backend` name that is not `claude` or `codex` is refused as `Unknown backend: NAME` before any program
+  starts, whatever lane or cap is recorded. A recorded lane still decides who reads a note, so a known name
+  chooses nothing there. A name in `ENIGMA_EXTRACTOR` has its own entry above. With no lane and no cap
+  recorded, or with no switch file, nothing changes.
+- **A passage store that changes under a housekeeping read fails that read** (spec 34 §2; `organizer_model` or
+  `merge_model` `propose` or `on`). With no `-wal` file beside it, the housekeeping reader opens `passages.db`
+  immutable, which takes no lock and sees no change. It looked for the `-wal` once, before the open. A writer
+  that came after that look, such as a night step started while `organize` or `consolidate` ran by day, could
+  write its pages into the file under the read; SQLite then promises neither whole rows nor an error. Now the
+  reader notes the file's length and modification time before it looks for the `-wal`, and reads them again
+  after its last row. When either differs the read fails as `the passage store cannot be read`, so the job is
+  not ready that run and acts on nothing. The reader still changes no file. A change of the same length within
+  one tick of the file's clock is not seen. The harness reads the same way. With both switches off, or with no
+  switch file, the jobs do not read the store and nothing changes.
+- **`organize_vault` no longer moves notes and then fails on the small model** (spec 34 §7.4; `organizer_model`
+  `on`, `note_lane` off). A server loads the small model only when a call first asks it. With the organizer on
+  the Google model and `note_lane` off, an applying run asked it only after its moves, in the refresh of
+  search's vectors. A server that could not load it, with `ENIGMA_MAX_MOVES` above 0, moved notes up to the cap,
+  journalled and logged them, rebuilt the graph and then answered `cannot load embedding model`. The answer
+  held no list of moves, the suggestions block was not updated, and a retry moved the next batch and failed
+  again. Now such a run asks the model, with no text, before it first tries to move a note, so a missing model
+  fails the call before anything moves. A dry run, a run in `propose`, a run that tries no move and any run
+  with `note_lane` on do not ask it. One more run fails early now: one whose only confident candidates are
+  held back by links from sheet rows needed no model before. The `organize` and `librarian` commands load the
+  model at their start in this setup and are unchanged. With `organizer_model` off, or with no switch file,
+  nothing changes.
+- **An open filing suggestion stays when its note was not judged** (spec 34 §7.1, 09 §3.1; `organizer_model`
+  `on`). With the organizer on the Google model, an applying run dropped the open suggestion of every candidate
+  that had no vector in that run, and logged `suggestion dropped (no longer applies)` in `Claude/Organizer.md`,
+  although the note was never judged. A note changed since the night's embedding is in that state, and so is
+  one whose embedding did not finish. The next run that judged it opened the suggestion again, at the end of
+  the list and with a new date. Now such a suggestion keeps its place, reason and date and nothing is logged;
+  it still leaves by a tick or after 15 days. A note with a vector and no winner was judged, and its suggestion
+  is dropped as before. A kept suggestion is not among that run's `proposals`, so the night's count of
+  proposals leaves it out, as it did. With `organizer_model` off or `propose`, or with no switch file, nothing
+  changes.
+- **The publish confirmation names the night call that reads the profile** (spec 23 §2, 28 §1). Before its
+  question, `enigma-mcp profile publish` said that Enigma's own night calls never get the profile. With
+  `profile_refresh` on that was wrong: the nightly focus call, a sealed Claude call, is given the whole profile,
+  so that it can name the lines to replace. The confirmation now says that no group chat, scheduled job,
+  headless run or Enigma child process starts with the profile, and that with `profile_refresh` on a sealed
+  Claude call each night reads it whole. It says so whatever the switches are, because that one can be turned
+  on after publishing. Only these words change: no call, prompt or file does, with or without a switch file.
+- **`librarian_status` shows what each step did with the guards on** (spec 24 §2 rule 5; switch `guards`). With
+  `guards` on, the short status looked for the step summary under a key that no sweep writes, so it held no
+  `steps`: nothing of what a step did, and none of the `vectors`, `would_move` or `would_merge` of a job on the
+  Google model (spec 34 §7). A job that was not ready gave no sign in the status; its reason stayed in the
+  report line of `Claude/Librarian.md`, in the digest of `recall_bundle` and in `librarian_state.json`. Now the
+  short status holds `steps` as the sweep stored it, read the same way as with the guards off, and still
+  returns at most 2,048 bytes. With `guards` off, or with no switch file, nothing changes.
+- **A changed merge rule reaches the entities the Librarian already checked** (spec 34 §7.3; `merge_model`
+  `propose` or `on`). The nightly consolidate step kept its record of checked entities when `merge_model_min`,
+  `merge_model_shape`, `merge_model_k` or `merge_model_mutual` was recorded anew under the same model and mode.
+  The next sweep then said `nothing to check` (in `propose`: `would merge 0`), and pairs of entities already
+  checked met the new rule only at the backstop's pace. Now the step keeps the rule it ran with in its state
+  (`consolidation.google.rule`) and begins that state again when the recorded rule differs, as it does for
+  another model or mode; the same value written another way (`0.90` for `0.9`) is the same rule. The first
+  sweep after this update begins the state again once, because the stored state names no rule. `consolidate`
+  and `consolidate_graph` always used the recorded rule and are unchanged. With `merge_model` off, or with no
+  switch file, nothing changes.
+- **The Librarian no longer records an entity it could not compare as checked** (spec 34 §7.3; `merge_model`
+  `propose` or `on`). The nightly sweep's consolidate step chose its slice from every live entity and recorded
+  each one as checked, also an entity with no stored vector that night, which was compared with nothing. A new
+  or edited entity is in that state, because the sweep runs before the night's embedding. Later sweeps passed
+  it over, so its pair with a duplicate waited for the backstop or a full `consolidate` run, while the report
+  line read as if it had been checked. Now the slice is chosen among the entities that have a vector in that
+  run, and only those are recorded. One without a vector stays unchecked and is compared on the first ready
+  sweep after the night has embedded it, one night late at the earliest. With `merge_model` off, or with no
+  switch file, nothing changes.
+- **The merge judge follows the recorded lane** (spec 27 §2). The model that judges merge candidates, for
+  `enigma-mcp consolidate`, `consolidate_graph` and the Librarian's consolidate step, took its program from
+  `--backend`, else `ENIGMA_EXTRACTOR`, else codex, and never read the switch `extractor_lane`. In a sealed
+  setup without that variable it chose codex, every batch was counted as skipped and the run still reported
+  success. Now a recorded lane decides: `claude` or `both` use claude, whatever the flag and the variable say;
+  `codex` uses codex only with the seal on, `codex_home` set and a passed preflight, and is refused otherwise.
+  With `merge_model` set and no lane recorded the judge is refused too, with an error that says to record
+  `extractor_lane` first. A refusal makes no call. With no lane recorded and `merge_model` off, or with no
+  switch file, nothing changes.
+- **Search without the small model** (spec 35; switch `note_lane`, off by default). With the switch on, the
+  `meaning` lane and the places of the notes the passage ranking did not place come from the passage store: a
+  note scores the mean of its stored passages, as the night read it, against the query vector the passage lane
+  already has. `search_brain`, `context_bundle` and similar notes on write never ask the old small model then,
+  never load it and write no vector cache; nor do the index step (`enigma-mcp index` and `evals` do not load it) and the
+  organizer's refresh after a move, which worked out those vectors only for search, and the Librarian's
+  `stale_embeddings` reads `not applicable`; the lanes line says `meaning from the store`. A note written or changed since the night has no meaning place until
+  the next night (its words still find it); without the Google model's query vector or its store there is no
+  meaning search, and the first note says so in one notice. The release runs on the Google model only, by the
+  owner's decision; he accepted that this misses the written marks by small margins, and the marks stay as
+  written. With the switch off nothing changes.
+- **Housekeeping on the Google model** (spec 34; switches `organizer_model` and `merge_model`, `off`, `propose`
+  or `on`, off by default, each with its measured settings). With a switch set, its job reads the Google model's
+  vectors from the passage store and never the old small model: the organizer votes with the recorded method
+  (note shape, how many neighbours, centred or raw scores, the fewest neighbours and the share needed), and the
+  merge job pairs each entity with its nearest of its type by the recorded rule (shape, how many, minimum
+  cosine, mutual or not). Both use the very code the measuring harness ran. `propose` reports `would_move` or
+  `would_merge` and acts on nothing; `on` acts with today's caps, journal, undo, judge and rules. A job without
+  its settings, measured on another model, or with too few vectors is not ready: it acts on nothing that run,
+  never falls back to the old model, and says why in its result, in `librarian_status` and in the Librarian's
+  report line. The Librarian keeps the new space's consolidation state apart (`consolidation.google`). A
+  command does not load the old model where it has no use for it (spec 34 §7.4): `organize` with `note_lane`
+  on and `organizer_model` set, `consolidate` with `merge_model` set, `librarian` with all three. Otherwise
+  each loads it at its start as before. `examples/housekeeping_check.rs` prints the `enigma-mcp switch` lines
+  that record a chosen method. The owner saw the measurements and chose to release with the Google model only,
+  though the organizer missed the written bars by small margins and the merge candidates on volume; the bars
+  stay as written. With both switches off nothing changes.
+- **Pictures found by the words inside them** (spec 33; switch `picture_text`, off by default). At night a
+  program on this Mac (`tesseract`; `ENIGMA_TESSERACT`, `ENIGMA_TESSERACT_LANGS`) reads the text inside each
+  picture; the text is embedded as units of the picture and kept owner-only in the state folder, like a
+  document's. An unchanged picture is not read again, a picture without text is remembered as such, a failed
+  one is tried again another night, and a run with the switch off removes all of it from the store. A nightly
+  snapshot of the state folder keeps its copy of the text, as for a document (spec 32 §4). A plain `search_brain`
+  uses the text only once a threshold is recorded (`picture_text_min`, with `picture_text_model`, the model
+  it was measured on): the picture is replaced by the conversation that holds it, which gains `media`; a
+  picture's path and its text are never returned, and no other hit is moved. No picture and no picture's text
+  leaves the Mac: the switch is not `ocr`, the upload gate clears nothing because of it, and no cloud stage is
+  given either. Two bars were written before anything was measured; `examples/picture_text_check.rs` measures
+  them on a vault copy, counts only, and until one is met a plain question still brings back no picture.
+- **An extractor outage no longer uses up a note's attempts.** When two or more notes are tried and every one
+  fails on the extractor (a dead login, no network, a missing CLI), `index` now fails with
+  `index outage: …` (exit 1) and takes back the attempt it counted. Before, one bad night could set notes aside
+  for good. The Librarian stops draining at once and reports it as the index step's error.
+- **Staged builds.** A binary that has a `.enigma-staged` file in a parent folder refuses every path listed in
+  it: vault, state folder and agent settings. A build under test cannot reach a live install.
+- **Kinds and passages** (spec 18): every file gets a kind, and notes are cut into passages (one per chat
+  exchange, sections packed for other notes, long ones windowed). Pure functions; nothing in the server uses
+  them yet. `examples/bakeoff.rs` measures passage search with EmbeddingGemma 2 against today's search.
+- **`dev/` scripts** (not part of the binary): a sandboxed test runner, a commit guard that keeps vault
+  material out of history, a nightly snapshot with restore, a night wrapper that exits non-zero only for
+  run-level failures, and a morning check for unfinished nights and set-aside notes.
+- **A second program, `enigma-night`**, built beside `enigma-mcp`. The server binary is unchanged by everything
+  below, and nothing in the server reads the new store yet.
+- **Passage store** (spec 19 §1): one rebuildable SQLite file, `passages.db`, in the state folder. A vector
+  belongs to the hash of what was given to the model, so an edit to one exchange of a long chat embeds one
+  window, and a file that moves keeps its vectors.
+- **Embedding helper** (spec 19 §3): starts, attaches to and stops `llama-server` on loopback. Model files are
+  pinned by SHA-256, there is one instance, the model unloads when idle, every call has an absolute deadline,
+  and a guard leaves no server behind when the night script is killed.
+- **Night embedding** (spec 20): `enigma-night embed` embeds every chat exchange, note section, image, audio
+  file and video with EmbeddingGemma 2, locally. The media part of the model is loaded only when there is media to do. Audio is cut into 300-second windows at 16 kHz mono, video
+  into 50-second windows at one frame a second plus its sound track. It checks known inputs against stored
+  vectors before writing anything, stops at its deadline or on critical memory pressure, continues the next
+  night, prints one coverage line per file type, and reports a failure once. The night script runs it last and
+  only with `EMBED_NIGHT=on`.
+- **Passages leave out what an export wrote into a turn** (spec 18 §2.1): stored profile blocks, the model's
+  thoughts, tool calls written as code and voice pointers no longer count as something that was said.
+- **Attachment sort** (spec 21): `enigma-night attachments` gives every export file its conversation, moves the
+  loose ones into one folder per conversation and rewrites every link. Dry run by default; `--apply` checks
+  every link afterwards and puts everything back if one differs; `--undo --apply` restores the vault byte for
+  byte. `enigma-night links` counts the Markdown links that resolve.
+- `dev/night/snapshot.sh pin` keeps one snapshot beyond the 14 days.
+
+- **Every part below is off until `switches.json` in the state folder turns it on** (spec 22 §1;
+  `enigma-mcp switch NAME VALUE`). With no switch file the server answers exactly as 1.3.1 does, apart from the
+  always-on items marked so.
+- **Passage search** (V2, spec 22): `search_brain` gains a meaning lane over EmbeddingGemma 2 passages from the
+  night's store, through one shared local model server; a hit can carry `anchors`, and `read_note` opens an
+  anchor as a short excerpt (always on, optional arguments). Optional `scope` (`chats`, `media`, `archive`,
+  `code`) and `after`/`before` dates. The small model loads on the first search (always on).
+- **Session start** (V2, spec 23): reads only the tasks, sessions and decisions files (always on); a health line
+  when the night has a problem; the personal profile only for sessions the switches allow (fail-closed).
+- **Rails** (V2, spec 24): unreadable or not-downloaded notes are never counted as deleted; sealed cloud calls
+  carry none of the owner's instruction files; drawers by file kind; maintenance tools hand work to the night.
+- **The powerhouse night** (V3, spec 27): `enigma-night stages` runs the profile focus, a bounded re-read and
+  search keys under one daily allowance (the re-read takes at most half), with Claude, Codex or both. Codex stays
+  off until its preflight passes; secrets are always stripped before Codex (always on). Pictures stay on the Mac
+  until a gate clears them. The night script runs the stages before the embedding step with `STAGES_NIGHT=on`.
+- **A profile that keeps itself current** (V4, spec 28): the current focus refreshes nightly; time-bound facts
+  update after seven nights unless unticked; identity and rules change only by a tick.
+- **Archive and briefs** (V5, spec 29): a never-delete archive list (`Claude/Archive.md`, links only, a tick
+  restores) hidden from normal search at read time; `onboard` adds the published profile for an agent listed
+  in `onboard_agents`, never in an Enigma child process or under OpenClaw (switch `onboard_personal`);
+  repository briefs on first touch, for the repositories listed in `repos` (switch `repo_briefs`).
+- **The toolshed** (V6, spec 30): a router picks the lanes and says why each hit matched; code memory per
+  listed repository (`scope=code`); `librarian_status` names the lanes that are on.
+- **Slow brain layers** (V7, spec 31): dated facts with evidence beside search hits; a fact stated again protects
+  its exchange from the archive; write tools can name similar notes; the profile's focus changes by small checked
+  edits; a nightly self-test queues exchanges search misses for new keys.
+- **Release-candidate checks**: the night script now runs `enigma-night stages` before the embedding step
+  (`STAGES_NIGHT=on`); before, none of the V3 to V7 night parts would have run. A review of V2 to V5 as shipped
+  fixed 25 defects, among them: the cutover's stale-server gate failed open; redaction missed secrets under
+  longer or quoted names; the re-read saved its progress only at the end; search keys went unembedded when the
+  stages hit their stop; profile proposals could rewrite identity lines untick'd; refreshes could publish over
+  the profile's size cap; a day-path start could race the night's model server.
+- **Search is faster than 1.3.1, with and without a switch.** A search counted every word of every note
+  again on each call; it now counts only the query's words, and a note that is plain UTF-8 is read without
+  being copied three more times. Scores and results are unchanged (spec 04 §4, 00 §3.1). The new switch
+  `search_cache` (spec 04 §9, off by default) goes further: the server keeps each note's text, word counts
+  and hash in memory while its file is unchanged, with the same answers bit for bit; what is kept is bounded,
+  follows edits, deletions and renames, and is dropped after 15 minutes without use. On Windows the
+  switch keeps nothing, since a file there has no change time to tell a quiet rewrite by.
+- **A routed search asks the small model only when it uses it** (spec 30 §2). With `router` on and the passage
+  lane used, the small model's lane is not fused; it still places the notes the night has not read as they are
+  now. It is now worked out only when such a place is taken: a search whose every candidate is a fresh note
+  among the passage lane's first 50 hashes no note for it, embeds no query with it and does not load it.
+  Results are unchanged; any larger search still asks it.
+- **PDFs and other documents are embedded and found** (spec 32; switch `documents`, off by default). The
+  night takes the text out of PDFs (`pdftotext`), of Word, RTF, OpenDocument, HTML and web-archive files (macOS
+  `textutil`) and of plain text files such as txt, csv, json and source code, cuts it into units and embeds
+  them with the local model. A converter is run without a shell, under a time limit and a cap, and is ended
+  with whatever it started when its conversion ends or its night is ended or interrupted; a missing
+  program, a failure or a scanned PDF without text is counted and tried again another night. `search_brain`
+  then finds a document by meaning (`kind: "document"`, with anchors and an excerpt from the stored text) and
+  `read_note` reads a unit by its anchor. A document that changed since the night is not returned. An export's
+  data files and the derived folders are not documents, so an archived exchange is not found again there. A
+  document takes no note's place in the passage lane and moves no note in a result: the notes, their order
+  and every field of theirs are those of a search without documents, a document is put between them by a
+  place of its own, and the limit cuts the list after that (so a document inside the limit takes a slot). A
+  night with the switch off removes every document's stored text and rows; the vectors stay, so
+  switching it on again converts but does not embed again. Document
+  text stays on this machine: no cloud stage reads it. Known limit: a nightly snapshot of the state folder
+  holds the text that was stored when it was taken, until that snapshot is removed (spec 32 §4). Known limit:
+  documents are found by meaning only, not
+  by the keyword lane. `examples/documents_check.rs` counts what a vault copy holds and what search finds.
+
 ## 1.3.1
 
 - `related_notes` and `context_bundle` stop as soon as there is nothing left to follow, so a very large `hops`

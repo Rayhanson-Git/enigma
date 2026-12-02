@@ -92,8 +92,8 @@ fn index_step(v: &Vault, st: &Path, deps: &Deps, apply: bool, now: &NaiveDateTim
     let ex: &dyn Extract = match deps.extractor {
         Some(e) => e,
         None => {
-            owned = Cli::extraction(None)?;
-            &owned
+            owned = crate::lanes::extractor(None, st)?;
+            owned.as_ref()
         }
     };
     let mut totals: Option<Map<String, Value>> = None;
@@ -104,13 +104,15 @@ fn index_step(v: &Vault, st: &Path, deps: &Deps, apply: bool, now: &NaiveDateTim
             None => round,
             Some(mut t) => {
                 for (k, val) in round {
-                    let next = if k == "remaining" || k == "skipped" { val } else { json!(n(&Value::Object(t.clone()), &k) + val.as_i64().unwrap_or(0)) };
+                    let next = if k == "remaining" || k == "skipped" || !val.is_number() { val } else { json!(n(&Value::Object(t.clone()), &k) + val.as_i64().unwrap_or(0)) };
                     t.insert(k, next);
                 }
                 t
             }
         };
-        if n(&c, "remaining") == 0 {
+        // 27 §2: a spent allowance or a resting lane ends the night's indexing cleanly
+        // a round that read nothing (every note waits for a resting lane) would only repeat itself
+        if n(&c, "remaining") == 0 || c.get("stopped").is_some() || n(&c, "processed") + n(&c, "failed") == 0 {
             return Ok(Value::Object(t));
         }
         totals = Some(t);
@@ -191,6 +193,12 @@ fn cleanup_step(v: &Vault, st: &Path, state: &mut Map<String, Value>, apply: boo
         && !cb.is_empty()
     {
         pruned += cleanup::prune_checked_hash(cb, &live_set);
+        // 34 §7.3: the Google model's block only while its switch is not off, so off prunes as today
+        if crate::switches::Switches::load(st).mode("merge_model") != "off"
+            && let Some(Value::Object(google)) = cb.get_mut(GOOGLE)
+        {
+            pruned += cleanup::prune_checked_hash(google, &live_set);
+        }
     }
     if pending.is_null() && ret["suspect_mass_deletion"] == json!(true) {
         pending = pending_repairs(v, st, now)?;
@@ -215,7 +223,72 @@ fn consolidate_step(v: &Vault, st: &Path, state: &mut Map<String, Value>, deps: 
     if ents.is_empty() {
         return Ok(json!({"ran": false, "reason": "no entities", "proposed": [], "skipped_batches": 0}));
     }
-    let mut block: Map<String, Value> = state.get("consolidation").and_then(Value::as_object).cloned().unwrap_or_default();
+    let sw = crate::switches::Switches::load(st);
+    let mode = sw.mode("merge_model");
+    if mode == "off" {
+        let block: Map<String, Value> = state.get("consolidation").and_then(Value::as_object).cloned().unwrap_or_default();
+        let all = &ents;
+        let prepare = || -> Result<_> {
+            let vecs = consolidate::compute_entity_vectors(st, all, deps.emb, apply)?;
+            Ok(move |slice: &[consolidate::Ent]| consolidate::candidate_clusters(slice, all, &vecs))
+        };
+        let (out, block) = consolidation_pass(st, &ents, &ents, block, deps, apply, now, "pending_proposals", prepare)?;
+        if let Some(b) = block {
+            state.insert("consolidation".into(), Value::Object(b));
+        }
+        return Ok(out);
+    }
+    // 34 §7.3: the Google model's candidates, with a state block of their own
+    let space = match crate::housekeeping_jobs::merge_space(&v.root, st, &sw, &ents) {
+        Ok(space) => space,
+        Err(vectors) => return Ok(json!({"ran": false, "reason": vectors["reason"], "proposed": [], "skipped_batches": 0, "vectors": vectors})),
+    };
+    let s = &space.settings;
+    let id = json!(s.id);
+    // 34 §7.3: from the parsed settings, so 0.90 and 0.9 are one rule
+    let rule = json!(format!("{} {} {} {}", s.min, s.shape.name(), s.k, if s.mutual { "yes" } else { "no" }));
+    let block: Map<String, Value> = state
+        .get("consolidation")
+        .and_then(|c| c.get(GOOGLE))
+        .and_then(Value::as_object)
+        .filter(|b| b.get("model") == Some(&id) && b.get("mode") == Some(&json!(mode)) && b.get("rule") == Some(&rule))
+        .cloned()
+        .unwrap_or_default();
+    let key = if mode == "propose" { "would_merge" } else { "pending_proposals" };
+    // 34 §7.3: an entity with no vector this run would be compared with nothing and then recorded as checked
+    let with_vector: Vec<consolidate::Ent> = ents.iter().filter(|e| space.has(&e.path)).cloned().collect();
+    let (mut out, block) = consolidation_pass(st, &ents, &with_vector, block, deps, apply, now, key, || Ok(|slice: &[consolidate::Ent]| space.clusters(slice, &ents)))?;
+    if let Some(mut b) = block {
+        b.insert("model".into(), id);
+        b.insert("mode".into(), json!(mode));
+        b.insert("rule".into(), rule);
+        obj_mut(state, "consolidation").insert(GOOGLE.into(), Value::Object(b));
+    }
+    if mode == "propose" {
+        out["would_merge"] = out["proposed"].take();
+        out["proposed"] = json!([]);
+    }
+    out["vectors"] = crate::housekeeping_jobs::vectors(mode, None, Some(space.coverage));
+    Ok(out)
+}
+
+/// The state block of the Google model's merge candidates, inside `consolidation` (34 §7.3).
+pub const GOOGLE: &str = "google";
+
+/// Steps 2–9 of 08 §3.5 on one space's block; the slice is chosen from `pool`, and `prepare` gives the space's
+/// clusters of a slice. The block comes back when the state should hold it; the merges proposed are stored under `key`.
+#[allow(clippy::too_many_arguments)]
+fn consolidation_pass<F: Fn(&[consolidate::Ent]) -> Vec<Vec<consolidate::Ent>>>(
+    st: &Path,
+    ents: &[consolidate::Ent],
+    pool: &[consolidate::Ent],
+    mut block: Map<String, Value>,
+    deps: &Deps,
+    apply: bool,
+    now: &NaiveDateTime,
+    key: &str,
+    prepare: impl FnOnce() -> Result<F>,
+) -> Result<(Value, Option<Map<String, Value>>)> {
     let checked: HashMap<String, String> = block
         .get("checked_hash")
         .and_then(Value::as_object)
@@ -223,44 +296,64 @@ fn consolidate_step(v: &Vault, st: &Path, state: &mut Map<String, Value>, deps: 
         .unwrap_or_default();
     let cursor = block.get("cursor").and_then(Value::as_str).map(String::from);
     let due = backstop_due(block.get("backstop_last_advance"), now)?;
-    let vecs = consolidate::compute_entity_vectors(st, &ents, deps.emb, apply)?;
-    let (slice, new_cursor, used) = consolidate::select_slice(&ents, &checked, cursor.as_deref(), SLICE_SIZE, due);
+    let clusters = prepare()?;
+    let (slice, new_cursor, used) = consolidate::select_slice(pool, &checked, cursor.as_deref(), SLICE_SIZE, due);
     let stamp = json!(second_stamp(now));
     if slice.is_empty() {
+        let mut keep = None;
         if apply && !block.contains_key("backstop_last_advance") {
             block.insert("backstop_last_advance".into(), stamp);
-            state.insert("consolidation".into(), Value::Object(block));
+            keep = Some(block);
         }
-        return Ok(json!({"ran": false, "reason": "nothing to check", "proposed": [], "skipped_batches": 0}));
+        return Ok((json!({"ran": false, "reason": "nothing to check", "proposed": [], "skipped_batches": 0}), keep));
     }
-    let batches = consolidate::batch_clusters(consolidate::candidate_clusters(&slice, &ents, &vecs), MAX_ENTITIES_PER_CALL);
+    let batches = consolidate::batch_clusters(clusters(&slice), MAX_ENTITIES_PER_CALL);
     let owned;
     let backend: &dyn Complete = match deps.consolidator {
         Some(c) => c,
         None => {
-            owned = Cli::consolidation(None)?;
+            owned = Cli::consolidation(None, Some(st))?;
             &owned
         }
     };
-    let (merges, skipped) = consolidate::adjudicate(backend, &batches, &ents);
+    let (merges, skipped, stop) = consolidate::adjudicate_each(backend, &batches, ents);
     let proposed: Vec<Value> = merges.iter().map(|m| json!({"type": m.ty, "canonical": m.canonical, "duplicates": m.duplicates})).collect();
     let reason = if used { format!("backstop ({})", slice.len()) } else { format!("{} unchecked", slice.len()) };
+    let mut keep = None;
     if apply {
         let mut checked: Map<String, Value> = checked.into_iter().map(|(k, v)| (k, json!(v))).collect();
         for e in &slice {
             checked.insert(e.path.clone(), json!(consolidate::identity_hash(e)));
         }
+        // 27 §2: a batch the judge left waiting was not checked: out of the record, its entities come up again next pass
+        for e in stop.iter().flat_map(|(_, waiting)| &batches[batches.len() - waiting..]).flatten() {
+            checked.remove(&e.path);
+        }
+        // nor was a batch whose call failed, when the judge is counted (08 §3.5 step 8); an uncounted judge is as before
+        if backend.counted() {
+            for e in skipped.iter().flat_map(|i| &batches[*i]) {
+                checked.remove(&e.path);
+            }
+        }
         block.insert("checked_hash".into(), Value::Object(checked));
         block.insert("cursor".into(), new_cursor.map_or(Value::Null, Value::String));
-        block.insert("pending_proposals".into(), Value::Array(proposed.clone()));
+        block.insert(key.into(), Value::Array(proposed.clone()));
         block.insert("last_pass".into(), stamp.clone());
         if used || !block.contains_key("backstop_last_advance") {
             block.insert("backstop_last_advance".into(), stamp);
         }
-        state.insert("consolidation".into(), Value::Object(block));
+        keep = Some(block);
     }
-    Ok(json!({"ran": true, "reason": reason, "proposed": proposed, "skipped_batches": skipped}))
+    let mut out = json!({"ran": true, "reason": reason, "proposed": proposed, "skipped_batches": skipped.len()});
+    if let Some((why, waiting)) = stop {
+        out["stopped"] = json!(why);
+        out["waiting_batches"] = json!(waiting);
+    }
+    Ok((out, keep))
 }
+
+/// stale_embeddings while the note lane is on (35 §3).
+const NOT_APPLICABLE: &str = "not applicable";
 
 fn check(f: impl FnOnce() -> Result<Value>) -> Value {
     f().unwrap_or_else(|e| json!({"error": e.to_string()}))
@@ -270,7 +363,12 @@ fn check(f: impl FnOnce() -> Result<Value>) -> Value {
 pub fn health(v: &Vault, st: &Path, state: &Map<String, Value>, steps: &Map<String, Value>, errors: &Map<String, Value>) -> Map<String, Value> {
     let mut h = Map::new();
     // the sweep writes the caretaker notes after the index step embedded the vault
-    let stale = || Ok(json!(crate::search::stale_notes(v, st)?.iter().filter(|p| !indexer::CARETAKER_NOTES.contains(&p.as_str())).count()));
+    let stale = || {
+        if crate::switches::Switches::load(st).on("note_lane") {
+            return Ok(json!(NOT_APPLICABLE)); // 35 §3: no search reads the small model's vectors
+        }
+        Ok(json!(crate::search::stale_notes(v, st)?.iter().filter(|p| !indexer::CARETAKER_NOTES.contains(&p.as_str())).count()))
+    };
     h.insert("stale_embeddings".into(), check(stale));
     h.insert(
         "manifest_drift".into(),
@@ -315,7 +413,11 @@ pub fn health(v: &Vault, st: &Path, state: &Map<String, Value>, steps: &Map<Stri
     let organize = steps.get("organize").and_then(|o| o["proposals"].as_array()).map_or(0, Vec::len);
     let consolidated = match steps.get("consolidate") {
         Some(c) if c["ran"] == json!(true) => c["proposed"].as_array().map_or(0, Vec::len),
-        _ => state.get("consolidation").and_then(|c| c["pending_proposals"].as_array()).map_or(0, Vec::len),
+        _ => {
+            // 34 §7.3: the stored proposals of the space in use
+            let google = crate::switches::Switches::load(st).mode("merge_model") != "off";
+            state.get("consolidation").and_then(|c| if google { c.get(GOOGLE) } else { Some(c) }).and_then(|c| c["pending_proposals"].as_array()).map_or(0, Vec::len)
+        }
     };
     h.insert("pending_proposals".into(), json!(organize + consolidated));
     h.insert("invalid_sheet_rows".into(), check(|| Ok(json!(crate::sheets::invalid_rows(v)?))));
@@ -325,6 +427,36 @@ pub fn health(v: &Vault, st: &Path, state: &Map<String, Value>, steps: &Map<Stri
     );
     h.insert("sweep_errors".into(), Value::Object(errors.clone()));
     h
+}
+
+/// A summary with the step's `vectors` and its would-be count, when the step has them (08 §6, 34 §7).
+fn with_model(mut stored: Value, val: &Value, would: &str) -> Value {
+    if let Some(w) = val.get(would).and_then(Value::as_array) {
+        stored[would] = json!(w.len());
+    }
+    if let Some(x) = val.get("vectors") {
+        stored["vectors"] = x.clone();
+    }
+    stored
+}
+
+/// The end of the organize or consolidate report line with the step's `vectors` (08 §7.1, 34 §7).
+fn model_line(val: &Value, would: &str, verb: &str) -> String {
+    let Some(x) = val.get("vectors") else { return String::new() };
+    let mode = x["mode"].as_str().unwrap_or_default();
+    if x["ready"] != json!(true) {
+        return format!("; Google model {mode}: not ready ({})", x["reason"].as_str().unwrap_or_default());
+    }
+    let mut out = format!("; Google model {mode}: covered {} of {}", n(x, "covered"), n(x, "counted"));
+    if let Some(w) = val.get(would).and_then(Value::as_array) {
+        out.push_str(&format!(", {verb} {}", w.len()));
+    }
+    out
+}
+
+/// The end of the consolidate report line after a counted judge stopped (08 §7.1, 27 §2).
+fn stop_line(val: &Value) -> String {
+    val.get("stopped").and_then(Value::as_str).map_or(String::new(), |why| format!("; stopped: {why}; {} batches wait", n(val, "waiting_batches")))
 }
 
 /// The per-step summary stored in the state (08 §6).
@@ -346,7 +478,7 @@ pub fn summary(steps: &Map<String, Value>) -> Map<String, Value> {
         } else {
             match name.as_str() {
                 "index" => pick(val, &["processed", "failed", "remaining", "pending"]),
-                "organize" => json!({"moved": len(val, "moved"), "proposals": len(val, "proposals"), "skipped": len(val, "skipped")}),
+                "organize" => with_model(json!({"moved": len(val, "moved"), "proposals": len(val, "proposals"), "skipped": len(val, "skipped")}), val, "would_move"),
                 "cleanup" => {
                     let keys = ["retracted_notes", "fixed_relations", "removed_relations", "flattened_stubs", "retired_stubs", "pruned_cache_keys", "pending_retirements"];
                     let mut c = pick(val, &keys);
@@ -356,7 +488,14 @@ pub fn summary(steps: &Map<String, Value>) -> Map<String, Value> {
                 }
                 "consolidate" => {
                     let skipped = val.get("skipped_batches").cloned().unwrap_or(json!(0));
-                    json!({"ran": val["ran"], "reason": val["reason"], "proposed": len(val, "proposed"), "skipped_batches": skipped})
+                    let mut stored = json!({"ran": val["ran"], "reason": val["reason"], "proposed": len(val, "proposed"), "skipped_batches": skipped});
+                    // 27 §2: a counted judge's stop is kept as it is
+                    for k in ["stopped", "waiting_batches"] {
+                        if let Some(x) = val.get(k) {
+                            stored[k] = x.clone();
+                        }
+                    }
+                    with_model(stored, val, "would_merge")
                 }
                 _ => val.clone(),
             }
@@ -426,7 +565,7 @@ pub fn report_section(result: &Value, now: &NaiveDateTime) -> String {
     let len = |v: &Value, k: &str| v[k].as_array().map_or(0, Vec::len);
     out.push(match &s["organize"] {
         Value::Null => "- organize: FAILED".into(),
-        o => format!("- organize: moved {}, proposals {}, skipped {}", len(o, "moved"), len(o, "proposals"), len(o, "skipped")),
+        o => format!("- organize: moved {}, proposals {}, skipped {}{}", len(o, "moved"), len(o, "proposals"), len(o, "skipped"), model_line(o, "would_move", "would move")),
     });
     out.push(match &s["cache"] {
         Value::Null => "- cache: FAILED".into(),
@@ -460,8 +599,10 @@ pub fn report_section(result: &Value, now: &NaiveDateTime) -> String {
     }
     out.push(match &s["consolidate"] {
         Value::Null => "- consolidate: FAILED".into(),
-        k if k["ran"] == json!(true) => format!("- consolidate: ran ({}) \u{2014} {} merge proposals", k["reason"].as_str().unwrap_or_default(), len(k, "proposed")),
-        k => format!("- consolidate: skipped ({})", k["reason"].as_str().unwrap_or_default()),
+        k if k["ran"] == json!(true) => {
+            format!("- consolidate: ran ({}) \u{2014} {} merge proposals{}{}", k["reason"].as_str().unwrap_or_default(), len(k, "proposed"), model_line(k, "would_merge", "would merge"), stop_line(k))
+        }
+        k => format!("- consolidate: skipped ({}){}{}", k["reason"].as_str().unwrap_or_default(), model_line(k, "would_merge", "would merge"), stop_line(k)),
     });
     let h = &result["health"];
     let int_or = |v: &Value| v.as_i64().unwrap_or(-1);
@@ -477,7 +618,7 @@ pub fn report_section(result: &Value, now: &NaiveDateTime) -> String {
     out.push(format!(
         "- health: {}",
         [
-            format!("stale_embeddings {a} {}", mark(a)),
+            if h["stale_embeddings"] == NOT_APPLICABLE { format!("stale_embeddings {NOT_APPLICABLE}") } else { format!("stale_embeddings {a} {}", mark(a)) },
             format!("manifest_drift {b} {}", mark(b)),
             format!("orphaned_entities {orph} {}", mark(orph)),
             format!("cache_consistency {consistent}"),

@@ -1,0 +1,12 @@
+# Acceptance: read guards (spec/24-rails.md §2). Temporary vaults; LOCKED = a note with mode 000; PLACEHOLDER =
+# the file '.Gone.md.icloud' where the tracked note Gone.md was. All cases with guards on unless they say off.
+cases:
+  - {id: GD-01, given: "LOCKED holding the query word and a readable note holding it", when: "search_brain", then: "the readable note is a hit; the first hit's notice says 1 note could not be read; with guards off the search fails"}
+  - {id: GD-02, given: "LOCKED with a task and Claude/Tasks.md with a task", when: "list_tasks", then: "the readable task, then a last item whose notice says 1 note could not be read"}
+  - {id: GD-03, given: "LOCKED and Gone.md both in the manifest, PLACEHOLDER present, Gone.md absent", then: "deleted_notes is empty; with guards off it is [Gone.md]"}
+  - {id: GD-04, given: "LOCKED in the manifest with an old hash", then: "scan_notes gives it '-' and pending_notes does not list it"}
+  - {id: GD-05, given: "a folder Projects with mode 000 holding a tracked note", then: "deleted_notes is an error naming the folder; retract_deleted retracts nothing; with guards off the note counts as deleted"}
+  - {id: GD-06, given: "pulse and guards on, a fine night, LOCKED in Claude/Sessions", when: "the session-start hook runs", then: "it begins with 'Enigma health: 1 note(s) could not be read'"}
+  - {id: GD-07, given: "a librarian_state.json of more than 100 KB", then: "librarian_status is at most 2,048 bytes and holds last_sweep and steps, the whole step summary a sweep stores with both jobs' vectors; a state whose steps alone are over the limit gives at most 2,048 bytes without them; with guards off it is the whole state"}
+  - {id: GD-08, given: "LOCKED in Claude/Graph", then: "the graph rebuild succeeds without it"}
+  - {id: GD-09, given: "guards on; LOCKED, and a placeholder .Gone.md.icloud with no Gone.md", when: "index --force", then: "the extractor is given neither note and the manifest records no failure for either; the readable notes are read"}

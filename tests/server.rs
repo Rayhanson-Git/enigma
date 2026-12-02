@@ -168,13 +168,24 @@ fn server_sv_13() {
 
 #[test]
 fn server_sv_19() {
-    // the model loads before serving: without it the server exits before answering
+    // the model is not loaded at start: without it the server still starts and lists its tools (24 §3)
     let empty = tempfile::tempdir().unwrap();
-    let out = spawn(&[("HF_HUB_CACHE", empty.path().to_str().unwrap())]).wait_with_output().unwrap();
-    assert_eq!(out.status.code(), Some(1));
-    let err = String::from_utf8(out.stderr).unwrap();
-    assert!(err.starts_with("enigma-mcp: cannot load embedding model TaylorAI/bge-micro-v2: "), "{err}");
-    assert!(out.stdout.is_empty());
+    let (_d, _s, mut m) = mv_server(&[("HF_HUB_CACHE", empty.path().to_str().unwrap())]);
+    assert!(m.tool_names().contains(&"search_brain".to_string()));
+    m.close();
+}
+
+#[test]
+fn server_sv_24() {
+    let empty = tempfile::tempdir().unwrap();
+    let (_d, _s, mut m) = mv_server(&[("HF_HUB_CACHE", empty.path().to_str().unwrap())]);
+    let r = m.call("search_brain", json!({"query": "ingestion pipeline"}));
+    let first: Value = serde_json::from_str(&texts(&r)[0]).unwrap();
+    assert_eq!(first["path"], "Projects/Lighthouse Grid.md");
+    assert!(first["notice"].as_str().unwrap().starts_with("meaning search with the small model was not used: "), "{first}");
+    let r = m.call("organize_vault", json!({}));
+    assert!(is_error(&r) && text(&r).contains("cannot load embedding model"), "{}", text(&r));
+    m.close();
 }
 
 #[test]
@@ -402,7 +413,15 @@ fn server_sv_23() {
     let r = m.call("undo_move", json!({"path": "02 - Orbit/Nope.md"}));
     assert!(is_error(&r) && text(&r).contains("another maintenance run"), "{}", text(&r));
     drop(held);
-    assert!(text(&m.call("undo_move", json!({"path": "02 - Orbit/Nope.md"}))).contains("No undoable move"));
+    // a server another test is starting holds a copy of the lock's file until its exec, so the lock can outlive the drop for a moment
+    let free = (0..100).any(|_| {
+        let ok = text(&m.call("undo_move", json!({"path": "02 - Orbit/Nope.md"}))).contains("No undoable move");
+        if !ok {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        ok
+    });
+    assert!(free, "the lock was dropped and undo_move is still refused");
     m.close();
 }
 

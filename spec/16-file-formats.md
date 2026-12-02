@@ -19,11 +19,25 @@ The state dir is `~/.enigma-mcp/<digest>/` or `ENIGMA_STATE_DIR` (01 §4).
 | `organizer_journal.jsonl` | JSON Lines (compact) | organizer, undo (09) | append; undo rewrites it through a temp file and a rename | §8 |
 | `organizer_suggestions.json` | indented File JSON | organizer (09 §3.1) | no (written in place) | §8.1 |
 | `eval_history.jsonl` | JSON Lines (compact) | evals (13) | append | §9 |
+| `passages.db` | SQLite 3 (plus its `-wal` and `-shm` files) | night embedding (20) | row by row, in transactions | 19 §1 |
+| `helper.lock` | compact JSON `{pid, port, load, model, server}` | embedding helper (19 §3) | no (written in place) | 19 §3.2 |
+| `helper.log` | the model server's own output | embedding helper (19 §3) | replaced at each start | 19 §3.2 |
+| `helper.start.lock` | empty file, OS lock | embedding helper: every start (19 §3.2, 22 §3) | — | 22 §3 |
+| `attachment-sort/{run}/` | `journal.json` and `before/` copies | attachment sort (21 §5) | journal through a temp file and a rename | 21 §5 |
+| `embed_night.json` | compact JSON `{alerted, stalled}` | night embedding (20 §4) | yes (temp + rename) | 20 §4 |
+| `embed.lock` | empty file, OS lock | night embedding (20 §2) | — | 20 §2 |
 | `caretaker.lock` | empty file, OS lock | caretakers (03 §10) | — | §10 |
+| `switches.good.json` | the bytes of the last `switches.json` that `enigma-mcp switch NAME VALUE` wrote | `enigma-mcp switch NAME VALUE` only (22 §1) | yes (temp + rename) | 22 §1 |
+| `switches.damaged-{YYYYMMDD-HHMMSS}.json` | the bytes of a damaged `switches.json`, as they were | `enigma-mcp switch --restore` (22 §1) | yes (temp + rename) | 22 §1 |
 
 All text files are UTF-8 with LF line endings on every OS. Everything except
-the journal, the Librarian state and the organizer suggestions state (which
-holds the acknowledged suggestions) is derived and may be deleted.
+the journal, the Librarian state, the organizer suggestions state (which
+holds the acknowledged suggestions) and the attachment sort's run folders
+(without them a sort cannot be undone) is derived and may be deleted. The
+two `switches.*` files above are not derived either: the good copy is what a
+damaged `switches.json` is read from and put back from (without it every
+part is off), and a kept damaged file is only for the owner to look at.
+Neither is ever deleted by Enigma.
 
 ## 2. YAML
 
@@ -398,7 +412,12 @@ one sweep:
 ```
 
 (Shown compacted; the real file uses the indented layout of §3.3 throughout,
-and the `"...": "..."` members stand for the full key sets of 08.)
+and the `"...": "..."` members stand for the full key sets of 08. With `note_lane` on, `stale_embeddings` is
+the string `"not applicable"`, 35 §3. `consolidation` may also hold the block `google` of 34 §7.3: it is written
+only while `merge_model` is not `off` and is left as it is when the switch goes back to `off`, 08 §2. With
+`organizer_model` or `merge_model` not `off`, the organize or consolidate summary may hold `vectors` and a
+`would_move` or `would_merge` count, 08 §6. After a counted judge stopped, the consolidate summary also holds
+`stopped` and `waiting_batches`, 27 §2.)
 
 ## 8. organizer_journal.jsonl
 
@@ -456,6 +475,7 @@ directory and tries once more.
 | `<cache name>.<8 chars>.tmp` | state dir | vector caches (§5) |
 | `librarian_state.json.tmp` | state dir | Librarian state (§7) |
 | `graph.tmp` | state dir | cache rebuild (§4) |
+| `<file name>.<process id>.tmp` | state dir | the switch file, its good copy and a kept damaged file (22 §1) |
 
 None remains after a successful operation.
 
