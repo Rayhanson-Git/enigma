@@ -88,7 +88,8 @@ Prints the inventory and what a sort would do, and changes nothing:
 
 The plan is refused, with the reason, when a note links a moved file in a way the rewriter does not handle
 (a wikilink `[[…]]` that names it by path, or a Markdown link that carries a title or a fragment), when a note
-with such a link is not valid UTF-8, or when a catalog still names an old path after the rewrite (a path
+with such a link is not valid UTF-8, when a loose file is a Markdown note with a link that resolves (once moved,
+its own links would point elsewhere and its rows in the link table would change), or when a catalog still names an old path after the rewrite (a path
 written with `\u` escapes).
 
 **Nothing left behind.** It is also refused, naming the files, when after the rewrites any text file of the

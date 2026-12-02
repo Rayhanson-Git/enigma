@@ -464,3 +464,15 @@ fn attachments_as_16() {
     assert_eq!(item(&plan.items, "file_o1-orphan.zip").to.as_deref(), Some(format!("{S}/_no-live-conversation/file_o1-orphan.zip").as_str()));
     assert!(plan.moves.iter().all(|(_, to)| to.starts_with(&format!("{S}/")) && !to.contains("..")), "{:?}", plan.moves);
 }
+
+#[test]
+fn attachments_as_17() {
+    // 21 §4: a loose note's own links would break when it moved, and the check after the sort would undo it
+    let ex = ex();
+    write_file(&ex.vault, &format!("{S}/notes.md"), "# Notes\n\n[pic](file_a1-pic.png)\n");
+    let Err(e) = attachments::plan(&ex.v(), "Exp", &[CATALOG.to_string()]) else { panic!("a loose note with links was planned") };
+    assert!(e.msg.contains(&format!("{S}/notes.md: a note with links would move")), "{e}");
+    write_file(&ex.vault, &format!("{S}/notes.md"), "# Notes\n");
+    let plan = attachments::plan(&ex.v(), "Exp", &[CATALOG.to_string()]).unwrap();
+    assert!(plan.moves.iter().any(|(from, _)| from == &format!("{S}/notes.md")));
+}

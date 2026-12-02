@@ -294,10 +294,14 @@ pub fn plan(v: &Vault, export: &str, catalogs: &[String]) -> Result<Plan> {
     let (mut ids, mut linked_by): (HashMap<String, String>, HashMap<String, BTreeSet<String>>) = Default::default();
     let mut id_of: HashMap<String, String> = HashMap::new(); // two notes may claim one conversation
     let (mut resolved, mut unresolved) = (0, 0);
+    let mut linking: HashSet<String> = HashSet::new();
     for (abs, rel) in files.iter().filter(|(_, rel)| crate::vault::is_md(rel)) {
         let bytes = std::fs::read(abs).map_err(io(abs))?;
         let text = String::from_utf8_lossy(&bytes);
         let (found, broken) = resolved_links(rel, &text, &known);
+        if !found.is_empty() {
+            linking.insert(rel.clone());
+        }
         resolved += found.len();
         unresolved += broken.len();
         if rel.starts_with(&format!("{export}/"))
@@ -354,6 +358,10 @@ pub fn plan(v: &Vault, export: &str, catalogs: &[String]) -> Result<Plan> {
         let to = free(&folder, item.path.rsplit('/').next().unwrap_or_default(), &mut taken);
         moves.push((item.path.clone(), to.clone()));
         item.to = Some(to);
+    }
+    // a note in SOURCE is loose like any file, but its own links would point elsewhere once it moved
+    if let Some((from, _)) = moves.iter().find(|(from, _)| linking.contains(from)) {
+        return refuse(format!("{from}: a note with links would move with the attachments; this sort moves attachments only"));
     }
     // rewrites
     let map: HashMap<String, String> = moves.iter().cloned().collect();
