@@ -120,6 +120,16 @@ fn query_server_qs_08() {
     rig.behave(json!({"load": 1.5}));
     let e = helper::query_or_start(&rig.state, Some(&rig.settings), "q", Duration::from_millis(300)).unwrap_err();
     assert!(e.contains("starting"), "{e}");
+    // the start goes on in its own thread: wait until it has recorded a live server, or the wrong pin finds none
+    let recorded = || {
+        let lock = std::fs::read(rig.state.join(helper::LOCK)).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+        lock.and_then(|l| l["pid"].as_u64()).is_some_and(|pid| common::fake_server::alive(pid as u32))
+    };
+    let clock = Instant::now();
+    while !recorded() {
+        assert!(clock.elapsed() < Duration::from_secs(10), "no live server was recorded");
+        std::thread::sleep(Duration::from_millis(50));
+    }
     let (model, v) = ask(&rig, Some(&wrong)).expect("the recorded server is waited for while it loads");
     assert_eq!((model, v.len()), (helper::model_id(&rig.settings), 4));
     assert_eq!(rig.starts().len(), 1);
