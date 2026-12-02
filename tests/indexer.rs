@@ -557,3 +557,28 @@ fn indexer_ix_30() {
     assert_eq!(Manifest::load(st.path()).unwrap().hashes.len(), 1);
     assert!(!Graph::load(&st.path().join("graph.db")).unwrap().find("orbital", None).is_empty());
 }
+
+/// Daily.md waits for its lane, every other note fails the way a dead login does.
+struct DownButDaily;
+
+impl Extract for DownButDaily {
+    fn extract(&self, path: &str, _content: &str) -> Result<Extraction> {
+        Err(if path == "Daily.md" { Error::new(Kind::Deferred, "lane resting") } else { Error::new(Kind::ExtractorError, "login expired") })
+    }
+}
+
+#[test]
+fn indexer_ix_31() {
+    // 06 §4 step 10: an outage gives back only the attempts this run counted; a waiting note keeps its own
+    let d = mini_vault();
+    let st = tempfile::tempdir().unwrap();
+    std::fs::write(st.path().join("manifest.json"), r#"{"hashes": {}, "failures": {"Daily.md": {"error": "old", "attempts": 2}}}"#).unwrap();
+    for _ in 0..2 {
+        let e = run(&open(&d), st.path(), &DownButDaily, None, &Options::default(), &now()).unwrap_err();
+        assert_eq!((e.kind, e.msg.as_str()), (Kind::ExtractorError, "index outage: all 3 notes tried failed (login expired); no attempt was counted"));
+        let m = Manifest::load(st.path()).unwrap();
+        for (path, f) in &m.failures {
+            assert_eq!(f.attempts, if path == "Daily.md" { 2 } else { 0 }, "{path}");
+        }
+    }
+}

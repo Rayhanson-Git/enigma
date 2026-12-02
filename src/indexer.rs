@@ -228,6 +228,8 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
     // the first extractor fault, and whether any note failed for a reason of its own (06 §4 step 10)
     let (mut extractor_fault, mut note_fault) = (None, false);
     let mut run_failed: Option<Error> = None;
+    // the notes this run counted an attempt for: an outage gives back only these
+    let mut counted: Vec<&String> = vec![];
     for path in pending.iter().take(o.batch) {
         match index_note(v, path, ex, cache.as_ref(), now) {
             // 24 §1 rule 7: a sign-in or CLI failure stops the batch and costs no note an attempt
@@ -263,6 +265,7 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
                 }
                 let attempts = m.failures.get(path).map_or(0, |f| f.attempts) + 1;
                 m.failures.insert(path.clone(), Failure { error: msg, attempts });
+                counted.push(path);
                 c.failed += 1;
             }
         }
@@ -270,7 +273,7 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
     // every note tried failed on the extractor: a dead login or network, not bad notes, so no attempt is used up
     let outage = extractor_fault.filter(|_| c.processed == 0 && c.failed >= 2 && !note_fault);
     if outage.is_some() {
-        for path in pending.iter().take(o.batch) {
+        for path in counted {
             if let Some(f) = m.failures.get_mut(path) {
                 f.attempts -= 1;
             }
