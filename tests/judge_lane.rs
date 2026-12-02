@@ -410,11 +410,13 @@ fn lanes_ln_24() {
 
 #[test]
 fn lanes_ln_25() {
-    let why = rests("claude", &tomorrow());
-    let resting = json!({"halts": {"claude": tomorrow()}});
+    // a rest far ahead, so a run that crosses midnight still finds the lane resting until the date the test expects
+    let far = "2999-12-31";
+    let why = rests("claude", far);
+    let resting = json!({"halts": {"claude": far}});
     let fresh = |extra| {
         let s = Setup::over(pairs(50), extra);
-        halt_claude(s.state.path(), &tomorrow());
+        halt_claude(s.state.path(), far);
         s
     };
     for (site, r, s, _) in five_ways(&fresh) {
@@ -426,7 +428,7 @@ fn lanes_ln_25() {
     let today = chrono::Local::now().date_naive().to_string();
     for merge_model in ["off", "on", "propose"] {
         let (dir, vault, st, _stand_ins) = paired(json!({"merge_model": merge_model}));
-        halt_claude(st.path(), &tomorrow());
+        halt_claude(st.path(), far);
         let step = sweep(&vault, st.path(), 0);
         assert_eq!((&step["reason"], stop(&step)), (&json!("100 unchecked"), (Some(why.as_str()), Some(3))), "{merge_model}: {step}");
         assert_eq!((ran(&dir), checked(st.path(), merge_model)), ((0, 0), 0), "{merge_model}: nothing was judged, nothing is recorded");
@@ -437,7 +439,7 @@ fn lanes_ln_25() {
         assert_eq!((&step["reason"], stop(&step)), (&json!("100 unchecked"), (None, None)), "{merge_model}: {step}");
         assert_eq!((ran(&dir), checked(st.path(), merge_model)), ((3, 0), 100), "{merge_model}");
         // the backstop's entities were recorded by that pass: a batch of them that waits is taken out again
-        halt_claude(st.path(), &tomorrow());
+        halt_claude(st.path(), far);
         let step = sweep(&vault, st.path(), 15);
         assert_eq!((&step["reason"], stop(&step)), (&json!("backstop (100)"), (Some(why.as_str()), Some(3))), "{merge_model}: {step}");
         assert_eq!((ran(&dir), checked(st.path(), merge_model)), ((3, 0), 0), "{merge_model}: the next pass takes them up again");
@@ -450,26 +452,35 @@ fn lanes_ln_25() {
 
 #[test]
 fn lanes_ln_26() {
-    let why = rests("claude", &tomorrow());
+    // the program rests the lane until its own tomorrow: the expected words come from the date it recorded, which is
+    // tomorrow as the test saw it before or after the call, should the run cross midnight
+    let halted = |st: &Path, before: &str| {
+        let until = allowance(st)["halts"]["claude"].as_str().unwrap_or_default().to_string();
+        assert!(until == before || until == tomorrow(), "halted until {until:?}");
+        until
+    };
     // from its first start, by the command
     let s = Setup::over(pairs(50), json!({}));
     mode(s.judges.path(), "claude", "limit1");
     for run in ["the limit's reply", "the lane rests"] {
+        let before = tomorrow();
         let o = s.command(&["consolidate"]);
         assert!(o.status.success(), "{run}: {o:?}");
         let r = printed(&o.stdout);
+        let why = rests("claude", &halted(s.state.path(), &before));
         assert_eq!((stop(&r), &r["skipped_batches"]), ((Some(why.as_str()), Some(3)), &json!(0)), "{run}: {r}");
-        let a = allowance(s.state.path());
-        assert_eq!((s.ran(), &a["halts"]["claude"], &a["used"]), ((1, 0), &json!(tomorrow()), &json!(1)), "{run}: one call, and the lane is halted");
+        assert_eq!((s.ran(), &allowance(s.state.path())["used"]), ((1, 0), &json!(1)), "{run}: one call, and the lane is halted");
     }
     // from its third start, in an applying sweep: the limit is the last batch's reply
     for merge_model in ["off", "on", "propose"] {
         let (dir, vault, st, _stand_ins) = paired(json!({"merge_model": merge_model}));
         mode(&dir, "claude", "limit3");
+        let before = tomorrow();
         let step = sweep(&vault, st.path(), 0);
+        let why = rests("claude", &halted(st.path(), &before));
         assert_eq!((stop(&step), &step["skipped_batches"]), ((Some(why.as_str()), Some(1)), &json!(0)), "{merge_model}: {step}");
         assert_eq!(&step[if merge_model == "propose" { "would_merge" } else { "proposed" }], &merge(), "{merge_model}: {step}");
-        assert_eq!((ran(&dir), &allowance(st.path())["halts"]["claude"]), ((3, 0), &json!(tomorrow())), "{merge_model}");
+        assert_eq!(ran(&dir), (3, 0), "{merge_model}");
         assert_eq!(checked(st.path(), merge_model), 80, "{merge_model}: the batch whose reply was the limit is not recorded as checked");
     }
 }
