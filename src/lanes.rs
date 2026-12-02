@@ -157,6 +157,10 @@ impl Extract for Lanes {
         }
         Ok(out)
     }
+
+    fn sealed(&self) -> bool {
+        self.claude.sealed() && self.codex.sealed()
+    }
 }
 
 pub const PREFLIGHT: &str = "codex-preflight.json";

@@ -193,7 +193,8 @@ fn save(state: &Path, all: &[Value]) -> Result<()> {
 /// refresh(v, state, complete, now) (28 §1-2): one sealed call; the focus replaced; proposals kept → its line.
 pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &chrono::NaiveDateTime) -> Result<String> {
     let sw = Switches::load(state);
-    if !sw.on("seal") {
+    // the backend's own seal, fixed when it was built: the switch may have changed since (24 §1)
+    if !sw.on("seal") || !complete.sealed() {
         return Err(Error::vault("the profile refresh needs the seal on"));
     }
     let Some(profile) = crate::profile::published(state) else { return Ok("focus: no profile is published".into()) };

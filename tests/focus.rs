@@ -15,6 +15,9 @@ struct Stub {
     seen: Mutex<String>,
 }
 impl Complete for Stub {
+    fn sealed(&self) -> bool {
+        true // a stand-in: nothing leaves
+    }
     fn complete_json(&self, prompt: &str) -> Result<Value> {
         *self.seen.lock().unwrap() = prompt.to_string();
         Ok(self.reply.clone())
@@ -278,6 +281,9 @@ fn focus_fc_12() {
 /// A model that answers while the owner acts: `act` runs during the call.
 struct Meanwhile<F: Fn() + Send + Sync>(Value, F);
 impl<F: Fn() + Send + Sync> Complete for Meanwhile<F> {
+    fn sealed(&self) -> bool {
+        true // a stand-in: nothing leaves
+    }
     fn complete_json(&self, _: &str) -> Result<Value> {
         (self.1)();
         Ok(self.0.clone())

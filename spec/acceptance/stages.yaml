@@ -11,3 +11,4 @@ cases:
   - {id: SG-09, given: "an extractor whose call the allowance refuses (cap reached)", when: "the re-read", then: "it reports 0 packs this run"}
   - {id: SG-10, given: "two packs; the reply for the second cannot be applied (an unknown entity type)", when: "the re-read runs, then runs again", then: "during the second call the first pack is already saved as done; the run goes on and reports 1 of 2 left and that a reply was not applied; the next run calls only the second pack"}
   - {id: SG-11, given: "three packs and replies that can never be applied", then: "the run stops after two calls with 're-read stopped'; the third pack is not called"}
+  - {id: SG-12, given: "the lanes extractor and a claude lane CLI built while seal was off; seal is then switched on", when: "the re-read, the keys stage and the profile refresh", then: "each refuses for want of the seal and makes no call: the extractor's own seal counts, not the switch file read afterwards"}

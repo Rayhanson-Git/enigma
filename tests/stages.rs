@@ -15,6 +15,9 @@ struct Inventor {
 }
 
 impl Extract for Inventor {
+    fn sealed(&self) -> bool {
+        true // a stand-in: nothing leaves
+    }
     fn extract(&self, _path: &str, _content: &str) -> Result<Extraction> {
         let n = self.calls.fetch_add(1, Ordering::SeqCst);
         let entities = (0..self.per_pack).map(|i| Entity { name: format!("Thing {n} {i}"), ty: "topic".into(), aliases: vec![], summary: String::new() }).collect();
@@ -105,6 +108,9 @@ fn stages_sg_06_and_07() {
 
 struct Refused;
 impl Extract for Refused {
+    fn sealed(&self) -> bool {
+        true // a stand-in: nothing leaves
+    }
     fn extract(&self, _path: &str, _content: &str) -> Result<Extraction> {
         Err(enigma_mcp::error::Error::new(enigma_mcp::error::Kind::CapReached, "cap reached: 4 of 4 calls today".to_string()))
     }
@@ -140,6 +146,9 @@ struct Unappliable {
 }
 
 impl Extract for Unappliable {
+    fn sealed(&self) -> bool {
+        true // a stand-in: nothing leaves
+    }
     fn extract(&self, _path: &str, _content: &str) -> Result<Extraction> {
         let n = self.calls.fetch_add(1, Ordering::SeqCst);
         if n == 1 {
@@ -174,4 +183,30 @@ fn stages_sg_11() {
     let line = enigma_mcp::stages::reread(&Vault::open(d.path()).unwrap(), st.path(), &ex, later(), &common::now()).unwrap();
     assert!(line.contains("(re-read stopped: "), "{line}");
     assert_eq!(ex.calls.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn stages_sg_12() {
+    // CR118: an extractor built while the seal was off stays unsealed, whatever the switch file says later.
+    // The vault has no pack, so no call could be made either way.
+    let d = vault_with(&[]);
+    let st = tempfile::tempdir().unwrap();
+    let snap = tempfile::tempdir().unwrap();
+    let write = |seal: &str| {
+        let sw = json!({"reread": "on", "seal": seal, "extractor_lane": "claude", "reread_snapshot": snap.path()});
+        std::fs::write(st.path().join("switches.json"), sw.to_string()).unwrap();
+    };
+    write("off");
+    let ex = enigma_mcp::lanes::extractor(None, st.path()).unwrap();
+    let cli = enigma_mcp::extractor::Cli::for_lane("claude", st.path()).unwrap();
+    assert!(!ex.sealed());
+    write("on");
+    let v = Vault::open(d.path()).unwrap();
+    let e = enigma_mcp::stages::reread(&v, st.path(), ex.as_ref(), later(), &common::now()).unwrap_err();
+    assert!(e.msg.contains("the re-read needs the seal on"), "{}", e.msg);
+    let e = enigma_mcp::keys::stage(&v, st.path(), "m", &cli, later()).unwrap_err();
+    assert_eq!(e.msg, "the keys stage needs the seal on");
+    let e = enigma_mcp::focus::refresh(&v, st.path(), &cli, &common::now()).unwrap_err();
+    assert_eq!(e.msg, "the profile refresh needs the seal on");
+    assert!(enigma_mcp::lanes::extractor(None, st.path()).unwrap().sealed(), "built anew under the seal: sealed");
 }

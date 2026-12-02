@@ -18,6 +18,10 @@ const TIMEOUT_SECS: u64 = 120;
 /// Turns one note into an extraction; tests substitute fakes.
 pub trait Extract: Send + Sync {
     fn extract(&self, path: &str, content: &str) -> Result<Extraction>;
+    /// Does every call leave sealed (24 §1)? Only a CLI built with the seal says yes; a stage that reads every note refuses the rest.
+    fn sealed(&self) -> bool {
+        false
+    }
 }
 
 /// Sends a prompt and returns the reply's JSON object; tests substitute fakes.
@@ -25,6 +29,10 @@ pub trait Complete: Send + Sync {
     fn complete_json(&self, prompt: &str) -> Result<Value>;
     /// Is each call of this backend reserved against the allowance (27 §2)? Only the counted merge judge says yes.
     fn counted(&self) -> bool {
+        false
+    }
+    /// As Extract::sealed.
+    fn sealed(&self) -> bool {
         false
     }
 }
@@ -455,6 +463,10 @@ impl Complete for Cli {
     fn counted(&self) -> bool {
         self.counted
     }
+
+    fn sealed(&self) -> bool {
+        self.seal.is_some()
+    }
 }
 
 impl Cli {
@@ -479,6 +491,10 @@ impl Cli {
 impl Extract for Cli {
     fn extract(&self, path: &str, content: &str) -> Result<Extraction> {
         Ok(coerce(&self.complete_json(&prompt(path, content))?))
+    }
+
+    fn sealed(&self) -> bool {
+        self.seal.is_some()
     }
 }
 

@@ -219,6 +219,9 @@ fn slow_brain_sb_09() {
 
 struct Night(std::sync::Mutex<Vec<Value>>);
 impl enigma_mcp::extractor::Complete for Night {
+    fn sealed(&self) -> bool {
+        true // a stand-in: nothing leaves
+    }
     fn complete_json(&self, _prompt: &str) -> enigma_mcp::error::Result<Value> {
         let mut q = self.0.lock().unwrap();
         Ok(if q.is_empty() { json!({"edits": []}) } else { q.remove(0) })
@@ -436,6 +439,9 @@ fn slow_brain_sb_14() {
 
 struct Keyer(std::sync::Mutex<Vec<String>>);
 impl enigma_mcp::extractor::Complete for Keyer {
+    fn sealed(&self) -> bool {
+        true // a stand-in: nothing leaves
+    }
     fn complete_json(&self, prompt: &str) -> enigma_mcp::error::Result<Value> {
         let anchors: Vec<String> = prompt.lines().filter_map(|l| l.strip_prefix("--- exchange ").and_then(|r| r.strip_suffix(" ---")).map(String::from)).collect();
         self.0.lock().unwrap().extend(anchors.iter().cloned());
@@ -549,6 +555,9 @@ fn slow_brain_sb_19() {
     set(&f, json!({"self_test": "on", "seal": "on", "facts": "on"}));
     struct Packs(std::sync::Mutex<Vec<Vec<String>>>);
     impl enigma_mcp::extractor::Complete for Packs {
+        fn sealed(&self) -> bool {
+            true // a stand-in: nothing leaves
+        }
         fn complete_json(&self, prompt: &str) -> enigma_mcp::error::Result<Value> {
             let anchors: Vec<String> = prompt.lines().filter_map(|l| l.strip_prefix("--- exchange ").and_then(|r| r.strip_suffix(" ---")).map(String::from)).collect();
             self.0.lock().unwrap().push(anchors.clone());

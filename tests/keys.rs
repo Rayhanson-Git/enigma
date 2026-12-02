@@ -48,6 +48,9 @@ fn answer(prompt: &str) -> Value {
 
 struct Stub(AtomicUsize);
 impl Complete for Stub {
+    fn sealed(&self) -> bool {
+        true // a stand-in: nothing leaves
+    }
     fn complete_json(&self, prompt: &str) -> Result<Value> {
         self.0.fetch_add(1, Ordering::SeqCst);
         Ok(answer(prompt))
@@ -57,6 +60,9 @@ impl Complete for Stub {
 /// Keeps every prompt it was given.
 struct Prompts(std::sync::Mutex<String>);
 impl Complete for Prompts {
+    fn sealed(&self) -> bool {
+        true // a stand-in: nothing leaves
+    }
     fn complete_json(&self, prompt: &str) -> Result<Value> {
         self.0.lock().unwrap().push_str(prompt);
         let mut reply = answer(prompt);

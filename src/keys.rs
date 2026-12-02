@@ -52,7 +52,8 @@ pub fn exchanges(rel: &str, text: &str) -> Vec<crate::passages::Passage> {
 /// stage(v, state, model, complete, deadline) (27 §6): keys for the chat exchanges that have none, pack by pack.
 pub fn stage(v: &Vault, state: &Path, model: &str, complete: &dyn Complete, deadline: SystemTime) -> Result<Progress> {
     let sw = crate::switches::Switches::load(state);
-    if !sw.on("seal") {
+    // the backend's own seal, fixed when it was built: the switch may have changed since (24 §1)
+    if !sw.on("seal") || !complete.sealed() {
         return Err(Error::vault("the keys stage needs the seal on"));
     }
     let mut store = Store::open(state)?;

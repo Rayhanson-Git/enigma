@@ -72,7 +72,8 @@ fn save(file: &Path, st: &Value) -> Result<()> {
 /// reread(v, state, extractor, deadline, now) (27 §6) → its progress line.
 pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, now: &NaiveDateTime) -> Result<String> {
     let sw = Switches::load(state);
-    if !sw.on("seal") || sw.path("extractor_lane").is_none() {
+    // the extractor's own seal, fixed when it was built: the switch may have changed since (24 §1)
+    if !sw.on("seal") || !ex.sealed() || sw.path("extractor_lane").is_none() {
         return Err(Error::vault("the re-read needs the seal on and extractor_lane set: no unsealed or default-lane call reads every note"));
     }
     if sw.path("reread_snapshot").is_none_or(|p| !p.is_dir()) {
