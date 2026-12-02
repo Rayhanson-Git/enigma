@@ -151,6 +151,7 @@ pub fn allowed(sw: &Switches, source: Option<&str>, var: &dyn Fn(&str) -> Option
         return Err("a denied variable is set");
     }
     let denied = sw.list("personal_deny_ancestors");
+    // two words: the second is the program an interpreter runs; an argument there only withholds the profile
     let named = |line: &str, name: &str| line.split_whitespace().take(2).any(|w| w == name || w.ends_with(&format!("/{name}")));
     if ancestors.iter().any(|a| denied.iter().any(|d| named(a, d))) {
         return Err("a denied parent program");

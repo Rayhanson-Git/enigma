@@ -66,8 +66,9 @@ gets the health line only.
 
 7. **Rules from the canary.** The switches `personal_require` and `personal_deny` hold items `NAME` or
    `NAME=VALUE`: every `require` item must hold (the variable is set, or set to that value) and no `deny` item
-   may. The switch `personal_deny_ancestors` holds program names: an ancestor whose first word is that name or
-   ends in `/{name}` says no. They let the owner act on what the canaries show (26 §2), for example a Desktop
+   may. The switch `personal_deny_ancestors` holds program names: an ancestor whose first or second word is that name
+   or ends in `/{name}` says no: the second word is the program an interpreter runs (`/bin/bash /x/launcher`,
+   `node worker`), and an argument in that place can only withhold the profile, never show it. They let the owner act on what the canaries show (26 §2), for example a Desktop
    session started by a scheduled task, without another binary swap. All three are empty by default.
 
 The block is the profile text followed by the line `[enigma: end of personal profile]`.

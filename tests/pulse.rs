@@ -242,6 +242,14 @@ fn pulse_pu_10() {
     assert!(!h.run(h.cmd(&parent, &[]), &payload).1.contains(END));
     h.switches(json!({"personal": "on", "personal_entrypoints": ["cli"]}));
     assert!(h.run(h.cmd(&parent, &[]), &payload).1.contains(END));
+    // 23 §2.1 rule 7: the first two words, so a program an interpreter runs is named; the third is not
+    h.switches(json!({"personal": "on", "personal_entrypoints": ["cli"], "personal_deny_ancestors": ["worker"]}));
+    let sw = enigma_mcp::switches::Switches::load(h.state.path());
+    let var = |n: &str| (n == "CLAUDE_CODE_ENTRYPOINT").then(|| "cli".to_string());
+    let gate = |line: &str| enigma_mcp::profile::allowed(&sw, Some("startup"), &var, &[], Some(&[line.to_string()]));
+    assert_eq!(gate("node worker"), Err("a denied parent program"));
+    assert_eq!(gate("/usr/bin/worker --x"), Err("a denied parent program"));
+    assert_eq!(gate("node run worker"), Ok(()));
 }
 
 /// The ancestor walk over a stand-in process list: a pid missing from `table` is a reader that failed.
