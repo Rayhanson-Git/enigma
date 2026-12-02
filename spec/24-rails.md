@@ -73,7 +73,7 @@ it look deleted. With `guards` on:
 
 ## 3. The small model, loaded late
 
-**Normative.** Acceptance: `acceptance/server.yaml` (SV-19, SV-21). Code: `src/embed.rs`, `src/main.rs`,
+**Normative.** Acceptance: `acceptance/server.yaml` (SV-19, SV-24). Code: `src/embed.rs`, `src/main.rs`,
 `src/search.rs`. Not switched: it changes no answer while the model is there.
 
 Every server loaded the small model at start, and a missing model made every server exit, so every Enigma

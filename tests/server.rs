@@ -176,7 +176,7 @@ fn server_sv_19() {
 }
 
 #[test]
-fn server_sv_21() {
+fn server_sv_24() {
     let empty = tempfile::tempdir().unwrap();
     let (_d, _s, mut m) = mv_server(&[("HF_HUB_CACHE", empty.path().to_str().unwrap())]);
     let r = m.call("search_brain", json!({"query": "ingestion pipeline"}));
