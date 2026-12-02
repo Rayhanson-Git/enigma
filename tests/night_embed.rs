@@ -93,13 +93,16 @@ fn night_embed_me_02() {
     }
 }
 
-/// FFMPEG and FFPROBE of the acceptance file; `sound` and `probe` are what the stubs do for the sound track and the length.
-fn stubs(dir: &Path, sound: &str, probe: &str) -> Tools {
+/// FFMPEG and FFPROBE of the acceptance file; `sound`, `probe` and `streams` are what the stubs do for the sound track, the length and the question for a sound track.
+fn stubs(dir: &Path, sound: &str, probe: &str, streams: &str) -> Tools {
     let ffmpeg = format!(
         "#!/bin/sh\necho \"$*\" >> \"{log}\"\nfor last; do :; done\ncase \" $* \" in *' -f s16le '*) {sound} ;; *) printf VIDEO > \"$last\" ;; esac\n",
         log = dir.join("ffmpeg.log").display()
     );
-    let ffprobe = format!("#!/bin/sh\necho \"$*\" >> \"{}\"\n{probe}\n", dir.join("ffprobe.log").display());
+    let ffprobe = format!(
+        "#!/bin/sh\necho \"$*\" >> \"{}\"\ncase \" $* \" in *' stream=index '*) {streams} ;; *) {probe} ;; esac\n",
+        dir.join("ffprobe.log").display()
+    );
     Tools { ffmpeg: stub_program(dir, "ffmpeg", &ffmpeg, ""), ffprobe: stub_program(dir, "ffprobe", &ffprobe, ""), scratch: dir.to_path_buf() }
 }
 
@@ -117,7 +120,7 @@ fn night_embed_me_03() {
     let mut bytes = wav(&[1i16; 100]);
     bytes[24..28].copy_from_slice(&24_000u32.to_le_bytes());
     std::fs::write(&file, bytes).unwrap();
-    let t = stubs(&dir, TWO_SECONDS, "echo 0");
+    let t = stubs(&dir, TWO_SECONDS, "echo 0", "echo 0");
     let windows = media::windows(&file, Type::Audio, &t).unwrap();
     assert_eq!(windows.iter().map(|w| w.kind).collect::<Vec<_>>(), [Type::Audio]);
     assert_eq!(log(&dir, "ffmpeg.log"), [format!("-v error -nostdin -i {} -vn -ac 1 -ar 16000 -f s16le -", file.display())]);
@@ -142,7 +145,7 @@ fn night_embed_me_05() {
     let dir = d.path().canonicalize().unwrap();
     let file = dir.join("v.mp4");
     std::fs::write(&file, b"video").unwrap();
-    let windows = media::windows(&file, Type::Video, &stubs(&dir, TWO_SECONDS, "echo 120.5")).unwrap();
+    let windows = media::windows(&file, Type::Video, &stubs(&dir, TWO_SECONDS, "echo 120.5", "echo 0")).unwrap();
     assert_eq!(windows.iter().map(|w| w.kind).collect::<Vec<_>>(), [Type::Video, Type::Video, Type::Video, Type::Audio]);
     assert_eq!(windows[0].input, json!({"content": [{"type": "input_video", "input_video": {"data": "VklERU8="}}]}));
     let calls = log(&dir, "ffmpeg.log");
@@ -167,9 +170,10 @@ fn night_embed_me_06() {
     let dir = d.path().canonicalize().unwrap();
     let file = dir.join("v.mp4");
     std::fs::write(&file, b"video").unwrap();
-    let silent = media::windows(&file, Type::Video, &stubs(&dir, "exit 1", "echo 20")).unwrap();
+    let silent = media::windows(&file, Type::Video, &stubs(&dir, "exit 1", "echo 20", "true")).unwrap();
     assert_eq!(silent.iter().map(|w| w.kind).collect::<Vec<_>>(), [Type::Video]);
-    assert!(media::windows(&file, Type::Video, &stubs(&dir, TWO_SECONDS, "exit 1")).is_err());
+    assert!(media::windows(&file, Type::Video, &stubs(&dir, "exit 1", "echo 20", "echo 1")).is_err(), "a sound track that fails is a failed file");
+    assert!(media::windows(&file, Type::Video, &stubs(&dir, TWO_SECONDS, "exit 1", "echo 0")).is_err());
 }
 
 #[test]

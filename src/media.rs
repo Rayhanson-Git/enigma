@@ -131,6 +131,12 @@ fn sound(samples: &[i16]) -> impl Iterator<Item = Window> {
     audio_windows(samples, AUDIO_SECONDS).into_iter().map(|w| Window { kind: Type::Audio, input: helper::audio(&w) })
 }
 
+/// Does the file have a sound track? Yes when FFPROBE cannot tell.
+fn sound_track(file: &Path, tools: &Tools) -> bool {
+    !run(Command::new(&tools.ffprobe).args(["-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0"]).arg(file))
+        .is_ok_and(|said| said.trim_ascii().is_empty())
+}
+
 fn frames(file: &Path, tools: &Tools) -> Result<Vec<Window>, String> {
     let said = run(Command::new(&tools.ffprobe).args(["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1"]).arg(file))?;
     let length: f64 = String::from_utf8_lossy(&said).trim().parse().map_err(|_| "ffprobe gave no length".to_string())?;
@@ -166,8 +172,13 @@ pub fn windows(file: &Path, kind: Type, tools: &Tools) -> Result<Vec<Window>, St
         }
         Type::Video => {
             let mut out = frames(file, tools)?;
-            // a video without a sound track makes the converter fail: that is not a failed file
-            out.extend(sound(&convert(file, tools).unwrap_or_default()));
+            let samples = match convert(file, tools) {
+                Ok(samples) => samples,
+                // a video without a sound track makes the converter fail: that is not a failed file, a sound track that fails is
+                Err(e) if sound_track(file, tools) => return Err(e),
+                Err(_) => vec![],
+            };
+            out.extend(sound(&samples));
             out
         }
     };
