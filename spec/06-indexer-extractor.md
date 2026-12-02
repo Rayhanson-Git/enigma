@@ -230,12 +230,13 @@ Note content:
   extractor is created. Resolve the executable name on `PATH` (on Windows
   honouring `PATHEXT`) at that moment. Not found → ExtractorError
   `{backend} CLI not found on PATH` for that invocation, nothing is run and
-  nothing is retried. So a missing CLI is an ordinary per-note failure in the
-  indexer (§4: recorded in `failures`, the run continues and ends normally;
-  later runs retry the note automatically until it is benched at 3 attempts,
-  `retry_failures` resets the count, and a later success clears the record,
-  IX-21)
-  and a skipped batch in consolidation (07 §3.3), never a run or step error.
+  nothing is retried. In the indexer it is a per-note ExtractorError (§4): when
+  only one note is tried it is an ordinary failure (recorded in `failures` with
+  its attempt counted, the run ends normally; IX-29), and when two or more notes
+  are tried and all fail with it the run is an outage under §4 step 10 (exit 1,
+  no attempt counted, never benched; IX-19, IX-21). A later run with the CLI
+  back processes the notes and clears their records (IX-21). In consolidation
+  it is a skipped batch (07 §3.3), never a run or step error.
 - argv by the resolved file's extension (case-insensitive):
   `.cmd`/`.bat` → `["cmd", "/c", <path>, <base args>]`; `.ps1` →
   `["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", <path>, <base args>]`;
