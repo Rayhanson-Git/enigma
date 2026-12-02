@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.1
+
+- **Runs on Linux and Windows as well as macOS.** CI builds and tests on all three. Windows: the call
+  allowance can be locked, and the build lints clean. Linux: the self-test reads file modes the Linux way.
+- **Fixes from the later review rounds.** A night lock still being made is not taken over as stale; the
+  night's step deadlines count from its own start; a picture read cut by the night's deadline waits for the
+  next night; undo finishes a sort's move that stopped halfway and never removes a file put in its place
+  meanwhile; taking a block out of a harness file keeps every other byte.
+- **Changed behaviour.** When `allowance.json`, `reread/state.json` or `selftest/queue.json` cannot be read,
+  that job now stops each night with a named problem until the file is repaired, instead of starting over
+  from empty.
+
 ## 2.0.0
 
 - **Fixes from a review of the whole build** (a second model read every part against the four guarantees: no
