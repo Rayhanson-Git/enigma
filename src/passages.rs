@@ -59,7 +59,8 @@ fn said(body: &str) -> String {
         // the last line of a JSON object that starts here: this line, or the next line that is exactly "}"
         let end = match line {
             _ if fence.is_some() => None,
-            "{" => lines[i..].iter().position(|l| l.trim_end() == "}").map(|n| i + n),
+            // 18 §2.1: a block runs from a line that is exactly "{" to the next line that is exactly "}"
+            _ if lines[i] == "{" => lines[i..].iter().position(|l| *l == "}").map(|n| i + n),
             _ if line.starts_with('{') && line.ends_with('}') => Some(i),
             _ => None,
         };
@@ -329,4 +330,18 @@ pub fn split(path: &str, text: &str, max_chars: usize) -> Vec<Passage> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::said;
+
+    #[test]
+    fn only_an_exact_block_is_a_record() {
+        // an indented opening line, or a closing line with spaces after it, is not exactly "{" or "}"
+        for example in ["Here is the shape:\n  {\n  \"content_type\": \"text\"\n}\nThat is all.", "Here:\n{\n\"content_type\": \"text\"\n}  \nThat is all."] {
+            assert_eq!(said(example), example);
+        }
+        assert_eq!(said("Before.\n{\n  \"content_type\": \"text\"\n}\nAfter."), "Before.\nAfter.");
+    }
 }
