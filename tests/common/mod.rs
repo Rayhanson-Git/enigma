@@ -260,6 +260,27 @@ pub fn make_executable(p: &Path) {
     let _ = p;
 }
 
+/// Writes a program the tests start. On POSIX a child process writes it: a write descriptor of this process could
+/// be held by another test thread's fork when the program is started, which Linux refuses ("Text file busy").
+pub fn write_program(path: &Path, text: &str) {
+    #[cfg(unix)]
+    {
+        let source = path.with_file_name(format!("{}.src", path.file_name().unwrap().to_string_lossy()));
+        fs::write(&source, text).unwrap();
+        install_program(&source, path);
+        fs::remove_file(&source).unwrap();
+    }
+    #[cfg(not(unix))]
+    fs::write(path, text).unwrap();
+}
+
+/// Copies a program into place, runnable, by a child process (see write_program).
+#[cfg(unix)]
+pub fn install_program(from: &Path, to: &Path) {
+    let done = Command::new("install").arg("-m").arg("755").arg(from).arg(to).status().unwrap();
+    assert!(done.success(), "install {} {}: {done}", from.display(), to.display());
+}
+
 /// Puts a stand-in program called `name` in `dir`: the POSIX shell script `sh`,
 /// or on Windows `name.cmd` running the PowerShell script `ps`.
 pub fn stub_program(dir: &Path, name: &str, sh: &str, ps: &str) -> PathBuf {
@@ -270,8 +291,7 @@ pub fn stub_program(dir: &Path, name: &str, sh: &str, ps: &str) -> PathBuf {
         cmd
     } else {
         let script = dir.join(name);
-        fs::write(&script, sh).unwrap();
-        make_executable(&script);
+        write_program(&script, sh);
         script
     }
 }

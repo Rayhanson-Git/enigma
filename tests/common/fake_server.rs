@@ -97,8 +97,7 @@ impl Rig {
         // the real path: the helper finds its server again by the path in the process list
         let root = dir.path().canonicalize().unwrap();
         let server = root.join("fake-llama-server");
-        std::fs::write(&server, SCRIPT).unwrap();
-        super::make_executable(&server);
+        super::write_program(&server, SCRIPT);
         let file = |name: &str, body: &str| {
             std::fs::write(root.join(name), body).unwrap();
             (root.join(name), sha256_hex(body.as_bytes()))
