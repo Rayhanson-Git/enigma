@@ -16,8 +16,11 @@
   <img src="https://img.shields.io/badge/tests-512-3D6BE0" alt="512 tests">
   <img src="https://img.shields.io/badge/retrieval%20MRR-1.00-3D6BE0" alt="Retrieval MRR 1.00 on the fixture set">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-101A3E" alt="macOS, Linux and Windows">
-  <a href="https://glama.ai/mcp/servers/Rayhanson-Git/enigma"><img src="https://glama.ai/mcp/servers/Rayhanson-Git/enigma/badges/score.svg" alt="Enigma MCP on Glama"></a>
-  <a href="https://mcprush.com/to/rayhanson-git-enigma-mcp?ref=badge"><img src="https://mcprush.com/badge/rayhanson-git-enigma-mcp/compact.svg" alt="Enigma MCP on mcprush"></a>
+</p>
+
+<p align="center">
+  <a href="https://glama.ai/mcp/servers/Rayhanson-Git/enigma"><img src="https://glama.ai/mcp/servers/Rayhanson-Git/enigma/badges/card.svg" alt="Enigma MCP on Glama" width="380"></a>
+  <a href="https://mcprush.com/to/rayhanson-git-enigma-mcp?ref=badge"><img src="https://mcprush.com/badge/rayhanson-git-enigma-mcp/card.svg" alt="Enigma MCP on mcprush" width="380"></a>
 </p>
 
 <p align="center">
