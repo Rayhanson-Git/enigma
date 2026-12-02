@@ -53,7 +53,8 @@ fn archive_ar_01_to_03() {
     assert!(archive::archived(&v).is_empty(), "a tick in a conflict copy restores");
     assert!(search(&d, &st, "wakanda zxqv", None).iter().any(|h| h["excerpt"].as_str().unwrap_or("").to_lowercase().contains("wakanda")));
     archive::propose(&v, st.path(), true, "2026-11-19").unwrap();
-    assert!(archive::lines(&v).values().all(|t| *t), "regenerating keeps the tick");
+    let kept = std::collections::BTreeMap::from([(("Chats/Long.md".to_string(), "t3".to_string()), true)]);
+    assert_eq!(archive::lines(&v), kept, "regenerating keeps the line and its tick");
 }
 
 #[test]
