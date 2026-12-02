@@ -90,11 +90,14 @@ fn main() -> Res<()> {
         }
         let best_image = own.iter().filter(|(f, _)| file_kind.get(*f) == Some(&"image")).map(|(_, s)| *s).fold(f32::MIN, f32::max);
         let (right, rank) = match q["file"].as_str() {
-            Some(f) => {
-                let s = own.get(f).copied().unwrap_or(f32::MIN);
-                let k = file_kind.get(f).copied().unwrap_or("image");
-                (s, own.iter().filter(|(g, x)| file_kind.get(*g) == Some(&k) && **x > s).count())
-            }
+            // a file with no vector of the query's model is a miss, never ranked among the files that have one
+            Some(f) => match own.get(f).copied() {
+                Some(s) => {
+                    let k = file_kind.get(f).copied().unwrap_or("image");
+                    (s, own.iter().filter(|(g, x)| file_kind.get(*g) == Some(&k) && **x > s).count())
+                }
+                None => (f32::MIN, usize::MAX),
+            },
             None => (f32::MIN, usize::MAX),
         };
         obs.push((q["set"].as_str().unwrap_or("?").into(), half(q["id"].as_str().unwrap_or_default()), right, rank, best_image));
