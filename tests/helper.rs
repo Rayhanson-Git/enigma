@@ -204,6 +204,18 @@ fn helper_eh_14() {
     h.stop();
 }
 
+/// A test's child that is killed with its process group, and reaped, when the test fails before its own cleanup.
+struct Reap(Option<std::process::Child>);
+
+impl Drop for Reap {
+    fn drop(&mut self) {
+        if let Some(c) = self.0.as_mut() {
+            unsafe { libc::kill(-(c.id() as i32), libc::SIGKILL) };
+            let _ = c.wait();
+        }
+    }
+}
+
 #[test]
 fn helper_eh_15() {
     let rig = Rig::new();
@@ -216,8 +228,9 @@ fn helper_eh_15() {
     std::fs::write(root.join("b.lock"), b.to_string()).unwrap();
     let mut cmd = std::process::Command::new("/bin/sh");
     cmd.arg(&a).arg(root.join("b.lock")).arg(rig.state.join("helper.lock")).arg(root.join("trapped")).args(["--port", "5", "x"]);
-    let mut child = std::os::unix::process::CommandExt::process_group(&mut cmd, 0).spawn().unwrap();
-    let mine = json!({"pid": child.id(), "port": 5, "load": "text", "model": "m", "server": a.to_string_lossy()});
+    let mut a_run = Reap(Some(std::os::unix::process::CommandExt::process_group(&mut cmd, 0).spawn().unwrap()));
+    let pid = a_run.0.as_ref().unwrap().id();
+    let mine = json!({"pid": pid, "port": 5, "load": "text", "model": "m", "server": a.to_string_lossy()});
     std::fs::write(rig.state.join("helper.lock"), mine.to_string()).unwrap();
     let until = Instant::now() + Duration::from_secs(10);
     while !root.join("trapped").exists() {
@@ -225,7 +238,8 @@ fn helper_eh_15() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(helper::stop_leftover(&rig.state));
-    assert!(!alive(child.id()));
-    let _ = child.wait(); // most likely collected already by stop_leftover
+    assert!(!alive(pid));
+    // A has ended: the guard is disarmed before its pid can be reused
+    let _ = a_run.0.take().unwrap().wait(); // most likely collected already by stop_leftover
     assert_eq!(lock(&rig), b, "the lock of the server recorded after A died stays");
 }
