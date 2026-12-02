@@ -48,7 +48,8 @@ names that differ only by case) keep separate briefs; the first-touch stamp uses
 
 - **First touch.** The hook `enigma-mcp hook first-touch` (a tool hook, after a read or edit) reads the payload's
   `tool_input.file_path` (or `path`). A path in no listed repository → no output, before anything else is read.
-  Otherwise, once per session id and repository, it prints
+  Otherwise, once per session id and repository, it prints (the session's marker `briefs/seen/{session}-{key}` is
+  created first, exclusively; when it cannot be created, or another touch created it first, nothing is printed)
   `{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "Enigma brief: …"}}`. The JSON shape
   is round 7's reading of the harness docs and is **unverified** until the cutover canary; installing the hook
   entry is a harness change and waits for the release.

@@ -73,7 +73,8 @@ pub fn first_touch(state: &Path, payload: &Value) -> Option<String> {
         return None;
     }
     let text = brief(state, &repo)?;
-    let _ = std::fs::create_dir_all(seen.parent()?);
-    let _ = std::fs::write(&seen, "");
+    // claimed before it is shown: two touches at once, or a marker that cannot be made, show it at most once
+    std::fs::create_dir_all(seen.parent()?).ok()?;
+    std::fs::OpenOptions::new().write(true).create_new(true).open(&seen).ok()?;
     Some(json!({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": format!("Enigma brief: {text}")}}).to_string())
 }

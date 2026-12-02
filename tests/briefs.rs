@@ -69,3 +69,13 @@ fn briefs_bf_04() {
         assert!(out["hookSpecificOutput"]["additionalContext"].as_str().unwrap().contains(&format!("({})", r.display())), "{out}");
     }
 }
+
+#[test]
+fn briefs_bf_05() {
+    // 29 §3: once per session, so a marker that cannot be made never repeats the brief on every touch
+    let (st, _repos, repo) = setup();
+    std::fs::write(st.path().join("briefs/seen"), "").unwrap();
+    let inside = repo.join("src/main.rs").to_string_lossy().into_owned();
+    assert!(touch(&st, "s1", &inside).is_none());
+    assert!(touch(&st, "s1", &inside).is_none());
+}
