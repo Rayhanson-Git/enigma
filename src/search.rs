@@ -966,6 +966,8 @@ fn fused(
     }
     let fusion: Vec<Vec<String>> = lanes.iter().map(|(_, l)| l.clone()).collect();
     let texts: HashMap<&str, &str> = corpus.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
+    // the anchors were numbered on the notes whole (29 §1)
+    let whole: HashMap<&str, &str> = raw.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
     let listed = with_documents(rrf_scored(&fusion, hit_weight), &placed, hit_weight);
     // 33 §5: the conversations found through a picture; one the list does not hold is new to it
     let found = used.map_or(vec![], |o| pictured(o, &texts, raw, archived));
@@ -975,10 +977,11 @@ fn fused(
         .into_iter()
         .map(|rel| {
             let text = texts.get(rel.as_str()).copied().unwrap_or("");
+            let raw = whole.get(rel.as_str()).copied().unwrap_or(text);
             let picture = found.iter().find(|f| f.chat == rel);
             if let Some(f) = picture.filter(|_| new.contains(rel.as_str())) {
                 // 33 §5 step 6: the conversation and the exchange that holds the picture; never its path, never its words
-                let excerpt = crate::lane::without_targets(&passage_excerpt(text, &rel, &f.anchors[0], query));
+                let excerpt = crate::lane::without_targets(&anchored_excerpt(raw, text, &rel, &f.anchors[0], query));
                 let mut hit = json!({"path": rel, "excerpt": excerpt, "anchors": f.anchors, "media": "image"});
                 if router != "off" {
                     hit["why"] = json!(["passages"]);
@@ -992,7 +995,7 @@ fn fused(
                     let unit = crate::lane::document_unit(state_dir, &rel, &anchors[0]).map(|(text, _)| text).unwrap_or_default();
                     json!({"path": rel, "kind": crate::documents::KIND, "excerpt": said_line(&unit, query), "anchors": anchors})
                 }
-                Some(anchors) => json!({"path": rel, "excerpt": passage_excerpt(text, &rel, &anchors[0], query), "anchors": anchors}),
+                Some(anchors) => json!({"path": rel, "excerpt": anchored_excerpt(raw, text, &rel, &anchors[0], query), "anchors": anchors}),
                 None => json!({"path": rel, "excerpt": excerpt(text, &rel, query)}),
             };
             if router != "off" {
@@ -1055,8 +1058,14 @@ pub fn lanes_line(state: &Path) -> String {
 
 /// The excerpt of a hit with anchors (22 §2 step 6): from its best passage, what was said only.
 pub fn passage_excerpt(text: &str, rel: &str, anchor: &str, query: &str) -> String {
-    let passages = crate::passages::split(rel, text, crate::night_embed::MAX_CHARS);
-    let Some(p) = passages.iter().find(|p| p.anchor == anchor) else { return excerpt(text, rel, query) };
+    anchored_excerpt(text, text, rel, anchor, query)
+}
+
+/// passage_excerpt with the anchor looked up in the note whole (`raw`), where it was numbered: leaving an archived
+/// exchange out renumbers repeated turns. With no such passage, the excerpt reads `seen`, the note as searched (29 §1).
+pub fn anchored_excerpt(raw: &str, seen: &str, rel: &str, anchor: &str, query: &str) -> String {
+    let passages = crate::passages::split(rel, raw, crate::night_embed::MAX_CHARS);
+    let Some(p) = passages.iter().find(|p| p.anchor == anchor) else { return excerpt(seen, rel, query) };
     said_line(&p.text, query)
 }
 

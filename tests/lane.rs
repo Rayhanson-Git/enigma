@@ -211,3 +211,21 @@ fn lane_pl_15() {
     assert_eq!(hits[0].anchors, ["t1", "t2"]);
     assert!((hits[0].score - 0.9).abs() < 1e-6);
 }
+
+#[test]
+fn lane_pl_16() {
+    // CR025: with t7 archived, the hit anchored at t7~2 quotes the second exchange numbered 7, not the third
+    let mut text = String::from("# Repeats\n\n");
+    for (day, word) in [(1, "alpha"), (2, "bravo"), (3, "charlie")] {
+        text.push_str(&format!("### 7. User - 2026-01-0{day} 10:00:00\n\n{word} question\n\n### 8. Assistant - 2026-01-0{day} 10:00:05\n\n{word} answer\n\n"));
+    }
+    let mut f = Fix::new(&[("Chats/Rep.md", &text), ("Other.md", "# Other\n\nnothing here\n")]);
+    f.serve();
+    f.store("Chats/Rep.md", &f.model(), &[("t7~2", &Q)]);
+    write_file(f.vault.path(), "Claude/Archive.md", "- [ ] [[Chats/Rep#t7]] 2026-01-05\n");
+    f.switch("on");
+    let hits = f.search("zebra quantum", None);
+    let hit = hits.iter().find(|h| h["path"] == "Chats/Rep.md").unwrap();
+    assert_eq!(hit["anchors"][0], "t7~2", "{hit}");
+    assert!(hit["excerpt"].as_str().unwrap().starts_with("User: bravo question"), "{hit}");
+}

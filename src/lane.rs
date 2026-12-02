@@ -565,7 +565,10 @@ pub fn media(
                 .iter()
                 .take(DEPTH)
                 .map(|h| {
-                    let ex = crate::search::passage_excerpt(texts.get(h.parent.0.as_str()).copied().unwrap_or(""), &h.parent.0, &h.parent.1, query);
+                    // the parent was numbered on the chat whole (29 §1)
+                    let seen = texts.get(h.parent.0.as_str()).copied().unwrap_or("");
+                    let whole = raw.iter().find(|(r, _)| *r == h.parent.0).map_or(seen, |(_, t)| t.as_str());
+                    let ex = crate::search::anchored_excerpt(whole, seen, &h.parent.0, &h.parent.1, query);
                     crate::media_map::render(state, h, without_targets(&ex))
                 })
                 .collect());
