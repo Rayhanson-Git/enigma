@@ -899,7 +899,8 @@ struct Memo {
 pub fn conclude(state: &Path, rep: &Report) -> (i32, Option<String>) {
     let file = state.join(STATE_FILE);
     let mut memo: Memo = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    let finished = rep.stopped.is_none() && rep.left == 0;
+    // nothing left is progress, also for a run that stopped at once (20 §4: stalled runs left windows)
+    let finished = rep.left == 0;
     let cause = match &rep.health {
         Some((health, _)) => Some(*health),
         // 33 §4: a picture that was read is progress, with text or without

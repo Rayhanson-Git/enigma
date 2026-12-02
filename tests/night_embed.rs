@@ -361,6 +361,10 @@ fn night_embed_ne_11() {
     assert_eq!(conclude(d.path(), &stuck), (0, Some("embed: health stalled again (already reported)".into())));
     assert_eq!(conclude(d.path(), &moved).0, 0);
     assert_eq!((conclude(d.path(), &stuck).0, conclude(d.path(), &stuck).0), (0, 0));
+    // a run that stopped with nothing left is not stalled, however often
+    let idle = Report { stopped: Some("the deadline has passed".into()), ..Default::default() };
+    assert_eq!([0; 4].map(|_| conclude(d.path(), &idle).0), [0; 4]);
+    assert_eq!(conclude(d.path(), &stuck).0, 0, "the count began again");
     for (health, code) in [(Health::Start, 11), (Health::SelfCheck, 12), (Health::Server, 13)] {
         assert_eq!(conclude(d.path(), &Report { health: Some((health, "x".into())), ..Default::default() }).0, code);
     }
