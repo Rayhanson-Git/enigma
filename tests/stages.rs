@@ -224,3 +224,22 @@ fn stages_sg_13() {
     assert_eq!(ex.calls.load(Ordering::SeqCst), 0);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"entities_at_start\": 10, \"done\": [");
 }
+
+struct Garbled;
+impl Extract for Garbled {
+    fn sealed(&self) -> bool {
+        true // a stand-in: nothing leaves
+    }
+    fn extract(&self, _path: &str, _content: &str) -> Result<Extraction> {
+        Err(enigma_mcp::error::Error::new(enigma_mcp::error::Kind::ExtractorError, "invalid JSON after retry"))
+    }
+}
+
+#[test]
+fn stages_sg_14() {
+    // CR117: calls that finish no pack give no pace
+    let (d, st, _snap) = setup(true);
+    let line = enigma_mcp::stages::reread(&Vault::open(d.path()).unwrap(), st.path(), &Garbled, later(), &common::now()).unwrap();
+    assert!(line.starts_with("re-read: 2 packs this run, 2 of 2 left"), "{line}");
+    assert!(line.ends_with("nights needed at this pace: unknown"), "{line}");
+}

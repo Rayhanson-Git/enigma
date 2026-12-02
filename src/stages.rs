@@ -97,6 +97,7 @@ pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, n
     let start = st["entities_at_start"].as_u64().unwrap_or(0) as f64;
     let mut done: BTreeSet<String> = st["done"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
     let all = packs(v)?;
+    let done_before = done.len();
     let (mut calls, mut stop, mut unapplied) = (0usize, None::<String>, None::<String>);
     let todo: Vec<&(String, String, String)> = all.iter().filter(|(id, _, _)| !done.contains(id)).collect();
     for (id, note, text) in todo {
@@ -153,7 +154,9 @@ pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, n
         }
     }
     let left = all.len() - all.iter().filter(|(id, _, _)| done.contains(id)).count();
-    let pace = if calls == 0 { String::from("unknown") } else { left.div_ceil(calls).to_string() };
+    // the pace is the packs this run finished, not its calls: a bad or unapplied reply finishes none (27 §6)
+    let finished = done.len() - done_before;
+    let pace = if finished == 0 { String::from("unknown") } else { left.div_ceil(finished).to_string() };
     Ok(format!("re-read: {calls} packs this run, {left} of {} left, nights needed at this pace: {pace}{}", all.len(), stop.or(unapplied).map_or(String::new(), |s| format!(" ({s})"))))
 }
 
