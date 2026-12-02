@@ -118,6 +118,10 @@ fn checked_edits(v: &Vault, profile: &str, edits: &[Value], today: NaiveDate) ->
             (Some("add"), _, Some(n)) => {
                 // after the last non-empty line, so the section's blank lines stay where they are
                 let after = next.iter().rposition(|x| !plain(x).is_empty()).map_or(0, |i| i + 1);
+                // the profile's last line may lack its line break: the new item goes on a line of its own
+                if let Some(last) = after.checked_sub(1).map(|i| &mut next[i]).filter(|l| !l.ends_with('\n')) {
+                    last.push('\n');
+                }
                 next.insert(after, format!("- {n}\n"));
                 true
             }
