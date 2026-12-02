@@ -562,6 +562,12 @@ impl Pass<'_> {
         pictures.seconds += clock.elapsed().as_secs_f64();
         let text = match read {
             Ok(text) => text,
+            // a read that used all the time left was cut by the night's deadline: it waits for the next night (33 §4)
+            Err(_) if left < documents::LIMIT && clock.elapsed() >= left => {
+                pictures.waiting += 1;
+                self.rep.stopped = Some("the deadline has passed".into());
+                return Ok(false);
+            }
             Err(failure) => {
                 pictures.failed += 1;
                 if let documents::Failure::NoProgram(program, why) = failure {
