@@ -277,8 +277,10 @@ impl Store {
 
     /// remove_missing(present) (19 §1) → the number of paths removed. Call only after a complete walk.
     pub fn remove_missing(&mut self, present: &HashSet<String>) -> Result<usize> {
-        // a picture without text and without a vector of its own has no row, only what was read of it (33 §3)
-        let known: Vec<String> = self.run(|db| db.prepare("SELECT path FROM passages UNION SELECT path FROM picture_read")?.query_map([], |r| r.get(0))?.collect())?;
+        // a picture without text and without a vector of its own has no row, only what was read of it (33 §3);
+        // a chat keyed before its first embed has keys and no row yet (27 §5)
+        let known: Vec<String> =
+            self.run(|db| db.prepare("SELECT path FROM passages UNION SELECT path FROM picture_read UNION SELECT path FROM keys")?.query_map([], |r| r.get(0))?.collect())?;
         let gone: Vec<&String> = known.iter().filter(|p| !present.contains(*p)).collect();
         let done = (|| {
             let tx = self.db.transaction()?;
