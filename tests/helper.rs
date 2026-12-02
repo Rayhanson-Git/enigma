@@ -185,7 +185,7 @@ fn helper_eh_10() {
 fn helper_eh_12() {
     let rig = Rig::new();
     let h = helper::start(&rig.state, &rig.settings, Load::Text, soon(30)).unwrap();
-    let wrong = json!({"pid": h.pid, "port": h.port + 1, "load": "text", "model": helper::model_id(&rig.settings), "server": rig.settings.server.to_string_lossy()});
+    let wrong = json!({"pid": h.pid, "port": h.port ^ 1, "load": "text", "model": helper::model_id(&rig.settings), "server": rig.settings.server.to_string_lossy()});
     std::fs::write(rig.state.join("helper.lock"), wrong.to_string()).unwrap();
     assert_eq!(helper::query_vector(&rig.state, "q", Duration::from_secs(2)), None);
     assert!(helper::stop_leftover(&rig.state));
