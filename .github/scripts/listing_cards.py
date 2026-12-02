@@ -67,44 +67,39 @@ def tag_text(svg, tag):
     return m.group(1)
 
 
-def count(pattern, text, what):
-    """A whole count, allowing thousands separators: '1,000 tools' is 1000, never 0."""
-    raw = need(pattern, text, what)
-    if not re.fullmatch(r"\d{1,3}(,\d{3})*|\d+", raw):
-        raise BadgeChanged(f"could not read {what} from: {text!r}")
-    return int(raw.replace(",", ""))
+NUM = r"(\d{1,3}(?:,\d{3})*|\d+)"  # a whole count: 25, 1000 or 1,000
 
 
 def need(pattern, text, what):
     m = re.search(pattern, text)
     if not m:
         raise BadgeChanged(f"could not read {what} from: {text!r}")
-    return m.group(1)
+    return m.groups()
 
 
+def num(raw):
+    return int(raw.replace(",", ""))
+
+
+# Each badge is read only in the exact wording the site uses today. Anything else, even a small change, leaves
+# the cards as they are and fails the run, so an unexpected badge never reaches the README.
 def read_glama(svg):
     title, desc = tag_text(svg, "title"), tag_text(svg, "desc")
-    return dict(
-        overall=need(r"rated ([A-F])\b", title, "the overall grade"),
-        quality=need(r"tool definitions rated ([A-F])\b", desc, "the tool definitions grade"),
-        maintenance=need(r"maintenance rated ([A-F])\b", desc, "the maintenance grade"),
-        tools=count(r"(?:^|(?<=\s))(\d[\d,]*) tools?\b", desc, "the tool count"),
-        claimed="claimed by its maintainer" in desc,
-    )
+    (overall,) = need(r"MCP server rated ([A-F]) on Glama$", title, "the overall grade")
+    quality, tools, maintenance = need(
+        r"(?:^|: |, )tool definitions rated ([A-F]), " + NUM + r" tools?, maintenance rated ([A-F])\.$",
+        desc, "the grades and tool count")
+    return dict(overall=overall, quality=quality, maintenance=maintenance, tools=num(tools),
+                claimed="claimed by its maintainer" in desc)
 
 
 def read_mcprush(svg):
     desc = tag_text(svg, "desc")
-    sign_in = "no sign-in" in desc
-    if not sign_in and "sign-in" not in desc:
-        raise BadgeChanged(f"could not read the sign-in state from: {desc!r}")
-    return dict(
-        security=need(r"security ([A-F])\b", desc, "the security grade"),
-        sign_in=sign_in,
-        clients=count(r"works with (\d[\d,]*) clients?", desc, "the client count"),
-        local="Local" in desc,
-        free="Free" in desc,
-    )
+    security, sign, clients = need(
+        r" · security ([A-F]), (no sign-in|sign-in required), works with " + NUM + r" clients?(?: · |$)",
+        desc, "the security grade, sign-in and client count")
+    return dict(security=security, sign_in=sign == "no sign-in", clients=num(clients),
+                local=" · Local" in desc, free=" · Free" in desc)
 
 
 # ---------------------------------------------------------------------------------------------------- drawing
