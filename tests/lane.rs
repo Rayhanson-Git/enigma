@@ -154,10 +154,19 @@ fn lane_pl_12() {
     let s = &f.rig.settings;
     let sw = json!({"search_lane": "on", "query_server": "on", "eg2_server": s.server, "eg2_model": s.model, "eg2_model_sha256": s.model_sha256});
     std::fs::write(f.rig.state.join("switches.json"), sw.to_string()).unwrap();
+    let _stop = Leftover(&f.rig.state);
     let hits = f.search("zebra", None);
     assert_eq!(hits[0]["anchors"][0], "t5", "{hits:?}");
     assert_eq!(f.rig.starts().len(), 1);
-    helper::stop_leftover(&f.rig.state);
+}
+
+/// Stops the model server a search started, even when an assertion fails first.
+struct Leftover<'a>(&'a Path);
+
+impl Drop for Leftover<'_> {
+    fn drop(&mut self) {
+        helper::stop_leftover(self.0);
+    }
 }
 
 #[test]
