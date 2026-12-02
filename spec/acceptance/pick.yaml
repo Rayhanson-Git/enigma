@@ -4,3 +4,4 @@ cases:
   - {id: PK-02, given: "A+B beats A by a wide margin on every item", then: "A+B is picked"}
   - {id: PK-03, given: "the same scores twice", then: "the same gap twice (fixed seed)"}
   - {id: PK-04, given: "a pick row naming model old-1 while claude_models lists only new-2", then: "check reports 'model old-1 is retired; pick again' and 'model new-2 is new; pick again'"}
+  - {id: PK-05, given: "pick rows naming models A, B, A, none of them listed", then: "check reports 'model A is retired; pick again' and 'model B is retired; pick again', each once (test: pick::tests in src/pick.rs)"}

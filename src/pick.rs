@@ -76,6 +76,20 @@ pub fn check(state: &Path) -> Vec<String> {
     let mut new: Vec<&String> = listed.iter().filter(|m| !seen.contains(m)).collect();
     new.sort();
     out.extend(new.into_iter().map(|m| format!("model {m} is new; pick again")));
-    out.dedup();
+    let mut said = HashSet::new();
+    out.retain(|l| said.insert(l.clone())); // a model picked again later is said once, not only when picked twice in a row
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_retired_model_is_said_once() {
+        let d = tempfile::tempdir().unwrap();
+        let rows: String = ["A", "B", "A"].iter().map(|m| format!("{}\n", json!({"job": "extraction", "arm": m, "model": m}))).collect();
+        std::fs::write(d.path().join(FILE), rows).unwrap();
+        assert_eq!(check(d.path()), ["model A is retired; pick again", "model B is retired; pick again"]);
+    }
 }
