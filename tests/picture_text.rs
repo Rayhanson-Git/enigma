@@ -1212,8 +1212,10 @@ fn picture_text_pt_26() {
     let mut cmd = clean(env!("CARGO_BIN_EXE_enigma-night"));
     cmd.args(["embed", vault.path().to_str().unwrap(), "--attended", "--state-dir"]).arg(&rig.state);
     let mut night = cmd.envs(rig.env()).env("ENIGMA_TESSERACT", &hangs).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
-    assert!(wait_for(|| dir.join("pid").is_file() && dir.join("child").is_file(), Duration::from_secs(30)), "the reader was never run");
-    let (program, child) = (pid_in(&dir.join("pid")), pid_in(&dir.join("child")));
+    // a file is there before the shell has written its number into it
+    let pid = |name: &str| std::fs::read_to_string(dir.join(name)).ok().and_then(|t| t.trim().parse::<u32>().ok());
+    assert!(wait_for(|| pid("pid").is_some() && pid("child").is_some(), Duration::from_secs(30)), "the reader was never run");
+    let (program, child) = (pid("pid").unwrap(), pid("child").unwrap());
     assert!(alive(program) && alive(child));
     assert!(std::process::Command::new("kill").args(["-TERM", &night.id().to_string()]).status().unwrap().success());
     let signal = night.wait().unwrap().signal();
