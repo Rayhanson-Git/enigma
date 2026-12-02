@@ -18,6 +18,12 @@ export default async function handler(event) {
   }
   if (gate.allowed !== true || typeof gate.agent !== "string" || typeof gate.profile !== "string") return;
   if (!Array.isArray(gate.allow_files) || gate.allow_files.length === 0 || typeof gate.read_at_ms !== "number") return;
+  // personal switched off since the check: nothing at once, not at the next check (an unreadable file is off too)
+  try {
+    if (typeof gate.switches !== "string" || JSON.parse(await readFile(gate.switches, "utf8")).personal !== "on") return;
+  } catch {
+    return;
+  }
   // a pairing since the gate was written may have added a sender: nothing until the next check rewrites it
   try {
     for (const f of gate.allow_files) if ((await stat(f)).mtimeMs >= gate.read_at_ms) return;

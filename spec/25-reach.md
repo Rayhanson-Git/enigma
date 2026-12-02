@@ -66,7 +66,11 @@ file says `allowed: true`. The gate file (`openclaw.gate` in `reach.json`) is wr
 files whose string values, at any depth, are sender ids) hold exactly one sender. The gate also records `allow_files` and
 `read_at_ms` (the time in milliseconds, taken before the allow files are read); the handler adds nothing when
 either is missing, or when an allow file cannot be read for its time or was changed at or after `read_at_ms`,
-so a sender paired after the check withdraws the profile until the check is run again. The gate is written through a
+so a sender paired after the check withdraws the profile until the check is run again. The gate also records
+`switches` (the path of the state folder's `switches.json`), and the handler reads that file at every bootstrap:
+it adds nothing unless the file's `personal` is the string `on`, so switching `personal` off withdraws the profile
+from the next session, without waiting for a check. A gate without `switches`, or a switches file that cannot be
+read or parsed, gives nothing (stricter than 22 §1, which falls back to the last good copy). The gate is written through a
 temporary file and a rename; when that fails the old gate file is removed (no gate → no profile) and the check
 exits 3 with `alert: the OpenClaw gate …`, which says when the old file could not be removed either. Group,
 scheduled, subagent and unidentified sessions have other keys and get nothing. Nothing is written into the vault.

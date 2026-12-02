@@ -269,10 +269,12 @@ fn reach_re_09() {
     };
     let r = Rig::new();
     r.publish("Owner facts.");
+    r.switches(json!({"personal": "on"}));
     r.write("oc/allow.json", r#"{"allowFrom": ["111"]}"#);
     let gate = r.p("gate.json");
     let run = |allowed: bool| -> Vec<String> {
-        std::fs::write(&gate, json!({"allowed": allowed, "agent": "main", "profile": r.state.path().join("profile/personal.md"), "allow_files": [r.p("oc/allow.json")], "read_at_ms": now_ms() + 1000}).to_string()).unwrap();
+        let switches = r.state.path().join("switches.json");
+        std::fs::write(&gate, json!({"allowed": allowed, "agent": "main", "profile": r.state.path().join("profile/personal.md"), "allow_files": [r.p("oc/allow.json")], "read_at_ms": now_ms() + 1000, "switches": switches}).to_string()).unwrap();
         bootstrap(&node, &gate)
     };
     let profile = "ENIGMA-PROFILE.md:Owner facts.\n[enigma: end of personal profile]\n";
@@ -307,6 +309,38 @@ fn reach_re_14() {
     std::fs::write(&gate, g.to_string()).unwrap();
     let rows = bootstrap(&node, &gate);
     assert!(!rows.concat().contains("ENIGMA-PROFILE.md"), "a gate written before the check recorded its time: {rows:?}");
+}
+
+#[test]
+fn reach_re_16() {
+    // 25 §4: personal switched off withdraws the profile at the next session, before any check is run
+    let Some(node) = node() else {
+        eprintln!("node not found: RE-16 not run");
+        return;
+    };
+    let r = Rig::new();
+    r.publish("Owner facts.");
+    r.switches(json!({"personal": "on"}));
+    r.write("oc/allow.json", r#"{"allowFrom": ["111"]}"#);
+    let gate = r.state.path().join("openclaw-gate.json");
+    r.channels(json!([]), json!({"openclaw": {"gate": gate, "agent": "main", "allow_files": [r.p("oc/allow.json")]}}));
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    std::fs::File::options().write(true).open(r.p("oc/allow.json")).unwrap().set_modified(old).unwrap();
+    assert_eq!(r.check(true).0, 0);
+    let added = |rows: Vec<String>| rows.concat().contains("ENIGMA-PROFILE.md");
+    assert!(added(bootstrap(&node, &gate)));
+    r.switches(json!({"personal": "off"}));
+    assert!(!added(bootstrap(&node, &gate)), "personal off");
+    r.switches(json!({}));
+    assert!(!added(bootstrap(&node, &gate)), "personal unset is off");
+    std::fs::write(r.state.path().join("switches.json"), "{damaged").unwrap();
+    assert!(!added(bootstrap(&node, &gate)), "a switches file that cannot be read");
+    r.switches(json!({"personal": "on"}));
+    assert!(added(bootstrap(&node, &gate)), "on again");
+    let mut g: Value = serde_json::from_str(&std::fs::read_to_string(&gate).unwrap()).unwrap();
+    g.as_object_mut().unwrap().remove("switches");
+    std::fs::write(&gate, g.to_string()).unwrap();
+    assert!(!added(bootstrap(&node, &gate)), "a gate that does not name the switches file");
 }
 
 #[test]

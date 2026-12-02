@@ -111,7 +111,7 @@ fn openclaw_gate(state: &Path, oc: &Value, personal: bool, apply: bool, lines: &
     }
     let allowed = personal && readable && senders.len() == 1;
     let profile = crate::profile::file(state);
-    let record = json!({"allowed": allowed, "agent": oc.get("agent").and_then(Value::as_str).unwrap_or("main"), "profile": profile, "senders": senders.len(), "allow_files": files, "read_at_ms": read_at_ms});
+    let record = json!({"allowed": allowed, "agent": oc.get("agent").and_then(Value::as_str).unwrap_or("main"), "profile": profile, "senders": senders.len(), "allow_files": files, "read_at_ms": read_at_ms, "switches": state.join(crate::switches::FILE)});
     lines.push(format!("openclaw gate: allowed {allowed} ({} sender(s))", senders.len()));
     if !apply {
         return;
