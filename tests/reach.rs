@@ -235,8 +235,8 @@ fn node() -> Option<PathBuf> {
     ["/opt/homebrew/bin/node", "/usr/local/bin/node"].into_iter().map(PathBuf::from).chain(std::env::var_os("PATH").map(|p| std::env::split_paths(&p).map(|d| d.join("node")).collect::<Vec<_>>()).unwrap_or_default()).find(|p| p.is_file())
 }
 
-/// The OpenClaw handler run on bootstrap events for three sessions → what node printed, one row per session.
-fn bootstrap(node: &Path, gate: &Path) -> String {
+/// The OpenClaw handler run on bootstrap events for three sessions → one row per session, `{key}={records}`.
+fn bootstrap(node: &Path, gate: &Path) -> Vec<String> {
     let handler = Path::new(env!("CARGO_MANIFEST_DIR")).join("dev/reach/openclaw/enigma-profile/handler.js");
     let script = format!(
         r#"const h = (await import({h:?})).default; const out = [];
@@ -244,11 +244,13 @@ for (const key of ["agent:main:main", "agent:main:telegram:group:1", "agent:main
   const ev = {{type: "agent", action: "bootstrap", sessionKey: key, context: {{sessionKey: key, agentId: "main", bootstrapFiles: []}}, messages: []}};
   await h(ev); out.push(key + "=" + ev.context.bootstrapFiles.map(f => f.name + ":" + f.content).join(","));
 }}
-console.log(out.join("\n"));"#,
+console.log(JSON.stringify(out));"#,
         h = handler.to_string_lossy()
     );
     let o = Command::new(node).args(["--input-type=module", "-e", &script]).env("ENIGMA_OPENCLAW_GATE", gate).output().unwrap();
-    String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr)
+    // a handler that throws adds nothing either, but is broken in OpenClaw
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    serde_json::from_slice(&o.stdout).unwrap()
 }
 
 fn now_ms() -> u64 {
@@ -265,14 +267,13 @@ fn reach_re_09() {
     r.publish("Owner facts.");
     r.write("oc/allow.json", r#"{"allowFrom": ["111"]}"#);
     let gate = r.p("gate.json");
-    let run = |allowed: bool| -> String {
+    let run = |allowed: bool| -> Vec<String> {
         std::fs::write(&gate, json!({"allowed": allowed, "agent": "main", "profile": r.state.path().join("profile/personal.md"), "allow_files": [r.p("oc/allow.json")], "read_at_ms": now_ms() + 1000}).to_string()).unwrap();
         bootstrap(&node, &gate)
     };
-    let yes = run(true);
-    assert!(yes.contains("agent:main:main=ENIGMA-PROFILE.md:Owner facts."), "{yes}");
-    assert!(yes.contains("agent:main:telegram:group:1=\n") && yes.contains("agent:main:cron:x="), "{yes}");
-    assert!(!run(false).contains("ENIGMA-PROFILE.md"));
+    let profile = "ENIGMA-PROFILE.md:Owner facts.\n[enigma: end of personal profile]\n";
+    assert_eq!(run(true), [format!("agent:main:main={profile}"), "agent:main:telegram:group:1=".into(), "agent:main:cron:x=".into()]);
+    assert_eq!(run(false), ["agent:main:main=", "agent:main:telegram:group:1=", "agent:main:cron:x="]);
 }
 
 #[test]
@@ -291,17 +292,17 @@ fn reach_re_14() {
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
     std::fs::File::options().write(true).open(r.p("oc/allow.json")).unwrap().set_modified(old).unwrap();
     assert_eq!(r.check(true).0, 0);
-    assert!(bootstrap(&node, &gate).contains("agent:main:main=ENIGMA-PROFILE.md:"));
+    assert!(bootstrap(&node, &gate)[0].starts_with("agent:main:main=ENIGMA-PROFILE.md:"));
     r.write("oc/allow.json", r#"{"allowFrom": ["111", "222"]}"#);
     let rows = bootstrap(&node, &gate);
-    assert!(!rows.contains("ENIGMA-PROFILE.md"), "a newer allow file: {rows}");
+    assert!(!rows.concat().contains("ENIGMA-PROFILE.md"), "a newer allow file: {rows:?}");
     r.write("oc/allow.json", r#"{"allowFrom": ["111"]}"#);
     std::fs::File::options().write(true).open(r.p("oc/allow.json")).unwrap().set_modified(old).unwrap();
     let mut g: Value = serde_json::from_str(&std::fs::read_to_string(&gate).unwrap()).unwrap();
     g.as_object_mut().unwrap().remove("read_at_ms");
     std::fs::write(&gate, g.to_string()).unwrap();
     let rows = bootstrap(&node, &gate);
-    assert!(!rows.contains("ENIGMA-PROFILE.md"), "a gate written before the check recorded its time: {rows}");
+    assert!(!rows.concat().contains("ENIGMA-PROFILE.md"), "a gate written before the check recorded its time: {rows:?}");
 }
 
 #[test]
