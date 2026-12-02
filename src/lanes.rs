@@ -216,6 +216,8 @@ pub fn extractor(backend: Option<&str>, state: &Path) -> Result<Box<dyn Extract>
     if !matches!(mode.as_str(), "claude" | "codex" | "both") {
         return Err(bad_lane(&mode));
     }
-    let codex_allowed = codex_allowed(&sw, state);
-    Ok(Box::new(Lanes { mode, claude: Cli::for_lane("claude", state)?, codex: Cli::for_lane("codex", state)?, codex_allowed, state: state.to_path_buf() }))
+    let codex = Cli::for_lane("codex", state)?;
+    // the CLI reads the switch file again: Codex only when the one it will call was itself built sealed (24 §1)
+    let codex_allowed = codex_allowed(&sw, state) && codex.sealed();
+    Ok(Box::new(Lanes { mode, claude: Cli::for_lane("claude", state)?, codex, codex_allowed, state: state.to_path_buf() }))
 }
