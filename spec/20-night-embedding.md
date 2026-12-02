@@ -37,7 +37,10 @@ and `documents` is switched on (32).
     default=nw=1:nk=1 {file}`. Window k (from 0) is cut by `ffmpeg -v error -nostdin -y -ss {50k} -t 50 -i
     {file} -an -vf fps=1 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -f mp4 {scratch file}`; the scratch
     file is in the state folder and is removed after it is read. Type `video`.
-  - The sound track, converted and cut like an audio file; type `audio`. A video without sound has none.
+  - The sound track, converted and cut like an audio file; type `audio`. A video without sound has none. When the
+    conversion fails, `ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0` decides: no
+    audio stream listed means a video without sound; a listed stream, or an `ffprobe` that cannot tell, makes the
+    file a failed file, retried the next night (ME-06).
   Windows are numbered through: frame windows first.
 
 The sizes follow the model: about 327 seconds of sound and about 58 frames fit in one vector.
