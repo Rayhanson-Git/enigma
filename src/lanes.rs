@@ -27,7 +27,8 @@ fn number(sw: &Switches, key: &str) -> Option<u64> {
 fn with_allowance<T>(state: &Path, f: impl FnOnce(&mut Map<String, Value>) -> Result<T>) -> Result<T> {
     std::fs::create_dir_all(state).map_err(|e| Error::io(&e, state))?;
     let lock_path = state.join(LOCK);
-    let lock = std::fs::OpenOptions::new().create(true).append(true).open(&lock_path).map_err(|e| Error::io(&e, &lock_path))?;
+    // write, not append: Windows refuses to lock a handle that may only append ("Access is denied")
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&lock_path).map_err(|e| Error::io(&e, &lock_path))?;
     lock.lock().map_err(|e| Error::io(&e, &lock_path))?;
     let file = state.join(FILE);
     let mut a: Map<String, Value> = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
