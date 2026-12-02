@@ -148,6 +148,16 @@ reviews:
         the code they name).
         Ignore unwrap(), expect() and panics in tests: a panic is how a test fails.
 
+    - path: ".github/scripts/**"
+      instructions: |-
+        Scripts run by GitHub Actions with a token that can push to main. listing_cards.py downloads the Glama and
+        mcprush badge images and redraws the README cards from the text inside them; that downloaded text is
+        untrusted. Flag:
+        - Text from a downloaded badge written into the SVG without strict validation or escaping (markup or
+          script injection into the README images).
+        - A failed or unexpected download that overwrites the existing cards or gets committed.
+        - Requests sent to any host other than glama.ai and mcprush.com, or over plain http.
+
     - path: ".github/workflows/**"
       instructions: |-
         GitHub Actions workflows. Flag:
