@@ -63,3 +63,11 @@ fn redact_rd_04() {
         assert_eq!(redact(template).1, 0);
     }
 }
+
+#[test]
+fn redact_rd_05() {
+    // 27 §1: a quoted value too short for the quoted reading is read plain, quotes included, and redacted
+    for input in [r#"password="abcde""#, r#"password="hunter2secret"#, "password='abcde'"] {
+        assert_eq!(redact(input), ("password=[redacted]".to_string(), 1), "{input}");
+    }
+}

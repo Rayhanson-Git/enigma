@@ -20,6 +20,7 @@ static WHOLE: LazyLock<Regex> = LazyLock::new(|| {
 
 // no word boundary before the label: `_` is a word character (DB_PASSWORD), and names run together (clientSecret);
 // a quoted value is taken whole with what is glued to it, so it never keeps less than the unquoted run would
+// and quotes too short for that reading fall to the unquoted run, quotes counted: over-redacting is the safe side
 static LABELLED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)((?:password|passwd|pwd|secret|token|api[ _-]?key)(?:[_-][a-z0-9]+)*)(["']?\s*[:=]\s*)("[^"\n]{6,}"[^\s,;]*|'[^'\n]{6,}'[^\s,;]*|[^\s,;]{6,})"#)
         .expect("static regex")

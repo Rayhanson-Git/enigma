@@ -17,7 +17,8 @@ dot-joined base64url parts starting `eyJ` (a JWT); `Bearer` + 20 or more token c
 the end of a longer word (`clientSecret`, `dbpassword`) or as one part of a name joined by `_` or `-`
 (`DB_PASSWORD`, `SECRET_KEY`), the name maybe in quotes (a JSON key), followed by `:` or `=` and a value of 6 or
 more characters (the value only; a value in quotes is taken whole, spaces included, with whatever is glued to its
-end). A note is **sensitive** when its count is above 0.
+end; quotes that hold fewer than 6 characters, or an opening quote with no closing one, are read as part of a plain
+value, so `password="abcde"` counts: a short quoted value is over-redacted rather than a secret let through). A note is **sensitive** when its count is above 0.
 Text sent to Codex is always redacted first; a sensitive note goes to the Claude lane only (§2).
 
 ## 2. Lanes, allowance and budgets
