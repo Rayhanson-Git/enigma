@@ -16,7 +16,9 @@ unlock() {
   rmdir "$NIGHT_LOCK" 2>/dev/null
 }
 
-date +%s >"$NIGHT_HOME/night-started.stamp"
+# kept here too: a second run that starts (and then skips) rewrites the stamp, which must not move this run's deadlines
+started=$(date +%s)
+echo "$started" >"$NIGHT_HOME/night-started.stamp"
 say "librarian-nightly start"
 if ! ls "$ENIGMA_VAULT_PATH" >/dev/null 2>&1; then
   say "cannot read vault"
@@ -108,7 +110,7 @@ attention() {
 }
 # The stages step (spec/20-night-embedding.md §5, 27 §6) runs before the embedding step, which keeps its minutes.
 if [ "$STAGES_NIGHT" = on ] && [ -x "$ENIGMA_NIGHT_BIN" ]; then
-  deadline=$(($(cat "$NIGHT_HOME/night-started.stamp") + EMBED_DEADLINE_MINUTES * 60))
+  deadline=$((started + EMBED_DEADLINE_MINUTES * 60))
   "$ENIGMA_NIGHT_BIN" stages "$ENIGMA_VAULT_PATH" --state-dir "$ENIGMA_STATE_DIR" --deadline "$deadline" >>"$LOG" 2>&1
   src=$?
   say "stages step rc=$src"
@@ -124,7 +126,7 @@ if [ "$EMBED_NIGHT" = on ] && [ ! -x "$ENIGMA_NIGHT_BIN" ]; then
   say "embedding step: ENIGMA_NIGHT_BIN is not a program"
   attention embedding
 elif [ "$EMBED_NIGHT" = on ]; then
-  deadline=$(($(cat "$NIGHT_HOME/night-started.stamp") + EMBED_DEADLINE_MINUTES * 60))
+  deadline=$((started + EMBED_DEADLINE_MINUTES * 60))
   "$ENIGMA_NIGHT_BIN" embed "$ENIGMA_VAULT_PATH" --state-dir "$ENIGMA_STATE_DIR" --deadline "$deadline" >>"$LOG" 2>&1
   erc=$?
   say "embedding step rc=$erc"

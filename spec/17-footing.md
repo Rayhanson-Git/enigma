@@ -131,7 +131,8 @@ SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that 
 `dev/night/librarian-nightly.sh`. One line per event goes to stdout and to `NIGHT_HOME/nightly.log`, prefixed
 `[YYYY-MM-DD HH:MM:SS] `. Steps, in order:
 
-1. `night-started.stamp` is written (the start time, seconds since the epoch).
+1. `night-started.stamp` is written (the start time, seconds since the epoch). The run keeps its own start time
+   too: a later run that rewrites the stamp, even one that then skips, never moves this run's deadlines.
 2. Vault not listable → exit 2.
 3. **Snapshot first** (§3.1 `take`), before any lock or skip check, so a skipped night still backs up. A failed
    snapshot is a run-level failure: no sweep runs, exit 5.
