@@ -435,7 +435,11 @@ fn night_program(rig: &Rig, vault: &TempDir, program: &Path) -> String {
         cmd.env_remove(name);
     }
     cmd.envs(rig.env()).env("ENIGMA_TESSERACT", program).env("ENIGMA_TESSERACT_LANGS", "eng+deu").arg("embed").arg(vault.path()).arg("--attended").arg("--state-dir").arg(&rig.state);
-    String::from_utf8_lossy(&cmd.stdin(std::process::Stdio::null()).output().unwrap().stdout).into_owned()
+    let o = cmd.stdin(std::process::Stdio::null()).output().unwrap();
+    let said = String::from_utf8_lossy(&o.stdout).into_owned();
+    // the report is printed also by a run that ends in a health failure (20 §3)
+    assert!(o.status.success(), "{}: {said}{}", o.status, String::from_utf8_lossy(&o.stderr));
+    said
 }
 
 #[test]
