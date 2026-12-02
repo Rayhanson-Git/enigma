@@ -9,6 +9,7 @@ Standard library only: python3 .github/scripts/listing_cards.py
 import pathlib
 import re
 import sys
+import urllib.parse
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -29,9 +30,31 @@ class BadgeChanged(Exception):
     pass
 
 
+ALLOWED_HOSTS = {"glama.ai", "www.glama.ai", "mcprush.com", "www.mcprush.com"}
+
+
+def check_url(url):
+    u = urllib.parse.urlsplit(url)
+    if u.scheme != "https" or u.hostname not in ALLOWED_HOSTS:
+        raise BadgeChanged(f"refusing to fetch {url}: only https on {sorted(ALLOWED_HOSTS)}")
+
+
+class OnlyAllowedHosts(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only when it stays on https on one of the two sites."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        check_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+OPENER = urllib.request.build_opener(OnlyAllowedHosts)
+
+
 def fetch(url):
+    check_url(url)
     req = urllib.request.Request(url, headers={"User-Agent": "enigma-listing-cards"})
-    with urllib.request.urlopen(req, timeout=30) as r:
+    with OPENER.open(req, timeout=30) as r:
+        check_url(r.geturl())
         if r.status != 200:
             raise BadgeChanged(f"{url}: HTTP {r.status}")
         return r.read(200_000).decode("utf-8", "replace")
@@ -42,6 +65,14 @@ def tag_text(svg, tag):
     if not m:
         raise BadgeChanged(f"no <{tag}> in the badge")
     return m.group(1)
+
+
+def count(pattern, text, what):
+    """A whole count, allowing thousands separators: '1,000 tools' is 1000, never 0."""
+    raw = need(pattern, text, what)
+    if not re.fullmatch(r"\d{1,3}(,\d{3})*|\d+", raw):
+        raise BadgeChanged(f"could not read {what} from: {text!r}")
+    return int(raw.replace(",", ""))
 
 
 def need(pattern, text, what):
@@ -57,7 +88,7 @@ def read_glama(svg):
         overall=need(r"rated ([A-F])\b", title, "the overall grade"),
         quality=need(r"tool definitions rated ([A-F])\b", desc, "the tool definitions grade"),
         maintenance=need(r"maintenance rated ([A-F])\b", desc, "the maintenance grade"),
-        tools=int(need(r"\b(\d{1,4}) tools?\b", desc, "the tool count")),
+        tools=count(r"(?<![\d.,])(\d[\d,]*) tools?\b", desc, "the tool count"),
         claimed="claimed by its maintainer" in desc,
     )
 
@@ -70,7 +101,7 @@ def read_mcprush(svg):
     return dict(
         security=need(r"security ([A-F])\b", desc, "the security grade"),
         sign_in=sign_in,
-        clients=int(need(r"works with (\d{1,4}) clients?", desc, "the client count")),
+        clients=count(r"works with (\d[\d,]*) clients?", desc, "the client count"),
         local="Local" in desc,
         free="Free" in desc,
     )
