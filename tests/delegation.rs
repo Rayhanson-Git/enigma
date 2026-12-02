@@ -34,7 +34,9 @@ fn delegation_dl_01() {
     assert_eq!(read(&rig, "args"), format!("index\n{}\n--changed-today\n", vault.display()));
     let env = read(&rig, "env");
     assert!(env.lines().any(|l| l == "ENIGMA_CHILD=1"));
-    assert!(env.lines().any(|l| l == format!("ENIGMA_STATE_DIR={}", st.path().display())), "{env}");
+    // only Enigma's own variables in the message: the inherited environment may hold keys and tokens
+    let ours: Vec<&str> = env.lines().filter(|l| l.starts_with("ENIGMA_")).collect();
+    assert!(ours.contains(&format!("ENIGMA_STATE_DIR={}", st.path().display()).as_str()), "{ours:?}");
     m.close();
 }
 
