@@ -33,6 +33,11 @@
   <a href="#contributing">Contributing</a>
 </p>
 
+<p align="center">
+  <a href="https://glama.ai/mcp/servers/Rayhanson-Git/enigma"><img src="assets/listing-glama.svg" width="400" alt="Enigma MCP on Glama: license A, quality A, maintenance B, 25 tools"></a>
+  <a href="https://mcprush.com/to/rayhanson-git-enigma-mcp?ref=badge"><img src="assets/listing-mcprush.svg" width="400" alt="Enigma MCP on mcprush: security A, no sign-in, works with 14 clients"></a>
+</p>
+
 ## About
 
 An AI agent starts every session with an empty head. What Claude Code worked out yesterday is unknown to Codex today, and
