@@ -1,6 +1,6 @@
 //! The nightly self-test (31 §7): probes from changed chats searched through the passage rows; a probe that misses
 //! its own note queues its exchange for new search keys. It only queues; nothing is written into the vault.
-use crate::error::{Error, Result};
+use crate::error::{Error, Kind, Result};
 use crate::helper::Helper;
 use crate::lane::{KEY, is_media, rank, snapshot};
 use crate::store::Store;
@@ -21,11 +21,22 @@ fn read<T: serde::de::DeserializeOwned + Default>(state: &Path, rel: &str) -> T 
     std::fs::read(state.join(rel)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
+/// The queue before it is rewritten: only a missing file is empty; one that cannot be read would drop every exchange in it.
+fn load_queue(state: &Path) -> Result<Vec<Value>> {
+    let f = state.join(QUEUE);
+    match std::fs::read(&f) {
+        Ok(b) => serde_json::from_slice(&b).map_err(|e| Error::new(Kind::InvalidData, format!("{} cannot be read ({e}); the self-test stops and leaves it as it is", f.display()))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+        Err(e) => Err(Error::io(&e, &f)),
+    }
+}
+
 fn write(state: &Path, rel: &str, v: &impl serde::Serialize) -> Result<()> {
     let f = state.join(rel);
     let dir = f.parent().unwrap_or(state);
     std::fs::create_dir_all(dir).map_err(|e| Error::io(&e, dir))?;
-    std::fs::write(&f, serde_json::to_vec(v).unwrap_or_default()).and_then(|_| crate::config::owner_only(&f, 0o600)).map_err(|e| Error::io(&e, &f))
+    // whole or not at all: a full disk or a kill never leaves half a queue (temporary file, rename)
+    crate::vault::replace_file(&f, &serde_json::to_vec(v).unwrap_or_default()).and_then(|_| crate::config::owner_only(&f, 0o600)).map_err(|e| Error::io(&e, &f))
 }
 
 /// The queued exchanges, `path#anchor`, oldest first.
@@ -35,7 +46,7 @@ pub fn queue(state: &Path) -> Vec<String> {
 
 /// Takes exchanges out of the queue once the keys stage has keyed them.
 pub fn dequeue(state: &Path, done: &[String]) -> Result<()> {
-    let left: Vec<Value> = read::<Vec<Value>>(state, QUEUE).into_iter().filter(|q| !done.iter().any(|d| q["at"] == json!(d))).collect();
+    let left: Vec<Value> = load_queue(state)?.into_iter().filter(|q| !done.iter().any(|d| q["at"] == json!(d))).collect();
     write(state, QUEUE, &left)
 }
 
@@ -65,7 +76,7 @@ pub fn run(v: &Vault, state: &Path, helper: &Helper, deadline: SystemTime, today
             changed.insert(&r.path, &r.note_hash);
         }
     }
-    let mut queued: Vec<Value> = read(state, QUEUE);
+    let mut queued: Vec<Value> = load_queue(state)?;
     let (mut probes, mut failed, mut stop) = (0usize, 0usize, None::<String>);
     let mut left = 0usize;
     for (path, hash) in changed {
