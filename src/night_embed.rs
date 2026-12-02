@@ -660,7 +660,7 @@ impl Pass<'_> {
         // with documents switched off none is counted: a vault left with only documents is a vault that went away, as before
         let (unit_texts, docs) = self.scan_documents(&files, &mut present)?;
         let (picture_units, pictures) = self.scan_pictures(&files)?;
-        if !present.is_empty() {
+        if !present.is_empty() && walk_complete(v) {
             // only here, after the complete walk; a walk that found nothing at all is a vault that went away
             self.store.remove_missing(&present)?;
         }
@@ -701,6 +701,13 @@ impl Pass<'_> {
         }
         Ok(())
     }
+}
+
+/// Could every folder of the vault be listed? One that could not would make its files look gone (20 §2 step 7).
+fn walk_complete(v: &Vault) -> bool {
+    const SKIPPED: [&str; 3] = [".obsidian", ".trash", ".git"]; // the folders the vault walk skips (search::walk_files)
+    let skipped = |e: &walkdir::DirEntry| e.file_type().is_dir() && e.file_name().to_str().is_some_and(|n| SKIPPED.contains(&n));
+    walkdir::WalkDir::new(&v.root).min_depth(1).into_iter().filter_entry(|e| !skipped(e)).all(|e| e.is_ok())
 }
 
 /// The window hash of window n of a media file (20 §1).

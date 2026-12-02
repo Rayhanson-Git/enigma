@@ -529,3 +529,24 @@ fn night_embed_ne_19() {
     assert!(!rig.starts().last().unwrap().contains(&"--mmproj".to_string()), "nothing left for media: a text load");
     assert_eq!(second.embedded, 0);
 }
+
+#[test]
+fn night_embed_ne_20() {
+    use std::os::unix::fs::PermissionsExt;
+    if unsafe { libc::geteuid() } == 0 {
+        return; // root lists every folder
+    }
+    let rig = Rig::new();
+    let vault = tempfile::tempdir().unwrap();
+    write_file(vault.path(), "A/a.md", "# A\n\nFirst note.\n");
+    write_file(vault.path(), "B/b.md", "# B\n\nSecond note.\n");
+    run(&rig, &vault);
+    let b = vault.path().join("B");
+    std::fs::set_permissions(&b, std::fs::Permissions::from_mode(0o000)).unwrap();
+    any_run(&rig, &vault);
+    std::fs::set_permissions(&b, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(anchors(&rig, "B/b.md"), ["s1"], "a folder that could not be listed is not a folder that went away");
+    std::fs::remove_dir_all(&b).unwrap();
+    run(&rig, &vault);
+    assert!(anchors(&rig, "B/b.md").is_empty(), "once it is gone, its rows go");
+}
