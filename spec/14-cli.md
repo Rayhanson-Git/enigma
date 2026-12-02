@@ -172,7 +172,7 @@ never checks the vault and reports every plugin missing.
 
 ### reach
 
-`enigma-mcp reach check [--apply]` — 25 §3. Exit 0; 3 when a block could not be put back twice; 1 for other
+`enigma-mcp reach check [--apply]` — 25 §3. Exit 0; 3 with an alert (a block could not be put back twice, an entry missing twice, the OpenClaw gate not written); 1 for other
 errors. `enigma-mcp hook session-start --codex` is the Codex form of the hook (25 §1).
 
 ### archive

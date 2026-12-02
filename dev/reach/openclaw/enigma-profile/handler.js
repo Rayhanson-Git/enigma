@@ -1,5 +1,5 @@
 // Enigma's one non-Rust file (spec/25-reach.md §4): the personal profile for the main session only.
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -17,6 +17,13 @@ export default async function handler(event) {
     return; // no gate, no profile
   }
   if (gate.allowed !== true || typeof gate.agent !== "string" || typeof gate.profile !== "string") return;
+  if (!Array.isArray(gate.allow_files) || gate.allow_files.length === 0 || typeof gate.read_at_ms !== "number") return;
+  // a pairing since the gate was written may have added a sender: nothing until the next check rewrites it
+  try {
+    for (const f of gate.allow_files) if ((await stat(f)).mtimeMs >= gate.read_at_ms) return;
+  } catch {
+    return;
+  }
   if ((ctx.sessionKey ?? event.sessionKey) !== `agent:${gate.agent}:main`) return;
   if (!Array.isArray(ctx.bootstrapFiles)) return;
   let text;

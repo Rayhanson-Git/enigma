@@ -88,11 +88,14 @@ fn strings(v: &Value, out: &mut BTreeSet<String>) {
 }
 
 /// The OpenClaw gate (25 §4): allowed only for the sole paired sender with a published profile.
-fn openclaw_gate(state: &Path, oc: &Value, personal: bool, apply: bool, lines: &mut Vec<String>) {
+fn openclaw_gate(state: &Path, oc: &Value, personal: bool, apply: bool, lines: &mut Vec<String>, alerts: &mut Vec<String>) {
     let Some(gate) = oc.get("gate").and_then(Value::as_str).map(PathBuf::from) else { return };
+    // taken before the allow files are read: the handler refuses once any of them is this new or newer
+    let read_at_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    let files: Vec<&str> = oc.get("allow_files").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
     let mut senders = BTreeSet::new();
     let mut readable = true;
-    for f in oc.get("allow_files").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+    for &f in &files {
         match std::fs::read(f).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) {
             Some(v) => strings(&v, &mut senders),
             None => readable = false,
@@ -100,10 +103,19 @@ fn openclaw_gate(state: &Path, oc: &Value, personal: bool, apply: bool, lines: &
     }
     let allowed = personal && readable && senders.len() == 1;
     let profile = crate::profile::file(state);
-    let record = json!({"allowed": allowed, "agent": oc.get("agent").and_then(Value::as_str).unwrap_or("main"), "profile": profile, "senders": senders.len()});
+    let record = json!({"allowed": allowed, "agent": oc.get("agent").and_then(Value::as_str).unwrap_or("main"), "profile": profile, "senders": senders.len(), "allow_files": files, "read_at_ms": read_at_ms});
     lines.push(format!("openclaw gate: allowed {allowed} ({} sender(s))", senders.len()));
-    if apply && std::fs::write(&gate, crate::json::indented(&record)).is_err() {
-        lines.push(format!("openclaw gate could not be written: {}", gate.display()));
+    if !apply {
+        return;
+    }
+    let tmp = gate.with_extension("enigma-tmp");
+    if let Err(e) = std::fs::write(&tmp, crate::json::indented(&record)).and_then(|_| std::fs::rename(&tmp, &gate)) {
+        let _ = std::fs::remove_file(&tmp);
+        // fail closed: an old gate may still say allowed, and with no gate the handler adds nothing
+        alerts.push(match std::fs::remove_file(&gate) {
+            Err(r) if r.kind() != std::io::ErrorKind::NotFound => format!("alert: the OpenClaw gate {} could not be written ({e}) or removed ({r}); it may still allow the personal profile", gate.display()),
+            _ => format!("alert: the OpenClaw gate {} could not be written ({e}); it was removed, so OpenClaw gets no personal profile", gate.display()),
+        });
     }
 }
 
@@ -193,7 +205,7 @@ pub fn check(state: &Path, apply: bool) -> Result<(Value, i32)> {
         }
     }
     if let Some(oc) = channels.get("openclaw") {
-        openclaw_gate(state, oc, personal, apply, &mut lines);
+        openclaw_gate(state, oc, personal, apply, &mut lines, &mut alerts);
     }
     if apply {
         std::fs::write(&state_file, crate::json::indented(&Value::Object(failures))).map_err(|e| Error::io(&e, &state_file))?;

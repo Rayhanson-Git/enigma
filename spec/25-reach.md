@@ -32,7 +32,8 @@ the personal profile. Paths are absolute. A missing or unreadable `reach.json` â
 
 ## 3. Delivery check
 
-`enigma-mcp reach check [--apply]`, run each night after the snapshot:
+`enigma-mcp reach check [--apply]`. Nothing schedules it: the night script does not run it (step 2 is not
+installed), so the owner runs it by hand, and the blocks and the OpenClaw gate change only when it runs:
 
 1. **Present.** A block is present when its file holds the start marker, then the end marker on a later line.
 2. **Put back.** A block that is missing, with `--apply`: the file is first copied to
@@ -61,8 +62,13 @@ the personal profile. Paths are absolute. A missing or unreadable `reach.json` â
 when `context.sessionKey` is exactly `agent:{agentId}:main` for the agent named in the gate file, and the gate
 file says `allowed: true`. The gate file (`openclaw.gate` in `reach.json`) is written by the delivery check:
 `allowed` is true only when `personal` is on, a profile is published, and the allow files (`allow_files`: JSON
-files whose string values, at any depth, are sender ids) hold exactly one sender. Group, scheduled, subagent and
-unidentified sessions have other keys and get nothing. Nothing is written into the vault.
+files whose string values, at any depth, are sender ids) hold exactly one sender. The gate also records `allow_files` and
+`read_at_ms` (the time in milliseconds, taken before the allow files are read); the handler adds nothing when
+either is missing, or when an allow file cannot be read for its time or was changed at or after `read_at_ms`,
+so a sender paired after the check withdraws the profile until the check is run again. The gate is written through a
+temporary file and a rename; when that fails the old gate file is removed (no gate â†’ no profile) and the check
+exits 3 with `alert: the OpenClaw gate â€¦`, which says when the old file could not be removed either. Group,
+scheduled, subagent and unidentified sessions have other keys and get nothing. Nothing is written into the vault.
 
 ## 5. Hermes
 

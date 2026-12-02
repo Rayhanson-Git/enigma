@@ -225,34 +225,77 @@ fn reach_re_08() {
     assert_eq!(serde_json::from_str::<Value>(&std::fs::read_to_string(&gate).unwrap()).unwrap()["allowed"], false);
 }
 
-#[test]
-fn reach_re_09() {
-    let Some(node) = ["/opt/homebrew/bin/node", "/usr/local/bin/node"].into_iter().map(PathBuf::from).chain(std::env::var_os("PATH").map(|p| std::env::split_paths(&p).map(|d| d.join("node")).collect::<Vec<_>>()).unwrap_or_default()).find(|p| p.is_file()) else {
-        eprintln!("node not found: RE-09 not run");
-        return;
-    };
-    let r = Rig::new();
-    r.publish("Owner facts.");
+fn node() -> Option<PathBuf> {
+    ["/opt/homebrew/bin/node", "/usr/local/bin/node"].into_iter().map(PathBuf::from).chain(std::env::var_os("PATH").map(|p| std::env::split_paths(&p).map(|d| d.join("node")).collect::<Vec<_>>()).unwrap_or_default()).find(|p| p.is_file())
+}
+
+/// The OpenClaw handler run on bootstrap events for three sessions → what node printed, one row per session.
+fn bootstrap(node: &Path, gate: &Path) -> String {
     let handler = Path::new(env!("CARGO_MANIFEST_DIR")).join("dev/reach/openclaw/enigma-profile/handler.js");
-    let gate = r.p("gate.json");
-    let run = |allowed: bool| -> String {
-        std::fs::write(&gate, json!({"allowed": allowed, "agent": "main", "profile": r.state.path().join("profile/personal.md")}).to_string()).unwrap();
-        let script = format!(
-            r#"const h = (await import({h:?})).default; const out = [];
+    let script = format!(
+        r#"const h = (await import({h:?})).default; const out = [];
 for (const key of ["agent:main:main", "agent:main:telegram:group:1", "agent:main:cron:x"]) {{
   const ev = {{type: "agent", action: "bootstrap", sessionKey: key, context: {{sessionKey: key, agentId: "main", bootstrapFiles: []}}, messages: []}};
   await h(ev); out.push(key + "=" + ev.context.bootstrapFiles.map(f => f.name + ":" + f.content).join(","));
 }}
 console.log(out.join("\n"));"#,
-            h = handler.to_string_lossy()
-        );
-        let o = Command::new(&node).args(["--input-type=module", "-e", &script]).env("ENIGMA_OPENCLAW_GATE", &gate).output().unwrap();
-        String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr)
+        h = handler.to_string_lossy()
+    );
+    let o = Command::new(node).args(["--input-type=module", "-e", &script]).env("ENIGMA_OPENCLAW_GATE", gate).output().unwrap();
+    String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr)
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64
+}
+
+#[test]
+fn reach_re_09() {
+    let Some(node) = node() else {
+        eprintln!("node not found: RE-09 not run");
+        return;
+    };
+    let r = Rig::new();
+    r.publish("Owner facts.");
+    r.write("oc/allow.json", r#"{"allowFrom": ["111"]}"#);
+    let gate = r.p("gate.json");
+    let run = |allowed: bool| -> String {
+        std::fs::write(&gate, json!({"allowed": allowed, "agent": "main", "profile": r.state.path().join("profile/personal.md"), "allow_files": [r.p("oc/allow.json")], "read_at_ms": now_ms() + 1000}).to_string()).unwrap();
+        bootstrap(&node, &gate)
     };
     let yes = run(true);
     assert!(yes.contains("agent:main:main=ENIGMA-PROFILE.md:Owner facts."), "{yes}");
     assert!(yes.contains("agent:main:telegram:group:1=\n") && yes.contains("agent:main:cron:x="), "{yes}");
     assert!(!run(false).contains("ENIGMA-PROFILE.md"));
+}
+
+#[test]
+fn reach_re_14() {
+    // 25 §4: an allow file changed after the gate was written withdraws the profile until the next check
+    let Some(node) = node() else {
+        eprintln!("node not found: RE-14 not run");
+        return;
+    };
+    let r = Rig::new();
+    r.publish("Owner facts.");
+    r.switches(json!({"personal": "on"}));
+    r.write("oc/allow.json", r#"{"allowFrom": ["111"]}"#);
+    let gate = r.state.path().join("openclaw-gate.json");
+    r.channels(json!([]), json!({"openclaw": {"gate": gate, "agent": "main", "allow_files": [r.p("oc/allow.json")]}}));
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    std::fs::File::options().write(true).open(r.p("oc/allow.json")).unwrap().set_modified(old).unwrap();
+    assert_eq!(r.check(true).0, 0);
+    assert!(bootstrap(&node, &gate).contains("agent:main:main=ENIGMA-PROFILE.md:"));
+    r.write("oc/allow.json", r#"{"allowFrom": ["111", "222"]}"#);
+    let rows = bootstrap(&node, &gate);
+    assert!(!rows.contains("ENIGMA-PROFILE.md"), "a newer allow file: {rows}");
+    r.write("oc/allow.json", r#"{"allowFrom": ["111"]}"#);
+    std::fs::File::options().write(true).open(r.p("oc/allow.json")).unwrap().set_modified(old).unwrap();
+    let mut g: Value = serde_json::from_str(&std::fs::read_to_string(&gate).unwrap()).unwrap();
+    g.as_object_mut().unwrap().remove("read_at_ms");
+    std::fs::write(&gate, g.to_string()).unwrap();
+    let rows = bootstrap(&node, &gate);
+    assert!(!rows.contains("ENIGMA-PROFILE.md"), "a gate written before the check recorded its time: {rows}");
 }
 
 #[test]
@@ -282,4 +325,33 @@ fn reach_re_12() {
     let (_, out) = r.check(true);
     assert_eq!(std::fs::read(&file).unwrap(), bytes, "the file was replaced: {out}");
     assert!(out.contains("could not put back the Enigma block codex-open"), "{out}");
+}
+
+#[test]
+fn reach_re_13() {
+    // 25 §4: a gate that cannot be written never leaves an old allowed:true in effect
+    let r = Rig::new();
+    r.publish("Owner facts.");
+    r.switches(json!({"personal": "off"}));
+    r.write("oc/allow.json", r#"{"allowFrom": ["111"]}"#);
+    let gate = r.p("gate/openclaw-gate.json");
+    r.write("gate/openclaw-gate.json", r#"{"allowed": true, "agent": "main", "profile": "x"}"#);
+    r.channels(json!([]), json!({"openclaw": {"gate": gate, "agent": "main", "allow_files": [r.p("oc/allow.json")]}}));
+    std::fs::create_dir_all(gate.with_extension("enigma-tmp")).unwrap(); // the temporary file cannot be made
+    assert_eq!(r.check(false).0, 0);
+    assert!(gate.exists(), "a dry run never touches the gate");
+    let (code, out) = r.check(true);
+    assert_eq!(code, 3, "{out}");
+    assert!(out.contains("alert: the OpenClaw gate") && out.contains("it was removed"), "{out}");
+    assert!(!gate.exists(), "{out}");
+    if unsafe { libc::geteuid() } != 0 {
+        // neither written nor removed: the alert says the old gate may still allow
+        std::fs::remove_dir(gate.with_extension("enigma-tmp")).unwrap();
+        r.write("gate/openclaw-gate.json", r#"{"allowed": true, "agent": "main", "profile": "x"}"#);
+        std::fs::set_permissions(r.p("gate"), std::fs::Permissions::from_mode(0o500)).unwrap();
+        let (code, out) = r.check(true);
+        std::fs::set_permissions(r.p("gate"), std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(code, 3, "{out}");
+        assert!(out.contains("may still allow the personal profile"), "{out}");
+    }
 }
