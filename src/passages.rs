@@ -4,7 +4,7 @@ use regex::Regex;
 use std::sync::LazyLock;
 
 /// Version of the passage rules; a change makes the night re-split every note (20 §2).
-pub const RULES: &str = "3";
+pub const RULES: &str = "4";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
