@@ -140,7 +140,8 @@ fn housekeeping_hm_03() {
     assert_eq!(store_model(st.path()).unwrap(), None, "no stamp");
     Store::open(st.path()).unwrap().set_meta("stamp", "m:abc|1800|3").unwrap();
     assert_eq!(store_model(st.path()).unwrap().as_deref(), Some("m:abc"));
-    let odd = st.path().join("a state #1 %20?");
+    // Windows allows no `?` in a file name
+    let odd = st.path().join(if cfg!(windows) { "a state #1 %20" } else { "a state #1 %20?" });
     std::fs::create_dir(&odd).unwrap();
     Store::open(&odd).unwrap().set_meta("stamp", "m:x|y|1800|3").unwrap();
     assert_eq!(store_model(&odd).unwrap().as_deref(), Some("m:x|y"), "an odd folder name; the model id before the last two bars");
