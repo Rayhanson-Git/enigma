@@ -17,7 +17,8 @@ t() {
     fails=$((fails + 1))
   fi
 }
-mode() { stat -f %Lp "$1" 2>/dev/null || stat -c %a "$1"; }
+# GNU first: on Linux `stat -f` means file-system status and prints before it fails; BSD stat refuses -c silently
+mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 json() { python3 -I -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))'"$2"', sort_keys=True))' "$1"; }
 
 # ---------- commit guard (CG) ----------
