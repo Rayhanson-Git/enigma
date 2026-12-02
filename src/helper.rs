@@ -354,7 +354,8 @@ impl Helper {
             return fail(Fault::Server, format!("HTTP {status}: {}", cut(&String::from_utf8_lossy(&bytes))));
         }
         let out: Value = serde_json::from_slice(&bytes).map_err(|e| late(format!("unreadable reply: {e}")))?;
-        let vector = |d: &Value| d["embedding"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64().map(|f| f as f32)).collect::<Vec<f32>>());
+        // a coordinate that is not a finite number (NaN is sent as null) makes the whole vector unreadable
+        let vector = |d: &Value| d["embedding"].as_array()?.iter().map(|x| x.as_f64().map(|f| f as f32).filter(|f| f.is_finite())).collect::<Option<Vec<f32>>>();
         let vectors: Vec<Vec<f32>> = out["data"].as_array().map(|data| data.iter().filter_map(vector).collect()).unwrap_or_default();
         if vectors.len() != inputs.len() || vectors.iter().any(Vec::is_empty) {
             return fail(Fault::Server, format!("{} vectors for {} inputs", vectors.len(), inputs.len()));

@@ -193,3 +193,14 @@ fn helper_eh_12() {
     assert!(alive(h.pid), "a process that is not the recorded server on its port is never signalled");
     h.stop();
 }
+
+#[test]
+fn helper_eh_14() {
+    let rig = Rig::new();
+    let h = helper::start(&rig.state, &rig.settings, Load::Text, soon(30)).unwrap();
+    // llama-server sends a NaN coordinate as null
+    rig.behave(json!({"fixed": [1, null, 2]}));
+    assert_eq!(h.embed(&[json!("x")], soon(30)).err().map(|e| e.fault), Some(Fault::Server));
+    h.stop();
+}
+

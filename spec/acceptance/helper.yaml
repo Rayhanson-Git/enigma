@@ -19,3 +19,4 @@ cases:
   - {id: EH-10, then: "the model id of 'dir/embeddinggemma-2-BF16.gguf' with pin 'ABCDEF0123456789AA…' is 'embeddinggemma-2-BF16:abcdef0123456789'; settings read from variables use the defaults of §3.1 and name the unset required variable in a pin fault"}
   - {id: EH-12, given: "a started helper; then helper.lock naming its pid and server but another port", then: "query_vector gives nothing (the query goes to the recorded server or to nobody); stop_leftover reports the lock and removes it but signals nothing: the server is still alive"}
   - {id: EH-13, given: "ALL_PROXY, HTTP_PROXY and HTTPS_PROXY name a listener on loopback; NO_PROXY unset", then: "start, embed and query_vector work as without them, and the listener sees no connection"}
+  - {id: EH-14, given: "a started helper; FAKE answers every input with the vector [1, null, 2] (a NaN coordinate as llama-server sends it)", then: "embed of one input is a server fault, never a shorter vector"}
