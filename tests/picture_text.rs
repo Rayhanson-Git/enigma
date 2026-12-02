@@ -494,7 +494,7 @@ fn picture_text_pt_14() {
     assert_eq!(rig.starts().len(), 2, "the run used the server that was up");
     let p = pictures(&cut_short);
     // on a slow machine the deadline may pass before the first is started; a started one is stopped by the deadline
-    assert_eq!((p.failed + p.waiting, p.cover.done, p.read, cut_short.stopped.as_deref()), (2, 0, 0, Some("the deadline has passed")));
+    assert_eq!((p.failed + p.waiting, p.cover.done, p.read, cut_short.stopped.as_deref()), (2, 0, 0, Some("the deadline has passed")), "{p:?}");
     assert!(p.waiting >= 1 && cut_short.left == p.waiting, "{p:?}, {} left", cut_short.left);
     let fast = reader_program(rig.dir.path(), &format!("echo '{SHOT_SAID}'"));
     let next = night_with(&rig, &vault, Some(reader(&fast)), true, later(60));
