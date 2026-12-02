@@ -188,9 +188,11 @@ pub(crate) fn convert(program: &Path, before: &[&str], file: &Path, after: &[&st
     while reader.as_ref().is_some_and(|r| !r.is_finished()) && clock.elapsed() < limit {
         std::thread::sleep(Duration::from_millis(10));
     }
+    // taken before the stop: what the reader gets once the holder is killed is never the whole text
+    let timed_out = reader.as_ref().is_some_and(|r| !r.is_finished());
     // whatever it left running ends with the conversion
     let status = stop(&mut child).map_err(|e| Failure::Failed(format!("{name}: {e}")))?;
-    let Some(bytes) = bytes.or_else(|| reader.filter(|r| r.is_finished()).and_then(|r| r.join().ok())) else {
+    let Some(bytes) = bytes.or_else(|| reader.filter(|_| !timed_out).and_then(|r| r.join().ok())) else {
         return Err(Failure::Failed(format!("{name} left its output open after {} s", limit.as_secs())));
     };
     // stopped at the cap, its exit says nothing: the closed pipe or this code ended it

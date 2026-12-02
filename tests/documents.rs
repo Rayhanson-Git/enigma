@@ -120,6 +120,19 @@ fn documents_dc_04() {
     assert!(wait_for(|| !alive(pid_in(&dir.join("left"))), Duration::from_secs(5)), "what the converter left is still running");
 }
 
+#[test]
+fn documents_dc_34() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().canonicalize().unwrap();
+    let pdf = file(&dir, "a.pdf", b"%PDF");
+    // it ends well, but what it started holds its output past the limit: the text is never whole
+    let holds = conv(&dir, "printf partial\n(sleep 30 &)\nexit 0");
+    for _ in 0..3 {
+        let got = documents::text(&pdf, Type::Pdf, &tools(&holds), Duration::from_secs(1));
+        assert!(matches!(got, Err(Failure::Failed(_))), "{got:?}");
+    }
+}
+
 fn pid_in(file: &Path) -> u32 {
     std::fs::read_to_string(file).unwrap().trim().parse().unwrap()
 }
