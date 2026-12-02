@@ -1336,7 +1336,8 @@ fn picture_text_pt_32() {
     std::os::unix::fs::symlink(live.join("passages.db"), state.join("passages.db")).unwrap();
     assert_eq!(picture_text::store_line(&state), READ, "through the link, where nothing is refused");
     let exe = file(&stage, ".enigma-staged", format!("{}\n", live.display()).as_bytes()).with_file_name("picture_text");
-    std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
+    // copied by a child process: a fork of another test thread holding the copy open would make the start "Text file busy"
+    common::install_program(&std::env::current_exe().unwrap(), &exe);
     let out = std::process::Command::new(&exe).args(["picture_text_pt_32", "--exact", "--nocapture"]).env("PT_32_STATE", &state).output().unwrap();
     let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && said.contains("1 passed"), "{said}");
