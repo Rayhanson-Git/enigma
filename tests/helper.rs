@@ -204,3 +204,27 @@ fn helper_eh_14() {
     h.stop();
 }
 
+#[test]
+fn helper_eh_15() {
+    let rig = Rig::new();
+    std::fs::create_dir_all(&rig.state).unwrap();
+    let root = rig.dir.path().canonicalize().unwrap();
+    // A: a recorded server that, as it dies, leaves the lock of a query's new server B behind (22 §3)
+    let a = root.join("a-server");
+    std::fs::write(&a, "trap 'cp \"$1\" \"$2\"; exit 0' TERM\n: > \"$3\"\nwhile :; do sleep 0.1; done\n").unwrap();
+    let b = json!({"pid": std::process::id(), "port": 7, "load": "text", "model": "m", "server": "/no/such/llama-server"});
+    std::fs::write(root.join("b.lock"), b.to_string()).unwrap();
+    let mut cmd = std::process::Command::new("/bin/sh");
+    cmd.arg(&a).arg(root.join("b.lock")).arg(rig.state.join("helper.lock")).arg(root.join("trapped")).args(["--port", "5", "x"]);
+    let child = std::os::unix::process::CommandExt::process_group(&mut cmd, 0).spawn().unwrap();
+    let mine = json!({"pid": child.id(), "port": 5, "load": "text", "model": "m", "server": a.to_string_lossy()});
+    std::fs::write(rig.state.join("helper.lock"), mine.to_string()).unwrap();
+    let until = Instant::now() + Duration::from_secs(10);
+    while !root.join("trapped").exists() {
+        assert!(Instant::now() < until, "A did not start");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(helper::stop_leftover(&rig.state));
+    assert!(!alive(child.id()));
+    assert_eq!(lock(&rig), b, "the lock of the server recorded after A died stays");
+}

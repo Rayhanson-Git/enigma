@@ -215,12 +215,16 @@ pub fn stop_leftover(state: &Path) -> bool {
         return false;
     }
     // only the recorded server is ever signalled: the pid may belong to something else by now
-    if let Some(lock) = read_lock(state)
-        && is_server(&lock)
+    let read = read_lock(state);
+    if let Some(lock) = &read
+        && is_server(lock)
     {
         stop_group(lock.pid);
     }
-    let _ = std::fs::remove_file(file);
+    // once this server died, a query may have recorded its own: that lock stays
+    if read.is_none() || read_lock(state).map(|l| l.pid) == read.map(|r| r.pid) {
+        let _ = std::fs::remove_file(file);
+    }
     true
 }
 

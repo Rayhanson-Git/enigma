@@ -20,3 +20,4 @@ cases:
   - {id: EH-12, given: "a started helper; then helper.lock naming its pid and server but another port", then: "query_vector gives nothing (the query goes to the recorded server or to nobody); stop_leftover reports the lock and removes it but signals nothing: the server is still alive"}
   - {id: EH-13, given: "ALL_PROXY, HTTP_PROXY and HTTPS_PROXY name a listener on loopback; NO_PROXY unset", then: "start, embed and query_vector work as without them, and the listener sees no connection"}
   - {id: EH-14, given: "a started helper; FAKE answers every input with the vector [1, null, 2] (a NaN coordinate as llama-server sends it)", then: "embed of one input is a server fault, never a shorter vector"}
+  - {id: EH-15, given: "helper.lock names a live server A that, while it is being stopped, is replaced by the lock of another server B (a query's start, 22 §3)", when: "stop_leftover", then: "A is gone and helper.lock still names B"}
