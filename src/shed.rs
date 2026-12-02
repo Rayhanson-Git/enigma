@@ -97,6 +97,8 @@ fn newest(state: &Path) -> Result<PathBuf> {
 
 /// Undo (24 §4 rule 6) → the files that differ, put back when `apply`.
 pub fn undo(v: &Vault, state: &Path, apply: bool) -> Result<Value> {
+    // with --apply the copy is chosen and compared under the lock, so no caretaker changes a file after its comparison
+    let _lock = if apply { Some(crate::lock::acquire(state)?) } else { None };
     let copy = newest(state)?;
     let mut pairs: Vec<(PathBuf, PathBuf, String)> = ["manifest.json", "graph.db"].iter().map(|f| (copy.join(f), state.join(f), format!("state/{f}"))).filter(|(c, _, _)| c.is_file()).collect();
     let graph = copy.join(GRAPH);
@@ -111,7 +113,6 @@ pub fn undo(v: &Vault, state: &Path, apply: bool) -> Result<Value> {
     if !apply {
         return Ok(json!({"copy": copy, "differ": names}));
     }
-    let _lock = crate::lock::acquire(state)?;
     let replaced = copy.join("replaced");
     for (c, live, name) in &differ {
         if live.is_file() {
