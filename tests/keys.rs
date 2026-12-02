@@ -172,3 +172,26 @@ fn keys_ky_07() {
     assert!(Store::open(&f.rig.state).unwrap().has_vector(&hash).unwrap());
     assert!(!calls.exists(), "no cloud call");
 }
+
+/// Names the first exchange of each pack twice and no other.
+struct Twice;
+impl Complete for Twice {
+    fn sealed(&self) -> bool {
+        true // a stand-in: nothing leaves
+    }
+    fn complete_json(&self, prompt: &str) -> Result<Value> {
+        let first = answer(prompt)["exchanges"][0].clone();
+        Ok(json!({"exchanges": [first.clone(), first]}))
+    }
+}
+
+#[test]
+fn keys_ky_08() {
+    // CR093: a reply that names t1 twice keys one exchange; t3 is still left
+    let f = Fix::new(&[("Chats/C.md", &chat(&["boats", "ships", "trains", "rails"]))]);
+    std::fs::write(f.rig.state.join("switches.json"), r#"{"seal": "on"}"#).unwrap();
+    let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    let p = enigma_mcp::keys::stage(&v, &f.rig.state, "m", &Twice, later).unwrap();
+    assert_eq!((p.calls, p.keyed, p.left), (1, 1, 1));
+}

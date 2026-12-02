@@ -112,9 +112,14 @@ pub fn stage(v: &Vault, state: &Path, model: &str, complete: &dyn Complete, dead
             }
             Err(_) => continue, // a bad reply: these exchanges stay without keys and come back next night
         };
+        // a reply that names an exchange twice keys it once: it is one exchange done, not two
+        let mut handled = std::collections::HashSet::new();
         for item in reply["exchanges"].as_array().into_iter().flatten() {
             let Some(anchor) = item["anchor"].as_str() else { continue };
             let Some((path, _, text)) = pack.iter().find(|(_, a, _)| a == anchor) else { continue };
+            if !handled.insert(anchor) {
+                continue;
+            }
             let mut keys = rows(item, model);
             let seen = crate::store::sha256_hex(text.as_bytes());
             keys.push(("passage".into(), seen.clone(), format!("passage:{seen}"))); // never embedded or scored
