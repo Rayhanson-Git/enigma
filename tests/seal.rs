@@ -178,7 +178,9 @@ fn seal_sl_08() {
     std::fs::write(s.state.path().join("switches.json"), json!({"seal": "off"}).to_string()).unwrap();
     let ex = Cli::new(Some("claude"), "haiku", Box::new(|_: &str| Some(PathBuf::from("/x/claude"))), Box::new(|_: &[String], _: &str| enigma_mcp::extractor::RunOutcome::SpawnError("x".into()))).unwrap();
     assert_eq!(ex.argv().unwrap(), ["/x/claude", "-p", "--model", "haiku", "--tools", "", "--strict-mcp-config"]);
-    let ex = Cli::extraction(Some("claude"), Some(s.state.path())).unwrap();
+    // the stub path stands in for PATH, so the case holds on a machine without the claude CLI
+    let which = Box::new(|_: &str| Some(PathBuf::from("/x/claude")));
+    let ex = Cli::new(Some("claude"), "haiku", which, Box::new(|_: &[String], _: &str| enigma_mcp::extractor::RunOutcome::SpawnError("x".into()))).unwrap().sealed_by(Some(s.state.path()));
     assert!(!ex.argv().unwrap().contains(&"--safe-mode".to_string()));
     let _ = Path::new("");
 }
