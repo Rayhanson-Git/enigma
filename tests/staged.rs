@@ -47,7 +47,15 @@ impl Stage {
         if let Some(s) = state {
             cmd.env("ENIGMA_STATE_DIR", s);
         }
-        cmd.envs(env.iter().copied()).env("HOME", self.p("home")).args(args).output().unwrap()
+        cmd.envs(env.iter().copied()).env("HOME", self.p("home")).args(args);
+        // Linux: another test thread's fork can still hold the freshly copied binary open ("Text file busy")
+        for _ in 0..100 {
+            match cmd.output() {
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => std::thread::sleep(std::time::Duration::from_millis(20)),
+                r => return r.unwrap(),
+            }
+        }
+        cmd.output().unwrap()
     }
 
     fn rebuild(&self, vault: &str, state: Option<&Path>) -> Output {
