@@ -75,5 +75,6 @@ scheduled, subagent and unidentified sessions have other keys and get nothing. N
 
 Hermes reads `SOUL.md`. Its personal block (a `personal` block of §2) is present only while Hermes has no
 messaging platform and no scheduled job: its `config` file names none of `telegram`, `discord`, `slack`,
-`whatsapp`, `signal`, `matrix`, `email` as a key with a value (the key written plain or in quotes), and its `cron_dir` holds no file. A file that
+`whatsapp`, `signal`, `matrix`, `email` as a key with a value (the key written plain or in quotes), and its `cron_dir` holds no entry at all (hidden files such as
+`.DS_Store` count too). A file that
 cannot be read counts as a platform: no profile.

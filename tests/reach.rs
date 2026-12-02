@@ -190,6 +190,12 @@ fn reach_re_07() {
     r.write("hermes/cron/daily-brief.json", "{}");
     assert_eq!(r.check(true).0, 0);
     assert!(!r.read("hermes/SOUL.md").contains("Owner facts."), "a scheduled job withdraws the personal part");
+    std::fs::remove_file(r.p("hermes/cron/daily-brief.json")).unwrap();
+    assert_eq!(r.check(true).0, 0);
+    assert!(r.read("hermes/SOUL.md").contains("Owner facts."));
+    r.write("hermes/cron/.job.json", "{}");
+    assert_eq!(r.check(true).0, 0);
+    assert!(!r.read("hermes/SOUL.md").contains("Owner facts."), "a hidden job file counts too");
 }
 
 #[test]

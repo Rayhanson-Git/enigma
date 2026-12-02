@@ -76,7 +76,8 @@ fn hermes_busy(h: &Value) -> bool {
     let jobs = match path("cron_dir") {
         None => false,
         Some(d) => match std::fs::read_dir(&d) {
-            Ok(rd) => rd.flatten().any(|e| !e.file_name().to_string_lossy().starts_with('.')),
+            // every entry counts, hidden ones too: a job file may start with a dot
+            Ok(mut rd) => rd.next().is_some(),
             Err(e) => e.kind() != std::io::ErrorKind::NotFound,
         },
     };
