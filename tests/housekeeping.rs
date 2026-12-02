@@ -537,7 +537,10 @@ fn housekeeping_hm_12_live_state() {
     std::fs::create_dir_all(stage.path().join("bin")).unwrap();
     let exe = stage.path().join("bin/housekeeping");
     // copied by a child process, so no fork of another test thread holds it open ("Text file busy" on Linux)
+    #[cfg(unix)]
     common::install_program(&std::env::current_exe().unwrap(), &exe);
+    #[cfg(not(unix))]
+    std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
     std::fs::write(stage.path().join(".enigma-staged"), states.iter().map(|p| format!("{}\n", p.display())).collect::<String>()).unwrap();
     let joined = states.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n");
     let temp = ["TMPDIR", "TMP", "TEMP"].map(|k| (k, tmp.path()));
