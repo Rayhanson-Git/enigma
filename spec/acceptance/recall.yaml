@@ -47,4 +47,4 @@ cases:
     then: 'sessions paths == [".../C.md", ".../B.md", ".../A.md"] (created compared as text, descending: "J" > "2")'
   - id: RC-17 context block reads three places only
     given: an open task "flux check" in Claude/Tasks.md, an open task "flux elsewhere" in Projects/Plan.md, a note Projects/Locked.md that cannot be read, a graph.db that is not a database
-    then: the block for "flux" lists "Open task: flux check" and not "flux elsewhere"; it is produced although the locked note and the bad graph cache exist
+    then: 'the block for "flux" lists "Open task: flux check" and not "flux elsewhere"; it is produced although the locked note and the bad graph cache exist'
