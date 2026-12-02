@@ -64,9 +64,17 @@ pub fn rank(rows: &[Vec32], model: &str, q: &[f32], parents: &HashMap<String, Pa
     let q: Vec<f32> = q.iter().map(|x| x / n).collect();
     let dot = |v: &[f32]| v.iter().zip(&q).map(|(a, b)| a * b).sum::<f32>();
     let wanted: HashSet<(&str, &str)> = parents.values().map(|(c, a)| (c.as_str(), a.as_str())).collect();
+    // every media file with a row of any model: one whose own vector is of another model still scores by its exchange
+    let mut kinds: HashMap<&str, &str> = HashMap::new();
     let mut own: HashMap<&str, (f32, &str)> = HashMap::new();
     let mut exchange: HashMap<(&str, &str), f32> = HashMap::new();
-    for r in rows.iter().filter(|r| keep(r) && r.model == model && r.vector.len() == q.len()) {
+    for r in rows.iter().filter(|r| keep(r)) {
+        if is_media(&r.kind) {
+            kinds.entry(r.path.as_str()).or_insert(r.kind.as_str());
+        }
+        if r.model != model || r.vector.len() != q.len() {
+            continue;
+        }
         let s = dot(&r.vector);
         if is_media(&r.kind) {
             let e = own.entry(r.path.as_str()).or_insert((s, r.kind.as_str()));
@@ -78,12 +86,17 @@ pub fn rank(rows: &[Vec32], model: &str, q: &[f32], parents: &HashMap<String, Pa
             *e = e.max(s);
         }
     }
-    let mut hits: Vec<MediaHit> = own
+    let mut hits: Vec<MediaHit> = kinds
         .into_iter()
-        .filter_map(|(file, (s, kind))| {
+        .filter_map(|(file, kind)| {
             let parent = parents.get(file)?.clone();
-            let around = exchange.get(&(parent.0.as_str(), parent.1.as_str())).copied().unwrap_or(f32::MIN);
-            Some(MediaHit { file: file.into(), kind: kind.into(), score: s.max(around), own: s, parent })
+            let mine = own.get(file).copied();
+            let around = exchange.get(&(parent.0.as_str(), parent.1.as_str())).copied();
+            if mine.is_none() && around.is_none() {
+                return None;
+            }
+            let (own, kind) = mine.unwrap_or((f32::MIN, kind));
+            Some(MediaHit { file: file.into(), kind: kind.into(), score: own.max(around.unwrap_or(f32::MIN)), own, parent })
         })
         .collect();
     hits.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| b.own.total_cmp(&a.own)).then_with(|| a.file.cmp(&b.file)));

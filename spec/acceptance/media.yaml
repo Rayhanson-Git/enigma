@@ -7,3 +7,4 @@ cases:
   - {id: MD-06, given: "media_files on; a picture whose own vector and passages point away from the query, in an exchange whose key points to it; a voice clip near the query", then: "search_keys off: the clip is first; on: the picture is first"}
   - {id: MD-07, given: "the layout of MD-01 with t3 archived", then: "the picture is not found, though the head links it; unarchived, it is found"}
   - {id: MD-08, given: "the layout of MD-02 (the picture's parent t3 dated 2026-01-02, the clip's t5 dated 2026-01-03)", when: "after=2026-01-03, then before=2026-01-02", then: "the clip and not the picture, then the picture and not the clip"}
+  - {id: MD-09, given: "media_files on; a picture whose own vector is of model A, in an exchange whose passage vector is of model B", when: "a scope=media query embedded by B", then: "the picture is found through its exchange; with no row of B at all it is not found"}
