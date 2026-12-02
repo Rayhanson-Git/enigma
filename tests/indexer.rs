@@ -522,7 +522,9 @@ fn indexer_ix_28() {
     let st = tempfile::tempdir().unwrap();
     let c = run(&open(&d), st.path(), &Mixed, None, &Options::default(), &now()).unwrap();
     assert_eq!((c.processed, c.failed), (0, 2));
-    assert!(Manifest::load(st.path()).unwrap().failures.values().all(|f| f.attempts == 1));
+    let failures = Manifest::load(st.path()).unwrap().failures;
+    let attempts: std::collections::BTreeMap<&str, i64> = failures.iter().map(|(p, f)| (p.as_str(), f.attempts)).collect();
+    assert_eq!(attempts, [("A.md", 1), ("Daily.md", 1)].into());
 }
 
 #[test]
