@@ -7,8 +7,7 @@ use serde_json::json;
 fn stub(dir: &std::path::Path, fail: bool) -> std::path::PathBuf {
     let p = dir.join("night-stub");
     let body = if fail { "echo boom >&2; exit 1" } else { "echo '{\"delegated\": true}'" };
-    std::fs::write(&p, format!("#!/bin/bash\nprintf '%s\\n' \"$@\" >> \"{d}/args\"\nenv > \"{d}/env\"\n{body}\n", d = dir.display())).unwrap();
-    make_executable(&p);
+    write_program(&p, &format!("#!/bin/bash\nprintf '%s\\n' \"$@\" >> \"{d}/args\"\nenv > \"{d}/env\"\n{body}\n", d = dir.display()));
     p
 }
 
