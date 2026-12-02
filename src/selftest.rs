@@ -50,10 +50,13 @@ pub fn dequeue(state: &Path, done: &[String]) -> Result<()> {
     write(state, QUEUE, &left)
 }
 
-/// The first 12 words the user said in an exchange's passage.
+/// The first 12 words the user said in an exchange's passage: the user's turn with its further lines, never the
+/// assistant's; none when the user said nothing there.
 fn said(text: &str) -> String {
-    let line = text.lines().find(|l| l.starts_with("User: ")).unwrap_or(text).trim_start_matches("User: ");
-    line.split_whitespace().take(12).collect::<Vec<_>>().join(" ")
+    let mut lines = text.lines().skip_while(|l| !l.starts_with("User: "));
+    let first = lines.next().map(|l| &l["User: ".len()..]);
+    let more = lines.take_while(|l| !l.starts_with("Assistant: ") && !l.starts_with("User: "));
+    first.into_iter().chain(more).flat_map(str::split_whitespace).take(12).collect::<Vec<_>>().join(" ")
 }
 
 /// How far the self-test got in one note: the note hash it probed and how many exchanges are done.
@@ -136,4 +139,17 @@ pub fn run(v: &Vault, state: &Path, helper: &Helper, deadline: SystemTime, today
         "self-test: {probes} probe(s), {failed} missed and queued for new keys, {left} changed chat(s) left{}",
         stop.map_or(String::new(), |e| format!(" (stopped: {e})"))
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::said;
+
+    #[test]
+    fn said_reads_the_whole_user_turn() {
+        let text = "User: Hi\nhow do I rotate the key for the backup job please\nnow\nAssistant: Use the rotate command.";
+        assert_eq!(said(text), "Hi how do I rotate the key for the backup job please");
+        assert_eq!(said("User: Short one\nAssistant: Long answer with many words in it"), "Short one");
+        assert_eq!(said("Assistant: x"), "");
+    }
 }
