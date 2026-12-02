@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use tempfile::TempDir;
 
 const SCRIPT: &str = r#"#!/usr/bin/env python3
-import hashlib, json, os, sys, time
+import hashlib, json, os, socketserver, sys, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 here = os.path.dirname(os.path.abspath(__file__))
@@ -73,7 +73,14 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, {"data": data, "usage": {"prompt_tokens": 7 * len(inputs)}})
 
 
-server = HTTPServer(("127.0.0.1", int(args[args.index("--port") + 1])), Handler)
+class Server(HTTPServer):
+    def server_bind(self):
+        # HTTPServer looks up 127.0.0.1's name before it listens; on GitHub's macOS machines that can hang
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
+
+
+server = Server(("127.0.0.1", int(args[args.index("--port") + 1])), Handler)
 started()
 server.serve_forever()
 "#;
