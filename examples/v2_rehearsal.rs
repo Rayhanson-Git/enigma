@@ -53,8 +53,9 @@ fn main() -> Res<()> {
             }
         }
     }
-    report("2a deep chat hits carry anchors", anchored * 2 >= tried, format!("{anchored} of {tried} known-chat questions found the right chat with an anchor"));
-    report("2b anchor reads are bounded", read_ok == anchored, format!("{read_ok} of {anchored} reads at most 8,000 characters (longest {longest}; under 10,000 tokens)"));
+    // a check that ran on nothing is not a pass
+    report("2a deep chat hits carry anchors", tried > 0 && anchored * 2 >= tried, format!("{anchored} of {tried} known-chat questions found the right chat with an anchor"));
+    report("2b anchor reads are bounded", anchored > 0 && read_ok == anchored, format!("{read_ok} of {anchored} reads at most 8,000 characters (longest {longest}; under 10,000 tokens)"));
     let big = enigma_mcp::search::walk(&v, None)?.into_iter().find(|(abs, rel)| {
         std::fs::metadata(abs).is_ok_and(|m| m.len() >= 30_000 && m.len() < 60_000) && enigma_mcp::passages::kind(rel, None) == enigma_mcp::passages::Kind::Note
     });
