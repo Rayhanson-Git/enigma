@@ -387,6 +387,11 @@ impl Pass<'_> {
             if self.o.text_only {
                 continue;
             }
+            // hashing a file that is not downloaded would fetch it (24 §2); its rows stay
+            if crate::guards::dataless(&abs) {
+                self.rep.unreadable += 1;
+                continue;
+            }
             let Ok(hash) = file_sha256(&abs) else {
                 self.rep.unreadable += 1;
                 continue;
@@ -729,6 +734,9 @@ fn of_model(rows: &[Row], model: &str, file_hash: &str) -> bool {
 fn media_to_do(v: &Vault, store: &Store, model: &str) -> Result<bool> {
     for (abs, rel) in crate::search::walk_files(v, None, false)? {
         let Some(kind) = media::media_type(&rel) else { continue };
+        if crate::guards::dataless(&abs) {
+            continue; // not downloaded: hashing it would fetch it (24 §2)
+        }
         let Ok(hash) = file_sha256(&abs) else { continue }; // unreadable: nothing could be embedded from it
         let holder = match store.note_hash(&rel)? {
             Some(known) if known == hash => Some(rel),

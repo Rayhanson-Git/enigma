@@ -550,3 +550,21 @@ fn night_embed_ne_20() {
     run(&rig, &vault);
     assert!(anchors(&rig, "B/b.md").is_empty(), "once it is gone, its rows go");
 }
+
+#[test]
+fn night_embed_ne_21() {
+    use enigma_mcp::faults::{self, Fault};
+    let (rig, vault) = (Rig::new(), night_vault());
+    faults::arm("dataless", Fault::Os(0), 10_000); // no media file is downloaded
+    let rep = any_run(&rig, &vault);
+    faults::reset();
+    assert!(rep.health.is_none(), "{:?}", rep.health);
+    assert_eq!(rep.unreadable, 2, "pic.png and clip.wav are counted, not opened");
+    assert!(!rig.starts()[0].contains(&"--mmproj".to_string()), "no media to do: a text load");
+    assert!(anchors(&rig, "Media/pic.png").is_empty() && anchors(&rig, "Media/clip.wav").is_empty());
+    run(&rig, &vault);
+    faults::arm("dataless", Fault::Os(0), 10_000);
+    let rep = any_run(&rig, &vault);
+    faults::reset();
+    assert_eq!((rep.unreadable, anchors(&rig, "Media/pic.png"), anchors(&rig, "Media/clip.wav")), (2, vec!["m1".to_string()], vec!["m1".to_string()]), "their rows stay");
+}
