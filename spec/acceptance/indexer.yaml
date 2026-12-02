@@ -3,7 +3,7 @@
 # ORBITAL = {name: Orbital Freight, type: organization, aliases: [], summary: "A company."}
 cases:
   - {id: IX-01, given: "Claude/Graph/Topics/T.md and copilot/p.md exist", then: "scan includes Daily.md and nothing under Claude/Graph/ or copilot/"}
-  - {id: IX-02, given: "Claude/Organizer.md and Claude/Librarian.md exist", then: "neither is scanned; the caretaker-note list equals exactly those two paths"}
+  - {id: IX-02, given: "Claude/Organizer.md, Claude/Librarian.md and Claude/Archive.md exist", then: "none is scanned; the caretaker-note list equals exactly those three paths"}
   - {id: IX-03, given: "manifest tracking Claude/Organizer.md (hash) and Claude/Librarian.md (failure)", then: "loading drops both"}
   - {id: IX-04, given: "manifest file '{\"hashes\": {}}' or '{\"hashes\": null, \"failures\": null}'", then: "load yields empty maps for both keys; a run with retry_failures reports failed 0"}
   - {id: IX-05, given: "extractor maps Daily.md -> [ORBITAL]", then: "first run processed > 0, entities_created 1, remaining 0; second run processes 0 and calls the extractor for nothing"}
