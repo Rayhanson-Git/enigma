@@ -115,7 +115,10 @@ separate state for this vault.
    the local time, `YYYYMMDD-HHMMSS`. Its status is `applying`.
 4. Files are moved by rename, and never onto an existing file: a destination that exists stops the sort.
    The move itself refuses a destination (an exclusive rename on macOS, else a hard link then the old name's
-   removal), so a file a sync client or an editor makes there after the check is never replaced.
+   removal), so a file a sync client or an editor makes there after the check is never replaced. The same holds
+   for the source: after the hard link the old name is removed only while it is still the linked file (same
+   device and inode); a file put there in between is left, and the moved file is at its destination. (Windows
+   gives no such identity: there the old name is removed unchecked.)
    Notes and catalogs are rewritten through a temporary file and a rename, and keep their permissions and
    their old modification time: a sort must not make sixty old chats look as if they changed today. A file
    that changed since the plan read it is not rewritten: the sort stops before anything moves.

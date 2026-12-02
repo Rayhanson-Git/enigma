@@ -586,11 +586,37 @@ fn move_new(from: &Path, to: &Path) -> std::io::Result<()> {
             return Err(e);
         }
     }
-    // a hard link fails when `to` exists; when the old name cannot then go, the new one does, so one name is left
+    // a hard link fails when `to` exists
     std::fs::hard_link(from, to)?;
+    drop_old_name(from, to)
+}
+
+/// The second half of a move by hard link: the old name goes only while it still names the file now at `to`. A file
+/// a sync client or an editor put there since is someone else's and stays; the moved file is at `to` either way.
+/// When the old name cannot go, the new one does, so one name is left.
+fn drop_old_name(from: &Path, to: &Path) -> std::io::Result<()> {
+    // shortcut: Windows has no file identity in the standard library, so there the old name goes unchecked; add one if sorts run there
+    if cfg!(unix) && !same_file(from, to) {
+        return Ok(());
+    }
     std::fs::remove_file(from).inspect_err(|_| {
         let _ = std::fs::remove_file(to);
     })
+}
+
+/// Are two names the same file (device and inode)? False when either cannot be read, and where there is no identity.
+fn same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let id = |p: &Path| std::fs::symlink_metadata(p).ok().map(|m| (m.dev(), m.ino()));
+        matches!((id(a), id(b)), (Some(x), Some(y)) if x == y)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (a, b);
+        false
+    }
 }
 
 /// Replaces a file's bytes and gives it the given modification time; its permissions stay.
@@ -829,5 +855,25 @@ mod tests {
         super::move_new(&a, &c).unwrap();
         assert!(!a.exists());
         assert_eq!(std::fs::read_to_string(&c).unwrap(), "a");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_move_by_link_never_removes_a_replaced_source() {
+        let d = tempfile::tempdir().unwrap();
+        let (a, b) = (d.path().join("a"), d.path().join("b"));
+        std::fs::write(&a, "old").unwrap();
+        std::fs::hard_link(&a, &b).unwrap();
+        // the source name is replaced between the link and the removal
+        std::fs::remove_file(&a).unwrap();
+        std::fs::write(&a, "new").unwrap();
+        super::drop_old_name(&a, &b).unwrap();
+        assert_eq!((std::fs::read_to_string(&a).unwrap(), std::fs::read_to_string(&b).unwrap()), ("new".into(), "old".into()));
+        // still the linked file: its old name goes
+        std::fs::remove_file(&a).unwrap();
+        std::fs::hard_link(&b, &a).unwrap();
+        super::drop_old_name(&a, &b).unwrap();
+        assert!(!a.exists());
+        assert_eq!(std::fs::read_to_string(&b).unwrap(), "old");
     }
 }
