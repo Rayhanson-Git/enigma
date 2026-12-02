@@ -538,6 +538,9 @@ pub fn run_command(mut cmd: Command, stdin: &str, timeout_secs: u64, group: bool
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
+    // Windows has no process groups here: the child alone is killed at the deadline
+    #[cfg(not(unix))]
+    let _ = group;
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => return RunOutcome::SpawnError(e.to_string()),

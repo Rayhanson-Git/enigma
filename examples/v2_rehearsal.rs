@@ -95,7 +95,14 @@ fn main() -> Res<()> {
     let holder = tracked_abs.with_file_name(format!(".{}.icloud", tracked_abs.file_name().unwrap_or_default().to_string_lossy()));
     std::fs::rename(&tracked_abs, &parked)?;
     std::fs::write(&holder, "placeholder")?;
+    #[cfg(unix)]
     let mode = |m: u32| std::fs::set_permissions(&lock_abs, std::os::unix::fs::PermissionsExt::from_mode(m));
+    // shortcut: Windows has no mode bits, so the unreadable-note case is not rehearsed there; it is a Mac rehearsal tool
+    #[cfg(not(unix))]
+    let mode = |_: u32| -> std::io::Result<()> {
+        let _ = &lock_abs;
+        Ok(())
+    };
     mode(0o000)?;
     let s_hits = search(&v, st, &emb, "lighthouse", &none);
     let tasks = notes::list_tasks(&v, false, None).map(guards::with_notice_item);
