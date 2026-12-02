@@ -153,6 +153,12 @@ pub fn judged_row(cast: &[Cast], t: f64) -> (Votes, bool) {
     if plain.few > 0 { (votes(cast, t, FEW), true) } else { (plain, false) }
 }
 
+/// The organizer bars on the report half (34 §8.1), with the neighbour minimum the calibration half chose: bars 2 to
+/// 4, and bar 5, since without that minimum a confident vote on fewer than 3 neighbours is not allowed.
+fn report_bars(old: Votes, report: Votes, coverage_ok: bool) -> Option<bool> {
+    (old.judged >= MIN_JUDGED).then(|| coverage_ok && hc::bars_hold(old, report) && report.few == 0)
+}
+
 /// One choice of the selection: a method's index in the grid, the threshold in hundredths, the minimum of 3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NotePick {
@@ -428,8 +434,7 @@ pub fn explore_notes_with(v: &Vault, state: &Path, emb: &dyn Embedder, chosen: O
     let report = votes(&of_half(&casts[best.method], &halves, 1), hundredths(best.at), if best.min3 { FEW } else { 0 });
     out.push(hc::vote_line(&format!("report half: old at {VOTE_THRESHOLD:.2}"), old_rows[1]));
     out.push(hc::vote_line(&format!("report half: {}", at_label(&label, best.at, best.min3)), report));
-    let on_report = (old_rows[1].judged >= MIN_JUDGED).then(|| coverage_ok && hc::bars_hold(old_rows[1], report));
-    out.push(format!("report half: the organizer bars are {}", hc::met(on_report)));
+    out.push(format!("report half: the organizer bars are {}", hc::met(report_bars(old_rows[1], report, coverage_ok))));
     if let Some(c) = chosen {
         let cast = &cast_grid(&judged, &common, &rows, &new.vectors, &[c.method])[0];
         let label = at_label(&c.method.label(), c.at, c.neighbours == FEW);
@@ -714,4 +719,18 @@ fn shell_word(v: &str) -> String {
         return v.into();
     }
     format!("{}'{}'", if v.starts_with('-') { "-- " } else { "" }, v.replace('\'', r"'\''"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_report_half_needs_bar_5() {
+        let old = Votes { judged: MIN_JUDGED, agree: 10, right: 10, wrong: 1, ..Votes::default() };
+        let report = Votes { judged: MIN_JUDGED, agree: 10, right: 10, wrong: 1, ..Votes::default() };
+        assert_eq!(report_bars(old, report, true), Some(true));
+        assert_eq!(report_bars(old, Votes { few: 1, ..report }, true), Some(false), "a confident vote on fewer than 3 neighbours");
+        assert_eq!(report_bars(Votes { judged: 0, ..old }, report, true), None);
+    }
 }
