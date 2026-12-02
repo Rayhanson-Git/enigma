@@ -506,3 +506,26 @@ fn night_embed_ne_18() {
     let pic = Store::open(&rig.state).unwrap().rows("Media/pic.png").unwrap();
     assert_eq!((pic.len(), pic[0].kind.as_str()), (1, "image"));
 }
+
+#[test]
+fn night_embed_ne_19() {
+    let (rig, vault) = (Rig::new(), night_vault());
+    run(&rig, &vault);
+    let other = rig.settings.model.with_file_name("other.gguf");
+    std::fs::write(&other, "other text weights").unwrap();
+    let b = Settings { model: other, model_sha256: enigma_mcp::store::sha256_hex(b"other text weights"), ..rig.settings.clone() };
+    let rep = run_with(&rig, &vault, &b, false, &|| false, SystemTime::now() + Duration::from_secs(60));
+    assert!(rep.health.is_none(), "{:?}", rep.health);
+    assert!(rig.starts().last().unwrap().contains(&"--mmproj".to_string()), "the media must be embedded again by the new model");
+    let store = Store::open(&rig.state).unwrap();
+    for path in ["Media/pic.png", "Media/clip.wav"] {
+        let rows = store.rows(path).unwrap();
+        assert!(!rows.is_empty() && store.missing(path).unwrap().is_empty(), "{path}");
+        let hash = &rows[0].hash;
+        assert_eq!(store.vector(hash).unwrap().map(|v| v.len()), Some(4), "{path}");
+    }
+    assert_eq!(rep.media.map(|c| c.done)[..2], [1, 1]);
+    let second = run_with(&rig, &vault, &b, false, &|| false, SystemTime::now() + Duration::from_secs(60));
+    assert!(!rig.starts().last().unwrap().contains(&"--mmproj".to_string()), "nothing left for media: a text load");
+    assert_eq!(second.embedded, 0);
+}

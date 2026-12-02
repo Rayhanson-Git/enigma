@@ -400,7 +400,10 @@ impl Pass<'_> {
                 self.store.replace(&rel, &hash, &rows)?; // a moved file: same bytes, same windows
             }
             let rows = self.store.rows(&rel)?;
-            let complete = !rows.is_empty() && self.store.note_hash(&rel)?.as_deref() == Some(hash.as_str()) && self.store.missing(&rel)?.is_empty();
+            let complete = !rows.is_empty()
+                && self.store.note_hash(&rel)?.as_deref() == Some(hash.as_str())
+                && of_model(&rows, &self.helper.model, &hash)
+                && self.store.missing(&rel)?.is_empty();
             // a moved file took its rows over above; decoding needs the media part of the model
             if !complete && self.full {
                 queue.push(MediaFile { known: known.is_some(), rel, abs, kind, hash });
@@ -626,12 +629,10 @@ impl Pass<'_> {
                 return Ok(true);
             }
         };
-        let model = self.helper.model.clone();
-        let hash_of = |n: usize, kind: Type| window_hash(&model, &format!("media\n{}\n{}\n{n}\n{}", kind.name(), f.hash, kind.seconds()));
         let rows: Vec<Row> = windows
             .iter()
             .enumerate()
-            .map(|(i, w)| Row { anchor: format!("m{}", i + 1), kind: w.kind.name().into(), date: None, hash: hash_of(i + 1, w.kind) })
+            .map(|(i, w)| Row { anchor: format!("m{}", i + 1), kind: w.kind.name().into(), date: None, hash: media_hash(&self.helper.model, w.kind, &f.hash, i + 1) })
             .collect();
         self.store.replace(&f.rel, &f.hash, &rows)?;
         for (row, w) in rows.iter().zip(&windows) {
@@ -697,9 +698,23 @@ impl Pass<'_> {
     }
 }
 
-/// Is there a media file whose windows the store does not hold complete, here or under another path of its type?
+/// The window hash of window n of a media file (20 §1).
+fn media_hash(model: &str, kind: Type, file_hash: &str, n: usize) -> String {
+    window_hash(model, &format!("media\n{}\n{file_hash}\n{n}\n{}", kind.name(), kind.seconds()))
+}
+
+/// Are these a media file's windows for this model? After a model change the old model's still have vectors.
+fn of_model(rows: &[Row], model: &str, file_hash: &str) -> bool {
+    rows.iter().all(|r| {
+        let kind = [Type::Image, Type::Audio, Type::Video].into_iter().find(|t| t.name() == r.kind);
+        let n = r.anchor.strip_prefix('m').and_then(|n| n.parse().ok());
+        kind.zip(n).is_some_and(|(kind, n)| media_hash(model, kind, file_hash, n) == r.hash)
+    })
+}
+
+/// Is there a media file whose windows the store does not hold complete for this model, here or under another path of its type?
 /// Read-only (20 §2 step 3): the media part of the model is loaded only when there is media to do.
-fn media_to_do(v: &Vault, store: &Store) -> Result<bool> {
+fn media_to_do(v: &Vault, store: &Store, model: &str) -> Result<bool> {
     for (abs, rel) in crate::search::walk_files(v, None, false)? {
         let Some(kind) = media::media_type(&rel) else { continue };
         let Ok(hash) = file_sha256(&abs) else { continue }; // unreadable: nothing could be embedded from it
@@ -708,7 +723,10 @@ fn media_to_do(v: &Vault, store: &Store) -> Result<bool> {
             _ => store.twin(&rel, &hash)?.filter(|twin| media::media_type(twin) == Some(kind)),
         };
         let complete = match holder {
-            Some(path) => !store.rows(&path)?.is_empty() && store.missing(&path)?.is_empty(),
+            Some(path) => {
+                let rows = store.rows(&path)?;
+                !rows.is_empty() && of_model(&rows, model, &hash) && store.missing(&path)?.is_empty()
+            }
             None => false,
         };
         if !complete {
@@ -834,7 +852,7 @@ pub fn run(v: &Vault, state: &Path, s: &Settings, o: &Options) -> Result<Report>
     } else if (o.critical)() {
         rep.stopped = Some("memory pressure is critical".into());
     } else {
-        let full = !o.text_only && media_to_do(v, &store)?;
+        let full = !o.text_only && media_to_do(v, &store, &helper::model_id(s))?;
         match helper::start(state, s, if full { Load::Full } else { Load::Text }, o.deadline) {
             Err(f) => rep.health = Some((if f.fault == Fault::Pin { Health::Pin } else { Health::Start }, f.msg)),
             Ok(helper) => {
