@@ -807,6 +807,11 @@ fn undo_run(v: &Vault, states: &[PathBuf], run: &Path, journal: &mut Journal) ->
                 rename(&new, &old)?;
                 moved += 1;
             }
+            // a move stopped between its hard link and the old name's removal: two names of one file
+            (true, true) if same_file(&old, &new) => {
+                std::fs::remove_file(&new).map_err(io(&new))?;
+                moved += 1;
+            }
             (true, true) => return refuse(format!("cannot undo: both {from} and {to} exist")),
             _ => {}
         }

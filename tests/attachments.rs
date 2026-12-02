@@ -420,6 +420,32 @@ fn attachments_as_13() {
     let _ = &ex.dir;
 }
 
+#[cfg(unix)]
+#[test]
+fn attachments_as_18() {
+    // 21 §6: a move that stopped between its hard link and the old name's removal is undone
+    let (ex, ex2) = (ex(), ex());
+    let before = tree(&ex.vault);
+    ex.sort().unwrap();
+    let (old, new) = (ex.vault.join(S).join("file_s1-both.png"), ex.vault.join(S).join("_shared/file_s1-both.png"));
+    std::fs::hard_link(&new, &old).unwrap();
+    ex.undo(true);
+    let after = tree(&ex.vault);
+    for (path, was) in &before {
+        assert_eq!(after[path].as_ref().map(|f| &f.0), was.as_ref().map(|f| &f.0), "{path}");
+    }
+    assert_eq!(after.len(), before.len());
+    // two different files at both places stop the undo, and both stay
+    ex2.sort().unwrap();
+    let (old, new) = (ex2.vault.join(S).join("file_s1-both.png"), ex2.vault.join(S).join("_shared/file_s1-both.png"));
+    std::fs::write(&old, "someone else's").unwrap();
+    let e = attachments::undo(&ex2.v(), &ex2.states(), true).expect_err("two files must stop the undo");
+    assert!(e.msg.contains("both"), "{e}");
+    assert_eq!(std::fs::read(&old).unwrap(), b"someone else's");
+    assert!(new.exists());
+    let _ = (&ex.dir, &ex2.dir);
+}
+
 #[test]
 fn attachments_as_14() {
     let ex = ex();

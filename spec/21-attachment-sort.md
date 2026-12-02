@@ -141,6 +141,9 @@ newest run whose status is not `undone`, also one that stopped half way (`applyi
 at what is there now:
 
 - a moved file that is at its destination and not at its old place is moved back; one already back is left;
+  one at both places as two names of the same file (device and inode: a move stopped between its hard link and
+  the old name's removal) loses its new name; two different files there stop the undo, and nothing of theirs is
+  touched (Windows gives no such identity, so there both names always stop it);
 - a rewritten file whose bytes are still the ones the sort wrote gets its saved copy and its old
   modification time back: byte for byte what it was. One that was changed since keeps the change: only its
   links are pointed back, and the summary names it;
@@ -160,4 +163,4 @@ A run folder without a journal is a sort that stopped before anything moved; it 
 | AS-01, AS-02 | §2 |
 | AS-03…AS-05, AS-14…AS-16 | §3, §4 |
 | AS-06…AS-09 | §5 |
-| AS-10…AS-13 | §6 |
+| AS-10…AS-13, AS-18 | §6 |
