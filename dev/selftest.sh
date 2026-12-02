@@ -272,6 +272,11 @@ echo 0 >"$N/night/night-started.stamp"
 printf '{"finished": %s, "exit": 0, "processed": 0, "failed": 0, "benched": 0, "outage": false}\n' $(($(date +%s) - 21 * 3600)) >"$N/night/night-finished.stamp"
 run_morning
 t MC-03 "a finished stamp older than 20 hours alerts" '[ $rc -eq 1 ] && grep -q "night did not finish" <<<"$out"'
+for bad in '' '{"finished": 17' 5; do
+  printf '%s' "$bad" >"$N/night/night-finished.stamp"
+  run_morning
+  t MC-06 "an unreadable finished stamp ('$bad') alerts like a missing one" '[ $rc -eq 1 ] && grep -q "night did not finish" <<<"$out" && ! grep -q Traceback <<<"$out"'
+done
 
 fresh
 mv "$N/vault" "$N/vault.gone"

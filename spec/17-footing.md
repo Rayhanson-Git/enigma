@@ -204,7 +204,8 @@ bad note can never switch the night off.
 `dev/night/morning-check.sh`, scheduled after the night's deadline. It calls no model. It exits 1, printing one
 line per reason and then the retry command, when:
 
-1. `night-finished.stamp` is missing, or its `finished` time is older than `night-started.stamp`, or older than
+1. `night-finished.stamp` is missing or unreadable (empty, cut short, not a JSON object; the night writes it
+   through a temporary file and a rename), or its `finished` time is older than `night-started.stamp`, or older than
    20 hours → `night did not finish`;
 2. the stamp's `benched` is higher than the number in `NIGHT_HOME/benched.seen` (absent = 0) →
    `{n} note(s) set aside after three failed tries`. `benched.seen` is then set to the stamp's count (also when

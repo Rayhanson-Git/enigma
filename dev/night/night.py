@@ -75,8 +75,11 @@ def stamp(home, manifest, code, processed, failed, outage):
     benched = sum(1 for f in failures(manifest).values() if isinstance(f, dict) and f.get("attempts", 1) >= BENCHED_AT)
     line = json.dumps({"finished": int(time.time()), "exit": int(code), "processed": int(processed),
                        "failed": int(failed), "benched": benched, "outage": outage == "true"})
-    with open(os.path.join(home, "night-finished.stamp"), "w", encoding="utf-8") as f:
+    # a temporary file and a rename, so the morning check never reads half a stamp
+    stamp_file = os.path.join(home, "night-finished.stamp")
+    with open(stamp_file + ".night-tmp", "w", encoding="utf-8") as f:
         f.write(line + "\n")
+    os.replace(stamp_file + ".night-tmp", stamp_file)
     with open(os.path.join(home, "night-history.jsonl"), "a", encoding="utf-8") as f:
         f.write(line + "\n")
 
@@ -84,7 +87,12 @@ def stamp(home, manifest, code, processed, failed, outage):
 def morning(home):
     """Prints one reason per line; exit 1 when there is any."""
     reasons = []
-    finished = load(os.path.join(home, "night-finished.stamp"), None)
+    try:
+        finished = load(os.path.join(home, "night-finished.stamp"), None)
+    except ValueError:  # empty or cut short: a stamp write that stopped half way
+        finished = None
+    if not isinstance(finished, dict):
+        finished = None
     try:
         with open(os.path.join(home, "night-started.stamp"), encoding="utf-8") as f:
             started = float(f.read().strip())

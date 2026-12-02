@@ -58,3 +58,4 @@ cases:
   - {id: MC-03, given: "started stamp newer than the finished stamp, or a finished stamp older than 20 hours", then: "exit 1 'night did not finish'"}
   - {id: MC-04, given: "the three nights of NW-05, the morning check run after each", then: "exit 0 after nights one and two; exit 1 after night three naming 1 note set aside; a fourth night without failures and its morning check exit 0: exactly one alert"}
   - {id: MC-05, given: "night-history.jsonl whose three newest lines have failed > 0 (benched unchanged)", then: "exit 1 'notes failed three nights running'; with only two such lines exit 0"}
+  - {id: MC-06, given: "night-finished.stamp empty, cut short, or valid JSON that is not an object", then: "exit 1 with 'night did not finish', no traceback"}
