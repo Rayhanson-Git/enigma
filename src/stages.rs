@@ -59,8 +59,14 @@ fn graph_shape(v: &Vault) -> (usize, f64) {
     (names.len(), if names.is_empty() { 0.0 } else { dups as f64 / names.len() as f64 })
 }
 
-fn load(file: &Path) -> Value {
-    std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(json!({}))
+/// The saved progress; only a missing file is a new run: one that cannot be read would bill every applied pack again (27 §6).
+fn load(file: &Path) -> Result<Value> {
+    let broken = |why: String| Error::new(Kind::InvalidData, format!("the re-read's progress {} cannot be read ({why}); nothing was called, the file is left as it is", file.display()));
+    match std::fs::read(file) {
+        Ok(b) => serde_json::from_slice::<Value>(&b).map_err(|e| broken(e.to_string())).and_then(|v| if v.is_object() { Ok(v) } else { Err(broken("not an object".into())) }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(json!({})),
+        Err(e) => Err(broken(e.to_string())),
+    }
 }
 
 /// The re-read's progress, written whole (temporary file, rename): a kill never leaves half a file (27 §6).
@@ -83,7 +89,7 @@ pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, n
     let dir = state.join(DIR);
     std::fs::create_dir_all(dir.join("replies")).map_err(|e| Error::io(&e, &dir))?;
     let file = dir.join("state.json");
-    let mut st = load(&file);
+    let mut st = load(&file)?;
     if st.get("entities_at_start").is_none() {
         st["entities_at_start"] = json!(graph_shape(v).0);
         save(&file, &st)?;

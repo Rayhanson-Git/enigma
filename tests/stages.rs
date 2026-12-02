@@ -210,3 +210,17 @@ fn stages_sg_12() {
     assert_eq!(e.msg, "the profile refresh needs the seal on");
     assert!(enigma_mcp::lanes::extractor(None, st.path()).unwrap().sealed(), "built anew under the seal: sealed");
 }
+
+#[test]
+fn stages_sg_13() {
+    // CR036: progress that cannot be read is not a new run: nothing is billed again and the file stays
+    let (d, st, _snap) = setup(true);
+    let file = st.path().join("reread/state.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "{\"entities_at_start\": 10, \"done\": [").unwrap();
+    let ex = Inventor { calls: AtomicUsize::new(0), per_pack: 1 };
+    let e = enigma_mcp::stages::reread(&Vault::open(d.path()).unwrap(), st.path(), &ex, later(), &common::now()).unwrap_err();
+    assert!(e.msg.contains("state.json"), "{}", e.msg);
+    assert_eq!(ex.calls.load(Ordering::SeqCst), 0);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"entities_at_start\": 10, \"done\": [");
+}
