@@ -120,3 +120,16 @@ fn archive_ar_08() {
     assert!(e.msg.contains("cannot be read"), "{}", e.msg);
     assert_eq!(std::fs::read(d.path().join("Claude/Archive.md")).unwrap(), bad);
 }
+
+#[test]
+fn archive_ar_09() {
+    // CR073: a chat whose name ends .md.md keeps one .md in its link, so the line names it and is not proposed again
+    let d = common::vault_with(&[("Chats/notes.md.md", &chat(24))]);
+    let st = tempfile::tempdir().unwrap();
+    let mut s = Store::open(st.path()).unwrap();
+    s.put_keys("Chats/notes.md.md", "t3", &[("value".into(), "1".into(), "v".into()), ("value2".into(), "1".into(), "w".into())]).unwrap();
+    let v = Vault::open(d.path()).unwrap();
+    assert_eq!(archive::propose(&v, st.path(), true, "2026-11-19").unwrap(), ["- [ ] [[Chats/notes.md#t3]] 2026-11-19"]);
+    assert!(archive::archived(&v).contains(&("Chats/notes.md.md".to_string(), "t3".to_string())));
+    assert!(archive::propose(&v, st.path(), true, "2026-11-20").unwrap().is_empty());
+}

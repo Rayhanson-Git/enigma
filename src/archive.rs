@@ -141,7 +141,7 @@ pub fn propose(v: &Vault, state: &Path, apply: bool, today: &str) -> Result<Vec<
     if total > 0 && after as f64 > CAP * total as f64 {
         return Err(Error::invalid(format!("refused: {after} of {total} exchanges would be archived, more than 10%; nothing changed")));
     }
-    let shown: Vec<String> = new.iter().map(|(p, a)| format!("- [ ] [[{}#{a}]] {today}", p.trim_end_matches(".md"))).collect();
+    let shown: Vec<String> = new.iter().map(|(p, a)| format!("- [ ] [[{}#{a}]] {today}", p.strip_suffix(".md").unwrap_or(p))).collect();
     if apply && !new.is_empty() {
         let file = v.root.join(NOTE);
         let mut body = match copies.iter().find(|(p, _)| *p == file) {

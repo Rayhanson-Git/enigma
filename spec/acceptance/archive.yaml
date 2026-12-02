@@ -8,3 +8,4 @@ cases:
   - {id: AR-06, given: "onboard_personal on, a published profile, agent claude in onboard_agents", then: "onboard has personal_profile; with ENIGMA_CHILD=1 or another agent name, it has none"}
   - {id: AR-07, given: "Claude/Archive.md holding an older dated line, a ticked line and a line of the owner's own text; a new approved exchange", when: "archive --apply", then: "the earlier text is kept byte for byte and only the new line is appended"}
   - {id: AR-08, given: "Claude/Archive.md that exists but cannot be read (not UTF-8); a new approved exchange", when: "archive --apply", then: "refused; the list is byte-identical"}
+  - {id: AR-09, given: "a chat named Chats/notes.md.md whose t3 is rated 1 by both families", when: "archive --apply, then again", then: "the line is '- [ ] [[Chats/notes.md#t3]] …', t3 of Chats/notes.md.md is archived, and the second run proposes nothing"}
