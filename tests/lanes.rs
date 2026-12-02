@@ -278,3 +278,18 @@ fn lanes_ln_22() {
     let (code, out) = r.index_as("both", &[]);
     assert_eq!((code, r.runs("claude"), r.runs("codex")), (0, 3, 0), "{out}");
 }
+
+#[test]
+fn lanes_ln_33() {
+    // CR011: an allowance that cannot be parsed is not started over: no call is reserved and the file stays
+    let st = tempfile::tempdir().unwrap();
+    std::fs::write(st.path().join("switches.json"), json!({"daily_calls": "5"}).to_string()).unwrap();
+    let file = st.path().join(lanes::FILE);
+    let cut = format!("{{\"day\": \"{}\", \"used\": 5", chrono::Local::now().date_naive());
+    std::fs::write(&file, &cut).unwrap();
+    let e = lanes::reserve(st.path(), "claude").unwrap_err();
+    assert_eq!(e.kind, Kind::RunFailure, "{}", e.msg);
+    assert!(e.msg.contains(lanes::FILE), "{}", e.msg);
+    assert!(lanes::used_today(st.path()).is_err());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), cut);
+}

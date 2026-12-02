@@ -31,7 +31,13 @@ fn with_allowance<T>(state: &Path, f: impl FnOnce(&mut Map<String, Value>) -> Re
     let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&lock_path).map_err(|e| Error::io(&e, &lock_path))?;
     lock.lock().map_err(|e| Error::io(&e, &lock_path))?;
     let file = state.join(FILE);
-    let mut a: Map<String, Value> = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    // only a missing file starts a new ledger: one that cannot be read or parsed would lose today's count and halts
+    let broken = |why: String| Error::new(Kind::RunFailure, format!("the allowance {} cannot be read ({why}); no call is made, the file is left as it is", file.display()));
+    let mut a: Map<String, Value> = match std::fs::read(&file) {
+        Ok(b) => serde_json::from_slice(&b).map_err(|e| broken(e.to_string()))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Map::new(),
+        Err(e) => return Err(broken(e.to_string())),
+    };
     let (day, week) = (today().to_string(), monday(today()).to_string());
     if a.get("day").and_then(Value::as_str) != Some(&day) {
         a.insert("day".into(), json!(day));
