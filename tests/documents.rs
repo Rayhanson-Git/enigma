@@ -507,8 +507,10 @@ fn hung_converter(start: impl Fn(&mut std::process::Command, &Path) -> std::proc
     cmd.envs(rig.env()).env("ENIGMA_PDFTOTEXT", &hangs).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     let night_pid = dir.join("night.pid");
     let mut started = start(&mut cmd, &night_pid);
-    assert!(wait_for(|| dir.join("pid").is_file() && dir.join("child").is_file(), Duration::from_secs(30)), "the converter was never run");
-    let (converter, child) = (pid_in(&dir.join("pid")), pid_in(&dir.join("child")));
+    // a file is there before the shell has written its number into it
+    let pid = |name: &str| std::fs::read_to_string(dir.join(name)).ok().and_then(|t| t.trim().parse::<u32>().ok());
+    assert!(wait_for(|| pid("pid").is_some() && pid("child").is_some(), Duration::from_secs(30)), "the converter was never run");
+    let (converter, child) = (pid("pid").unwrap(), pid("child").unwrap());
     assert!(alive(converter) && alive(child));
     let night = std::fs::read_to_string(&night_pid).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(started.id());
     let code = end(&mut started, night);
