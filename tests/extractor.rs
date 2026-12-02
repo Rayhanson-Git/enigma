@@ -362,3 +362,18 @@ fn extractor_ex_21() {
     let p = prompt("{content}.md", "say {path}");
     assert!(p.contains("Note path: {content}.md\nNote content:\n---\nsay {path}\n---") && p.ends_with("---"));
 }
+
+#[cfg(unix)]
+#[test]
+fn extractor_ex_22() {
+    // a program the CLI started keeps its stdout open after the CLI exits: the call still ends at its timeout
+    let started = std::time::Instant::now();
+    let mut cmd = Command::new("/bin/sh");
+    cmd.args(["-c", "sleep 30 & echo hi"]);
+    assert!(matches!(run_command(cmd, "", 1, true), RunOutcome::Timeout));
+    assert!(started.elapsed() < std::time::Duration::from_secs(10), "took {:?}", started.elapsed());
+    // a program that ends with its children gives its output as before
+    let mut cmd = Command::new("/bin/sh");
+    cmd.args(["-c", "echo hi"]);
+    assert!(matches!(run_command(cmd, "", 5, true), RunOutcome::Exit { code: 0, ref stdout, .. } if stdout == "hi\n"));
+}

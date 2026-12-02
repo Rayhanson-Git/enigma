@@ -583,16 +583,21 @@ pub fn run_command(mut cmd: Command, stdin: &str, timeout_secs: u64, group: bool
         }
         b
     });
-    let start = Instant::now();
+    let (start, limit) = (Instant::now(), Duration::from_secs(timeout_secs));
+    // the whole group: a CLI's own children must not outlive the call (24 §1 rule 5)
+    let kill_group = |pid: u32| {
+        #[cfg(unix)]
+        if group {
+            unsafe { libc::kill(-(pid as i32), libc::SIGKILL) };
+        }
+        #[cfg(not(unix))]
+        let _ = pid;
+    };
     let status = loop {
         match child.try_wait() {
             Ok(Some(st)) => break st,
-            Ok(None) if start.elapsed() >= Duration::from_secs(timeout_secs) => {
-                #[cfg(unix)]
-                if group {
-                    // the whole group: a CLI's own children must not outlive the call (24 §1 rule 5)
-                    unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
-                }
+            Ok(None) if start.elapsed() >= limit => {
+                kill_group(child.id());
                 let _ = child.kill();
                 let _ = child.wait();
                 return RunOutcome::Timeout;
@@ -601,6 +606,15 @@ pub fn run_command(mut cmd: Command, stdin: &str, timeout_secs: u64, group: bool
             Err(e) => return RunOutcome::SpawnError(e.to_string()),
         }
     };
+    // a program it started may still hold a pipe: it is waited for within the same deadline, never for ever
+    while !(feeder.is_finished() && out.is_finished() && errs.is_finished()) {
+        if start.elapsed() >= limit {
+            // the readers are left behind: one blocked by a holder outside the group must not hold the call
+            kill_group(child.id());
+            return RunOutcome::Timeout;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let _ = feeder.join();
     let stdout = String::from_utf8_lossy(&out.join().unwrap_or_default()).into_owned();
     let stderr = String::from_utf8_lossy(&errs.join().unwrap_or_default()).into_owned();

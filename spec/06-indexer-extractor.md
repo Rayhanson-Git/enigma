@@ -252,7 +252,9 @@ Note content:
 ### 5.5 Invocation
 
 Run argv with the prompt on stdin, capture stdout and stderr (decoded as
-UTF-8, invalid bytes replaced), timeout 120 s.
+UTF-8, invalid bytes replaced), timeout 120 s. The timeout covers the output too: a program the CLI started
+that still holds stdout or stderr after the CLI exits is waited for only until the timeout, which is then a
+timeout (a run in its own process group has the group killed).
 
 | Outcome | Result |
 |---|---|
@@ -326,4 +328,4 @@ without saving the manifest" was dropped after v1: see §4, run errors.)
 
 ## 7. Acceptance map
 
-IX-01…IX-24 → §§1–4 (IX-19…IX-22 also 14 §2); EX-01…EX-21 → §5.
+IX-01…IX-24 → §§1–4 (IX-19…IX-22 also 14 §2); EX-01…EX-22 → §5.
