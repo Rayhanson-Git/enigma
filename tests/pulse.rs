@@ -62,7 +62,7 @@ impl Hook {
             c.env(k, v);
         }
         let payload = json!({"cwd": "/work/Lighthouse", "source": source, "hook_event_name": "SessionStart"});
-        self.run(c, &payload.to_string()).1
+        ok(self.run(c, &payload.to_string()))
     }
     fn hook(&self) -> String {
         self.hook_with("startup", &[])
@@ -77,6 +77,12 @@ impl Hook {
         std::fs::write(&f, text).unwrap();
         self.profile(&["publish", f.to_str().unwrap()], "publish\n").0
     }
+}
+
+/// 15 §3: every session-start path exits 0, so a denial that failed is never taken for one that printed nothing.
+fn ok((code, out): (i32, String)) -> String {
+    assert_eq!(code, 0, "the session-start hook exited {code}: {out}");
+    out
 }
 
 #[test]
@@ -200,9 +206,9 @@ fn pulse_pu_08() {
     std::fs::write(&claude, format!("#!/bin/bash\n\"{}\" hook session-start\n", bin())).unwrap();
     common::make_executable(&claude);
     let payload = json!({"cwd": "/work/Lighthouse", "source": "startup"}).to_string();
-    let (_, out) = h.run(h.cmd(&claude, &["-p", "hello"]), &payload);
+    let out = ok(h.run(h.cmd(&claude, &["-p", "hello"]), &payload));
     assert!(!out.contains(END), "{out}");
-    let (_, out) = h.run(h.cmd(&claude, &["hello"]), &payload);
+    let out = ok(h.run(h.cmd(&claude, &["hello"]), &payload));
     assert!(out.contains(END), "the same parent without -p is interactive: {out}");
 }
 
@@ -239,9 +245,9 @@ fn pulse_pu_10() {
     common::make_executable(&parent);
     let payload = json!({"cwd": "/work/Lighthouse", "source": "startup"}).to_string();
     h.switches(json!({"personal": "on", "personal_entrypoints": ["cli"], "personal_deny_ancestors": ["launcher"]}));
-    assert!(!h.run(h.cmd(&parent, &[]), &payload).1.contains(END));
+    assert!(!ok(h.run(h.cmd(&parent, &[]), &payload)).contains(END));
     h.switches(json!({"personal": "on", "personal_entrypoints": ["cli"]}));
-    assert!(h.run(h.cmd(&parent, &[]), &payload).1.contains(END));
+    assert!(ok(h.run(h.cmd(&parent, &[]), &payload)).contains(END));
     // 23 §2.1 rule 7: the first two words, so a program an interpreter runs is named; the third is not
     h.switches(json!({"personal": "on", "personal_entrypoints": ["cli"], "personal_deny_ancestors": ["worker"]}));
     let sw = enigma_mcp::switches::Switches::load(h.state.path());
@@ -291,7 +297,7 @@ fn pulse_pu_11_parent_gone() {
     std::fs::write(&launcher, body).unwrap();
     common::make_executable(&launcher);
     let payload = json!({"cwd": "/work/Lighthouse", "source": "startup"}).to_string();
-    assert!(h.run(h.cmd(&launcher, &[]), &payload).1.contains(END), "the launcher passes the payload on");
+    assert!(ok(h.run(h.cmd(&launcher, &[]), &payload)).contains(END), "the launcher passes the payload on");
     let (_, out) = h.run(h.cmd(&launcher, &["gone"]), &payload);
     assert!(!out.contains(END), "a hook whose parent has gone cannot tell whether the run is headless: {out}");
 }
