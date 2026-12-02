@@ -88,7 +88,7 @@ def read_glama(svg):
         overall=need(r"rated ([A-F])\b", title, "the overall grade"),
         quality=need(r"tool definitions rated ([A-F])\b", desc, "the tool definitions grade"),
         maintenance=need(r"maintenance rated ([A-F])\b", desc, "the maintenance grade"),
-        tools=count(r"(?<![\d.,])(\d[\d,]*) tools?\b", desc, "the tool count"),
+        tools=count(r"(?:^|(?<=\s))(\d[\d,]*) tools?\b", desc, "the tool count"),
         claimed="claimed by its maintainer" in desc,
     )
 
