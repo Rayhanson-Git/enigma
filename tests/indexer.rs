@@ -533,3 +533,25 @@ fn indexer_ix_29() {
     assert_eq!((c.processed, c.failed), (0, 1));
     assert_eq!(Manifest::load(st.path()).unwrap().failures["A.md"].attempts, 1);
 }
+
+/// The first note it reads gives Orbital Freight; then the sign-in fails for the rest of the run.
+struct SignedOut(Mutex<usize>);
+
+impl Extract for SignedOut {
+    fn extract(&self, _path: &str, _content: &str) -> Result<Extraction> {
+        let mut n = self.0.lock().unwrap();
+        *n += 1;
+        if *n == 1 { Ok(orbital()) } else { Err(Error::new(Kind::RunFailure, "not logged in")) }
+    }
+}
+
+#[test]
+fn indexer_ix_30() {
+    // CR089: the note done before a run failure is no longer pending, so the cache holds its entity at once
+    let d = vault_with(&[("A.md", "a"), ("B.md", "b")]);
+    let st = tempfile::tempdir().unwrap();
+    let e = run(&open(&d), st.path(), &SignedOut(Mutex::new(0)), None, &Options::default(), &now()).unwrap_err();
+    assert_eq!((e.kind, e.msg.as_str()), (Kind::RunFailure, "not logged in"));
+    assert_eq!(Manifest::load(st.path()).unwrap().hashes.len(), 1);
+    assert!(!Graph::load(&st.path().join("graph.db")).unwrap().find("orbital", None).is_empty());
+}

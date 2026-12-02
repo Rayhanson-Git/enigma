@@ -31,3 +31,4 @@ cases:
   - {id: IX-27, given: "the fake extractor fails exactly one of the notes", then: "not an outage: the run succeeds with failed 1 and that note's attempts go 1, 2, 3 over three runs (IX-12 unchanged)"}
   - {id: IX-28, given: "MV with only two notes pending; one fails with ExtractorError and one with IoError 'disk hiccup'", then: "not an outage (a failure of another kind is a note fault): the run succeeds with processed 0, failed 2 and both attempts are 1"}
   - {id: IX-29, given: "one pending note that fails with ExtractorError", then: "not an outage (fewer than two tried): the run succeeds and attempts is 1"}
+  - {id: IX-30, given: "two pending notes; the extractor gives Orbital Freight for the first and fails the second with a run failure (not logged in)", then: "the run fails with that error; the first note is marked done and graph.db already holds Orbital Freight"}

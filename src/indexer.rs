@@ -277,12 +277,12 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
         }
     }
     m.save(state_dir)?;
+    // the notes done before a run failure are no longer pending: the cache takes their entities first
+    let rebuilt = if c.processed > 0 || (run_failed.is_none() && !db.exists()) { graph::rebuild(v, &db) } else { Ok(()) };
     if let Some(e) = run_failed {
-        return Err(e);
+        return Err(e); // a rebuild error never hides it
     }
-    if c.processed > 0 || !db.exists() {
-        graph::rebuild(v, &db)?;
-    }
+    rebuilt?;
     // 35 §2: with the note lane, search never reads these vectors, so none is worked out for it
     if let Some(emb) = emb.filter(|_| !crate::switches::Switches::load(state_dir).on("note_lane")) {
         // notes that cannot be read are left out; their failures are in the manifest
