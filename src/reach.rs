@@ -37,12 +37,19 @@ fn block(v: &Value) -> Option<Block> {
     })
 }
 
-/// The line range of a block: the start marker, then the end marker on a later line (25 §3 rule 1).
+/// The byte range of a block: the start marker line through the end marker on a later line, its line ending
+/// included (25 §3 rule 1), so taking it out leaves every other byte as it was.
 fn span(text: &str, b: &Block) -> Option<(usize, usize)> {
-    let lines: Vec<&str> = text.lines().collect();
-    let a = lines.iter().position(|l| l.trim() == b.start)?;
-    let z = lines.iter().skip(a + 1).position(|l| l.trim() == b.end)? + a + 1;
-    Some((a, z))
+    let (mut at, mut start) = (0, None);
+    for line in text.split_inclusive('\n') {
+        match start {
+            None if line.trim() == b.start => start = Some(at),
+            Some(a) if line.trim() == b.end => return Some((a, at + line.len())),
+            _ => {}
+        }
+        at += line.len();
+    }
+    None
 }
 
 fn stamp() -> String {
@@ -175,9 +182,7 @@ pub fn check(state: &Path, apply: bool) -> Result<(Value, i32)> {
         } else if !wanted && let Some((a, z)) = present {
             action = "taken out";
             if apply {
-                let kept: Vec<&str> = text.lines().enumerate().filter(|(i, _)| *i < a || *i > z).map(|(_, l)| l).collect();
-                let new = if kept.is_empty() { String::new() } else { format!("{}\n", kept.join("\n")) };
-                match rewrite(&b.file, &new) {
+                match rewrite(&b.file, &format!("{}{}", &text[..a], &text[z..])) {
                     Ok(()) => lines.push(format!("took out the Enigma block {} from {}", b.name, b.file.display())),
                     Err(e) => lines.push(format!("could not take out the Enigma block {}: {e}", b.name)),
                 }

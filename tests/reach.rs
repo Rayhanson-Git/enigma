@@ -355,3 +355,15 @@ fn reach_re_13() {
         assert!(out.contains("may still allow the personal profile"), "{out}");
     }
 }
+
+#[test]
+fn reach_re_15() {
+    // 25 §3 rule 4: taking a block out leaves every byte outside it as it was
+    let r = Rig::new();
+    r.publish("Owner facts.");
+    r.channels(json!([r.personal_block("hermes-personal", "hermes/SOUL.md", false)]), json!({}));
+    r.write("hermes/SOUL.md", &format!("a\r\n{PSTART}\r\nX\r\n{PEND}\r\nb"));
+    r.switches(json!({"personal": "off"}));
+    assert_eq!(r.check(true).0, 0);
+    assert_eq!(r.read("hermes/SOUL.md"), "a\r\nb");
+}

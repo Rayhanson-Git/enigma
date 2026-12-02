@@ -46,7 +46,8 @@ installed), so the owner runs it by hand, and the blocks and the OpenClaw gate c
    file could not be written, or the block is still missing after it). A count of 2 or more → exit 3 with
    `alert: the Enigma block {name} could not be put back twice`. A night it works resets the count.
 4. **Personal blocks** are put back only while `personal` is on and a profile is published; with `personal`
-   off or the profile withdrawn they are taken out (with the same dated backup). Hermes' personal block is
+   off or the profile withdrawn they are taken out (with the same dated backup): the bytes from the start marker line through the end of the end
+   marker line go, and every other byte, line endings included, stays. Hermes' personal block is
    also taken out while Hermes has a messaging platform or a scheduled job (§5).
 5. **Hook entries** are checked, never written: a missing entry (its file lacks the marker) is reported as
    `the Enigma hook entry {name} is missing from {file}` and counted like a failed put-back (rule 3), because a
