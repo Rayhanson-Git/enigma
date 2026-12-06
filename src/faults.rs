@@ -15,11 +15,15 @@ pub enum Fault {
     Short(usize),
 }
 
+/// A step's name and what a test does when the run reaches it.
+#[cfg(feature = "fault-injection")]
+type Act = (&'static str, Box<dyn FnOnce()>);
+
 #[cfg(feature = "fault-injection")]
 thread_local! {
     static ARMED: RefCell<Vec<(&'static str, Fault)>> = const { RefCell::new(Vec::new()) };
     static CALLS: RefCell<HashMap<&'static str, usize>> = RefCell::new(HashMap::new());
-    static ACTS: RefCell<Vec<(&'static str, Box<dyn FnOnce()>)>> = const { RefCell::new(Vec::new()) };
+    static ACTS: RefCell<Vec<Act>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Arms an action that runs once when this thread reaches step "op": a save that lands in the middle of a run.
