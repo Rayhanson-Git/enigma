@@ -109,8 +109,9 @@ lane is computed beside today's keyword and note lanes, from the passage store t
    holds no row of the query's model and length; when such rows exist but none may score in this search (the
    date window, the scope or archived exchanges leave none), the reason says that instead.
 3. **Scores.** A row scores the dot product of its vector and the query vector scaled to unit length. A note
-   scores its best row; its **anchors** are the anchors of its best rows, at most 3, best first. Notes are
-   ranked by score, then by path.
+   scores its best row; its **anchors** are the anchors of its best rows, at most 3, best first. A unit gives
+   one anchor, that of its best row: its other windows and its key rows name the same unit (§4) and are not
+   listed again. Notes are ranked by score, then by path.
 4. **Live check.** Only the notes among this search's candidates (04 §3: they exist now and pass the tag and
    folder filters) are kept: a note deleted since the night is never returned. A candidate is **fresh** when
    the SHA-256 of its bytes now equals its rows' `note_hash`. A candidate that is not fresh (changed since the

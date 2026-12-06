@@ -238,3 +238,23 @@ fn lane_pl_16() {
     assert_eq!(hit["anchors"][0], "t7~2", "{hit}");
     assert!(hit["excerpt"].as_str().unwrap().starts_with("User: bravo question"), "{hit}");
 }
+
+#[test]
+fn lane_pl_17() {
+    // the windows of one long exchange name one unit: it takes one anchor, the best row's own, and leaves room for t2
+    let row = |anchor: &str, x: f32| lane::Vec32 {
+        path: "Chats/Sea.md".into(),
+        anchor: anchor.into(),
+        kind: "chat".into(),
+        date: None,
+        note_hash: "h".into(),
+        model: "m".into(),
+        vector: vec![x, (1.0 - x * x).sqrt(), 0.0, 0.0],
+    };
+    for (second, anchors, score) in [(0.85, ["t1", "t2"], 0.9), (0.95, ["t1.2", "t2"], 0.95)] {
+        let rows = [row("t1", 0.9), row("t1.2", second), row("t1.3", 0.8), row("t2", 0.7)];
+        let hits = lane::rank(&rows, "m", &Q, |_| true).unwrap();
+        assert_eq!(hits[0].anchors, anchors, "second window at {second}");
+        assert!((hits[0].score - score).abs() < 1e-6, "second window at {second}");
+    }
+}

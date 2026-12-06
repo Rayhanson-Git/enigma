@@ -167,10 +167,10 @@ pub fn rank(rows: &[Vec32], model: &str, q: &[f32], keep: impl Fn(&Vec32) -> boo
         .into_iter()
         .map(|(path, (mut scored, note_hash))| {
             scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1)));
-            // a passage and its key rows share an anchor: a note's anchors are its best distinct units (22 §2 step 3)
+            // a passage, its other windows and its key rows name one unit: a note's anchors are its best distinct units (22 §2 step 3, §4)
             let mut anchors: Vec<String> = Vec::with_capacity(ANCHORS);
             for (_, a) in &scored {
-                if anchors.len() < ANCHORS && !anchors.iter().any(|x| x == a) {
+                if anchors.len() < ANCHORS && !anchors.iter().any(|x| x.split('.').next() == a.split('.').next()) {
                     anchors.push(a.to_string());
                 }
             }
