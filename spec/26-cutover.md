@@ -21,7 +21,10 @@ night runs its scripts from) with `NEW_NIGHT_SCRIPTS` (a folder holding the new 
    the install is not a night and does not refuse the cutover; no hour of the clock does. `NEW_MCP` missing, or
    `{NEW_MCP} --version` failing → exit 2. `NEW_NIGHT` set but not a program, or
    `{NEW_NIGHT} --version` failing → exit 2. Only one of `NIGHT_DIR` and `NEW_NIGHT_SCRIPTS` set, either not a
-   folder, `NEW_NIGHT_SCRIPTS` holding no script, or `NIGHT_DIR` not an absolute path → exit 2. The backup
+   folder, `NEW_NIGHT_SCRIPTS` holding no script, or `NIGHT_DIR` not an absolute path → exit 2. `INSTALL_DIR` or
+   `NIGHT_DIR` written with a `/` at its end or a `//` inside → exit 2, and `stale-check.sh` refuses such an
+   `INSTALL_DIR` the same way: the process list is matched against both as text, so a server or a night started
+   under the plain spelling would not be found. The backup
    folder of step 2 already there (a second cutover in the same second) → exit 2: a backup is made once and
    never written into again, or the swapped-in build would replace the kept old one. Nothing is changed by a
    refusal.

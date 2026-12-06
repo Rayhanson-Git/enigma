@@ -349,3 +349,40 @@ fn cutover_co_14() {
     let (code, out) = t.run("stale-check.sh", &t.p("spaced.conf"), &[]);
     assert_eq!(code, 0, "{out}");
 }
+
+#[test]
+fn cutover_co_15() {
+    // 26 §1: the process list is matched against the install and night folders as text, so one written with a
+    // slash at its end would hide a running server or night; it is refused before anything is looked at
+    let t = Tree::new();
+    let before = t.read("install/enigma-mcp");
+    let plain = format!("INSTALL_DIR={}", t.p("install").display());
+    let conf = std::fs::read_to_string(t.p("cutover.conf")).unwrap().replace(&plain, &format!("{plain}/"));
+    assert!(conf.contains("/install/\n"));
+    write_file(&t.p(""), "slashed.conf", &conf);
+    let mut server = Command::new(t.p("install/enigma-mcp")).arg("600").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    // the swap came after the server's start, so it is an old-build server
+    let swapped = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() + 1;
+    write_file(&t.p("backups"), "20260101-000000/SWAPPED_AT", &format!("{swapped}\n"));
+    let gate = t.run("stale-check.sh", &t.p("slashed.conf"), &[]);
+    let swap = t.run("cutover.sh", &t.p("slashed.conf"), &[]);
+    server.kill().unwrap();
+    server.wait().unwrap();
+    for (code, out) in [gate, swap] {
+        assert_eq!(code, 2, "{out}");
+        assert!(out.contains("INSTALL_DIR must not end with /") && !out.contains("no server of the old build is running"), "{out}");
+    }
+    assert_eq!(t.read("install/enigma-mcp"), before);
+    assert_eq!(std::fs::read_dir(t.p("backups")).unwrap().count(), 1, "no backup was made");
+    // the night folder is matched the same way
+    let n = Tree::new();
+    let before = n.read("install/enigma-mcp");
+    let night = format!("NIGHT_DIR={}", n.p("night").display());
+    let settings = night_tree(&n).replace(&format!("{night}\n"), &format!("{night}/\n"));
+    assert!(settings.contains("/night/\n"));
+    let (code, out) = n.run("cutover.sh", &conf_with(&n, &settings), &[]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("NIGHT_DIR must not end with /"), "{out}");
+    assert_eq!(n.read("install/enigma-mcp"), before);
+    assert!(!n.p("backups").exists());
+}
