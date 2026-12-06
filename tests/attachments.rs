@@ -469,10 +469,14 @@ fn attachments_as_18() {
     ex2.sort().unwrap();
     let (old, new) = (ex2.vault.join(S).join("file_s1-both.png"), ex2.vault.join(S).join("_shared/file_s1-both.png"));
     std::fs::write(&old, "someone else's").unwrap();
+    let sorted = tree(&ex2.vault);
     let e = attachments::undo(&ex2.v(), &ex2.states(), true).expect_err("two files must stop the undo");
     assert!(e.msg.contains("both"), "{e}");
     assert_eq!(std::fs::read(&old).unwrap(), b"someone else's");
     assert!(new.exists());
+    // it stopped before it put anything back: no note restored, no other file moved
+    assert!(tree(&ex2.vault) == sorted, "the refused undo changed the vault");
+    assert_eq!(ex2.journal()["status"], json!("applied"));
     let _ = (&ex.dir, &ex2.dir);
 }
 

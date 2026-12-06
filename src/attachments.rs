@@ -702,7 +702,7 @@ pub fn sort(v: &Vault, export: &str, catalogs: &[String], states: &[PathBuf], no
     if let Some((run, journal)) = open_run(first)?
         && journal.status == "applying"
     {
-        return refuse(format!("an earlier sort stopped half way ({}); undo it first", run.display()));
+        return refuse(format!("an earlier sort or its undo stopped half way ({}); undo it first", run.display()));
     }
     let plan = plan(v, export, catalogs)?;
     let mut lines = describe(&plan);
@@ -789,6 +789,19 @@ pub fn sort(v: &Vault, export: &str, catalogs: &[String], states: &[PathBuf], no
 fn undo_run(v: &Vault, states: &[PathBuf], run: &Path, journal: &mut Journal) -> Result<Vec<String>> {
     let back: HashMap<String, String> = journal.moves.iter().map(|(from, to)| (to.clone(), from.clone())).collect();
     let (mut restored, mut kept, mut moved) = (0, vec![], 0);
+    // a finished sort only: in the sort's own put-back a taken destination is two files at one pair, and the moves before it still go back
+    if journal.status == "applied" {
+        for (from, to) in &journal.moves {
+            let (old, new) = (v.resolve(from)?, v.resolve(to)?);
+            // every pair is looked at before anything is put back; the test of rename(), so a dangling link at an old place stops it here too
+            if old.symlink_metadata().is_ok() && new.exists() && !same_file(&old, &new) {
+                return refuse(format!("cannot undo: both {from} and {to} exist"));
+            }
+        }
+        // a stop from here on leaves a run the next sort refuses
+        journal.status = "applying".into();
+        save(journal, run)?;
+    }
     for w in &journal.rewrites {
         let file = v.resolve(&w.path)?;
         let Ok(now) = std::fs::read(&file) else { continue };

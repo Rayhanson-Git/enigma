@@ -153,6 +153,11 @@ at what is there now:
 - folders the sort created are removed when empty, folders it removed are made again;
 - note hashes in each `manifest.json` are put back where they are still the ones the sort wrote.
 
+The undo of a finished sort (`applied`) looks at every moved file before it puts anything back: two different
+files at the places of one stop it there, with nothing changed and the status still `applied`. It then sets the
+status to `applying`, so an undo that stops later leaves a run that refuses a new sort, as a sort that stopped
+half way does, until the undo is run again.
+
 Status `undone`. After an undo with no file changed in between, every file has the bytes, the place and the
 modification time it had before the sort, and the folders are the same folders. (A folder's own modification
 time is not put back.)
