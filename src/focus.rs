@@ -149,7 +149,9 @@ fn checked_edits(v: &Vault, profile: &str, edits: &[Value], today: NaiveDate) ->
     if notices.is_empty() {
         return (profile.to_string(), notices);
     }
-    (format!("{}{}{}", &profile[..start], lines.concat(), &profile[end..]), notices)
+    // the heading itself may end the profile with no line break: the focus still starts on a line of its own
+    let gap = if lines.is_empty() || profile[..start].ends_with('\n') { "" } else { "\n" };
+    (format!("{}{gap}{}{}", &profile[..start], lines.concat(), &profile[end..]), notices)
 }
 
 /// The sources of the focus (28 §1): this fortnight's sessions, open tasks, this fortnight's decisions.

@@ -404,3 +404,15 @@ fn focus_fc_16() {
     assert_eq!(now.mode() & 0o777, 0o600);
     assert_eq!(focus::proposals(st.path())[0]["status"], "unticked");
 }
+
+#[test]
+fn focus_fc_17() {
+    // 31 §5: an empty focus whose heading ends the profile with no line break gets the added item under the heading
+    let (d, st) = setup();
+    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "focus_edits": "on"}).to_string()).unwrap();
+    let profile = "# Profile\n\n## Who he is\n- He lives in New York.\n\n## Current focus";
+    enigma_mcp::profile::publish(st.path(), profile).unwrap();
+    let stub = Stub { reply: json!({"edits": [{"op": "add", "new": "New", "source": "Daily.md"}]}), seen: Mutex::new(String::new()) };
+    focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &chrono::Local::now().naive_local()).unwrap();
+    assert_eq!(published(&st), format!("{profile}\n- New\n"));
+}

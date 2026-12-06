@@ -91,7 +91,8 @@ of a whole section: `{"edits": [{"op": "add" | "remove" | "replace", "old"?, "ne
   beyond that is refused). An added or replacing line is written `- {new}`; every untouched line, the blank
   lines of the section and every other section stay byte-identical. The focus is the lines from its heading
   to the next `## ` heading; when the section is empty and that heading stands on the very next line, the
-  focus has no line, and neither that heading nor a line under it can be an edit's `old`.
+  focus has no line, and neither that heading nor a line under it can be an edit's `old`. When the focus's own
+  heading is the profile's last line and has no line break, an added line still starts on a line of its own.
 - **Pinned reference.** `profile/reference.md` holds the profile as the owner last published it (`enigma-mcp
   profile publish` writes it while `focus_edits` is on; the first edit night pins the published profile when
   there is none; a publish while `focus_edits` is off removes the reference, so it never goes stale). A night
