@@ -100,7 +100,8 @@ else a `YYYY-MM-DD` at the start of its file name, else null. Steps:
    that went away, not a vault that was emptied. Nor does a walk with an entry it could not read (a folder that
    could not be listed): that is known from the same walks that found the files, never from a later one. A
    vault folder that is not a folder when one of the walks begins is such an entry: that walk listed nothing,
-   so it is not complete, whatever the other walk found.
+   so it is not complete, whatever the other walk found. The report says when nothing was forgotten for this
+   reason (§3).
 8. **Embed.** One window per request. Text first, then media; within each, windows of files the store
    already knew (today's changes) before windows of new files (the backfill), each in walk order. A media
    file is decoded when its turn comes: its rows are written, then its windows embedded. Before every window
@@ -133,6 +134,9 @@ decimal and is rounded down, so `100.0` means all. With media switched off the t
 ` (media switched off)`. A run that stopped early adds `; stopped: {reason}` to the run line. A run that
 embedded something and left something adds `embed: about {n} more runs like this one to finish` (what is left
 divided by what this run embedded, rounded up). A health failure adds a line `embed: health {name}: {message}`.
+A run whose walk met an entry it could not read (§2 step 7) adds, right after the `not embedded` line,
+`embed: the walk met an entry it could not read (a folder that could not be listed); nothing was forgotten this run`;
+the exit code is not changed by it (§4).
 
 ## 4. `enigma-night embed`
 

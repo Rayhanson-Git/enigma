@@ -547,12 +547,17 @@ fn night_embed_ne_20() {
     run(&rig, &vault);
     let b = vault.path().join("B");
     std::fs::set_permissions(&b, std::fs::Permissions::from_mode(0o000)).unwrap();
-    any_run(&rig, &vault);
+    let unlisted = any_run(&rig, &vault);
     std::fs::set_permissions(&b, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(anchors(&rig, "B/b.md"), ["s1"], "a folder that could not be listed is not a folder that went away");
+    let said = line(&unlisted, "embed: the walk");
+    assert_eq!(said, "embed: the walk met an entry it could not read (a folder that could not be listed); nothing was forgotten this run");
+    let lines = unlisted.lines();
+    assert_eq!(lines[lines.iter().position(|l| l.starts_with("embed: not embedded")).unwrap() + 1], said, "{lines:?}");
     std::fs::remove_dir_all(&b).unwrap();
-    run(&rig, &vault);
+    let listed = run(&rig, &vault);
     assert!(anchors(&rig, "B/b.md").is_empty(), "once it is gone, its rows go");
+    assert_eq!(line(&listed, "embed: the walk"), "", "a walk that read every folder has no such line");
 }
 
 #[test]

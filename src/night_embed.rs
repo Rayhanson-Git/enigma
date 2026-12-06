@@ -114,6 +114,8 @@ pub struct Report {
     pub pictures: Option<Pictures>,
     pub other: usize,
     pub unreadable: usize,
+    /// a walk met an entry it could not read, so nothing was forgotten (20 §2 step 7)
+    pub blind: bool,
     pub failed: usize,
     pub embedded: usize,
     pub left: usize,
@@ -177,6 +179,9 @@ impl Report {
             out.extend(p.missing.iter().map(|(program, why)| format!("embed: picture text: cannot run {program}: {why}")));
         }
         out.push(format!("embed: not embedded: {} other files, {} unreadable, {} failed", self.other, self.unreadable, self.failed));
+        if self.blind {
+            out.push("embed: the walk met an entry it could not read (a folder that could not be listed); nothing was forgotten this run".into());
+        }
         let rate = if self.seconds > 0.0 { self.tokens as f64 / self.seconds } else { 0.0 };
         let stopped = self.stopped.as_ref().map(|why| format!("; stopped: {why}")).unwrap_or_default();
         out.push(format!(
@@ -674,7 +679,8 @@ impl Pass<'_> {
         // with documents switched off none is counted: a vault left with only documents is a vault that went away, as before
         let (unit_texts, docs) = self.scan_documents(&files, &mut present)?;
         let (picture_units, pictures) = self.scan_pictures(&files)?;
-        if !present.is_empty() && notes_complete && files_complete {
+        self.rep.blind = !(notes_complete && files_complete);
+        if !present.is_empty() && !self.rep.blind {
             // only here, after the complete walk; a walk that found nothing at all is a vault that went away
             self.store.remove_missing(&present)?;
             // and only here: a note the walk could not list keeps rows of the old rules, as an unreadable one does
