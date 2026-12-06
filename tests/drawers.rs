@@ -137,3 +137,17 @@ fn drawers_dr_06_to_08() {
     assert_eq!(after, before);
     assert_eq!(std::fs::read_to_string(d.path().join("Claude/Graph/Topics/T.md")).unwrap(), T);
 }
+
+#[test]
+fn drawers_dr_10() {
+    // health and cleanup agree on what is present: a tracked note that exists is not drift, one that is gone is
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let (d, st) = fixture();
+    let v = Vault::open(d.path()).unwrap();
+    track(st.path(), &["AGENTS.md", "Plain.md", "Gone.md"]);
+    drawers(st.path(), true);
+    let none = serde_json::Map::new();
+    let health = enigma_mcp::librarian::health(&v, st.path(), &none, &none, &none);
+    assert_eq!(health["manifest_drift"], json!({"deleted_but_tracked": ["Gone.md"], "present_but_untracked": ["Chats/C.md", "Claude/Sessions/S.md"]}));
+    assert_eq!(cleanup::deleted_notes(&v, st.path()).unwrap().0, ["Gone.md"]);
+}

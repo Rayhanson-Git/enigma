@@ -11,3 +11,4 @@ cases:
   - {id: DR-07, given: "after DR-06", then: "deleted_notes is empty"}
   - {id: DR-08, given: "after DR-06", when: "shed --undo --apply", then: "manifest.json, graph.db and T.md are byte for byte as before the retraction"}
   - {id: DR-09, given: "after a retraction, a second one whose copy of graph.db fails", when: "shed --undo", then: "the second run exits with an error and retracts nothing; undo names the first run's copy, whose files are unchanged"}
+  - {id: DR-10, given: "drawers on; AGENTS.md, Plain.md and a Gone.md that does not exist tracked in the manifest", when: "the health checks", then: "manifest_drift's deleted_but_tracked is [Gone.md], the same list as deleted_notes; present_but_untracked is still the scanned notes the manifest lacks"}

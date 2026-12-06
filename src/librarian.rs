@@ -375,8 +375,13 @@ pub fn health(v: &Vault, st: &Path, state: &Map<String, Value>, steps: &Map<Stri
         check(|| {
             let hashes: BTreeSet<String> = Manifest::load(st)?.hashes.keys().cloned().collect();
             let scanned: BTreeSet<String> = indexer::scan_notes(v)?.keys().cloned().collect();
+            let mut present = scanned.clone();
+            if crate::switches::call_on("drawers") {
+                // 24 §4 rule 2: a note that exists is present, scanned or not
+                present.extend(crate::search::walk(v, None)?.into_iter().map(|(_, rel)| rel));
+            }
             Ok(json!({
-                "deleted_but_tracked": hashes.difference(&scanned).collect::<Vec<_>>(),
+                "deleted_but_tracked": hashes.difference(&present).collect::<Vec<_>>(),
                 "present_but_untracked": scanned.difference(&hashes).collect::<Vec<_>>(),
             }))
         }),

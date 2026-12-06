@@ -93,7 +93,7 @@ tool disappeared from every agent. Now:
 ## 4. Drawers: the kind function in the scan and in search
 
 **Normative.** Acceptance: `acceptance/drawers.yaml` (DR cases). Code: `src/shed.rs`, `src/indexer.rs`,
-`src/search.rs`, `src/cleanup.rs`. Switch: `drawers`.
+`src/search.rs`, `src/cleanup.rs`, `src/librarian.rs`. Switch: `drawers`.
 
 Three hard-coded lists decide today what the indexer reads (the `Claude/Graph/` prefix, the caretaker notes, the
 ignored `copilot` folder) and one decides what search counts half (the `Claude/Graph/` prefix). With `drawers`
