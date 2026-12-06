@@ -39,7 +39,7 @@ pub fn walk_checked(v: &Vault, folder: Option<&str>, notes: bool) -> Result<(Vec
         _ => v.root.clone(),
     };
     if !base.is_dir() {
-        return Ok((vec![], true));
+        return Ok((vec![], false)); // nothing could be listed: not a walk that read every folder
     }
     let (mut out, mut complete) = (Vec::new(), true);
     let walker = WalkDir::new(&base).min_depth(1);

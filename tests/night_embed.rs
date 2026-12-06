@@ -582,3 +582,13 @@ fn night_embed_ne_22() {
     assert_eq!(s.remove_missing(&std::collections::HashSet::from(["Other.md".to_string()])).unwrap(), 1);
     assert!(s.keyed().unwrap().is_empty(), "the keys of a deleted note leave with it");
 }
+
+#[test]
+fn night_embed_ne_23() {
+    let d = tempfile::tempdir().unwrap();
+    let gone = Vault { root: d.path().join("gone") };
+    for notes in [true, false] {
+        let (found, complete) = enigma_mcp::search::walk_checked(&gone, None, notes).unwrap();
+        assert!(found.is_empty() && !complete, "a vault folder that is not there is no complete walk (notes: {notes})");
+    }
+}
