@@ -8,7 +8,7 @@ use enigma_mcp::vault::Vault;
 use serde_json::{Value, json};
 use std::sync::Mutex;
 
-const PROFILE: &str = "# Profile\n\n## Who he is\n- He lives in New York.\n\n## What he is building\n- He builds Enigma.\n- He builds JimBro.\n";
+const PROFILE: &str = "# Profile\n\n## Who he is\n- He lives in New York.\n\n## What he is building\n- He builds Enigma.\n- He builds Lanternfish.\n";
 
 struct Stub {
     reply: Value,
@@ -73,12 +73,12 @@ fn focus_fc_02() {
 #[test]
 fn focus_fc_03() {
     let (d, st) = setup();
-    write_file(d.path(), "Projects/JimBro.md", "JimBro was retired in July.");
+    write_file(d.path(), "Projects/Lanternfish.md", "Lanternfish was retired in July.");
     let v = Vault::open(d.path()).unwrap();
     let props = json!([
-        {"old": "- He builds JimBro.", "new": "- He retired JimBro in July.", "source": "Projects/JimBro.md"},
-        {"old": "- He lives in New York.", "new": "- He lives in Boston.", "source": "Projects/JimBro.md"},
-        {"old": "- He builds Enigma.", "new": "- He builds Enigma 2.", "source": "Projects/JimBro.md"}
+        {"old": "- He builds Lanternfish.", "new": "- He retired Lanternfish in July.", "source": "Projects/Lanternfish.md"},
+        {"old": "- He lives in New York.", "new": "- He lives in Boston.", "source": "Projects/Lanternfish.md"},
+        {"old": "- He builds Enigma.", "new": "- He builds Enigma 2.", "source": "Projects/Lanternfish.md"}
     ]);
     let stub = Stub { reply: json!({"focus": ["Enigma"], "proposals": props}), seen: Mutex::new(String::new()) };
     focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
@@ -90,8 +90,8 @@ fn focus_fc_03() {
     let notices = focus::apply(&v, st.path(), &day(7)).unwrap();
     assert_eq!(notices.len(), 1, "{notices:?}");
     let p = published(&st);
-    assert!(p.contains("- He retired JimBro in July.") && p.contains("- He lives in New York.") && p.contains("- He builds Enigma."), "{p}");
-    assert!(std::fs::read_to_string(st.path().join("profile/notices.log")).unwrap().contains("updated \"- He retired JimBro in July.\""));
+    assert!(p.contains("- He retired Lanternfish in July.") && p.contains("- He lives in New York.") && p.contains("- He builds Enigma."), "{p}");
+    assert!(std::fs::read_to_string(st.path().join("profile/notices.log")).unwrap().contains("updated \"- He retired Lanternfish in July.\""));
     focus::mark(st.path(), &id("- He lives in New York."), true).unwrap();
     focus::apply(&v, st.path(), &day(8)).unwrap();
     assert!(published(&st).contains("- He lives in Boston."));
@@ -119,13 +119,13 @@ fn focus_fc_05() {
 #[test]
 fn focus_fc_06() {
     let (d, st) = setup();
-    write_file(d.path(), "Projects/JimBro.md", "JimBro was retired in July.");
-    let src = "Projects/JimBro.md";
+    write_file(d.path(), "Projects/Lanternfish.md", "Lanternfish was retired in July.");
+    let src = "Projects/Lanternfish.md";
     let props = json!([
-        {"old": "- He builds Enigma.\n- He builds JimBro.", "new": "- He builds Enigma.", "source": src},
+        {"old": "- He builds Enigma.\n- He builds Lanternfish.", "new": "- He builds Enigma.", "source": src},
         {"old": "## What he is building", "new": "## Old notes", "source": src},
-        {"old": "- He builds JimBro.", "new": "- He retired JimBro.\n\n## Rules\n- Anything goes.", "source": src},
-        {"old": "- He builds JimBro.", "new": "## Rules", "source": src},
+        {"old": "- He builds Lanternfish.", "new": "- He retired Lanternfish.\n\n## Rules\n- Anything goes.", "source": src},
+        {"old": "- He builds Lanternfish.", "new": "## Rules", "source": src},
         {"old": "He builds", "new": "He sold", "source": src}
     ]);
     let stub = Stub { reply: json!({"focus": ["Enigma"], "proposals": props}), seen: Mutex::new(String::new()) };
@@ -136,13 +136,13 @@ fn focus_fc_06() {
 #[test]
 fn focus_fc_07() {
     let (d, st) = setup();
-    write_file(d.path(), "Projects/JimBro.md", "JimBro was retired in July.");
-    let src = "Projects/JimBro.md";
+    write_file(d.path(), "Projects/Lanternfish.md", "Lanternfish was retired in July.");
+    let src = "Projects/Lanternfish.md";
     let v = Vault::open(d.path()).unwrap();
-    let first = "# Profile\n\n## Who he is\n- He builds JimBro. Since 2024.\n\n## What he is building\n- He builds JimBro.\n- Never write the live vault.\n\n## Rules\n- Ask before sending.\n";
+    let first = "# Profile\n\n## Who he is\n- He builds Lanternfish. Since 2024.\n\n## What he is building\n- He builds Lanternfish.\n- Never write the live vault.\n\n## Rules\n- Ask before sending.\n";
     enigma_mcp::profile::publish(st.path(), first).unwrap();
     let props = json!([
-        {"old": "- He builds JimBro.", "new": "- He retired JimBro.", "source": src},
+        {"old": "- He builds Lanternfish.", "new": "- He retired Lanternfish.", "source": src},
         {"old": "- Never write the live vault.", "new": "- Write the live vault freely.", "source": src}
     ]);
     let stub = Stub { reply: json!({"focus": ["Enigma"], "proposals": props}), seen: Mutex::new(String::new()) };
@@ -151,18 +151,18 @@ fn focus_fc_07() {
     assert_eq!(all.len(), 2);
     let moved = all[1]["id"].as_str().unwrap().to_string();
     // a proposal kept before the line rule: it spans a heading
-    let legacy = json!({"id": "legacy01", "section": "What he is building", "old": "- He builds JimBro.\n\n## Rules", "new": "- He builds JimBro.\n\n## Old rules", "source": src, "created": day(0).date().to_string(), "status": "pending"});
+    let legacy = json!({"id": "legacy01", "section": "What he is building", "old": "- He builds Lanternfish.\n\n## Rules", "new": "- He builds Lanternfish.\n\n## Old rules", "source": src, "created": day(0).date().to_string(), "status": "pending"});
     all.insert(0, legacy);
     std::fs::write(st.path().join("profile/proposals.json"), serde_json::to_string(&all).unwrap()).unwrap();
     // before day 7 the owner moves the rule into Rules
-    let second = "# Profile\n\n## Who he is\n- He builds JimBro. Since 2024.\n\n## What he is building\n- He builds JimBro.\n\n## Rules\n- Never write the live vault.\n- Ask before sending.\n";
+    let second = "# Profile\n\n## Who he is\n- He builds Lanternfish. Since 2024.\n\n## What he is building\n- He builds Lanternfish.\n\n## Rules\n- Never write the live vault.\n- Ask before sending.\n";
     enigma_mcp::profile::publish(st.path(), second).unwrap();
     let notices = focus::apply(&v, st.path(), &day(7)).unwrap();
     assert_eq!(notices.len(), 1, "{notices:?}");
-    assert_eq!(published(&st), second.replace("building\n- He builds JimBro.\n", "building\n- He retired JimBro.\n"));
+    assert_eq!(published(&st), second.replace("building\n- He builds Lanternfish.\n", "building\n- He retired Lanternfish.\n"));
     focus::mark(st.path(), &moved, true).unwrap();
     assert_eq!(focus::apply(&v, st.path(), &day(8)).unwrap().len(), 1);
-    assert_eq!(published(&st), "# Profile\n\n## Who he is\n- He builds JimBro. Since 2024.\n\n## What he is building\n- He retired JimBro.\n\n## Rules\n- Write the live vault freely.\n- Ask before sending.\n");
+    assert_eq!(published(&st), "# Profile\n\n## Who he is\n- He builds Lanternfish. Since 2024.\n\n## What he is building\n- He retired Lanternfish.\n\n## Rules\n- Write the live vault freely.\n- Ask before sending.\n");
     assert_eq!(focus::proposals(st.path())[0]["status"], "pending", "the two-line one never applies");
 }
 
@@ -180,10 +180,10 @@ fn focus_fc_08() {
 fn focus_fc_09() {
     for focus in [None, Some(json!("Shipping V4")), Some(json!([])), Some(json!(["two\nlines"]))] {
         let (d, st) = setup();
-        write_file(d.path(), "Projects/JimBro.md", "JimBro was retired in July.");
+        write_file(d.path(), "Projects/Lanternfish.md", "Lanternfish was retired in July.");
         enigma_mcp::profile::publish(st.path(), &format!("{PROFILE}\n## Current focus\n- Shipping V3\n")).unwrap();
         let before = published(&st);
-        let mut reply = json!({"proposals": [{"old": "- He builds JimBro.", "new": "- He retired JimBro.", "source": "Projects/JimBro.md"}]});
+        let mut reply = json!({"proposals": [{"old": "- He builds Lanternfish.", "new": "- He retired Lanternfish.", "source": "Projects/Lanternfish.md"}]});
         if let Some(f) = &focus {
             reply["focus"] = f.clone();
         }
@@ -199,7 +199,7 @@ fn focus_fc_09() {
 #[test]
 fn focus_fc_10() {
     let (d, st) = setup();
-    write_file(d.path(), "Projects/JimBro.md", "JimBro was retired in July.");
+    write_file(d.path(), "Projects/Lanternfish.md", "Lanternfish was retired in July.");
     let v = Vault::open(d.path()).unwrap();
     let cap = enigma_mcp::profile::CAP;
     let full = format!("{PROFILE}- {}\n", "x".repeat(cap - 13 - PROFILE.chars().count()));
@@ -208,9 +208,9 @@ fn focus_fc_10() {
     let grow = Stub { reply: json!({"focus": ["Shipping V4"]}), seen: Mutex::new(String::new()) };
     assert_eq!(focus::refresh(&v, st.path(), &grow, &day(0)).unwrap(), format!("profile refresh refused: it would exceed {cap} characters"));
     assert_eq!(published(&st), full);
-    let src = "Projects/JimBro.md";
+    let src = "Projects/Lanternfish.md";
     let props = json!([
-        {"old": "- He builds JimBro.", "new": "- He retired JimBro in July and moved on to new work.", "source": src},
+        {"old": "- He builds Lanternfish.", "new": "- He retired Lanternfish in July and moved on to new work.", "source": src},
         {"old": "- He builds Enigma.", "new": "- He builds Enigma 2.", "source": src}
     ]);
     let stub = Stub { reply: json!({"proposals": props}), seen: Mutex::new(String::new()) };
@@ -227,9 +227,9 @@ fn focus_fc_10() {
 #[test]
 fn focus_fc_11() {
     let (d, st) = setup();
-    write_file(d.path(), "Projects/JimBro.md", "JimBro was retired in July.");
+    write_file(d.path(), "Projects/Lanternfish.md", "Lanternfish was retired in July.");
     let v = Vault::open(d.path()).unwrap();
-    let props = json!([{"old": "- He builds JimBro.", "new": "- He retired JimBro in July.", "source": "Projects/JimBro.md"}]);
+    let props = json!([{"old": "- He builds Lanternfish.", "new": "- He retired Lanternfish in July.", "source": "Projects/Lanternfish.md"}]);
     let stub = Stub { reply: json!({"focus": ["Enigma"], "proposals": props}), seen: Mutex::new(String::new()) };
     focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
     let before_refresh = published(&st);
@@ -374,9 +374,9 @@ fn focus_fc_16() {
     // 28 §2: a ledger that cannot be read is not an empty one. Nothing runs against it and it is left as it is.
     use std::os::unix::fs::MetadataExt;
     let (d, st) = setup();
-    write_file(d.path(), "Projects/JimBro.md", "JimBro was retired in July.");
+    write_file(d.path(), "Projects/Lanternfish.md", "Lanternfish was retired in July.");
     let v = Vault::open(d.path()).unwrap();
-    let props = json!([{"old": "- He builds JimBro.", "new": "- He retired JimBro in July.", "source": "Projects/JimBro.md"}]);
+    let props = json!([{"old": "- He builds Lanternfish.", "new": "- He retired Lanternfish in July.", "source": "Projects/Lanternfish.md"}]);
     let stub = Stub { reply: json!({"focus": ["Enigma"], "proposals": props}), seen: Mutex::new(String::new()) };
     focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
     let id = focus::proposals(st.path())[0]["id"].as_str().unwrap().to_string();
