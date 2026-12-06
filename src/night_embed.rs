@@ -339,7 +339,9 @@ impl Pass<'_> {
         let same_rules = self.store.meta("stamp")?.as_deref() == Some(stamp.as_str());
         let (mut queue, mut queued): (Vec<(bool, String, String)>, HashSet<String>) = (vec![], HashSet::new());
         for (abs, rel) in notes {
-            let Ok(bytes) = std::fs::read(&abs) else {
+            // reading a note that is not downloaded would fetch it (24 §2); its rows stay
+            let bytes = if crate::guards::dataless(&abs) { None } else { std::fs::read(&abs).ok() };
+            let Some(bytes) = bytes else {
                 self.rep.unreadable += 1;
                 present.insert(rel);
                 continue;
@@ -822,7 +824,11 @@ fn without_parent(v: &Vault, pictures: &HashSet<String>) -> Result<usize> {
     if pictures.is_empty() {
         return Ok(0);
     }
-    let read = |abs: PathBuf| std::fs::read(abs).ok().map(|bytes| crate::text::normalize_newlines(&crate::text::decode_lenient(&bytes)));
+    let read = |abs: PathBuf| {
+        // a chat that is not downloaded is no parent tonight: reading it for this count would fetch it (24 §2)
+        let bytes = if crate::guards::dataless(&abs) { None } else { std::fs::read(abs).ok() };
+        bytes.map(|bytes| crate::text::normalize_newlines(&crate::text::decode_lenient(&bytes)))
+    };
     let chats: Vec<(String, String)> =
         crate::search::walk(v, None)?.into_iter().filter_map(|(abs, rel)| Some((rel, read(abs)?))).filter(|(rel, text)| kind(rel, Some(text)) == passages::Kind::Chat).collect();
     Ok(pictures.len() - crate::media_map::parents(&chats, pictures).len())

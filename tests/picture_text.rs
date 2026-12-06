@@ -533,7 +533,7 @@ fn picture_text_pt_15() {
     assert_eq!((unit_anchors(&rig, "Pics/long.png").len(), store(&rig).document_texts("Pics/long.png").unwrap().len()), (3, 3));
     assert_eq!((counts(&first), first.left), ((0, 1, 3, 1, 0, 0), 1));
     rig.behave(json!({}));
-    faults::arm("dataless", Fault::Os(0), 1); // not downloaded by now: the stored text needs no file
+    faults::arm("dataless", Fault::Os(0), 2); // the note, scanned first, and the picture are not downloaded by now: the stored text needs no file
     let second = night_with(&rig, &vault, Some(reader(&program)), true, SystemTime::now() + Duration::from_secs(60));
     faults::reset();
     assert_eq!((second.embedded, counts(&second), second.left, runs(rig.dir.path()).len()), (1, (1, 1, 3, 0, 0, 0), 0, 1), "from the stored text: no second reading");

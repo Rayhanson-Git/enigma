@@ -143,7 +143,8 @@ embed: picture text: cannot run {program}: {the system's message}
 A picture is done when it was read and every unit of it has a vector; one without text is done. `{w}` are the
 units in the store. `{r}`, `{s}` (whole seconds spent in the reader), `{f}` and `{u}` are this run's. `{e}`
 counts the pictures in the store that have no text. `{o}` counts the pictures with text that have no parent
-exchange in any chat (27 §4 step 1): search can never return them (§5). The second line is printed when the
+exchange in any chat (27 §4 step 1): search can never return them (§5). A chat that is not downloaded (24 §2)
+is not read for this count, so it is no parent that night. The second line is printed when the
 reader could not be started. Work left (`{n} left`) counts a picture that was queued and not reached, and a
 unit without a vector; not a failed, an unreadable or a textless picture.
 

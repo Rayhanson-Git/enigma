@@ -559,18 +559,20 @@ fn night_embed_ne_20() {
 fn night_embed_ne_21() {
     use enigma_mcp::faults::{self, Fault};
     let (rig, vault) = (Rig::new(), night_vault());
-    faults::arm("dataless", Fault::Os(0), 10_000); // no media file is downloaded
+    faults::arm("dataless", Fault::Os(0), 10_000); // no file is downloaded
     let rep = any_run(&rig, &vault);
     faults::reset();
     assert!(rep.health.is_none(), "{:?}", rep.health);
-    assert_eq!(rep.unreadable, 2, "pic.png and clip.wav are counted, not opened");
+    assert_eq!(rep.unreadable, 5, "the three notes, pic.png and clip.wav are counted, not opened");
     assert!(!rig.starts()[0].contains(&"--mmproj".to_string()), "no media to do: a text load");
     assert!(anchors(&rig, "Media/pic.png").is_empty() && anchors(&rig, "Media/clip.wav").is_empty());
+    assert!(anchors(&rig, "Chats/c.md").is_empty() && anchors(&rig, PLAN).is_empty(), "a note that is not downloaded is not read");
     run(&rig, &vault);
     faults::arm("dataless", Fault::Os(0), 10_000);
     let rep = any_run(&rig, &vault);
     faults::reset();
-    assert_eq!((rep.unreadable, anchors(&rig, "Media/pic.png"), anchors(&rig, "Media/clip.wav")), (2, vec!["m1".to_string()], vec!["m1".to_string()]), "their rows stay");
+    assert_eq!((rep.unreadable, anchors(&rig, "Media/pic.png"), anchors(&rig, "Media/clip.wav")), (5, vec!["m1".to_string()], vec!["m1".to_string()]), "their rows stay");
+    assert_eq!((anchors(&rig, "Chats/c.md").len(), anchors(&rig, PLAN)), (3, vec!["s1".to_string()]), "and so do the notes' rows");
 }
 
 #[test]

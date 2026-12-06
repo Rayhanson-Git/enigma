@@ -586,11 +586,11 @@ fn documents_dc_16() {
     assert_eq!((store(&rig).rows("Docs/long.pdf").unwrap().len(), store(&rig).document_texts("Docs/long.pdf").unwrap().len()), (3, 3));
     assert_eq!((cover(&first), first.left), ((0, 1, 3), 1));
     rig.behave(json!({}));
-    faults::arm("dataless", Fault::Os(0), 1); // not downloaded by now: the stored text needs no file
+    faults::arm("dataless", Fault::Os(0), 2); // the note, scanned first, and long.pdf are not downloaded by now: the stored text needs no file
     let second = night(&rig, &vault, Some(tools(&program)));
     faults::reset();
     assert_eq!((second.embedded, cover(&second), second.left, runs(rig.dir.path()).len()), (1, (1, 1, 3), 0, 1), "from the stored text: no second conversion");
-    assert_eq!(second.unreadable, 1);
+    assert_eq!(second.unreadable, 2);
     assert!(rig.inputs().last().unwrap().starts_with("\"title: long | text: zebra b"));
 }
 
@@ -603,13 +603,13 @@ fn documents_dc_17() {
     assert_eq!((rep.embedded, cover(&rep), runs(rig.dir.path()).len()), (0, (2, 2, 2), 2));
     let model = enigma_mcp::helper::model_id(&rig.settings);
     assert_eq!(store(&rig).meta("documents_stamp").unwrap().unwrap(), format!("{model}|1800|{}|{CAP}", documents::RULES));
-    // not downloaded: counted, not read, its rows kept (list.csv is the first document of the walk)
+    // not downloaded: counted, not read, its rows kept (the two notes are scanned first, then list.csv, the first document of the walk)
     let before = store(&rig).note_hash(LIST).unwrap();
     write_file(vault.path(), LIST, "name,amount\nbuoy,7\n");
-    faults::arm("dataless", Fault::Os(0), 1);
+    faults::arm("dataless", Fault::Os(0), 3);
     let waiting = night(&rig, &vault, Some(tools(&program)));
     faults::reset();
-    assert_eq!((waiting.unreadable, waiting.left, store(&rig).note_hash(LIST).unwrap()), (1, 0, before));
+    assert_eq!((waiting.unreadable, waiting.left, store(&rig).note_hash(LIST).unwrap()), (3, 0, before));
     assert_eq!(store(&rig).document_texts(LIST).unwrap(), pairs(&[("d1", "name,amount\nharbour,42")]));
     let read = night(&rig, &vault, Some(tools(&program)));
     assert_eq!((read.unreadable, store(&rig).document_texts(LIST).unwrap()), (0, pairs(&[("d1", "name,amount\nbuoy,7")])));

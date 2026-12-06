@@ -71,7 +71,8 @@ else a `YYYY-MM-DD` at the start of its file name, else null. Steps:
    stored. One it holds must match: cosine at least 0.999. A mismatch, or a failed check request, ends the run
    with health `selfcheck`; no row is written.
 5. **Scan notes.** Every note of the vault walk (04 §2) whose kind is embedded (18 §1), in walk order:
-   - unreadable → counted, its rows are kept; a walked note is read before its kind is known, so this holds for
+   - not downloaded (24 §2), or unreadable → counted, its rows are kept; one that is not downloaded is not
+     opened, since reading it would fetch it; a walked note is read before its kind is known, so this holds for
      a note of any kind;
    - the file's SHA-256 equals its rows' `note_hash`, none of its windows lacks a vector and the **stamp**
      (`{model id}|{MAX_CHARS}|{passage rules version}`, kept in `meta`) is unchanged → skipped unread;
