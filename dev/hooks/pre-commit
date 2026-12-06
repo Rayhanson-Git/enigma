@@ -11,7 +11,8 @@ for f in deny.txt vault-hashes.txt vault-lines.txt; do
 done
 # every vault has files, so an empty hash list means the data was never built
 [ -s "$guard/vault-hashes.txt" ] || missing
-deny="$(mktemp)"
+# without this file the deny list below would be skipped, and the commit would pass unchecked against it
+deny="$(mktemp)" && [ -n "$deny" ] || { echo "commit refused: no temporary file could be made" >&2; exit 1; }
 trap 'rm -f "$deny"' EXIT
 grep -v '^[[:space:]]*$' "$guard/deny.txt" >"$deny" || true
 bad=0

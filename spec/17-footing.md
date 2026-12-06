@@ -47,7 +47,9 @@ The hook looks at what is staged (added, copied, modified, renamed) and refuses 
 line per finding to stderr as `commit refused: {path}: {reason}`, when:
 
 1. `enigma.guardDir` is unset, one of the three files is missing, or `vault-hashes.txt` is empty → one line
-   `commit refused: commit guard data is missing (git config enigma.guardDir)`. The guard fails closed.
+   `commit refused: commit guard data is missing (git config enigma.guardDir)`. The guard fails closed. When
+   the temporary file it reads the `deny.txt` strings from cannot be made, it refuses with the one line
+   `commit refused: no temporary file could be made` and checks nothing without them.
 2. a staged path contains a `deny.txt` string → reason `path names private material`;
 3. a staged file's content contains a `deny.txt` string → reason `contains a private string`;
 4. a staged file's SHA-256 is in `vault-hashes.txt` → reason `is a file from the vault`;
@@ -221,7 +223,7 @@ No reason → exit 0, no output. `ALERT_CMD` runs as in §3.2.
 
 | Cases | Section |
 |---|---|
-| CG-01…CG-08 | §2 |
+| CG-01…CG-11 | §2 |
 | SN-01…SN-10 | §3.1 |
 | NW-01…NW-10 | §3.2 |
 | NW-16…NW-21 | §3.2 step 6 |

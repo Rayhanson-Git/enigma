@@ -97,6 +97,15 @@ stage f.txt "$(printf 'own words\n%s\n' "$PLUS")"
 commit four
 t CG-10 "a copied line that starts with '++ ' is refused, though its diff line reads '+++ '" '[ $rc -ne 0 ] && grep -q "f.txt: a line is copied from the vault" <<<"$out"'
 unstage
+# a mktemp that fails, for this one commit only: the deny list has no file to be read from
+mkdir -p "$T/stubs"
+printf '#!/bin/bash\nexit 1\n' >"$T/stubs/mktemp"
+chmod +x "$T/stubs/mktemp"
+stage g.txt "this has SecretVault inside"
+out="$(PATH="$T/stubs:$PATH" git commit -q -m five 2>&1)"
+rc=$?
+t CG-11 "no temporary file for the deny list: refused, never passed without it" '[ $rc -ne 0 ] && [ "$out" = "commit refused: no temporary file could be made" ] && ! git cat-file -e HEAD:g.txt'
+unstage
 cd "$T" || exit 1
 
 # ---------- night sandbox ----------
