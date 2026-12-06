@@ -672,6 +672,8 @@ fn night_embed_ne_26() {
     let store = || Store::open(&rig.state).unwrap();
     let (row_b, stamp_a) = (store().rows("B/b.md").unwrap(), store().meta("stamp").unwrap());
     std::fs::rename(vault.path().join("B/b.md"), vault.path().join("B/.b.md.icloud")).unwrap();
+    // a placeholder left beside a note that is on the Mac stands for nothing: the note itself was read
+    write_file(vault.path(), "A/.a.md.icloud", "placeholder");
     let rep = run(&rig, &vault);
     assert!(rep.health.is_none(), "{:?}", rep.health);
     assert_eq!((rep.unreadable, store().rows("B/b.md").unwrap()), (1, row_b.clone()), "counted, and its rows stay");

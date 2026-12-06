@@ -75,7 +75,8 @@ else a `YYYY-MM-DD` at the start of its file name, else null. Steps:
      opened, since reading it would fetch it; a walked note is read before its kind is known, so this holds for
      a note of any kind; a note that an older macOS holds as a placeholder file (`.{name}.icloud` beside
      where the note was, 24 §2) is in no walk's notes and is not downloaded either: the placeholder stands
-     for it, so it is counted, its rows are kept and it holds the stamp back as an unread note does;
+     for it, so it is counted, its rows are kept and it holds the stamp back as an unread note does (a
+     placeholder beside a note that is there stands for nothing);
    - the file's SHA-256 equals its rows' `note_hash`, none of its windows lacks a vector and the **stamp**
      (`{model id}|{MAX_CHARS}|{passage rules version}`, kept in `meta`) is unchanged → skipped unread;
    - else it is split (18 §4); each passage becomes a row whose text is the document shape of 19 §3.3 with the
