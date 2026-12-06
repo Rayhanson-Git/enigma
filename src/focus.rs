@@ -42,16 +42,25 @@ fn keep_history(state: &Path, old: &str, now: &chrono::NaiveDateTime) -> Result<
     std::fs::write(&f, old).map_err(|e| Error::io(&e, &f))
 }
 
-/// Where the section's heading starts (28 §1): a line that reads `## Current focus`, never that text inside another line.
-fn heading_at(profile: &str) -> Option<usize> {
-    let mut at = 0;
-    for l in profile.split_inclusive('\n') {
-        if l.trim_end() == HEADING {
-            return Some(at);
+/// Does the text end with a line break (00 §3.2)?
+fn ended(s: &str) -> bool {
+    crate::text::without_end(s).len() < s.len()
+}
+
+/// The Current focus section (28 §1) → where its heading starts, where its body starts and where it ends. The
+/// heading is a line that reads `## Current focus`, never that text inside another line; the section ends at the
+/// next line that starts `## `. Lines are those of 00 §3.2, so a heading after a lone carriage return is one too.
+fn section(profile: &str) -> Option<(usize, usize, usize)> {
+    let (mut at, mut found) = (0, None);
+    for l in crate::text::split_keep_ends(profile) {
+        match found {
+            None if crate::text::without_end(l).trim_end() == HEADING => found = Some((at, at + l.len())),
+            Some((heading, body)) if l.starts_with("## ") => return Some((heading, body, at)),
+            _ => {}
         }
         at += l.len();
     }
-    None
+    found.map(|(heading, body)| (heading, body, profile.len()))
 }
 
 /// The profile with its Current focus section replaced (or appended) → (it, the lines written).
@@ -66,14 +75,10 @@ pub fn with_focus(profile: &str, lines: &[String]) -> (String, usize) {
         focus.push_str(&format!("- {l}\n"));
         n += 1;
     }
-    let section = format!("{HEADING}\n{focus}");
-    let built = match heading_at(profile) {
-        Some(at) => {
-            let rest = &profile[at + HEADING.len()..];
-            let end = rest.find("\n## ").map_or(profile.len(), |i| at + HEADING.len() + i + 1);
-            format!("{}{section}{}", &profile[..at], &profile[end..])
-        }
-        None => format!("{}\n\n{section}", profile.trim_end()),
+    let focus = format!("{HEADING}\n{focus}");
+    let built = match section(profile) {
+        Some((at, _, end)) => format!("{}{focus}{}", &profile[..at], &profile[end..]),
+        None => format!("{}\n\n{focus}", profile.trim_end()),
     };
     (built, n)
 }
@@ -86,11 +91,8 @@ fn plain(line: &str) -> &str {
 
 /// The Current focus section's body as raw lines, and where it starts and ends in the profile.
 fn focus_body(profile: &str) -> Option<(usize, usize, Vec<String>)> {
-    // both looked for from the heading's own line end: an empty section ends where the next heading begins
-    let after = heading_at(profile)? + HEADING.len();
-    let start = profile[after..].find('\n').map_or(profile.len(), |i| after + i + 1);
-    let end = profile[after..].find("\n## ").map_or(profile.len(), |i| after + i + 1);
-    Some((start, end, profile[start..end].split_inclusive('\n').map(String::from).collect()))
+    let (_, start, end) = section(profile)?;
+    Some((start, end, crate::text::split_keep_ends(&profile[start..end]).into_iter().map(String::from).collect()))
 }
 
 /// The owner published `text` (31 §5): pinned as the reference while checked edits are on, else no reference.
@@ -133,7 +135,7 @@ fn checked_edits(v: &Vault, profile: &str, edits: &[Value], today: NaiveDate) ->
                 // after the last non-empty line, so the section's blank lines stay where they are
                 let after = next.iter().rposition(|x| !plain(x).is_empty()).map_or(0, |i| i + 1);
                 // the profile's last line may lack its line break: the new item goes on a line of its own
-                if let Some(last) = after.checked_sub(1).map(|i| &mut next[i]).filter(|l| !l.ends_with('\n')) {
+                if let Some(last) = after.checked_sub(1).map(|i| &mut next[i]).filter(|l| !ended(l)) {
                     last.push('\n');
                 }
                 next.insert(after, format!("- {n}\n"));
@@ -153,7 +155,7 @@ fn checked_edits(v: &Vault, profile: &str, edits: &[Value], today: NaiveDate) ->
         return (profile.to_string(), notices);
     }
     // the heading itself may end the profile with no line break: the focus still starts on a line of its own
-    let gap = if lines.is_empty() || profile[..start].ends_with('\n') { "" } else { "\n" };
+    let gap = if lines.is_empty() || ended(&profile[..start]) { "" } else { "\n" };
     (format!("{}{gap}{}{}", &profile[..start], lines.concat(), &profile[end..]), notices)
 }
 

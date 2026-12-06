@@ -416,3 +416,24 @@ fn focus_fc_17() {
     focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &chrono::Local::now().naive_local()).unwrap();
     assert_eq!(published(&st), format!("{profile}\n- New\n"));
 }
+
+#[test]
+fn focus_fc_18() {
+    // 28 §1 and 00 §3.2: a lone carriage return ends a line, so the heading after it still ends the section.
+    // Read as one line, "- Old\r## Rules" hid that heading and the Rules section passed for the focus.
+    let profile = format!("{PROFILE}\n## Current focus\n- Old\r## Rules\n- Never send without a yes.\n");
+    let (d, st) = setup();
+    let v = Vault::open(d.path()).unwrap();
+    enigma_mcp::profile::publish(st.path(), &profile).unwrap();
+    let stub = Stub { reply: json!({"focus": ["New"]}), seen: Mutex::new(String::new()) };
+    let line = focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
+    assert_eq!(published(&st), profile.replace("- Old\r", "- New\n"), "{line}");
+    // the checked edits read the same lines: the rule is no focus line, and the untouched item keeps its own line end
+    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "focus_edits": "on"}).to_string()).unwrap();
+    enigma_mcp::profile::publish(st.path(), &profile).unwrap();
+    let edits = json!([{"op": "add", "new": "New", "source": "Daily.md"}, {"op": "remove", "old": "Never send without a yes.", "source": "Daily.md"}]);
+    let stub = Stub { reply: json!({"edits": edits}), seen: Mutex::new(String::new()) };
+    let line = focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
+    assert_eq!(line, "focus: 1 checked edit(s) applied; 0 new proposal(s)");
+    assert_eq!(published(&st), profile.replace("- Old\r", "- Old\r- New\n"));
+}
