@@ -10,8 +10,13 @@ load_conf() {
   . "$1"
   for v in INSTALL_DIR STATE_DIR VAULT BACKUP_ROOT; do [ -n "${!v:-}" ] || die "$v is not set in $1"; done
   for v in INSTALL_DIR STATE_DIR VAULT BACKUP_ROOT; do case "${!v}" in /*) ;; *) die "$v must be an absolute path";; esac; done
-  # the process list is matched against this folder as text: a server started as DIR/enigma-mcp is not DIR//enigma-mcp
-  case "$INSTALL_DIR" in */ | *//*) die "INSTALL_DIR must not end with / or hold //: the process list is matched against it as text";; esac
+  plain_dir INSTALL_DIR
+}
+plain_dir() { # NAME: the process list is matched against this folder as text, so a server started as DIR/enigma-mcp is not DIR//enigma-mcp or DIR/./enigma-mcp
+  case "${!1}" in
+  */ | *//*) die "$1 must not end with / or hold //: the process list is matched against it as text" ;;
+  */. | */.. | */./* | */../*) die "$1 must not hold a . or .. folder: the process list is matched against it as text" ;;
+  esac
 }
 newest_backup() { ls -1d "$BACKUP_ROOT"/[0-9]*-[0-9]* 2>/dev/null | sort | tail -1; }
 epoch_of_pid() { # start time of a process in seconds since the epoch (macOS ps; C locale, since lstart follows the language)

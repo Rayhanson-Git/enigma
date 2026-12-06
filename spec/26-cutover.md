@@ -22,9 +22,11 @@ night runs its scripts from) with `NEW_NIGHT_SCRIPTS` (a folder holding the new 
    `{NEW_MCP} --version` failing → exit 2. `NEW_NIGHT` set but not a program, or
    `{NEW_NIGHT} --version` failing → exit 2. Only one of `NIGHT_DIR` and `NEW_NIGHT_SCRIPTS` set, either not a
    folder, `NEW_NIGHT_SCRIPTS` holding no script, or `NIGHT_DIR` not an absolute path → exit 2. `INSTALL_DIR` or
-   `NIGHT_DIR` written with a `/` at its end or a `//` inside → exit 2, and `stale-check.sh` refuses such an
-   `INSTALL_DIR` the same way: the process list is matched against both as text, so a server or a night started
-   under the plain spelling would not be found. The backup
+   `NIGHT_DIR` written with a `/` at its end, a `//` inside or a folder that is `.` or `..` → exit 2, and
+   `stale-check.sh` refuses such an `INSTALL_DIR` the same way: the process list is matched against both as text,
+   so a server or a night started under the plain spelling would not be found. (A folder whose name only begins
+   with a dot is a plain spelling. A spelling through a symbolic link is not told apart by its text: the two
+   folders are written as the programs are started.) The backup
    folder of step 2 already there (a second cutover in the same second) → exit 2: a backup is made once and
    never written into again, or the swapped-in build would replace the kept old one. A backup folder that cannot
    be made for another reason (a `BACKUP_ROOT` that cannot be written into) → exit 2 with `could not be made` and

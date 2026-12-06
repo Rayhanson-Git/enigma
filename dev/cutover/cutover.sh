@@ -13,7 +13,8 @@ fi
 scripts=() # the new night scripts, by name; night.conf is the owner's and is never copied
 if [ -n "$NIGHT_DIR$NEW_NIGHT_SCRIPTS" ]; then
   [ -n "$NIGHT_DIR" ] && [ -n "$NEW_NIGHT_SCRIPTS" ] || die "NIGHT_DIR and NEW_NIGHT_SCRIPTS are set together or not at all"
-  case "$NIGHT_DIR" in */ | *//*) die "NIGHT_DIR must not end with / or hold //: the process list is matched against it as text";; /*) ;; *) die "NIGHT_DIR must be an absolute path";; esac
+  plain_dir NIGHT_DIR
+  case "$NIGHT_DIR" in /*) ;; *) die "NIGHT_DIR must be an absolute path";; esac
   [ -d "$NIGHT_DIR" ] && [ -d "$NEW_NIGHT_SCRIPTS" ] || die "NIGHT_DIR and NEW_NIGHT_SCRIPTS must be folders"
   for f in "$NEW_NIGHT_SCRIPTS"/*; do
     [ -f "$f" ] && [ "${f##*/}" != night.conf ] || continue
