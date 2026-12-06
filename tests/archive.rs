@@ -55,6 +55,8 @@ fn archive_ar_01_to_03() {
     archive::propose(&v, st.path(), true, "2026-11-19").unwrap();
     let kept = std::collections::BTreeMap::from([(("Chats/Long.md".to_string(), "t3".to_string()), true)]);
     assert_eq!(archive::lines(&v), kept, "regenerating keeps the line and its tick");
+    // the conflict copy alone satisfies the merged view above, so the list itself is read as well
+    assert_eq!(std::fs::read_to_string(d.path().join("Claude/Archive.md")).unwrap(), list, "a run with nothing new leaves the list's own text word for word");
 }
 
 #[test]
