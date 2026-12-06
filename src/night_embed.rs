@@ -331,8 +331,9 @@ struct Pass<'a> {
 }
 
 impl Pass<'_> {
-    /// Steps 5 and 7 for notes: rows written, the windows that need a vector returned (known files first).
-    fn scan_notes(&mut self, notes: Vec<(PathBuf, String)>, present: &mut HashSet<String>) -> Result<Windows> {
+    /// Steps 5 and 7 for notes: rows written, the windows that need a vector returned (known files first), and
+    /// the stamp to store when every note was read.
+    fn scan_notes(&mut self, notes: Vec<(PathBuf, String)>, present: &mut HashSet<String>) -> Result<(Windows, Option<String>)> {
         let model = self.helper.model.clone();
         let stamp = format!("{model}|{MAX_CHARS}|{}", passages::RULES);
         let same_rules = self.store.meta("stamp")?.as_deref() == Some(stamp.as_str());
@@ -370,12 +371,10 @@ impl Pass<'_> {
                 }
             }
         }
-        if self.rep.unreadable == 0 {
-            // an unreadable note still has rows made under the old rules: it must be split again once it can be read
-            self.store.set_meta("stamp", &stamp)?;
-        }
+        // an unreadable note still has rows made under the old rules: it must be split again once it can be read
+        let stamp = (self.rep.unreadable == 0).then_some(stamp);
         queue.sort_by_key(|(known, ..)| !known); // today's changes before the backfill; stable, so walk order stays
-        Ok(queue.into_iter().map(|(_, hash, doc)| (hash, doc)).collect())
+        Ok((queue.into_iter().map(|(_, hash, doc)| (hash, doc)).collect(), stamp))
     }
 
     /// Step 6: the media files that still need work (known files first).
@@ -667,7 +666,7 @@ impl Pass<'_> {
         let mut present = HashSet::new();
         // completeness comes from the very walks that fill `present`: a later walk cannot vouch for them
         let (notes, notes_complete) = crate::search::walk_checked(v, None, true)?;
-        let texts = self.scan_notes(notes, &mut present)?;
+        let (texts, stamp) = self.scan_notes(notes, &mut present)?;
         let (files, files_complete) = crate::search::walk_checked(v, None, false)?;
         let media = self.scan_media(&files, &mut present)?;
         // with documents switched off none is counted: a vault left with only documents is a vault that went away, as before
@@ -676,6 +675,10 @@ impl Pass<'_> {
         if !present.is_empty() && notes_complete && files_complete {
             // only here, after the complete walk; a walk that found nothing at all is a vault that went away
             self.store.remove_missing(&present)?;
+            // and only here: a note the walk could not list keeps rows of the old rules, as an unreadable one does
+            if let Some(stamp) = stamp {
+                self.store.set_meta("stamp", &stamp)?;
+            }
         }
         for (hash, doc) in texts.into_iter().chain(unit_texts) {
             if !self.window(&hash, &json!(doc), TEXT_TIMEOUT)? {

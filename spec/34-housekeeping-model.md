@@ -49,9 +49,11 @@ writer came, and the read fails as `the passage store cannot be read` (§6). The
   `{model id}|{MAX_CHARS}|{passage rules}` (20 §2 step 5), and the model id is what stands before the last two
   `|`. No store, or a store without a stamp → no model. The day path's settings (`eg2_*`, `ENIGMA_EG2_*`) are not
   consulted: a long-lived server need not know them, and the stamp says which model wrote the vectors.
-  The night stores the stamp only on a pass whose scan read every note of the walk (20 §2 step 5). While a note
-  stays unreadable the stamp is the earlier one, or none, and the jobs and the harness take the model from it
-  alone. So a new store has vectors and no stamp, and the reason is `the passage store has no model stamp` (§6).
+  The night stores the stamp only on a pass whose scan read every note of the walk and whose walks were
+  complete, the pass that forgets what is gone (20 §2 steps 5 and 7). While a note stays unreadable, or a
+  folder cannot be listed, the stamp is the earlier one, or none, and the jobs and the harness take the model
+  from it alone. So a new store has vectors and no stamp, and the reason is
+  `the passage store has no model stamp` (§6).
   After a change of model the stamp still names the earlier model, while the notes the night could read have
   rows, and in time vectors, of the new one. Settings recorded on the earlier model then find those notes
   incomplete (below), and coverage falls with them; with settings recorded on the new model the reason is

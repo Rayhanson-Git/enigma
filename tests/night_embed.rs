@@ -592,3 +592,34 @@ fn night_embed_ne_23() {
         assert!(found.is_empty() && !complete, "a vault folder that is not there is no complete walk (notes: {notes})");
     }
 }
+
+#[test]
+fn night_embed_ne_24() {
+    use std::os::unix::fs::PermissionsExt;
+    if unsafe { libc::geteuid() } == 0 {
+        return; // root lists every folder
+    }
+    let rig = Rig::new();
+    let vault = tempfile::tempdir().unwrap();
+    write_file(vault.path(), "A/a.md", "# A\n\nFirst note.\n");
+    write_file(vault.path(), "B/b.md", "# B\n\nSecond note.\n");
+    run(&rig, &vault);
+    let stamp = || Store::open(&rig.state).unwrap().meta("stamp").unwrap();
+    let (stamp_a, row_a) = (stamp(), Store::open(&rig.state).unwrap().rows("B/b.md").unwrap());
+    let other = rig.settings.model.with_file_name("other.gguf");
+    std::fs::write(&other, "other text weights").unwrap();
+    let model_b = Settings { model: other, model_sha256: enigma_mcp::store::sha256_hex(b"other text weights"), ..rig.settings.clone() };
+    let run_b = || run_with(&rig, &vault, &model_b, false, &|| false, SystemTime::now() + Duration::from_secs(60));
+    let b = vault.path().join("B");
+    std::fs::set_permissions(&b, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let unlisted = run_b();
+    std::fs::set_permissions(&b, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(unlisted.health.is_none(), "{:?}", unlisted.health);
+    assert_eq!(stamp(), stamp_a, "b.md was not listed: its row is still model A's, so the stamp must be too");
+    assert!(run_b().health.is_none());
+    let store = Store::open(&rig.state).unwrap();
+    let row_b = store.rows("B/b.md").unwrap();
+    assert_ne!(row_b[0].hash, row_a[0].hash, "listed again, b.md is split again for model B");
+    assert!(store.missing("B/b.md").unwrap().is_empty());
+    assert_ne!(stamp(), stamp_a, "every note was listed and read: the stamp is model B's");
+}

@@ -79,10 +79,10 @@ else a `YYYY-MM-DD` at the start of its file name, else null. Steps:
      note's file name without `.md` as title, whose date is the passage's or else the note date, and whose
      kind is the note's. The rows replace the note's rows when they differ.
    A changed stamp (another model file, window size or passage rule) makes every note be split again; windows
-   whose text is the same still keep their vectors. The stamp is stored only when no note was unreadable, so
-   a note that could not be read is split again under the new rules once it can be. Until then the store keeps
-   its earlier stamp, or none, and housekeeping on the Google model reads the store's model from that stamp
-   alone (34 §2).
+   whose text is the same still keep their vectors. The stamp is stored only on a pass in which no note was
+   unreadable and step 7 forgot what is gone, so a note that could not be read, or that the walk could not
+   list, is split again under the new rules once it can be. Until then the store keeps its earlier stamp, or
+   none, and housekeeping on the Google model reads the store's model from that stamp alone (34 §2).
 6. **Scan media** (skipped when media is switched off; rows stay). Every other file of the walk that has a
    media type: the file's SHA-256 is its `note_hash`. Unchanged and complete → skipped. A file whose bytes
    the store already knows under another path of the same media type (a moved file) takes over those rows
