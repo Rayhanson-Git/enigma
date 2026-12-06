@@ -387,11 +387,16 @@ pub fn plan(v: &Vault, export: &str, catalogs: &[String]) -> Result<Plan> {
         }
         rewrites.push(Rewrite { path: rel.clone(), before: sha256_hex(bytes), bytes: new.into_bytes(), count });
     }
+    let mut named = HashSet::new();
     for catalog in catalogs {
         if Path::new(catalog).is_absolute() {
             return refuse(format!("a catalog is named by its path inside the vault, not {catalog}"));
         }
         let abs = v.resolve(catalog)?;
+        // named twice it is still one file: a second rewrite would find the first one's bytes and stop the sort
+        if !named.insert(abs.clone()) {
+            continue;
+        }
         let old = std::fs::read(&abs).map_err(io(&abs))?;
         let (bytes, count) = catalog_rewrite(&old, &map, catalog)?;
         if count > 0 {
@@ -619,8 +624,9 @@ fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Replaces a file's bytes and gives it the given modification time; its permissions stay.
-fn write_keeping_time(path: &Path, bytes: &[u8], mtime: (u64, u32)) -> Result<()> {
+/// Replaces a file's bytes and gives it the given modification time; its permissions stay. Only a file that still
+/// has the SHA-256 `unchanged` is replaced.
+fn write_keeping_time(path: &Path, unchanged: &str, bytes: &[u8], mtime: (u64, u32)) -> Result<()> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let tmp = path.with_file_name(format!(".{name}.enigma-sort"));
     let written = (|| {
@@ -630,6 +636,11 @@ fn write_keeping_time(path: &Path, bytes: &[u8], mtime: (u64, u32)) -> Result<()
         file.write_all(bytes)?;
         file.set_permissions(std::fs::metadata(path)?.permissions())?;
         file.set_modified(SystemTime::UNIX_EPOCH + Duration::new(mtime.0, mtime.1))?;
+        // looked at last: the caller's look is older than every move, and an editor or a sync client may have saved since
+        // shortcut: a save between this look and the rename is still replaced; swap the two files in one call and check what came out if that is ever seen
+        if file_sha256(path)? != unchanged {
+            return Err(std::io::Error::other("changed after it was read, so it was not replaced"));
+        }
         std::fs::rename(&tmp, path)
     })();
     written.map_err(|e| {
@@ -739,7 +750,7 @@ pub fn sort(v: &Vault, export: &str, catalogs: &[String], states: &[PathBuf], no
             rename(&abs(from)?, &abs(to)?)?;
         }
         for (rewrite, written) in plan.rewrites.iter().zip(&journal.rewrites) {
-            write_keeping_time(&abs(&rewrite.path)?, &rewrite.bytes, written.mtime)?;
+            write_keeping_time(&abs(&rewrite.path)?, &written.before, &rewrite.bytes, written.mtime)?;
         }
         // folders the moves left empty; anything still in one keeps it
         for (from, _) in &plan.moves {
@@ -787,7 +798,7 @@ fn undo_run(v: &Vault, states: &[PathBuf], run: &Path, journal: &mut Journal) ->
         }
         if hash == w.after {
             let copy = run.join("before").join(&w.path);
-            write_keeping_time(&file, &std::fs::read(&copy).map_err(io(&copy))?, w.mtime)?;
+            write_keeping_time(&file, &w.after, &std::fs::read(&copy).map_err(io(&copy))?, w.mtime)?;
             restored += 1;
             continue;
         }
@@ -797,7 +808,10 @@ fn undo_run(v: &Vault, states: &[PathBuf], run: &Path, journal: &mut Journal) ->
         } else {
             catalog_rewrite(&now, &back, &w.path)?.0
         };
-        crate::vault::replace_file(&file, &new).map_err(io(&file))?;
+        // no link to point back (the sort never rewrote it): the file is somebody's save and is not written again
+        if new != now {
+            crate::vault::replace_file(&file, &new).map_err(io(&file))?;
+        }
         kept.push(w.path.clone());
     }
     for (from, to) in &journal.moves {

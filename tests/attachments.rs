@@ -350,6 +350,36 @@ fn attachments_as_09() {
     assert_eq!(ex.journal()["status"], json!("undone"));
 }
 
+#[cfg(unix)]
+#[test]
+fn attachments_as_19() {
+    // 21 §5 step 4: a file that changed after the sort's first look at it is not rewritten
+    use std::os::unix::fs::PermissionsExt;
+    let ex = ex();
+    std::fs::set_permissions(ex.vault.join(ALPHA), std::fs::Permissions::from_mode(0o600)).unwrap();
+    let before = tree(&ex.vault);
+    // the change: Alpha.md is a second name of the file the sort copies the catalog to, after its look at every note
+    let copy = ex.state.join("attachment-sort").join(now().format("%Y%m%d-%H%M%S").to_string()).join("before").join(CATALOG);
+    std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    std::fs::hard_link(ex.vault.join(ALPHA), &copy).unwrap();
+    let e = ex.sort().expect_err("a note changed during the sort must stop it");
+    assert!(e.msg.contains("was put back (undo complete)") && e.msg.contains("Alpha.md"), "{e}");
+    assert_eq!(ex.read(ALPHA), ex.read(CATALOG));
+    assert_eq!(std::fs::metadata(ex.vault.join(ALPHA)).unwrap().permissions().mode() & 0o777, 0o600);
+    let after = tree(&ex.vault);
+    for (path, was) in &before {
+        if path != ALPHA {
+            assert_eq!(&after[path], was, "{path}");
+        }
+    }
+    assert_eq!(after.len(), before.len());
+    assert_eq!(ex.journal()["status"], json!("undone"));
+    // a catalog named twice is one rewrite: a second one would find the first one's bytes and stop the sort
+    let twice = self::ex();
+    let lines = attachments::sort(&twice.v(), "Exp", &[CATALOG.to_string(), CATALOG.to_string()], &twice.states(), &now()).unwrap();
+    assert!(lines.last().unwrap().starts_with("sorted: 7 files moved, 5 files rewritten"), "{lines:?}");
+}
+
 #[test]
 fn attachments_as_10() {
     let ex = ex();

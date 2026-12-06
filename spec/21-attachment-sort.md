@@ -83,7 +83,8 @@ Prints the inventory and what a sort would do, and changes nothing:
 - **catalogs**: in each `--catalog` file (vault-relative; a JSON file that names vault files by path, such as
   a listing kept by an agent or a plugin's settings) every JSON string that is exactly the vault-relative path
   of a file that moves is replaced by its new path, and so is every such path that is one item of a
-  comma-separated list in a string (Smart Connections keeps its `file_exclusions` that way);
+  comma-separated list in a string (Smart Connections keeps its `file_exclusions` that way). A catalog named
+  twice is one file and is rewritten once;
 - the link table: how many links resolve today and how many do not.
 
 The plan is refused, with the reason, when a note links a moved file in a way the rewriter does not handle
@@ -121,7 +122,9 @@ separate state for this vault.
    gives no such identity: there the old name is removed unchecked.)
    Notes and catalogs are rewritten through a temporary file and a rename, and keep their permissions and
    their old modification time: a sort must not make sixty old chats look as if they changed today. A file
-   that changed since the plan read it is not rewritten: the sort stops before anything moves.
+   that changed since the plan read it is not rewritten: the sort stops before anything moves. Each file is
+   looked at once more right before its rename: one that changed after the first look is not replaced, and
+   the sort is undone (§6) with that change kept. The undo looks the same way before it restores a file.
 5. Folders under SOURCE that the moves left empty are removed (recorded in the journal). Nothing else is
    ever removed.
 6. **Note hashes.** In `manifest.json` (06 §2) of every state folder, the hash of each rewritten note is
@@ -162,5 +165,5 @@ A run folder without a journal is a sort that stopped before anything moved; it 
 |---|---|
 | AS-01, AS-02 | §2 |
 | AS-03…AS-05, AS-14…AS-16 | §3, §4 |
-| AS-06…AS-09 | §5 |
+| AS-06…AS-09, AS-19 | §5 |
 | AS-10…AS-13, AS-18 | §6 |
