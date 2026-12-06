@@ -387,16 +387,20 @@ pub fn plan(v: &Vault, export: &str, catalogs: &[String]) -> Result<Plan> {
         }
         rewrites.push(Rewrite { path: rel.clone(), before: sha256_hex(bytes), bytes: new.into_bytes(), count });
     }
-    let mut named = HashSet::new();
+    let mut named: Vec<PathBuf> = vec![];
     for catalog in catalogs {
         if Path::new(catalog).is_absolute() {
             return refuse(format!("a catalog is named by its path inside the vault, not {catalog}"));
         }
         let abs = v.resolve(catalog)?;
-        // named twice it is still one file: a second rewrite would find the first one's bytes and stop the sort
-        if !named.insert(abs.clone()) {
+        // named twice it is still one file: a second rewrite would find the first one's bytes and stop the sort.
+        // A name that differs only in case is the same one where the volume says so (one file behind both); a
+        // second hard-linked name is not, since a rewrite replaces one name only.
+        let folded = |p: &Path| p.to_string_lossy().to_lowercase();
+        if named.iter().any(|n| *n == abs || (folded(n) == folded(&abs) && same_file(n, &abs))) {
             continue;
         }
+        named.push(abs.clone());
         let old = std::fs::read(&abs).map_err(io(&abs))?;
         let (bytes, count) = catalog_rewrite(&old, &map, catalog)?;
         if count > 0 {

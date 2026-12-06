@@ -84,7 +84,9 @@ Prints the inventory and what a sort would do, and changes nothing:
   a listing kept by an agent or a plugin's settings) every JSON string that is exactly the vault-relative path
   of a file that moves is replaced by its new path, and so is every such path that is one item of a
   comma-separated list in a string (Smart Connections keeps its `file_exclusions` that way). A catalog named
-  twice is one file and is rewritten once;
+  twice is one file and is rewritten once, also when the two names differ only in case on a volume that takes
+  them for one file (the same device and inode behind both; Windows gives no such identity, so there only the
+  same spelling is one file);
 - the link table: how many links resolve today and how many do not.
 
 The plan is refused, with the reason, when a note links a moved file in a way the rewriter does not handle

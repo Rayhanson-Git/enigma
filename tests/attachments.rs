@@ -543,6 +543,20 @@ fn attachments_as_21() {
 }
 
 #[test]
+fn attachments_as_22() {
+    // 21 §5: a catalog named twice is one rewrite, also when the two names differ only in case on a volume that
+    // takes them for one file. The second rewrite found the first one's bytes and the whole sort was put back.
+    let ex = ex();
+    let shouted = "Shared/CATALOG.JSON";
+    if !ex.vault.join(shouted).exists() {
+        eprintln!("this volume tells names apart by case: AS-22 not run");
+        return;
+    }
+    let lines = attachments::sort(&ex.v(), "Exp", &[CATALOG.to_string(), shouted.to_string()], &ex.states(), &now()).unwrap();
+    assert!(lines.last().unwrap().starts_with("sorted: 7 files moved, 5 files rewritten"), "{lines:?}");
+}
+
+#[test]
 fn attachments_as_14() {
     let ex = ex();
     let settings = "Settings/plugin.json";
