@@ -104,6 +104,13 @@ pub fn with_notice_item(mut items: Vec<Value>) -> Vec<Value> {
     items
 }
 
+/// The note an iCloud placeholder file stands for: `dir/.Note.md.icloud` → `dir/Note.md`.
+pub fn waiting_note(rel: &str) -> Option<String> {
+    let (dir, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+    let note = name.strip_prefix('.').and_then(|n| n.strip_suffix(PLACEHOLDER)).filter(|n| crate::vault::is_md(n))?;
+    Some(if dir.is_empty() { note.to_string() } else { format!("{dir}/{note}") })
+}
+
 /// What a full walk could not see (24 §2 rule 3): (folders it could not read, notes waiting in iCloud).
 pub fn blind_spots(v: &Vault) -> (Vec<String>, Vec<String>) {
     let (mut errors, mut waiting) = (vec![], vec![]);
@@ -115,12 +122,7 @@ pub fn blind_spots(v: &Vault) -> (Vec<String>, Vec<String>) {
         match entry {
             Err(e) => errors.push(e.path().map(|p| v.rel_of(p)).unwrap_or_else(|| e.to_string())),
             Ok(e) => {
-                let name = e.file_name().to_string_lossy();
-                if let Some(note) = name.strip_prefix('.').and_then(|n| n.strip_suffix(PLACEHOLDER)).filter(|n| crate::vault::is_md(n)) {
-                    let rel = v.rel_of(e.path());
-                    let dir = rel.rsplit_once('/').map_or("", |(d, _)| d);
-                    waiting.push(if dir.is_empty() { note.to_string() } else { format!("{dir}/{note}") });
-                }
+                waiting.extend(waiting_note(&v.rel_of(e.path())));
             }
         }
     }

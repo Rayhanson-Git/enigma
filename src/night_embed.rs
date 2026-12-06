@@ -683,6 +683,12 @@ impl Pass<'_> {
         let (notes, notes_complete) = crate::search::walk_checked(v, None, true)?;
         let (texts, stamp) = self.scan_notes(notes, &mut present)?;
         let (files, files_complete) = crate::search::walk_checked(v, None, false)?;
+        // a note an older macOS holds as a placeholder file is in neither walk's notes: it is there, not downloaded
+        // (24 §2), so its rows stay and, made under the earlier rules, they hold the stamp back as an unread note's do
+        let waiting: Vec<String> = files.iter().filter_map(|(_, rel)| crate::guards::waiting_note(rel)).collect();
+        let stamp = stamp.filter(|_| waiting.is_empty());
+        self.rep.unreadable += waiting.len();
+        present.extend(waiting);
         let media = self.scan_media(&files, &mut present)?;
         // with documents switched off none is counted: a vault left with only documents is a vault that went away, as before
         let (unit_texts, docs) = self.scan_documents(&files, &mut present)?;

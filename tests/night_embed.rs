@@ -659,3 +659,31 @@ fn night_embed_ne_25() {
     assert_eq!(rows("A/a.md"), a_under_a, "back on model A, a.md is split for model A again");
     assert_eq!(rows("B/b.md"), b_under_a);
 }
+
+#[test]
+fn night_embed_ne_26() {
+    // an older macOS keeps a note that is not downloaded as `.Name.md.icloud` beside where the note was: no walk
+    // lists the note, and its rows were forgotten as a deleted note's are
+    let rig = Rig::new();
+    let vault = tempfile::tempdir().unwrap();
+    write_file(vault.path(), "A/a.md", "# A\n\nFirst note.\n");
+    write_file(vault.path(), "B/b.md", "# B\n\nSecond note.\n");
+    run(&rig, &vault);
+    let store = || Store::open(&rig.state).unwrap();
+    let (row_b, stamp_a) = (store().rows("B/b.md").unwrap(), store().meta("stamp").unwrap());
+    std::fs::rename(vault.path().join("B/b.md"), vault.path().join("B/.b.md.icloud")).unwrap();
+    let rep = run(&rig, &vault);
+    assert!(rep.health.is_none(), "{:?}", rep.health);
+    assert_eq!((rep.unreadable, store().rows("B/b.md").unwrap()), (1, row_b.clone()), "counted, and its rows stay");
+    // its rows are still the old rules': a run under another model must not store that model's stamp
+    let other = rig.settings.model.with_file_name("other.gguf");
+    std::fs::write(&other, "other text weights").unwrap();
+    let model_b = Settings { model: other, model_sha256: enigma_mcp::store::sha256_hex(b"other text weights"), ..rig.settings.clone() };
+    let run_b = || run_with(&rig, &vault, &model_b, false, &|| false, SystemTime::now() + Duration::from_secs(60));
+    assert!(run_b().health.is_none());
+    assert_eq!((store().rows("B/b.md").unwrap(), store().meta("stamp").unwrap()), (row_b.clone(), stamp_a.clone()));
+    std::fs::rename(vault.path().join("B/.b.md.icloud"), vault.path().join("B/b.md")).unwrap();
+    assert!(run_b().health.is_none());
+    assert_ne!(store().rows("B/b.md").unwrap()[0].hash, row_b[0].hash, "downloaded again, b.md is split for model B");
+    assert_ne!(store().meta("stamp").unwrap(), stamp_a, "every note was read: the stamp is model B's");
+}
