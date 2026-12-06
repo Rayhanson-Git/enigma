@@ -804,7 +804,12 @@ fn undo_run(v: &Vault, states: &[PathBuf], run: &Path, journal: &mut Journal) ->
     }
     for w in &journal.rewrites {
         let file = v.resolve(&w.path)?;
-        let Ok(now) = std::fs::read(&file) else { continue };
+        let now = match std::fs::read(&file) {
+            Ok(now) => now,
+            // gone since the sort: nothing of it to put back
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(Error::io(&e, &file)),
+        };
         let hash = sha256_hex(&now);
         if hash == w.before {
             continue;

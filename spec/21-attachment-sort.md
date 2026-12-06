@@ -149,7 +149,8 @@ at what is there now:
   touched (Windows gives no such identity, so there both names always stop it);
 - a rewritten file whose bytes are still the ones the sort wrote gets its saved copy and its old
   modification time back: byte for byte what it was. One that was changed since keeps the change: only its
-  links are pointed back, and the summary names it;
+  links are pointed back, and the summary names it. One that is gone is left. One that cannot be read stops
+  the undo before any file is moved back; once it can be read, the undo is run again and finishes;
 - folders the sort created are removed when empty, folders it removed are made again;
 - note hashes in each `manifest.json` are put back where they are still the ones the sort wrote.
 
@@ -171,4 +172,4 @@ A run folder without a journal is a sort that stopped before anything moved; it 
 | AS-01, AS-02 | §2 |
 | AS-03…AS-05, AS-14…AS-16 | §3, §4 |
 | AS-06…AS-09, AS-19 | §5 |
-| AS-10…AS-13, AS-18 | §6 |
+| AS-10…AS-13, AS-18, AS-20 | §6 |

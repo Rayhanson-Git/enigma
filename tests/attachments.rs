@@ -480,6 +480,39 @@ fn attachments_as_18() {
     let _ = (&ex.dir, &ex2.dir);
 }
 
+#[cfg(unix)]
+#[test]
+fn attachments_as_20() {
+    // 21 §6: a rewritten note that cannot be read stops the undo; it is not passed over
+    use std::os::unix::fs::PermissionsExt;
+    if unsafe { libc::geteuid() } == 0 {
+        eprintln!("running as root, which reads past file modes: AS-20 not run");
+        return;
+    }
+    let ex = ex();
+    let (before, manifest) = (tree(&ex.vault), ex.manifest());
+    ex.sort().unwrap();
+    let beta = ex.vault.join(BETA);
+    let mode = std::fs::metadata(&beta).unwrap().permissions();
+    std::fs::set_permissions(&beta, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let e = attachments::undo(&ex.v(), &ex.states(), true).expect_err("an unreadable note must stop the undo");
+    std::fs::set_permissions(&beta, mode).unwrap();
+    assert!(e.msg.contains("Beta.md"), "{e}");
+    // no file was moved back, and no sort is built on the half-undone run
+    let journal = ex.journal();
+    for pair in journal["moves"].as_array().unwrap() {
+        assert!(!ex.vault.join(pair[0].as_str().unwrap()).exists() && ex.vault.join(pair[1].as_str().unwrap()).exists(), "{pair}");
+    }
+    assert_eq!(journal["status"], json!("applying"));
+    assert!(ex.sort().expect_err("a half-undone run must stop a sort").msg.contains("stopped half way"));
+    // readable again: the same command finishes it
+    ex.undo(true);
+    assert_eq!(tree(&ex.vault), before);
+    assert_eq!(ex.manifest(), manifest);
+    assert_eq!(ex.journal()["status"], json!("undone"));
+    assert_eq!(ex.undo(true), ["nothing to undo"]);
+}
+
 #[test]
 fn attachments_as_14() {
     let ex = ex();
