@@ -2,25 +2,31 @@
 
 ## Unreleased
 
-Fixes from the recheck of 6 December 2026. The version number is unchanged.
+Fixes from the recheck of 6 December 2026 and from the review of them. The version number is unchanged.
 
 - **Your profile.** The focus heading is found only as a line of its own, so a line that names it is left
   alone. A proposals ledger that cannot be read stops the focus and the apply with a line that names the
   file, and the ledger is written whole. A focus item added under a heading that ends the profile gets its
   own line. A checked edit that holds a carriage return is refused. A focus published over its limits can be
-  shortened; only growth past a limit is refused.
+  shortened; only growth past a limit is refused. A focus section whose last line ends in a lone carriage
+  return ends there, so the section after it is left alone.
 - **The night's embedding step.** A vault folder that is not a folder when a walk begins is not a complete
   walk, so nothing is forgotten after it. The stamp is stored only on the pass that forgets what is gone. The
   report says when a walk met an entry it could not read. **Changed behaviour:** the night no longer opens a
-  note that is not downloaded; it is counted unreadable and keeps its rows until it is on the Mac again.
-- **Health.** With `drawers` on, a tracked note is listed as deleted only when it is gone.
+  note that is not downloaded; it is counted unreadable and keeps its rows until it is on the Mac again. A
+  note that an older macOS holds as a placeholder file keeps its rows too. After a pass under another model
+  that could not finish, no note is skipped unread until a pass has read them all.
+- **Health.** With `drawers` on, a tracked note is listed as deleted only when it is gone. With `guards` on,
+  no note is shown as deleted on a night when a folder could not be listed.
 - **Search.** A hit lists one anchor per unit, so the windows of one long exchange no longer push out a
   second exchange. Ranks and scores are unchanged.
 - **The attachment sort.** The sort looks at a note or catalog again right before replacing it, so one
   saved meanwhile is not rewritten. Undo of a finished sort looks at every moved file before it puts anything
-  back, and stops on a rewritten note it cannot read. A catalog named twice is planned once.
-- **The cutover kit and the commit guard.** An install or night folder written with a slash at its end is
-  refused. A backup folder that cannot be made says why. The commit guard refuses a commit when it cannot
+  back, and stops on a rewritten note it cannot read. For a note changed after the sort, undo looks once more
+  before it points the links back, so a save made meanwhile stays. A catalog named twice is planned once, also
+  when the two names differ only in case.
+- **The cutover kit and the commit guard.** An install or night folder written with a slash at its end, or
+  with a `.` or `..` folder in it, is refused. A backup folder that cannot be made says why. The commit guard refuses a commit when it cannot
   make its temporary file.
 
 ## 2.0.1
@@ -34,8 +40,8 @@ Fixes from the recheck of 6 December 2026. The version number is unchanged.
 - **Changed behaviour.** When `allowance.json`, `reread/state.json` or `selftest/queue.json` cannot be read,
   that job now stops each night with a named problem until the file is repaired, instead of starting over
   from empty.
-  The passage rules version is now 4: only a block from a line that is exactly `{` to one that is exactly `}`
-  is taken for an export record. With the embedding step on, the first night splits every note again; a window
+  The passage rules version is now 4: a block from a line that is exactly `{` to one that is exactly `}`,
+  or one line that is such an object by itself, is taken for an export record when it names its content type. With the embedding step on, the first night splits every note again; a window
   whose text is the same keeps its vector, so only changed windows are embedded.
 
 ## 2.0.0
