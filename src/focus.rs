@@ -116,10 +116,12 @@ pub fn pin_reference(state: &Path, text: &str) -> Result<()> {
 fn checked_edits(v: &Vault, profile: &str, edits: &[Value], today: NaiveDate) -> (String, Vec<String>) {
     let Some((start, end, mut lines)) = focus_body(profile) else { return (profile.to_string(), vec![]) };
     let mut notices = vec![];
-    let fits = |l: &[String]| {
+    let size = |l: &[String]| {
         let content: Vec<&str> = l.iter().map(|x| plain(x)).filter(|x| !x.is_empty()).collect();
-        content.len() <= 5 && content.iter().map(|x| x.chars().count() + 3).sum::<usize>() <= FOCUS_CAP
+        (content.len(), content.iter().map(|x| x.chars().count() + 3).sum::<usize>())
     };
+    // 31 §5: only growth past a limit is refused, so a focus published over one can still shrink
+    let past = |got: usize, was: usize, cap: usize| got > cap && got > was;
     for e in edits.iter().take(EDITS) {
         let text = |k: &str| e[k].as_str().map(str::trim).filter(|s| !s.is_empty() && !s.contains(['\n', '\r']));
         let (old, new, source) = (text("old").map(plain), text("new").filter(|n| n.chars().count() <= LINE_CAP), text("source"));
@@ -141,7 +143,8 @@ fn checked_edits(v: &Vault, profile: &str, edits: &[Value], today: NaiveDate) ->
             (Some("replace"), Some(o), Some(n)) => find(&next, o).map(|i| next[i] = format!("- {n}\n")).is_some(),
             _ => false,
         };
-        if done && fits(&next) {
+        let (was, got) = (size(&lines), size(&next));
+        if done && !past(got.0, was.0, 5) && !past(got.1, was.1, FOCUS_CAP) {
             notices.push(format!("{today} focus {}: \"{}\" (source {source})", e["op"].as_str().unwrap_or(""), new.or(old).unwrap_or("")));
             lines = next;
         }

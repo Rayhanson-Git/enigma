@@ -341,6 +341,31 @@ fn slow_brain_sb_29() {
 }
 
 #[test]
+fn slow_brain_sb_31() {
+    // 31 §5: only growth past a limit is refused, so a focus the owner published over one can still shrink
+    let src = "Claude/Sessions/2026-11-18 Harbour.md";
+    let (d, st) = edit_setup(&["Item 1.", "Item 2.", "Item 3.", "Item 4.", "Item 5.", "Item 6.", "Item 7."]);
+    let reply = json!({"edits": [
+        {"op": "remove", "old": "Item 1.", "source": src},
+        {"op": "replace", "old": "Item 2.", "new": "Item 2, with more said about it.", "source": src},
+        {"op": "add", "new": "Item 8.", "source": src},
+    ]});
+    assert_eq!(night(&d, &st, reply, 0), "focus: 2 checked edit(s) applied; 0 new proposal(s)");
+    let after = enigma_mcp::profile::published(st.path()).unwrap();
+    assert!(after.contains("## Current focus\n- Item 2, with more said about it.\n- Item 3.\n- Item 4.\n- Item 5.\n- Item 6.\n- Item 7.\n\n## Rules"), "{after}");
+    // the same for the characters: far over 1,200, a longer line is refused and a shorter one applies, though the focus stays over
+    let long: Vec<String> = (1..=4).map(|i| format!("Long {i}: {}", "x".repeat(420))).collect();
+    let (d, st) = edit_setup(&[&long[0], &long[1], &long[2], &long[3], "Short."]);
+    let reply = json!({"edits": [
+        {"op": "replace", "old": "Short.", "new": "Not as short as it was.", "source": src},
+        {"op": "replace", "old": long[0], "new": "Long 1, cut down.", "source": src},
+    ]});
+    assert_eq!(night(&d, &st, reply, 0), "focus: 1 checked edit(s) applied; 0 new proposal(s)");
+    let after = enigma_mcp::profile::published(st.path()).unwrap();
+    assert!(after.contains("## Current focus\n- Long 1, cut down.\n") && after.contains("- Short.\n\n## Rules"), "{after}");
+}
+
+#[test]
 fn slow_brain_sb_12() {
     for on in [true, false] {
         let st = tempfile::tempdir().unwrap();
