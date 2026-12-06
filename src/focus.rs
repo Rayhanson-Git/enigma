@@ -1,5 +1,5 @@
 //! A profile that keeps itself current (28): the nightly focus, proposals that wait seven nights, second ratings.
-use crate::error::{Error, Result};
+use crate::error::{Error, Kind, Result};
 use crate::extractor::Complete;
 use crate::switches::Switches;
 use crate::vault::Vault;
@@ -197,13 +197,20 @@ fn approved(v: &Vault, source: &str) -> bool {
         && v.resolve(source).is_ok_and(|p| p.is_file())
 }
 
-fn load(state: &Path) -> Vec<Value> {
-    std::fs::read(dir(state).join(PROPOSALS)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+/// The ledger before it is rewritten: only a missing file is empty; one that cannot be read would drop every proposal, tick and untick.
+fn load(state: &Path) -> Result<Vec<Value>> {
+    let f = dir(state).join(PROPOSALS);
+    match std::fs::read(&f) {
+        Ok(b) => serde_json::from_slice(&b).map_err(|e| Error::new(Kind::InvalidData, format!("{} cannot be read ({e}); nothing is changed and the file is left as it is", f.display()))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+        Err(e) => Err(Error::io(&e, &f)),
+    }
 }
 
 fn save(state: &Path, all: &[Value]) -> Result<()> {
     let f = dir(state).join(PROPOSALS);
-    std::fs::write(&f, crate::json::indented(&all)).map_err(|e| Error::io(&e, &f))
+    // whole or not at all: a full disk or a kill never leaves half a ledger (temporary file, rename)
+    crate::vault::replace_file(&f, crate::json::indented(&all).as_bytes()).and_then(|_| crate::config::owner_only(&f, 0o600)).map_err(|e| Error::io(&e, &f))
 }
 
 /// refresh(v, state, complete, now) (28 §1-2): one sealed call; the focus replaced; proposals kept → its line.
@@ -214,6 +221,8 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &chrono::N
         return Err(Error::vault("the profile refresh needs the seal on"));
     }
     let Some(profile) = crate::profile::published(state) else { return Ok("focus: no profile is published".into()) };
+    // a ledger that cannot be read stops the night here, before a call is counted or made
+    load(state)?;
     crate::lanes::reserve(state, "claude")?;
     let edits_on = sw.on("focus_edits");
     let prompt = if edits_on { EDITS_PROMPT } else { PROMPT };
@@ -250,7 +259,8 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &chrono::N
     if built != profile && built.chars().count() > crate::profile::CAP {
         return Ok(format!("profile refresh refused: it would exceed {} characters", crate::profile::CAP));
     }
-    let mut all = load(state);
+    // read again, not kept from before the call: a tick made while the model answered stands
+    let mut all = load(state)?;
     let mut kept = 0;
     for p in reply["proposals"].as_array().into_iter().flatten() {
         let (Some(old), Some(new), Some(source)) = (p["old"].as_str(), p["new"].as_str(), p["source"].as_str()) else { continue };
@@ -291,7 +301,7 @@ pub fn apply(v: &Vault, state: &Path, now: &chrono::NaiveDateTime) -> Result<Vec
     let sw = Switches::load(state);
     let listed = sw.list("timebound_sections");
     let timebound: Vec<String> = if listed.is_empty() { DEFAULT_TIMEBOUND.iter().map(|s| s.to_string()).collect() } else { listed };
-    let mut all = load(state);
+    let mut all = load(state)?;
     let (mut notices, mut held) = (vec![], vec![]);
     let before = profile.clone();
     for p in all.iter_mut().filter(|p| matches!(p["status"].as_str(), Some("pending" | "ticked"))) {
@@ -337,14 +347,14 @@ pub fn apply(v: &Vault, state: &Path, now: &chrono::NaiveDateTime) -> Result<Vec
 
 /// tick or untick a proposal (28 §2).
 pub fn mark(state: &Path, id: &str, ticked: bool) -> Result<()> {
-    let mut all = load(state);
+    let mut all = load(state)?;
     let p = all.iter_mut().find(|p| p["id"] == json!(id)).ok_or_else(|| Error::invalid(format!("no proposal {id}")))?;
     p["status"] = json!(if ticked { "ticked" } else { "unticked" });
     save(state, &all)
 }
 
 pub fn proposals(state: &Path) -> Vec<Value> {
-    load(state)
+    load(state).unwrap_or_default()
 }
 
 /// Second ratings (28 §3): the bottom 15% of the first family's values; without the Codex lane they wait.

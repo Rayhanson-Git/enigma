@@ -367,3 +367,40 @@ fn focus_fc_15() {
     assert_eq!(line, "focus: 1 checked edit(s) applied; 0 new proposal(s)");
     assert_eq!(published(&st), profile.replace("- Old\n", "- Old\n- New\n"));
 }
+
+#[cfg(unix)]
+#[test]
+fn focus_fc_16() {
+    // 28 §2: a ledger that cannot be read is not an empty one. Nothing runs against it and it is left as it is.
+    use std::os::unix::fs::MetadataExt;
+    let (d, st) = setup();
+    write_file(d.path(), "Projects/JimBro.md", "JimBro was retired in July.");
+    let v = Vault::open(d.path()).unwrap();
+    let props = json!([{"old": "- He builds JimBro.", "new": "- He retired JimBro in July.", "source": "Projects/JimBro.md"}]);
+    let stub = Stub { reply: json!({"focus": ["Enigma"], "proposals": props}), seen: Mutex::new(String::new()) };
+    focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
+    let id = focus::proposals(st.path())[0]["id"].as_str().unwrap().to_string();
+    let ledger = st.path().join("profile/proposals.json");
+    let (whole, before) = (std::fs::read_to_string(&ledger).unwrap(), published(&st));
+    std::fs::write(&ledger, "{").unwrap();
+    stub.seen.lock().unwrap().clear();
+    let e = focus::refresh(&v, st.path(), &stub, &day(7)).expect_err("the focus ran on a ledger that cannot be read");
+    assert!(e.msg.contains("proposals.json"), "{}", e.msg);
+    assert!(stub.seen.lock().unwrap().is_empty(), "the model was asked before the ledger was read");
+    let e = focus::apply(&v, st.path(), &day(7)).expect_err("the proposals were applied from a ledger that cannot be read");
+    assert!(e.msg.contains("proposals.json"), "{}", e.msg);
+    let e = focus::mark(st.path(), &id, false).expect_err("a proposal was unticked in a ledger that cannot be read");
+    assert!(e.msg.contains("proposals.json"), "{}", e.msg);
+    assert_eq!(std::fs::read_to_string(&ledger).unwrap(), "{");
+    assert_eq!(published(&st), before);
+    // the ledger is replaced whole (a new file renamed over it), never rewritten in place
+    std::fs::write(&ledger, &whole).unwrap();
+    let link = st.path().join("profile/proposals.link");
+    std::fs::hard_link(&ledger, &link).unwrap();
+    focus::mark(st.path(), &id, false).unwrap();
+    assert_eq!(std::fs::read_to_string(&link).unwrap(), whole, "the old file was not written over");
+    let now = std::fs::metadata(&ledger).unwrap();
+    assert_ne!(now.ino(), std::fs::metadata(&link).unwrap().ino());
+    assert_eq!(now.mode() & 0o777, 0o600);
+    assert_eq!(focus::proposals(st.path())[0]["status"], "unticked");
+}
