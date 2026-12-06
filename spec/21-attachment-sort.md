@@ -124,7 +124,9 @@ separate state for this vault.
    their old modification time: a sort must not make sixty old chats look as if they changed today. A file
    that changed since the plan read it is not rewritten: the sort stops before anything moves. Each file is
    looked at once more right before its rename: one that changed after the first look is not replaced, and
-   the sort is undone (§6) with that change kept. The undo looks the same way before it restores a file.
+   the sort is undone (§6) with that change kept. The undo looks the same way before it restores a file. A save that
+   lands between that last look and the rename is still replaced: the look and the rename are two steps, and
+   no call on all three systems makes them one.
 5. Folders under SOURCE that the moves left empty are removed (recorded in the journal). Nothing else is
    ever removed.
 6. **Note hashes.** In `manifest.json` (06 §2) of every state folder, the hash of each rewritten note is
@@ -149,7 +151,9 @@ at what is there now:
   touched (Windows gives no such identity, so there both names always stop it);
 - a rewritten file whose bytes are still the ones the sort wrote gets its saved copy and its old
   modification time back: byte for byte what it was. One that was changed since keeps the change: only its
-  links are pointed back, and the summary names it. One that is gone is left. One that cannot be read stops
+  links are pointed back, and the summary names it. It is looked at once more right before it is replaced: a
+  save made while the undo worked on it stays, and the undo stops there, before any file is moved back; run
+  again, it takes that save as the change to keep. One that is gone is left. One that cannot be read stops
   the undo before any file is moved back; once it can be read, the undo is run again and finishes;
 - folders the sort created are removed when empty, folders it removed are made again;
 - note hashes in each `manifest.json` are put back where they are still the ones the sort wrote.

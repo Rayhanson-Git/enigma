@@ -828,6 +828,12 @@ fn undo_run(v: &Vault, states: &[PathBuf], run: &Path, journal: &mut Journal) ->
         };
         // no link to point back (the sort never rewrote it): the file is somebody's save and is not written again
         if new != now {
+            crate::faults::at("undo_look");
+            // looked at once more, as a restore is (21 §5 step 4): a save made since the read above stays, and the
+            // undo stops where the same command can take it up again
+            if file_sha256(&file).map_err(io(&file))? != hash {
+                return refuse(format!("cannot undo: {} changed during the undo; nothing of it was replaced, and the same command goes on", w.path));
+            }
             crate::vault::replace_file(&file, &new).map_err(io(&file))?;
         }
         kept.push(w.path.clone());

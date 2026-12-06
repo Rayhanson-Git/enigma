@@ -19,6 +19,28 @@ pub enum Fault {
 thread_local! {
     static ARMED: RefCell<Vec<(&'static str, Fault)>> = const { RefCell::new(Vec::new()) };
     static CALLS: RefCell<HashMap<&'static str, usize>> = RefCell::new(HashMap::new());
+    static ACTS: RefCell<Vec<(&'static str, Box<dyn FnOnce()>)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Arms an action that runs once when this thread reaches step "op": a save that lands in the middle of a run.
+#[cfg(feature = "fault-injection")]
+pub fn act(op: &'static str, action: impl FnOnce() + 'static) {
+    ACTS.with(|a| a.borrow_mut().push((op, Box::new(action))));
+}
+
+#[cfg(not(feature = "fault-injection"))]
+pub(crate) fn at(_op: &'static str) {}
+
+/// Step "op" is reached: the action armed for it runs.
+#[cfg(feature = "fault-injection")]
+pub(crate) fn at(op: &'static str) {
+    let action = ACTS.with(|a| {
+        let mut a = a.borrow_mut();
+        a.iter().position(|(o, _)| *o == op).map(|i| a.remove(i).1)
+    });
+    if let Some(action) = action {
+        action();
+    }
 }
 
 /// Arms "times" consecutive faults for step "op" on this thread.
@@ -37,6 +59,7 @@ pub fn calls(op: &'static str) -> usize {
 pub fn reset() {
     ARMED.with(|a| a.borrow_mut().clear());
     CALLS.with(|c| c.borrow_mut().clear());
+    ACTS.with(|a| a.borrow_mut().clear());
 }
 
 #[cfg(not(feature = "fault-injection"))]

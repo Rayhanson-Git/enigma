@@ -514,6 +514,35 @@ fn attachments_as_20() {
 }
 
 #[test]
+fn attachments_as_21() {
+    // 21 §6: a note changed after the sort keeps its change and only its links go back. A save that lands while
+    // the undo works on that note was replaced by the bytes made from the older read.
+    let ex = ex();
+    ex.sort().unwrap();
+    let beta = ex.vault.join(BETA);
+    let first = format!("{}\nA line added after the sort.\n", ex.read(BETA));
+    std::fs::write(&beta, &first).unwrap();
+    let second = format!("{first}A save made during the undo.\n");
+    let (path, text) = (beta.clone(), second.clone());
+    enigma_mcp::faults::act("undo_look", move || std::fs::write(&path, &text).unwrap());
+    let e = attachments::undo(&ex.v(), &ex.states(), true).expect_err("a save made during the undo must stop it");
+    enigma_mcp::faults::reset();
+    assert!(e.msg.contains("Beta.md") && e.msg.contains("changed during the undo"), "{e}");
+    assert_eq!(ex.read(BETA), second, "the save stays");
+    let journal = ex.journal();
+    for pair in journal["moves"].as_array().unwrap() {
+        assert!(!ex.vault.join(pair[0].as_str().unwrap()).exists() && ex.vault.join(pair[1].as_str().unwrap()).exists(), "{pair}");
+    }
+    assert_eq!(journal["status"], json!("applying"));
+    // the same command finishes it: the save is kept and its links point back
+    let lines = ex.undo(true);
+    assert!(lines.iter().any(|l| l.contains(BETA)), "{lines:?}");
+    let now = ex.read(BETA);
+    assert!(now.contains("A save made during the undo.") && now.contains("A line added after the sort.") && !now.contains("_shared/"), "{now}");
+    assert_eq!(ex.journal()["status"], json!("undone"));
+}
+
+#[test]
 fn attachments_as_14() {
     let ex = ex();
     let settings = "Settings/plugin.json";
