@@ -26,7 +26,8 @@ Fixes from the recheck of 6 December 2026 and from the review of them. The versi
   before it points the links back, so a save made meanwhile stays. A catalog named twice is planned once, also
   when the two names differ only in case.
 - **The cutover kit and the commit guard.** An install or night folder written with a slash at its end, or
-  with a `.` or `..` folder in it, is refused. A backup folder that cannot be made says why. The commit guard refuses a commit when it cannot
+  with a `.` or `..` folder in it, is refused. A backup folder that cannot be made says why. The rollback's last line says that the stale gate does not find
+  servers of the new build, and to restart the agents that started them. The commit guard refuses a commit when it cannot
   make its temporary file.
 
 ## 2.0.1

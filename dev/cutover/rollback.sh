@@ -29,4 +29,4 @@ while IFS=$'\t' read -r name orig; do
   fi
 done <"$backup/WHERE"
 [ "$bad" = 0 ] || exit 1
-say "rolled back from $backup; servers started since the cutover still run the new build until restarted (stale-check.sh)"
+say "rolled back from $backup; servers started since the cutover still run the new build until the agents that started them are restarted (stale-check.sh does not find these: it looks for servers older than the cutover)"
