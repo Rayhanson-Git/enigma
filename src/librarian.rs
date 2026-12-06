@@ -373,6 +373,10 @@ pub fn health(v: &Vault, st: &Path, state: &Map<String, Value>, steps: &Map<Stri
     h.insert(
         "manifest_drift".into(),
         check(|| {
+            if crate::guards::active() {
+                // 24 §2 rule 3, as cleanup: a folder that could not be listed makes no note of it deleted
+                crate::guards::refuse_blind(&crate::guards::blind_spots(v).0)?;
+            }
             let hashes: BTreeSet<String> = Manifest::load(st)?.hashes.keys().cloned().collect();
             let scanned: BTreeSet<String> = indexer::scan_notes(v)?.keys().cloned().collect();
             let mut present = scanned.clone();

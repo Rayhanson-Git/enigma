@@ -207,3 +207,23 @@ fn guards_gd_09() {
     assert!(!m.failures.contains_key("Locked.md") && !m.failures.contains_key("Gone.md"), "{:?}", m.failures.keys().collect::<Vec<_>>());
     switch(st.path(), false);
 }
+
+#[test]
+fn guards_gd_10() {
+    // 24 §2 rule 3: health takes present as cleanup does. A folder that cannot be listed made every tracked note
+    // in it "deleted but tracked" in the health line, the same night cleanup refused to count any as deleted.
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let d = mini_vault();
+    let st = tempfile::tempdir().unwrap();
+    write_file(d.path(), "Projects/Inside.md", "x");
+    manifest(st.path(), &["Projects/Inside.md"]);
+    let _l = Locked(d.path().join("Projects"));
+    mode(&d.path().join("Projects"), 0o000);
+    let none = serde_json::Map::new();
+    switch(st.path(), true);
+    let drift = enigma_mcp::librarian::health(&open(&d), st.path(), &none, &none, &none)["manifest_drift"].clone();
+    assert!(drift["error"].as_str().is_some_and(|e| e.contains("Projects")) && drift.get("deleted_but_tracked").is_none(), "{drift}");
+    switch(st.path(), false);
+    let drift = enigma_mcp::librarian::health(&open(&d), st.path(), &none, &none, &none)["manifest_drift"].clone();
+    assert_eq!(drift["deleted_but_tracked"], json!(["Projects/Inside.md"]), "without the guards, as before");
+}

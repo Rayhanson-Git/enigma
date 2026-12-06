@@ -66,6 +66,8 @@ it look deleted. With `guards` on:
 3. **Never deleted.** A note whose placeholder exists, or that is skipped by rule 1, counts as present for
    12 §2 (deleted notes). A walk that meets a folder it cannot list, or any other walk error, makes
    `deleted_notes` an error naming the folder: cleanup retracts nothing that night, and the sweep reports it.
+   The health check `manifest_drift` (08 §4) holds the same error that night, in place of its two lists: a note
+   in a folder that could not be listed is not shown as deleted.
 4. **Session start.** The hook counts the unreadable notes among the places it reads (11 §4) and, with `pulse`
    on, gives the health line of 23 §1 for them.
 5. **A short status.** `librarian_status` returns at most 2,048 bytes: `last_sweep`, `steps` (the step summary
