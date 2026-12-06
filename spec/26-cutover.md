@@ -26,8 +26,9 @@ night runs its scripts from) with `NEW_NIGHT_SCRIPTS` (a folder holding the new 
    `INSTALL_DIR` the same way: the process list is matched against both as text, so a server or a night started
    under the plain spelling would not be found. The backup
    folder of step 2 already there (a second cutover in the same second) → exit 2: a backup is made once and
-   never written into again, or the swapped-in build would replace the kept old one. Nothing is changed by a
-   refusal.
+   never written into again, or the swapped-in build would replace the kept old one. A backup folder that cannot
+   be made for another reason (a `BACKUP_ROOT` that cannot be written into) → exit 2 with `could not be made` and
+   mkdir's own reason, never with the line of the same second. Nothing is changed by a refusal.
 2. **Backup.** `BACKUP = BACKUP_ROOT/{YYYYMMDD-HHMMSS}`, mode 700: the installed `enigma-mcp` (and `enigma-night`
    when present), `manifest.json`, `graph.db`, `switches.json` and its last good copy `switches.good.json`
    (22 §1) of `STATE_DIR` when present,

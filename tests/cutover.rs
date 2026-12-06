@@ -386,3 +386,23 @@ fn cutover_co_15() {
     assert_eq!(n.read("install/enigma-mcp"), before);
     assert!(!n.p("backups").exists());
 }
+
+#[test]
+fn cutover_co_16() {
+    // 26 §1: a backup folder that cannot be made is reported with mkdir's reason, not as a cutover in the same second
+    use std::os::unix::fs::PermissionsExt;
+    if unsafe { libc::geteuid() } == 0 {
+        eprintln!("running as root, which writes past folder modes: CO-16 not run");
+        return;
+    }
+    let t = Tree::new();
+    let before = t.read("install/enigma-mcp");
+    std::fs::create_dir(t.p("backups")).unwrap();
+    std::fs::set_permissions(t.p("backups"), std::fs::Permissions::from_mode(0o555)).unwrap();
+    let (code, out) = t.run("cutover.sh", &t.p("cutover.conf"), &[]);
+    std::fs::set_permissions(t.p("backups"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("could not be made (mkdir:") && !out.contains("already exists"), "{out}");
+    assert_eq!(t.read("install/enigma-mcp"), before);
+    assert_eq!(std::fs::read_dir(t.p("backups")).unwrap().count(), 0, "no backup was made");
+}
