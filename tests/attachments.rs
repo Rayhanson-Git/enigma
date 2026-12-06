@@ -542,6 +542,7 @@ fn attachments_as_21() {
     assert_eq!(ex.journal()["status"], json!("undone"));
 }
 
+#[cfg(unix)] // elsewhere two names are never known to be one file (21 §4), so there the catalog is planned twice
 #[test]
 fn attachments_as_22() {
     // 21 §5: a catalog named twice is one rewrite, also when the two names differ only in case on a volume that
