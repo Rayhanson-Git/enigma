@@ -346,3 +346,24 @@ fn focus_fc_14() {
     focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &chrono::Local::now().naive_local()).unwrap();
     assert_eq!(published(&st), format!("{profile}\n- New\n"));
 }
+
+#[test]
+fn focus_fc_15() {
+    // 28 §1: the heading is a line of its own. A rule that names it in passing is not the section, so the
+    // lines under that rule are never taken for the focus.
+    let profile = format!("{PROFILE}\n## Rules\n- Leave `## Current focus` alone.\n- Never send without a yes.\n\n## Current focus\n- Old\n");
+    let (d, st) = setup();
+    let v = Vault::open(d.path()).unwrap();
+    enigma_mcp::profile::publish(st.path(), &profile).unwrap();
+    let stub = Stub { reply: json!({"focus": ["New"]}), seen: Mutex::new(String::new()) };
+    let line = focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
+    assert_eq!(published(&st), profile.replace("- Old\n", "- New\n"), "{line}");
+    // the checked edits read the same heading: an add lands under it, and the rule's line is not a focus line
+    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "focus_edits": "on"}).to_string()).unwrap();
+    enigma_mcp::profile::publish(st.path(), &profile).unwrap();
+    let edits = json!([{"op": "add", "new": "New", "source": "Daily.md"}, {"op": "remove", "old": "Never send without a yes.", "source": "Daily.md"}]);
+    let stub = Stub { reply: json!({"edits": edits}), seen: Mutex::new(String::new()) };
+    let line = focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
+    assert_eq!(line, "focus: 1 checked edit(s) applied; 0 new proposal(s)");
+    assert_eq!(published(&st), profile.replace("- Old\n", "- Old\n- New\n"));
+}

@@ -15,7 +15,8 @@ Claude lane only and does not depend on `personal`; a reply that is not JSON is 
 same prompt (06 §5.7).
 The reply's `focus` (at most 5 lines, at most 1,200 characters, cut at the last whole line) replaces the
 profile's section `## Current focus` (from that heading to the next `## ` heading), or is appended as that
-section when there is none. Each entry is one line: an empty entry, or one holding a line break, is skipped, so
+section when there is none. The heading is a line that reads `## Current focus`: the same text inside another
+line is not the heading. Each entry is one line: an empty entry, or one holding a line break, is skipped, so
 the reply can never add a section. A reply that gives no line to write (no `focus`, not a list of strings, or no
 entry left) leaves the section as it is and is reported `focus: the reply held no focus; {n} new proposal(s)`;
 its proposals are still kept. The section lives only in the gated personal profile.

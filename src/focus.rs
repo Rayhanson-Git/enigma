@@ -42,6 +42,18 @@ fn keep_history(state: &Path, old: &str, now: &chrono::NaiveDateTime) -> Result<
     std::fs::write(&f, old).map_err(|e| Error::io(&e, &f))
 }
 
+/// Where the section's heading starts (28 §1): a line that reads `## Current focus`, never that text inside another line.
+fn heading_at(profile: &str) -> Option<usize> {
+    let mut at = 0;
+    for l in profile.split_inclusive('\n') {
+        if l.trim_end() == HEADING {
+            return Some(at);
+        }
+        at += l.len();
+    }
+    None
+}
+
 /// The profile with its Current focus section replaced (or appended) → (it, the lines written).
 /// 28 §1: an empty entry or one with a line break is skipped, so the reply can never add a section.
 pub fn with_focus(profile: &str, lines: &[String]) -> (String, usize) {
@@ -55,7 +67,7 @@ pub fn with_focus(profile: &str, lines: &[String]) -> (String, usize) {
         n += 1;
     }
     let section = format!("{HEADING}\n{focus}");
-    let built = match profile.find(HEADING) {
+    let built = match heading_at(profile) {
         Some(at) => {
             let rest = &profile[at + HEADING.len()..];
             let end = rest.find("\n## ").map_or(profile.len(), |i| at + HEADING.len() + i + 1);
@@ -75,7 +87,7 @@ fn plain(line: &str) -> &str {
 /// The Current focus section's body as raw lines, and where it starts and ends in the profile.
 fn focus_body(profile: &str) -> Option<(usize, usize, Vec<String>)> {
     // both looked for from the heading's own line end: an empty section ends where the next heading begins
-    let after = profile.find(HEADING)? + HEADING.len();
+    let after = heading_at(profile)? + HEADING.len();
     let start = profile[after..].find('\n').map_or(profile.len(), |i| after + i + 1);
     let end = profile[after..].find("\n## ").map_or(profile.len(), |i| after + i + 1);
     Some((start, end, profile[start..end].split_inclusive('\n').map(String::from).collect()))
