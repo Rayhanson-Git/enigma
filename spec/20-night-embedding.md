@@ -84,6 +84,10 @@ else a `YYYY-MM-DD` at the start of its file name, else null. Steps:
    unreadable and step 7 forgot what is gone, so a note that could not be read, or that the walk could not
    list, is split again under the new rules once it can be. Until then the store keeps its earlier stamp, or
    none, and housekeeping on the Google model reads the store's model from that stamp alone (34 §2).
+   A pass that begins under a stamp other than the stored one marks the store (`meta` key `mixed`), and the
+   mark goes only when a stamp is stored. While it stands no note is skipped unread: rows of the earlier rules
+   and of the new ones may stand side by side, so the stored stamp vouches for none of them, also when a later
+   pass runs under that earlier stamp again.
 6. **Scan media** (skipped when media is switched off; rows stay). Every other file of the walk that has a
    media type: the file's SHA-256 is its `note_hash`. Unchanged and complete → skipped. A file whose bytes
    the store already knows under another path of the same media type (a moved file) takes over those rows

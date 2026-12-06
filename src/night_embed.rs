@@ -27,6 +27,7 @@ const PRESSURE_EVERY: usize = 25;
 const FAILURES_IN_A_ROW: usize = 3;
 const STALLED_RUNS: u32 = 3;
 const SAME: f32 = 0.999;
+const MIXED: &str = "mixed";
 const DOCUMENTS_STAMP: &str = "documents_stamp";
 const PICTURES_STAMP: &str = "picture_text_stamp";
 const CHECK_TEXTS: [(&str, &str); 2] = [
@@ -341,7 +342,14 @@ impl Pass<'_> {
     fn scan_notes(&mut self, notes: Vec<(PathBuf, String)>, present: &mut HashSet<String>) -> Result<(Windows, Option<String>)> {
         let model = self.helper.model.clone();
         let stamp = format!("{model}|{MAX_CHARS}|{}", passages::RULES);
-        let same_rules = self.store.meta("stamp")?.as_deref() == Some(stamp.as_str());
+        // the stamp names the rules of the last pass that read every note; `mixed` says a later pass began under
+        // other rules and has not been finished by one, so rows of both may stand side by side and none is skipped unread.
+        // (The stamp itself stays: housekeeping reads the store's model from it, 34 §2.)
+        let mixed = self.store.meta(MIXED)?.is_some_and(|m| !m.is_empty());
+        let same_rules = !mixed && self.store.meta("stamp")?.as_deref() == Some(stamp.as_str());
+        if !same_rules && !mixed {
+            self.store.set_meta(MIXED, "1")?;
+        }
         let (mut queue, mut queued): (Vec<(bool, String, String)>, HashSet<String>) = (vec![], HashSet::new());
         for (abs, rel) in notes {
             // reading a note that is not downloaded would fetch it (24 §2); its rows stay
@@ -686,6 +694,7 @@ impl Pass<'_> {
             // and only here: a note the walk could not list keeps rows of the old rules, as an unreadable one does
             if let Some(stamp) = stamp {
                 self.store.set_meta("stamp", &stamp)?;
+                self.store.set_meta(MIXED, "")?;
             }
         }
         for (hash, doc) in texts.into_iter().chain(unit_texts) {

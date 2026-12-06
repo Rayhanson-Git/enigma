@@ -630,3 +630,32 @@ fn night_embed_ne_24() {
     assert!(store.missing("B/b.md").unwrap().is_empty());
     assert_ne!(stamp(), stamp_a, "every note was listed and read: the stamp is model B's");
 }
+
+#[test]
+fn night_embed_ne_25() {
+    use std::os::unix::fs::PermissionsExt;
+    if unsafe { libc::geteuid() } == 0 {
+        return; // root lists every folder
+    }
+    // a pass under model B that could not finish leaves rows of both models; back on model A, the stamp it
+    // kept would have vouched for a.md's model-B rows and the note would have been skipped unread
+    let rig = Rig::new();
+    let vault = tempfile::tempdir().unwrap();
+    write_file(vault.path(), "A/a.md", "# A\n\nFirst note.\n");
+    write_file(vault.path(), "B/b.md", "# B\n\nSecond note.\n");
+    run(&rig, &vault);
+    let rows = |note: &str| Store::open(&rig.state).unwrap().rows(note).unwrap();
+    let (a_under_a, b_under_a) = (rows("A/a.md"), rows("B/b.md"));
+    let other = rig.settings.model.with_file_name("other.gguf");
+    std::fs::write(&other, "other text weights").unwrap();
+    let model_b = Settings { model: other, model_sha256: enigma_mcp::store::sha256_hex(b"other text weights"), ..rig.settings.clone() };
+    let b = vault.path().join("B");
+    std::fs::set_permissions(&b, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let unlisted = run_with(&rig, &vault, &model_b, false, &|| false, SystemTime::now() + Duration::from_secs(60));
+    std::fs::set_permissions(&b, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(unlisted.health.is_none(), "{:?}", unlisted.health);
+    assert_ne!(rows("A/a.md")[0].hash, a_under_a[0].hash, "listed under model B, a.md was split for it");
+    assert!(run(&rig, &vault).health.is_none());
+    assert_eq!(rows("A/a.md"), a_under_a, "back on model A, a.md is split for model A again");
+    assert_eq!(rows("B/b.md"), b_under_a);
+}
