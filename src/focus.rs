@@ -121,7 +121,7 @@ fn checked_edits(v: &Vault, profile: &str, edits: &[Value], today: NaiveDate) ->
         content.len() <= 5 && content.iter().map(|x| x.chars().count() + 3).sum::<usize>() <= FOCUS_CAP
     };
     for e in edits.iter().take(EDITS) {
-        let text = |k: &str| e[k].as_str().map(str::trim).filter(|s| !s.is_empty() && !s.contains('\n'));
+        let text = |k: &str| e[k].as_str().map(str::trim).filter(|s| !s.is_empty() && !s.contains(['\n', '\r']));
         let (old, new, source) = (text("old").map(plain), text("new").filter(|n| n.chars().count() <= LINE_CAP), text("source"));
         let Some(source) = source.filter(|s| approved(v, s)) else { continue };
         let mut next = lines.clone();

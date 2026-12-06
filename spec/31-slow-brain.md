@@ -86,8 +86,8 @@ of a whole section: `{"edits": [{"op": "add" | "remove" | "replace", "old"?, "ne
 
 - **Checked.** An edit applies only when: its op is one of the three; `old` (remove, replace) is a line of the
   current focus (compared without surrounding spaces and a leading `- ` or `* `); `new` (add, replace) is one
-  line of at most 240 characters; `source` is an approved note (28 §2: exists, not `Claude/Inbox/`, not
-  derived). At most 3 edits a night; the focus keeps at most 5 non-empty lines and 1,200 characters (an add
+  line of at most 240 characters (a carriage return ends a line as a line feed does, 00 §3.2); `source` is an
+  approved note (28 §2: exists, not `Claude/Inbox/`, not derived). At most 3 edits a night; the focus keeps at most 5 non-empty lines and 1,200 characters (an add
   beyond that is refused). An added or replacing line is written `- {new}`; every untouched line, the blank
   lines of the section and every other section stay byte-identical. The focus is the lines from its heading
   to the next `## ` heading; when the section is empty and that heading stands on the very next line, the

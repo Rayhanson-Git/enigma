@@ -270,10 +270,11 @@ fn slow_brain_sb_10() {
     let log = std::fs::read_to_string(st.path().join("profile/notices.log")).unwrap();
     assert_eq!(log.lines().count(), 2, "{log}");
     assert_eq!(std::fs::read_dir(st.path().join("profile/history")).unwrap().count(), 1);
-    // each refusal on its own: an Inbox source, a line with a line break, a line over 240 characters
+    // each refusal on its own: an Inbox source, a line with a line break (a lone carriage return is one), a line over 240 characters
     for bad in [
         json!({"op": "add", "new": "From the inbox.", "source": "Claude/Inbox/2026-11-18.md"}),
         json!({"op": "add", "new": "two\nlines", "source": src}),
+        json!({"op": "add", "new": "two\rlines", "source": src}),
         json!({"op": "add", "new": "x".repeat(241), "source": src}),
     ] {
         assert_eq!(night(&d, &st, json!({"edits": [bad]}), 0), "focus: 0 checked edit(s) applied; 0 new proposal(s)");
