@@ -47,6 +47,11 @@ fn ended(s: &str) -> bool {
     crate::text::without_end(s).len() < s.len()
 }
 
+/// Does the text hold a line break of 00 §3.2? The section is read in those lines, so an item is checked by them too.
+fn breaks(s: &str) -> bool {
+    s.chars().any(crate::text::is_line_break)
+}
+
 /// The Current focus section (28 §1) → where its heading starts, where its body starts and where it ends. The
 /// heading is a line that reads `## Current focus`, never that text inside another line; the section ends at the
 /// next line that starts `## `. Lines are those of 00 §3.2, so a heading after a lone carriage return is one too.
@@ -68,7 +73,7 @@ fn section(profile: &str) -> Option<(usize, usize, usize)> {
 pub fn with_focus(profile: &str, lines: &[String]) -> (String, usize) {
     let mut focus = String::new();
     let mut n = 0;
-    for l in lines.iter().map(|l| l.trim().trim_start_matches("- ")).filter(|l| !l.trim().is_empty() && !l.contains(['\n', '\r'])).take(5) {
+    for l in lines.iter().map(|l| l.trim().trim_start_matches("- ")).filter(|l| !l.trim().is_empty() && !breaks(l)).take(5) {
         if focus.chars().count() + l.chars().count() + 3 > FOCUS_CAP {
             break;
         }
@@ -125,7 +130,7 @@ fn checked_edits(v: &Vault, profile: &str, edits: &[Value], today: NaiveDate) ->
     // 31 §5: only growth past a limit is refused, so a focus published over one can still shrink
     let past = |got: usize, was: usize, cap: usize| got > cap && got > was;
     for e in edits.iter().take(EDITS) {
-        let text = |k: &str| e[k].as_str().map(str::trim).filter(|s| !s.is_empty() && !s.contains(['\n', '\r']));
+        let text = |k: &str| e[k].as_str().map(str::trim).filter(|s| !s.is_empty() && !breaks(s));
         let (old, new, source) = (text("old").map(plain), text("new").filter(|n| n.chars().count() <= LINE_CAP), text("source"));
         let Some(source) = source.filter(|s| approved(v, s)) else { continue };
         let mut next = lines.clone();
@@ -182,7 +187,7 @@ pub fn sources(v: &Vault, today: NaiveDate) -> String {
 
 /// A proposal's `old` or `new` (28 §2): one non-empty line that is not a heading, so no section is added, renamed or moved.
 fn one_line(s: &str) -> bool {
-    !s.trim().is_empty() && !s.contains(['\n', '\r']) && !s.trim_start().starts_with('#')
+    !s.trim().is_empty() && !breaks(s) && !s.trim_start().starts_with('#')
 }
 
 /// The first whole line of `profile` equal to `line` (28 §2) → its byte offset and its section (the nearest `## ` heading above).

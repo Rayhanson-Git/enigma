@@ -17,7 +17,7 @@ The reply's `focus` (at most 5 lines, at most 1,200 characters, cut at the last 
 profile's section `## Current focus` (from that heading to the next `## ` heading), or is appended as that
 section when there is none. The heading is a line that reads `## Current focus`: the same text inside another
 line is not the heading. Lines are those of 00 §3.2: a heading that follows a lone carriage return is a line of
-its own and ends the section as any other does. Each entry is one line: an empty entry, or one holding a line break, is skipped, so
+its own and ends the section as any other does. Each entry is one line: an empty entry, or one holding a line break (any of 00 §3.2, as the section is read), is skipped, so
 the reply can never add a section. A reply that gives no line to write (no `focus`, not a list of strings, or no
 entry left) leaves the section as it is and is reported `focus: the reply held no focus; {n} new proposal(s)`;
 its proposals are still kept. The section lives only in the gated personal profile.
@@ -35,7 +35,7 @@ the proposals applied the same night keep both earlier builds).
 ## 2. Proposals
 
 The same reply may hold `proposals`: `{old, new, source}`, where `old` is a whole line of the profile, `new` its
-replacement and `source` a vault path. `old` and `new` are each one non-empty line and neither is a heading (it does
+replacement and `source` a vault path. `old` and `new` are each one non-empty line (no line break of 00 §3.2) and neither is a heading (it does
 not start with `#`), so a proposal never adds, renames or moves a section. A proposal is kept in `profile/proposals.json` with an id, the section
 (the nearest `## ` heading above `old`), the date and `status` `pending`, only when `source` exists and is not
 in `Claude/Inbox/` and not derived (18 §1). The switch `timebound_sections` (default `What he is building`,

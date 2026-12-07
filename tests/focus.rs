@@ -437,3 +437,27 @@ fn focus_fc_18() {
     assert_eq!(line, "focus: 1 checked edit(s) applied; 0 new proposal(s)");
     assert_eq!(published(&st), profile.replace("- Old\r", "- Old\r- New\n"));
 }
+
+#[test]
+fn focus_fc_19() {
+    // 28 §1: an entry that holds a line break is skipped, and a line break is any of 00 §3.2, as the section is
+    // read. An item with U+2028 in it was written as one line and read back as several, one of them a heading.
+    let profile = format!("{PROFILE}\n## Current focus\n- Old\n\n## Rules\n- Never send without a yes.\n");
+    let (d, st) = setup();
+    let v = Vault::open(d.path()).unwrap();
+    enigma_mcp::profile::publish(st.path(), &profile).unwrap();
+    let proposals = json!([{"old": "- He builds Enigma.", "new": "- He builds\u{2028}## Extra", "source": "Daily.md"}]);
+    let stub = Stub { reply: json!({"focus": ["A\u{2028}## Extra\u{2028}- B", "Real"], "proposals": proposals}), seen: Mutex::new(String::new()) };
+    let line = focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
+    assert_eq!(line, "focus: refreshed (1 lines); 0 new proposal(s)");
+    // (a refresh writes the section whole, so the blank line that ended it goes, as before)
+    assert_eq!(published(&st), profile.replace("- Old\n\n", "- Real\n"));
+    // a checked edit is one line by the same reading
+    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "focus_edits": "on"}).to_string()).unwrap();
+    enigma_mcp::profile::publish(st.path(), &profile).unwrap();
+    let edits = json!([{"op": "add", "new": "A\u{85}## Extra", "source": "Daily.md"}, {"op": "add", "new": "New", "source": "Daily.md"}]);
+    let stub = Stub { reply: json!({"edits": edits}), seen: Mutex::new(String::new()) };
+    let line = focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
+    assert_eq!(line, "focus: 1 checked edit(s) applied; 0 new proposal(s)");
+    assert_eq!(published(&st), profile.replace("- Old\n", "- Old\n- New\n"));
+}
