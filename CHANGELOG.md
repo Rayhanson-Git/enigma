@@ -51,10 +51,12 @@ step has no model; `EMBED_NIGHT=off` in the night's settings, or `mode lite`, av
   snapshot, night lock, attention code or `ALERT_CMD`, so back up the vault some other way. `enigma-mcp schedule`
   on Windows now names that script. The tests of the model server, the query server, the passage lane, the night
   embedding and meaning search through the server now run on Windows too, with a stand-in server; a few that
-  need POSIX signals, file modes or shell stubs stay POSIX only. These Windows parts compile, and their tests are
-  written to run in CI on Windows. They have not run in CI yet, and nothing of them has run on a Windows machine
-  yet.
-  <!-- TODO(windows-proof): after the first Windows CI run and the run on a Windows 11 machine, replace the last two sentences above with what each showed. -->
+  need POSIX signals, file modes or shell stubs stay POSIX only. These tests pass in CI on Windows, and a second
+  Windows job (`windows-proof.yml`) runs the release programs end to end with the real llama.cpp server and model,
+  the night script by hand and through the README's `schtasks` command, and the sealed call with a stand-in
+  `claude.exe`. It found one fault, now fixed: a model server started by a search held the MCP server's output
+  open after it exited. Nothing of this has run on a Windows 11 desktop, with a real `claude.exe` sign-in, or as
+  an account that is not an administrator.
 - **Changed behaviour.**
   - With no settings file, or a damaged one without a good copy, Enigma runs Full. In 2.0.2 that was the earlier
     engine with every 2.0 part off.

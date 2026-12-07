@@ -91,10 +91,12 @@ tested and built on all three by
 - Full is the default. A new install, and a 2.0.2 install with no settings file, runs Full. To keep the earlier
   engine, run `enigma-mcp mode --vault "/path/to/vault" lite` once.
 - Full is built for Windows too: Enigma starts, checks and stops the model server there, and the sealed cloud
-  command gets a Windows environment. Those parts compile, and their tests are written to run in CI on Windows,
-  with a stand-in model server. They have not run in CI yet, and nothing of Full has run on a Windows PC yet.
-  Please open an issue for anything that behaves differently there.
-  <!-- TODO(windows-proof): after the first Windows CI run and the run on a Windows 11 machine, replace the last two sentences above with what each showed. -->
+  command gets a Windows environment. Those parts pass the test suite in CI on Windows, with a stand-in model
+  server. On every pull request I also run the release programs end to end on GitHub's Windows machine: the real
+  llama.cpp server and model, the night script by hand and through Task Scheduler, and the sealed call with a
+  stand-in `claude.exe`. I have not tried Full on a Windows 11 desktop, with a real `claude.exe` sign-in, or as an
+  account that is not an administrator. Please open an issue for anything that behaves differently there.
+  <!-- TODO(windows-proof): try Full on a Windows 11 desktop, with a real claude.exe sign-in and as an account that is not an administrator, then say what that showed. -->
 - The bash night script needs `python3` too, so it runs on macOS and Linux. Windows gets a shorter script that
   skips a few steps (see [The night on each system](#the-night-on-each-system)).
 - Scheduling with `enigma-mcp schedule` uses launchd, so that command is macOS only.
@@ -515,7 +517,6 @@ exits with anything but 0.
   the script. `ENIGMA_NIGHT_BIN` defaults to `enigma-night.exe` in the same folder. Schedule it with Task
   Scheduler. Run this in Command Prompt (`cmd.exe`), not PowerShell, which reads its quotes differently:
 
-<!-- TODO(windows-proof): try this exact command on the Windows machine -->
 ```bat
 schtasks /Create /TN "Enigma night" /SC DAILY /ST 03:30 /TR "\"C:\path\night-windows.cmd\" \"D:\Vault\""
 ```
