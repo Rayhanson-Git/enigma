@@ -827,10 +827,14 @@ treat it as a regression guard, not as proof of quality on your notes.
 Two subsets gained more than the set as a whole. For 150 questions about a known chat, the right note came first 47
 times before and 144 times after. For 200 questions about a picture, it was in the top 10 for 86 before and 153 after.
 
-The Lite column is 2.0 with no settings file. It returned the same top-10 list as 1.3.1 for all 1,130 questions, at
-a median of 140 ms. That run was made before guards, drawers and the search cache were on in Lite. Drawers change
-which files Lite reads and how some hits are weighted, so Lite as it ships may rank a few notes differently. I have
-not measured it again yet.
+The Lite column is the Lite engine with its three rails (guards, drawers and the search cache) off. It returned the
+same top-10 list as 1.3.1 for all 1,130 questions, at a median of 140 ms. I measured it again for 2.0.3 against 2.0.2
+with no settings file, and the lists were identical for all 1,130 questions.
+
+Lite as it ships has the three rails on. I measured that in one pass on a later copy of the vault, against 2.0.2 with
+no settings file on the same copy. The right note ranked higher for 162 questions and lower for none. It was in the
+top 10 for 883 questions against 866, and first for 408 against 387. The drawers do this: instruction files and
+generated notes no longer compete with your notes.
 
 For your own vault, create a private golden set with `ENIGMA_VAULT_PATH=<vault> enigma-mcp evals --init-live` and
 run `ENIGMA_VAULT_PATH=<vault> enigma-mcp evals --live`.
@@ -839,7 +843,7 @@ run `ENIGMA_VAULT_PATH=<vault> enigma-mcp evals --live`.
 
 Median time of one call in milliseconds, on the same vault copy and machine, two alternating passes per build. This
 is a separate run from the one above, so its search figures differ: Lite's median search is 140 ms there and 160 ms
-here. The Lite column has the same caveat as above.
+here. The Lite column was measured with the three rails off and has not been measured again with them on.
 
 | Tool | 1.3.1 | Lite | Full |
 |---|---|---|---|
