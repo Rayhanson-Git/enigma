@@ -93,6 +93,30 @@ fn stages_sg_05() {
 }
 
 #[test]
+fn stages_sg_15() {
+    // 27 §6: a free stages.lock lets the stages run on every system, and only a held one ends the run with code 3.
+    // On Windows the lock file was opened for appending only, which cannot be locked there, so every run took the
+    // lock for held and did nothing.
+    let d = vault_with(&[("A.md", "# A\n\nalpha\n")]);
+    let st = tempfile::tempdir().unwrap();
+    let run = || {
+        let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_enigma-night"));
+        for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("ENIGMA_")) {
+            cmd.env_remove(name);
+        }
+        let o = cmd.args(["stages", d.path().to_str().unwrap(), "--state-dir", st.path().to_str().unwrap(), "--attended", "--minutes", "1"]).stdin(std::process::Stdio::null()).output().unwrap();
+        (o.status.code(), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
+    };
+    let (code, out) = run();
+    assert_eq!(code, Some(0), "{out}");
+    let held = std::fs::OpenOptions::new().read(true).append(true).create(true).open(st.path().join("stages.lock")).unwrap();
+    held.lock().unwrap();
+    let (code, out) = run();
+    assert_eq!(code, Some(3), "{out}");
+    assert!(out.contains("stages: another night or manual run is working; nothing done"), "{out}");
+}
+
+#[test]
 fn stages_sg_06_and_07() {
     let (d, st, snap) = setup(true);
     let v = Vault::open(d.path()).unwrap();

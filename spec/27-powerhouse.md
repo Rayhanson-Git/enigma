@@ -176,7 +176,10 @@ never starts the re-read or a backlog.
   embedding (20) stays the night script's own next step; the stage runner embeds only the new search keys, by the
   stages' stop or, when that has passed (a stage ran up to it), within 2 minutes taken from the EG2 slice, never
   past the deadline. It prints one progress line per stage: done, left, and nights needed at today's pace.
-  A manual run is the same command and shares the allowance; `enigma-night`'s night lock keeps two from running.
+  A manual run is the same command and shares the allowance; `enigma-night`'s night lock keeps two from running:
+  the run that finds `stages.lock` held prints that another run is working and ends with code 3, having done
+  nothing. Only a held lock is that; a lock that cannot be taken for any other reason is an error, so on every
+  system a free lock lets the stages run.
 - **Order and shares.** The profile focus (28 §1, one call) runs first, then the re-read, then the keys. The
   re-read stops for the night once half of the day's allowance (`daily_calls`) is used, so the keys stage and
   the focus always get theirs; a call the allowance refused is not counted as made.
