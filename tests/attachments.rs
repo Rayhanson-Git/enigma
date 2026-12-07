@@ -669,27 +669,43 @@ fn attachments_as_27() {
 
 #[test]
 fn attachments_as_28() {
-    // 21 §5: only what the run staged is taken away at its staged name. The name alone was the proof, so a file
-    // somebody else put there was removed by the retry and by the undo.
-    let ex = ex();
-    ex.sort().unwrap();
-    std::fs::write(ex.vault.join(BETA), format!("{}\nA line added after the sort.\n", ex.read(BETA))).unwrap();
-    let staged = || tree(&ex.vault).keys().filter(|rel| rel.contains(".enigma-sort")).cloned().collect::<Vec<_>>();
-    enigma_mcp::faults::act("sort_staged", || panic!("the process stops here (AS-28)"));
-    let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| attachments::undo(&ex.v(), &ex.states(), true)));
-    enigma_mcp::faults::reset();
-    assert!(stopped.is_err() && staged().len() == 1);
-    // somebody's file now stands at the staged name
-    let name = ex.vault.join(&staged()[0]);
-    std::fs::write(&name, "somebody's file").unwrap();
-    let e = attachments::undo(&ex.v(), &ex.states(), true).expect_err("a file the run did not stage stops the retry");
-    assert!(e.msg.contains("did not stage"), "{e}");
+    // 21 §5: nothing is taken away at a staged name on the name alone. A retry stages under the run's next free
+    // name and afterwards takes away only its own bytes; a file somebody else put there, an empty one and one
+    // that cannot be read stay. The retry and the undo removed whatever stood at the name.
+    let stop_undo = |somebody: &dyn Fn(&Path)| {
+        let ex = ex();
+        ex.sort().unwrap();
+        std::fs::write(ex.vault.join(BETA), format!("{}\nA line added after the sort.\n", ex.read(BETA))).unwrap();
+        enigma_mcp::faults::act("sort_staged", || panic!("the process stops here (AS-28)"));
+        let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| attachments::undo(&ex.v(), &ex.states(), true)));
+        enigma_mcp::faults::reset();
+        let staged: Vec<String> = tree(&ex.vault).keys().filter(|rel| rel.contains(".enigma-sort")).cloned().collect();
+        assert!(stopped.is_err() && staged.len() == 1);
+        let name = ex.vault.join(&staged[0]);
+        somebody(&name);
+        // the same command finishes beside it
+        ex.undo(true);
+        assert_eq!(ex.journal()["status"], json!("undone"));
+        let now = ex.read(BETA);
+        assert!(now.contains("A line added after the sort.") && !now.contains("_shared/"), "{now}");
+        (ex, name)
+    };
+    // the run's own leftover goes once the file is in place
+    let (ex, name) = stop_undo(&|_| {});
+    assert!(!name.exists() && !tree(&ex.vault).keys().any(|rel| rel.contains(".enigma-sort")));
+    // somebody's file, and an empty file, stay
+    let (_ex, name) = stop_undo(&|name| std::fs::write(name, "somebody's file").unwrap());
     assert_eq!(std::fs::read_to_string(&name).unwrap(), "somebody's file");
-    assert_eq!(ex.journal()["status"], json!("applying"));
-    // with it out of the way the same command finishes
-    std::fs::remove_file(&name).unwrap();
-    ex.undo(true);
-    assert!(staged().is_empty() && ex.journal()["status"] == json!("undone"));
+    let (_ex, name) = stop_undo(&|name| std::fs::write(name, "").unwrap());
+    assert_eq!(std::fs::read(&name).unwrap(), b"");
+    #[cfg(unix)]
+    {
+        // a file that cannot be read is not known as the run's: it stays
+        use std::os::unix::fs::PermissionsExt;
+        let (_ex, name) = stop_undo(&|name| std::fs::set_permissions(name, std::fs::Permissions::from_mode(0o000)).unwrap());
+        assert!(name.exists());
+        std::fs::set_permissions(&name, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
     // the sort stopped at its staged file, and somebody's file there instead: the undo leaves it
     let ex = self::ex();
     enigma_mcp::faults::act("sort_staged", || panic!("the process stops here (AS-28, the sort)"));
@@ -701,6 +717,24 @@ fn attachments_as_28() {
     ex.undo(true);
     assert_eq!(std::fs::read_to_string(ex.vault.join(&left)).unwrap(), "somebody's file");
     assert_eq!(ex.journal()["status"], json!("undone"));
+}
+
+#[test]
+fn attachments_as_29() {
+    // 21 §4: a catalog typed with a `./` in its path is the file its folders list. Its rewrite was kept under the
+    // typed path, so the check of what is left behind refused the plan, and typed beside its plain path the catalog
+    // was planned twice and the sort was put back.
+    let dotted = "./Shared/./catalog.json";
+    for named in [vec![dotted], vec![CATALOG, dotted]] {
+        let ex = ex();
+        let before = tree(&ex.vault);
+        let named: Vec<String> = named.iter().map(|n| n.to_string()).collect();
+        let lines = attachments::sort(&ex.v(), "Exp", &named, &ex.states(), &now()).unwrap();
+        assert!(lines.last().unwrap().starts_with("sorted: 7 files moved, 5 files rewritten"), "{lines:?}");
+        assert!(ex.journal()["rewrites"].as_array().unwrap().iter().any(|w| w["path"] == CATALOG), "the journal holds the listed name");
+        ex.undo(true);
+        assert_eq!(tree(&ex.vault), before);
+    }
 }
 
 #[test]

@@ -397,8 +397,7 @@ pub fn plan(v: &Vault, export: &str, catalogs: &[String]) -> Result<Plan> {
         // the two spellings for one file, it is that one entry, and the check below reads the rewrite under the
         // listed name. Named twice it is one rewrite: a second would find the first one's bytes and stop the sort.
         // A second hard-linked name is another entry and another rewrite, since a rewrite replaces one name only.
-        let listed = listed_as(&v.resolve("")?, &abs).filter(|rel| rel.to_lowercase() == catalog.to_lowercase());
-        let catalog = listed.as_ref().unwrap_or(catalog);
+        let catalog = &listed_as(&v.resolve("")?, catalog);
         if named.contains(catalog) {
             continue;
         }
@@ -630,43 +629,66 @@ fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// The path of a file inside the vault as its folders list it: the spelling a walk gives, whatever case it was
-/// typed in. None when the file or the vault cannot be read, or the file is reached through a link out of the vault.
-fn listed_as(root: &Path, file: &Path) -> Option<String> {
-    let (root, file) = (std::fs::canonicalize(root).ok()?, std::fs::canonicalize(file).ok()?);
-    Some(file.strip_prefix(&root).ok()?.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>().join("/"))
+/// A path inside the vault as its folders list it, part by part, the way a walk spells it. A part typed in another
+/// case is the entry of its folder that is the same file; a `.` part goes. A part no folder lists that way stays
+/// as typed, as does every part where there is no file identity, and so does a path with any other kind of part.
+fn listed_as(root: &Path, typed: &str) -> String {
+    use std::path::Component;
+    let mut parts = vec![];
+    for part in Path::new(typed).components() {
+        match part {
+            Component::CurDir => {}
+            Component::Normal(name) => parts.push(name.to_string_lossy().into_owned()),
+            _ => return typed.to_string(),
+        }
+    }
+    let mut dir = root.to_path_buf();
+    for part in &mut parts {
+        let names: Vec<String> = std::fs::read_dir(&dir).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+        if !names.contains(part)
+            && let Some(name) = names.into_iter().find(|name| name.to_lowercase() == part.to_lowercase() && same_file(&dir.join(name), &dir.join(&*part)))
+        {
+            *part = name;
+        }
+        dir.push(&*part);
+    }
+    parts.join("/")
 }
+
+/// How many staged names a run has for one file. Each stop before a rename can leave one behind.
+const STAGED_NAMES: usize = 16;
 
 /// Where a run stages the new bytes of a file: beside it, under a name made of the run's id and a short digest of
-/// the file's own name, so that it fits wherever the file's name fits.
-fn staged(run: &Path, path: &Path) -> PathBuf {
+/// the file's own name, so that it fits wherever the file's name fits. `n` counts the run's names for that file.
+fn staged(run: &Path, path: &Path, n: usize) -> PathBuf {
     let part = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    path.with_file_name(format!(".enigma-sort-{}-{}", part(run), &sha256_hex(part(path).as_bytes())[..16]))
+    let nth = if n == 0 { String::new() } else { format!("-{n}") };
+    path.with_file_name(format!(".enigma-sort-{}-{}{nth}", part(run), &sha256_hex(part(path).as_bytes())[..16]))
 }
 
-/// Takes away what stands at a run's staged name when `ours` knows its bytes as the run's. Anything else there is
-/// somebody's file: it stays, and the error (AlreadyExists) says so. Nothing there is no error.
-fn clear_staged(tmp: &Path, ours: impl Fn(&[u8]) -> bool) -> std::io::Result<()> {
-    match std::fs::read(tmp) {
-        Ok(left) if ours(&left) => std::fs::remove_file(tmp),
-        Ok(_) => Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, format!("a file this run did not stage stands at {} and was left as it is; move it away and run this again", tmp.display()))),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
+/// Takes away what stands at a staged name when `ours` knows its bytes as the run's. Anything else there, and a
+/// file that cannot be read, is not known as the run's and stays.
+fn clear_staged(tmp: &Path, ours: impl Fn(&[u8]) -> bool) {
+    if std::fs::read(tmp).is_ok_and(|left| ours(&left)) {
+        let _ = std::fs::remove_file(tmp);
     }
 }
 
 /// Replaces a file's bytes and gives it the given modification time; its permissions stay. Only a file that still
-/// has the SHA-256 `unchanged` is replaced. The new bytes are staged beside it under the run's own name for it.
+/// has the SHA-256 `unchanged` is replaced. The new bytes are staged beside it under a name of the run's that is
+/// free: what stands at a taken one (a stop's leftover, or somebody's file) is never written through.
 fn write_keeping_time(run: &Path, path: &Path, unchanged: &str, bytes: &[u8], mtime: (u64, u32)) -> Result<()> {
-    let tmp = staged(run, path);
+    use std::io::Write;
+    let mut n = 0;
+    let (tmp, mut file) = loop {
+        let tmp = staged(run, path, n);
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            Ok(file) => break (tmp, file),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n + 1 < STAGED_NAMES => n += 1,
+            Err(e) => return Err(Error::io(&e, &tmp)),
+        }
+    };
     let written = (|| {
-        use std::io::Write;
-        // what a stop before the rename left there is taken away, or the same command could never finish the run:
-        // these same bytes, whole or cut short. The name alone is no proof, so any other file there stops the run
-        // shortcut: a note changed again between a stopped undo and its retry leaves a staged file that is not known as the run's; the message names it
-        clear_staged(&tmp, |left| bytes.starts_with(left))?;
-        // create_new all the same: whatever is put at the name after that is not written through
-        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
         file.write_all(bytes)?;
         file.set_permissions(std::fs::metadata(path)?.permissions())?;
         file.set_modified(SystemTime::UNIX_EPOCH + Duration::new(mtime.0, mtime.1))?;
@@ -678,12 +700,17 @@ fn write_keeping_time(run: &Path, path: &Path, unchanged: &str, bytes: &[u8], mt
         }
         std::fs::rename(&tmp, path)
     })();
-    written.map_err(|e| {
-        if e.kind() != std::io::ErrorKind::AlreadyExists {
-            let _ = std::fs::remove_file(&tmp);
-        }
-        Error::io(&e, path)
-    })
+    if let Err(e) = written {
+        // this call made the file at that name, so it is this call's to take away
+        let _ = std::fs::remove_file(&tmp);
+        return Err(Error::io(&e, path));
+    }
+    // What earlier stops of this run left at its names goes now that the file is in place: these same bytes,
+    // whole or cut short. The name is no proof and neither is an empty file, so anything else there stays.
+    for earlier in 0..n {
+        clear_staged(&staged(run, path, earlier), |left| !left.is_empty() && bytes.starts_with(left));
+    }
+    Ok(())
 }
 
 fn patch_manifests(states: &[PathBuf], rewrites: &[Written], back: bool) -> Result<()> {
@@ -841,7 +868,9 @@ fn undo_run(v: &Vault, states: &[PathBuf], run: &Path, journal: &mut Journal) ->
         let file = v.resolve(&w.path)?;
         // what the sort's own stop left staged beside it goes also where nothing is rewritten again: the sort's
         // bytes, known by the hash in the journal. A staged file cut short, or somebody's file, stays
-        let _ = clear_staged(&staged(run, &file), |left| sha256_hex(left) == w.after);
+        for n in 0..STAGED_NAMES {
+            clear_staged(&staged(run, &file, n), |left| sha256_hex(left) == w.after);
+        }
         let now = match std::fs::read(&file) {
             Ok(now) => now,
             // gone since the sort: nothing of it to put back
