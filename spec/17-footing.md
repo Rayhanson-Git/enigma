@@ -69,7 +69,7 @@ Configuration is a shell file named by `ENIGMA_NIGHT_CONF` (default: `night.conf
 | Name | Meaning |
 |---|---|
 | `ENIGMA_BIN` | the installed `enigma-mcp` |
-| `ENIGMA_VAULT_PATH`, `ENIGMA_STATE_DIR` | as 01 |
+| `ENIGMA_VAULT_PATH`, `ENIGMA_STATE_DIR` | as 01. `ENIGMA_STATE_DIR` may be left unset: the scripts then derive it as the servers do (01 §4 steps 3–4), so both use one folder. A vault that cannot be resolved then → `Enigma night: cannot read the vault`, exit 2, before anything else runs |
 | `NIGHT_HOME` | folder for `nightly.log` and the stamps below |
 | `SNAPSHOT_ROOT` | snapshot folder: outside the vault and outside any synced folder |
 | `SNAPSHOT_KEEP` | how many dated days of snapshots to keep (default 14); anything but a whole number above 0 → exit 2. Leading zeros do not change the number: `00` is zero and is refused, `014` is 14 |
@@ -78,8 +78,9 @@ Configuration is a shell file named by `ENIGMA_NIGHT_CONF` (default: `night.conf
 | `ALERT_CMD` | optional command; run with the alert text as its one argument whenever a script exits non-zero |
 | `NIGHT_LOCK` | the night run's lock folder (default `/tmp/enigma-librarian.lock`) |
 | `LIBRARIAN_ARGS` | bash array of extra arguments for `enigma-mcp librarian` (default `--max-moves 0`) |
-| `EMBED_NIGHT` | `on` runs the embedding step (20 §5) at the end of the night run; default `off` |
-| `ENIGMA_NIGHT_BIN` | the `enigma-night` program. `EMBED_NIGHT=on` without an executable here → the snapshot and the sweep still run, and the night exits 6 (§3.2 step 9) |
+| `EMBED_NIGHT` | `on` runs the embedding step (20 §5) at the end of the night run; default `on` |
+| `STAGES_NIGHT` | `on` runs the stages step (20 §5) before it; default `on` |
+| `ENIGMA_NIGHT_BIN` | the `enigma-night` program; default `enigma-night` in the folder of `ENIGMA_BIN`. A step that is on without an executable here → the snapshot and the sweep still run, and the night exits 6 (§3.2 step 9) |
 | `EMBED_DEADLINE_MINUTES` | the step's deadline, minutes after the night run's start (default 55) |
 
 Delivery of an alert belongs to whatever schedules the scripts (an agent harness, cron, launchd): a non-zero

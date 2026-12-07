@@ -9,4 +9,4 @@ HARNESS_FILES=()                      # step 1 changes no harness file; step 2 l
 # NEW_NIGHT=/path/to/the/new/enigma-night          # swapped beside enigma-mcp in INSTALL_DIR
 # NIGHT_DIR=/path/to/the/folder/the/live/night/runs/its/scripts/from
 # NEW_NIGHT_SCRIPTS=/path/to/a/copy/of/dev/night   # every file but night.conf is copied into NIGHT_DIR
-# night.conf is never touched: STAGES_NIGHT stays as it is. Switching it on is a later step, only with the owner's yes.
+# night.conf is never touched: a step it sets off stays off; one it does not name runs (EMBED_NIGHT, STAGES_NIGHT default on).

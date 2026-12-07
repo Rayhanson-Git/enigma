@@ -187,8 +187,8 @@ was one.
 ## 5. In the night script
 
 `dev/night/librarian-nightly.sh` (17 §3.2) runs the step last, after the sweep's stamp and result line are
-written, and only when `night.conf` sets `EMBED_NIGHT=on` (default `off`: new night parts ship switched off).
-`ENIGMA_NIGHT_BIN` names the `enigma-night` binary; the deadline handed down is the script's start plus
+written, unless `night.conf` sets `EMBED_NIGHT=off` (default `on`). `ENIGMA_NIGHT_BIN` names the `enigma-night`
+binary (default: beside `ENIGMA_BIN`); the deadline handed down is the script's start plus
 `EMBED_DEADLINE_MINUTES` (default 55). The step's output goes to `nightly.log`. Right after the step the
 script runs `enigma-night stop` (§4): a step that was killed cannot stop its own model server.
 
@@ -208,7 +208,7 @@ script runs `enigma-night stop` (§4): a step that was killed cannot stop its ow
   night. No other code so far gains a clause: the sweep's 1 or 4 keeps the sweep's text alone, and a 6 that
   came from the stages step keeps the stages text alone.
 
-**The stages step (27 §6).** With `night.conf` setting `STAGES_NIGHT=on` (default `off`), the script runs
+**The stages step (27 §6).** Unless `night.conf` sets `STAGES_NIGHT=off` (default `on`), the script runs
 `enigma-night stages VAULT --state-dir STATE --deadline D` after the sweep's stamp and **before** the embedding
 step, with the same absolute deadline (the stage runner leaves the embedding step its `embed_minutes`, less at
 most 2 minutes for the new search keys' vectors when the cloud stages ran up to their stop, 27 §6). Each
