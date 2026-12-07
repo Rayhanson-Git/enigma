@@ -681,12 +681,13 @@ impl Pass<'_> {
         let mut present = HashSet::new();
         // completeness comes from the very walks that fill `present`: a later walk cannot vouch for them
         let (notes, notes_complete) = crate::search::walk_checked(v, None, true)?;
+        let walked: HashSet<String> = notes.iter().map(|(_, rel)| rel.clone()).collect();
         let (texts, stamp) = self.scan_notes(notes, &mut present)?;
         let (files, files_complete) = crate::search::walk_checked(v, None, false)?;
         // a note an older macOS holds as a placeholder file is in neither walk's notes: it is there, not downloaded
         // (24 §2), so its rows stay and, made under the earlier rules, they hold the stamp back as an unread note's do
-        // (one left beside a note that is on the Mac stands for nothing: that note was walked and read)
-        let waiting: Vec<String> = files.iter().filter_map(|(_, rel)| crate::guards::waiting_note(rel)).filter(|note| !present.contains(note)).collect();
+        // (one left beside a note that is on the Mac stands for nothing: that note was walked and read, whatever its kind)
+        let waiting: Vec<String> = files.iter().filter_map(|(_, rel)| crate::guards::waiting_note(rel)).filter(|note| !walked.contains(note)).collect();
         let stamp = stamp.filter(|_| waiting.is_empty());
         self.rep.unreadable += waiting.len();
         present.extend(waiting);
