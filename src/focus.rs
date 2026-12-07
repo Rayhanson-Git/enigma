@@ -226,7 +226,7 @@ fn turn(state: &Path) -> Result<std::fs::File> {
     let d = dir(state);
     std::fs::create_dir_all(&d).map_err(|e| Error::io(&e, &d))?;
     let f = d.join("proposals.lock");
-    let file = std::fs::OpenOptions::new().append(true).create(true).open(&f).map_err(|e| Error::io(&e, &f))?;
+    let file = std::fs::OpenOptions::new().read(true).append(true).create(true).open(&f).map_err(|e| Error::io(&e, &f))?;
     file.lock().map_err(|e| Error::io(&e, &f))?;
     Ok(file)
 }
