@@ -398,8 +398,12 @@ them.
 
 ### Set up Full
 
-Full needs nothing else to start. `enigma-mcp mode --vault "/path/to/vault"` prints `full`. Until the steps below
+Full needs nothing else to start. A vault with no settings file is already Full; to be sure, run
+`enigma-mcp mode --vault "/path/to/vault" full`. Until the steps below
 are done, each search answers from its words and its first hit says in a `notice` why meaning was not used.
+Until a model is set, the night's embedding step has no model: the first night ends with exit code 6 (needs
+attention; on Windows the script ends with the embedding's code 10), and later nights log that the fault was
+already reported. `EMBED_NIGHT=off` in the night's settings, or `mode lite`, avoids that.
 
 **1. Install the model server.** Full embeds with EmbeddingGemma 2 through `llama-server` from llama.cpp.
 
@@ -509,9 +513,10 @@ exits with anything but 0.
 - On Windows, the night is the shorter script `dev/night/night-windows.cmd`. It takes the vault as its argument.
   Set `ENIGMA_BIN` to the full path of `enigma-mcp.exe`, in the environment or on the `set` line near the top of
   the script. `ENIGMA_NIGHT_BIN` defaults to `enigma-night.exe` in the same folder. Schedule it with Task
-  Scheduler:
+  Scheduler. Run this in Command Prompt (`cmd.exe`), not PowerShell, which reads its quotes differently:
 
-```powershell
+<!-- TODO(windows-proof): try this exact command on the Windows machine -->
+```bat
 schtasks /Create /TN "Enigma night" /SC DAILY /ST 03:30 /TR "\"C:\path\night-windows.cmd\" \"D:\Vault\""
 ```
 

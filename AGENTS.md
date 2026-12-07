@@ -45,7 +45,8 @@ Then run these in order. `<vault>` is the path the user gave you. Every `switch`
 
 **Full**, in this order. The README's "Set up Full" section has every command for each system.
 
-1. `enigma-mcp mode --vault <vault>` prints `full`. Run nothing else to choose it.
+1. `enigma-mcp mode --vault <vault> full`. A vault with no settings file is already Full; one that records `lite`
+   becomes Full only this way.
 2. Ask the user to install `llama-server`, then record its absolute path: `enigma-mcp switch eg2_server <path>`.
 3. Ask the user to download the model file `embeddinggemma-2-BF16.gguf`. Enigma never downloads it. Record its
    path and SHA-256 with `switch eg2_model` and `switch eg2_model_sha256`; the media file, if they have it, with

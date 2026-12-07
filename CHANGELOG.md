@@ -7,6 +7,8 @@ settings file becomes Full. It then searches by words only until a model is set 
 cloud until you record a lane. To keep the small model and the earlier engine, run
 `enigma-mcp mode --vault VAULT lite` once. An install that already has a settings file keeps the values recorded
 in it. The seven on/off settings that the mode now sets are still read from that file until you set the mode.
+Until a model is set, a Full install's first night ends with exit code 6 (needs attention), because the embedding
+step has no model; `EMBED_NIGHT=off` in the night's settings, or `mode lite`, avoids that.
 
 - **Full and Lite.** Full runs the 2.0 engine: passage search, meaning from the passage store, the router, the
   night's embedding and stages, sealed cloud calls and the new housekeeping. Lite runs the engine of a 2.0.2
