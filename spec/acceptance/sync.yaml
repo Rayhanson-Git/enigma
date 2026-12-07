@@ -585,7 +585,9 @@ cases:
     given: "VAULT under HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/V"
     then: "stderr has one line starting 'warning: <vault> is in a folder macOS protects (<HOME>/Library/Mobile Documents)' and mentioning Full Disk Access; the job is still installed (exit 0); a vault outside the protected folders gives no such warning"
   - id: SC-08 librarian first-run warning
-    then: "schedule install --job librarian on a vault with no Librarian state in its derived state dir warns 'warning: no Librarian sweep has run on this vault yet; ...' and still installs; after a Librarian state file exists there, no warning"
+    then: "schedule install --job librarian on a vault with no Librarian state in its derived state dir warns 'warning: no Librarian sweep has run on this vault yet; ...' and still installs; after a Librarian state file exists there, no first-run warning"
+  - id: SC-10 the librarian job embeds nothing
+    then: "schedule print and install --job librarian print, after any first-run line, the stderr line 'warning: the librarian job runs the Librarian only, not the night's embedding and stages (enigma-night); under mode full, schedule dev/night/librarian-nightly.sh to run them', also when the vault was swept, and still install; the index job never prints it"
   - id: SC-09 errors
     then: "a missing VAULT for install or print -> usage error, exit 2; a vault that does not exist -> 'error: VaultError: Vault root does not exist: <path>', exit 1; a bootstrap that exits 5 -> stderr starts 'error: launchctl bootstrap failed (exit 5)', exit 1, P stays"
   - id: WN-01 Windows is given the night script

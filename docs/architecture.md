@@ -230,7 +230,8 @@ its aliases, a summary, the notes that mention it and its relations. `graph.db` 
 - The run processes 25 notes at a time and keeps a manifest of content hashes, so unchanged notes are skipped.
 - A note that fails (unreadable, model error, bad reply) is recorded and retried on later runs, up to 3 attempts.
   One bad note never stops a run.
-- The model runs with its tools switched off by default, because note text can contain text from the web.
+- The model runs with its tools switched off by default, because note text can contain text from the web. In
+  Full every call is sealed instead; see [What Full adds](#what-full-adds).
 
 ## Write rules
 
@@ -322,13 +323,17 @@ setting in its first section, and the changelog's 2.0.0 section says what each p
   model server. `bge-micro-v2` stays the model of Lite.
 - **A passage lane in search.** Notes are ranked by their best stored passage, and that ranking is fused with
   the others. A hit can carry anchors, and `read_note` opens one as a short excerpt.
+- **Sealed, counted cloud calls.** Every call to `claude` or `codex` runs sealed: a clean environment, an empty
+  working folder and no tools. Calls count against a daily limit, 60 unless `daily_calls` says otherwise. Full has
+  no built-in lane: until `extractor_lane` is recorded, `index` sends nothing and its notes wait, and the merge
+  judge waits too. `ENIGMA_EXTRACTOR` is read only in Lite.
 - **Housekeeping on the same vectors** (`organizer_model`, `merge_model`). The organizer's vote and the choice
   of merge candidates read the stored vectors. In Full both only propose until you set them to `on`. A job
   without its measured settings or a usable store is not ready and acts on nothing.
 - **The night script.** `dev/night/librarian-nightly.sh` takes a snapshot, runs the Librarian, and then runs
-  `enigma-night stages` and `enigma-night embed`. Windows has a shorter script, `dev/night/night-windows.cmd`,
-  without the snapshot. The launchd job that `enigma-mcp schedule` installs runs only the Librarian or the
-  indexing runner.
+  `enigma-night stages` and `enigma-night embed`. Both steps are on by default. Windows has a shorter script,
+  `dev/night/night-windows.cmd`, without the snapshot, the night lock or the alert codes. The launchd job that
+  `enigma-mcp schedule` installs runs only the Librarian or the indexing runner, and says so when installed.
 
 ## Module map
 

@@ -197,6 +197,28 @@ fn schedule_sc_08() {
     fs::create_dir_all(&hex).unwrap();
     fs::write(enigma_mcp::librarian::state_path(&hex), "{}").unwrap();
     let o = s.go(&["install", "--job", "librarian", v.to_str().unwrap()]);
+    assert!(!err(&o).contains("no Librarian sweep"), "{}", err(&o));
+}
+
+const EMBEDS_NOTHING: &str = "warning: the librarian job runs the Librarian only, not the night's embedding and stages (enigma-night); under mode full, schedule dev/night/librarian-nightly.sh to run them\n";
+
+#[test]
+fn schedule_sc_10() {
+    let s = S::new();
+    let v = s.vault();
+    let vs = v.to_str().unwrap();
+    let o = s.go(&["print", "--job", "librarian", vs]);
+    assert!(err(&o).lines().next().unwrap_or_default().starts_with("warning: no Librarian sweep"), "{}", err(&o));
+    assert!(err(&o).ends_with(EMBEDS_NOTHING), "{}", err(&o));
+    // swept: the line stands alone, and the job is still installed
+    let st = derived(&s, &v);
+    fs::create_dir_all(&st).unwrap();
+    fs::write(enigma_mcp::librarian::state_path(&st), "{}").unwrap();
+    let o = s.go(&["install", "--job", "librarian", vs]);
+    assert_eq!((o.status.code(), err(&o)), (Some(0), EMBEDS_NOTHING.to_string()));
+    assert!(s.agents("librarian").is_file());
+    s.go(&["uninstall", "--job", "librarian"]);
+    let o = s.go(&["install", "--job", "index", vs]);
     assert!(err(&o).is_empty(), "{}", err(&o));
 }
 

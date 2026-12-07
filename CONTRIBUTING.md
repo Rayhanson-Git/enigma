@@ -18,7 +18,7 @@ The tests load the real embedding model. Put it in your Hugging Face cache once:
 pip install -U huggingface_hub && hf download TaylorAI/bge-micro-v2 config.json tokenizer.json model.safetensors
 ```
 
-A clean test run is 1101 passing tests on macOS and no clippy warnings (Linux and Windows were last counted
+A clean test run is 1124 passing tests on macOS and no clippy warnings (Linux and Windows were last counted
 before the night program: 543 and 512). CI runs the
 same on macOS, Ubuntu and Windows.
 
@@ -43,6 +43,8 @@ on once per clone: `git config core.hooksPath dev/hooks` (spec 17 §2).
 - Never point a test, an example or a script at a real vault. Use a temp folder or `spec/fixtures/vault`.
 - When you run the binary by hand, set `ENIGMA_VAULT_PATH` and `ENIGMA_STATE_DIR` yourself. A shell opened by an
   agent may already carry values that point at a live vault.
+- A test state with no settings file runs Full. A test of Lite's engine writes `mode lite` first, with `lite` or
+  `lite_with` from `tests/common/mod.rs`.
 - The Markdown stays the source of truth. Anything derived must be rebuildable from the vault.
 - Do not add a dependency for a few lines of code.
 - Do not lower an eval floor to make a test pass.

@@ -1,6 +1,6 @@
 [package]
 name = "enigma-mcp"
-version = "2.0.2"
+version = "2.0.3"
 edition = "2024"
 rust-version = "1.89"
 authors = ["Harvey Rayhanson (Rayhanson-Git)"]
@@ -8,6 +8,7 @@ license = "MIT"
 description = "Enigma MCP: memory server for an Obsidian vault"
 repository = "https://github.com/Rayhanson-Git/enigma"
 default-run = "enigma-mcp"
+exclude = ["assets/graph-growth.webp"] # 8.4 MB, near the crates.io limit; the README picture is served from the repository
 
 [dependencies]
 candle-core = "0.11.1"

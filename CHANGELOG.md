@@ -1,5 +1,81 @@
 # Changelog
 
+## 2.0.3
+
+One build now has two modes, Full and Lite, and Full is the default. **If you upgrade:** a 2.0.2 install with no
+settings file becomes Full. It then searches by words only until a model is set up, and sends no note to the
+cloud until you record a lane. To keep the small model and the earlier engine, run
+`enigma-mcp mode --vault VAULT lite` once. An install that already has a settings file keeps the values recorded
+in it. The seven on/off settings that the mode now sets are still read from that file until you set the mode.
+
+- **Full and Lite.** Full runs the 2.0 engine: passage search, meaning from the passage store, the router, the
+  night's embedding and stages, sealed cloud calls and the new housekeeping. Lite runs the engine of a 2.0.2
+  install with no settings file: words and the small model `bge-micro-v2`, and a night of the snapshot and the
+  Librarian. Three rails are on in both modes: the read guards, the drawers that keep instruction files and
+  generated notes out of the scan and the cloud, and the search cache. Switching modes deletes nothing. The
+  passage store stays on disk while Lite runs, and both modes share one graph.
+- **Settings.** `switches.json` has a new key, `mode`, with the values `full` (the default, also with no file or a
+  damaged one without a good copy) and `lite`. The mode picks the default of each setting, and a value written in
+  the file still wins. `enigma-mcp switch` refuses the seven settings the mode sets: `search_lane`, `note_lane`,
+  `router`, `seal`, `guards`, `drawers` and `search_cache`. Setting `mode` removes them from the file. In Full,
+  `query_server`, `documents`, `facts`, `self_test`, `profile_refresh` and `focus_edits` are on, the organizer and
+  merge settings start at `propose`, and the eleven measured organizer and merge settings have built-in values
+  (`unset` returns one to its built-in value). The daily limit `daily_calls` is 60 unless you set another. Full
+  has no built-in cloud lane: with no `extractor_lane` recorded, nothing is sent and notes wait. Two new settings,
+  `eg2_mmproj` and `eg2_mmproj_sha256`, name the model's media file and its pin.
+- **The `mode` command.** `enigma-mcp mode [--vault V]` prints `full` or `lite`. `enigma-mcp mode [--vault V]
+  full|lite` sets the mode, removes the seven settings from the file and prints what changed and what to do
+  next. While no lane is recorded, Lite's output warns that waiting notes go out unsealed, and Full's last line
+  gives the daily limit in effect. Running servers pick up the change on their next call. The CLI now has 22
+  commands.
+- **The night.** In Lite, `enigma-night embed` and `enigma-night stages` print `lite: nothing to do` and exit 0.
+  Both read the model settings from the settings file; an environment variable is used only where the file sets
+  nothing. Without the media file the embedding embeds the text and reports pictures, audio and video as
+  waiting. `librarian-nightly.sh` now runs the stages and the embedding by default (`STAGES_NIGHT=off` and
+  `EMBED_NIGHT=off` leave them out), and `night.conf` no longer needs a state folder line: the folder is derived
+  from the vault as the servers derive it. Without that line, a vault the script cannot resolve ends the night
+  with exit code 2 before anything runs. With no `enigma-night` beside `ENIGMA_BIN`, and no `ENIGMA_NIGHT_BIN`,
+  every night ends with exit code 6. `enigma-mcp schedule install --job librarian` now warns that its job runs the Librarian
+  only, without the night's embedding and stages.
+- **Windows on Full.** Enigma starts, checks and stops the model server on Windows too. It starts the server in
+  its own process group with no window, checks it by its command line, which it reads once per process, and ends
+  it with its whole process tree. A server whose command line cannot be read is never queried, and no second
+  server is started beside it. The sealed cloud command gets a Windows environment: it keeps `SystemRoot`,
+  `TEMP`, `USERPROFILE`, `APPDATA` and the other names Windows programs need, and its `PATH` is the program's
+  folder, `System32` and the Windows folder. Set `claude_bin` to the native `claude.exe`: the npm `claude.cmd`
+  needs `node`, which that `PATH` leaves out, so it is expected to fail. The night on Windows is
+  `dev/night/night-windows.cmd`, for Task Scheduler. It runs `switch --restore`, the Librarian, the stages, the
+  embedding and `stop`, logs to `nightly.log`, and exits with the code of the first step that failed. It has no
+  snapshot, night lock, attention code or `ALERT_CMD`, so back up the vault some other way. `enigma-mcp schedule`
+  on Windows now names that script. The tests of the model server, the query server, the passage lane, the night
+  embedding and meaning search through the server now run on Windows too, with a stand-in server; a few that
+  need POSIX signals, file modes or shell stubs stay POSIX only. These Windows parts compile, and their tests are
+  written to run in CI on Windows. They have not run in CI yet, and nothing of them has run on a Windows machine
+  yet.
+  <!-- TODO(windows-proof): after the first Windows CI run and the run on a Windows 11 machine, replace the last two sentences above with what each showed. -->
+- **Changed behaviour.**
+  - With no settings file, or a damaged one without a good copy, Enigma runs Full. In 2.0.2 that was the earlier
+    engine with every 2.0 part off.
+  - Under Full, the organizer and the merge choice only propose until you set `organizer_model` or `merge_model`
+    to `on`. Until then the Librarian moves no note, whatever `--max-moves` says.
+  - Under Full, `index` with no recorded lane and no `--backend` makes no call and exits 0 with
+    `no cloud lane is recorded; N notes wait`. `--backend` is used only when no lane is recorded.
+    `ENIGMA_EXTRACTOR` is read only under Lite. The merge judge uses
+    only a recorded lane, so `consolidate` and the Librarian's consolidate step report
+    `stopped: no cloud lane is recorded` and their batches wait.
+  - Under Full, the night's re-read stops once half the daily limit is used, which is 30 calls with the built-in
+    60.
+  - `enigma-mcp switch NAME VALUE` exits 2 for any of the seven settings the mode sets.
+  - Lite differs from a 2.0.2 install with no file where its rails act. With the drawers on, instruction files and
+    generated notes are never sent for extraction, so fewer notes go to the cloud, and they count half in search,
+    so a few hits may rank differently.
+    With the guards on, `librarian_status` is cut to 2,048 bytes.
+  - An existing `night.conf` without `EMBED_NIGHT` or `STAGES_NIGHT` lines now runs both steps.
+- **Switching from Full to Lite sends waiting notes.** Notes that waited for a lane under Full go out at Lite's
+  next `index` through Lite's default lane: `codex`, or `ENIGMA_EXTRACTOR`, unsealed and with no daily limit. To
+  stop that, record `extractor_lane claude` or set `daily_calls` before you switch. `enigma-mcp mode lite`
+  prints this warning while no lane is recorded.
+
 ## 2.0.2
 
 Fixes from the recheck of 6 December 2026 and from the review of them.

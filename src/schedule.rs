@@ -98,6 +98,11 @@ pub fn install(job: &Job, vault: &Path) -> u8 {
             "warning: no Librarian sweep has run on this vault yet; the scheduled sweep will refuse until you run \"enigma-mcp librarian {v} --dry-run\", review the report, then run \"enigma-mcp librarian {v} --confirm-first-run\""
         );
     }
+    if job.name == "librarian" {
+        eprintln!(
+            "warning: the librarian job runs the Librarian only, not the night's embedding and stages (enigma-night); under mode full, schedule dev/night/librarian-nightly.sh to run them"
+        );
+    }
     let other = if job.name == "index" { "librarian" } else { "index" };
     let (p, theirs) = (plist(&home, job.name), plist(&home, other));
     if theirs.exists() {
