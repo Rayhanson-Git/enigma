@@ -10,7 +10,8 @@ Fixes from the recheck of 6 December 2026 and from the review of them. The versi
   own line. A checked edit that holds a carriage return is refused. A focus published over its limits can be
   shortened; only growth past a limit is refused. A focus section whose last line ends in a lone carriage
   return ends there, so the section after it is left alone. A focus item or a proposal that holds any line
-  break, such as U+2028, is skipped.
+  break, such as U+2028, is skipped. A tick or an untick made while the night reads and saves the proposals
+  is no longer saved over: the night and the command take turns.
 - **The night's embedding step.** A vault folder that is not a folder when a walk begins is not a complete
   walk, so nothing is forgotten after it. The stamp is stored only on the pass that forgets what is gone. The
   report says when a walk met an entry it could not read. **Changed behaviour:** the night no longer opens a
@@ -27,7 +28,9 @@ Fixes from the recheck of 6 December 2026 and from the review of them. The versi
   back, and stops on a rewritten note it cannot read. For a note changed after the sort, undo looks once more
   before it points the links back, so a save made before that look stays; one that lands between the look
   and the rename is still replaced, so do not edit the notes of a sort while its undo runs. A catalog named twice is planned once, also
-  when the two names differ only in case and are one file under one name.
+  when the two names differ only in case and are one entry of their folder, whatever other names the file has.
+  A run that stopped right after it staged a file can be finished by the same command: the staged file is
+  named by its run, `.NAME.enigma-sort-RUN`, and the run's undo takes it away.
 - **The cutover kit and the commit guard.** An install or night folder written with a slash at its end, or
   with a `.` or `..` folder in it, is refused. A backup folder that cannot be made says why. The rollback's last line says that the stale gate does not find
   servers of the new build, and to restart the agents that started them. The commit guard refuses a commit when it cannot
