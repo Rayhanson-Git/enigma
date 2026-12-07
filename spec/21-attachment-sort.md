@@ -85,8 +85,9 @@ Prints the inventory and what a sort would do, and changes nothing:
   of a file that moves is replaced by its new path, and so is every such path that is one item of a
   comma-separated list in a string (Smart Connections keeps its `file_exclusions` that way). A catalog named
   twice is one file and is rewritten once, also when the two names differ only in case on a volume that takes
-  them for one file (the same device and inode behind both; Windows gives no such identity, so there only the
-  same spelling is one file);
+  them for one file (the same device and inode behind both, and that file has one name; Windows gives no such identity, so there
+  only the same spelling is one file). Two hard-linked names of a catalog are two files to rewrite, since a
+  rewrite replaces one name;
 - the link table: how many links resolve today and how many do not.
 
 The plan is refused, with the reason, when a note links a moved file in a way the rewriter does not handle
@@ -153,7 +154,7 @@ at what is there now:
   touched (Windows gives no such identity, so there both names always stop it);
 - a rewritten file whose bytes are still the ones the sort wrote gets its saved copy and its old
   modification time back: byte for byte what it was. One that was changed since keeps the change: only its
-  links are pointed back, and the summary names it. It is looked at once more right before it is replaced: a
+  links are pointed back, and the summary names it. Its new bytes are staged and it is looked at once more right before the rename, as in §5: a
   save made while the undo worked on it stays, and the undo stops there, before any file is moved back; run
   again, it takes that save as the change to keep. One that is gone is left. One that cannot be read stops
   the undo before any file is moved back; once it can be read, the undo is run again and finishes;

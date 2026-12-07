@@ -527,7 +527,7 @@ fn attachments_as_21() {
     enigma_mcp::faults::act("undo_look", move || std::fs::write(&path, &text).unwrap());
     let e = attachments::undo(&ex.v(), &ex.states(), true).expect_err("a save made during the undo must stop it");
     enigma_mcp::faults::reset();
-    assert!(e.msg.contains("Beta.md") && e.msg.contains("changed during the undo"), "{e}");
+    assert!(e.msg.contains("Beta.md") && e.msg.contains("changed after it was read"), "{e}");
     assert_eq!(ex.read(BETA), second, "the save stays");
     let journal = ex.journal();
     for pair in journal["moves"].as_array().unwrap() {
@@ -555,6 +555,24 @@ fn attachments_as_22() {
     }
     let lines = attachments::sort(&ex.v(), "Exp", &[CATALOG.to_string(), shouted.to_string()], &ex.states(), &now()).unwrap();
     assert!(lines.last().unwrap().starts_with("sorted: 7 files moved, 5 files rewritten"), "{lines:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn attachments_as_23() {
+    // 21 §4: two hard-linked names of a catalog are two directory entries, and a rewrite replaces one name. On a
+    // volume that tells names apart by case, two such names spelled alike apart from case were taken for one.
+    let ex = ex();
+    let shouted = "Shared/CATALOG.JSON";
+    if ex.vault.join(shouted).exists() {
+        eprintln!("this volume takes names differing only in case for one file: AS-23 not run");
+        return;
+    }
+    let before = ex.read(CATALOG);
+    std::fs::hard_link(ex.vault.join(CATALOG), ex.vault.join(shouted)).unwrap();
+    let lines = attachments::sort(&ex.v(), "Exp", &[CATALOG.to_string(), shouted.to_string()], &ex.states(), &now()).unwrap();
+    assert!(lines.last().unwrap().starts_with("sorted: 7 files moved, 6 files rewritten"), "{lines:?}");
+    assert!(ex.read(CATALOG) != before && ex.read(shouted) == ex.read(CATALOG), "both names hold the rewritten catalog");
 }
 
 #[test]

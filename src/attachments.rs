@@ -394,10 +394,10 @@ pub fn plan(v: &Vault, export: &str, catalogs: &[String]) -> Result<Plan> {
         }
         let abs = v.resolve(catalog)?;
         // named twice it is still one file: a second rewrite would find the first one's bytes and stop the sort.
-        // A name that differs only in case is the same one where the volume says so (one file behind both); a
-        // second hard-linked name is not, since a rewrite replaces one name only.
+        // A name that differs only in case is the same one where the volume says so (one file behind both, under
+        // one name); a second hard-linked name is not, since a rewrite replaces one name only.
         let folded = |p: &Path| p.to_string_lossy().to_lowercase();
-        if named.iter().any(|n| *n == abs || (folded(n) == folded(&abs) && same_file(n, &abs))) {
+        if named.iter().any(|n| *n == abs || (folded(n) == folded(&abs) && same_file(n, &abs) && single_name(&abs))) {
             continue;
         }
         named.push(abs.clone());
@@ -628,6 +628,20 @@ fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// Has the file one name only (unix)? A second hard-linked name is another directory entry of the same file.
+fn single_name(p: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::symlink_metadata(p).is_ok_and(|m| m.nlink() == 1)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = p;
+        false
+    }
+}
+
 /// Replaces a file's bytes and gives it the given modification time; its permissions stay. Only a file that still
 /// has the SHA-256 `unchanged` is replaced.
 fn write_keeping_time(path: &Path, unchanged: &str, bytes: &[u8], mtime: (u64, u32)) -> Result<()> {
@@ -833,12 +847,10 @@ fn undo_run(v: &Vault, states: &[PathBuf], run: &Path, journal: &mut Journal) ->
         // no link to point back (the sort never rewrote it): the file is somebody's save and is not written again
         if new != now {
             crate::faults::at("undo_look");
-            // looked at once more, as a restore is (21 §5 step 4): a save made since the read above stays, and the
-            // undo stops where the same command can take it up again
-            if file_sha256(&file).map_err(io(&file))? != hash {
-                return refuse(format!("cannot undo: {} changed during the undo; nothing of it was replaced, and the same command goes on", w.path));
-            }
-            crate::vault::replace_file(&file, &new).map_err(io(&file))?;
+            // replaced as a restore is (21 §5 step 4): the new bytes are staged first and the file is looked at last,
+            // so a save made since the read above stays, and the undo stops where the same command can take it up again
+            let at = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+            write_keeping_time(&file, &hash, &new, (at.as_secs(), at.subsec_nanos()))?;
         }
         kept.push(w.path.clone());
     }
