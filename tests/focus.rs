@@ -477,13 +477,20 @@ fn focus_fc_20() {
     focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
     let status = |old: &str| focus::proposals(st.path()).iter().find(|p| p["old"] == old).unwrap()["status"].clone();
     let id = |old: &str| focus::proposals(st.path()).iter().find(|p| p["old"] == old).unwrap()["id"].as_str().unwrap().to_string();
-    // the owner's command starts while the night holds its reading of the ledger
+    // the owner's command starts while the night holds its reading of the ledger. The night goes on only once the
+    // command stands at the ledger's lock (it says so itself), and then gives it the time to finish if nothing held it
     let during = |id: String, ticked: bool| {
         let state = st.path().to_path_buf();
         let (tx, rx) = std::sync::mpsc::channel();
         enigma_mcp::faults::act("focus_ledger", move || {
-            tx.send(std::thread::spawn(move || focus::mark(&state, &id, ticked))).unwrap();
+            let (at_lock, reached) = std::sync::mpsc::channel();
+            let command = std::thread::spawn(move || {
+                enigma_mcp::faults::act("focus_turn", move || at_lock.send(()).unwrap());
+                focus::mark(&state, &id, ticked)
+            });
+            reached.recv_timeout(std::time::Duration::from_secs(20)).expect("the owner's command never came to the ledger's lock");
             std::thread::sleep(std::time::Duration::from_millis(300));
+            tx.send(command).unwrap();
         });
         rx
     };
