@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/license-MIT-6FA0FF" alt="MIT licence">
   <img src="https://img.shields.io/badge/rust-2024%20edition-101A3E" alt="Rust 2024 edition">
   <img src="https://img.shields.io/badge/MCP%20tools-25-3D6BE0" alt="25 MCP tools">
-  <img src="https://img.shields.io/badge/tests-1099-3D6BE0" alt="1099 tests">
+  <img src="https://img.shields.io/badge/tests-1101-3D6BE0" alt="1101 tests">
   <img src="https://img.shields.io/badge/retrieval%20MRR-1.00-3D6BE0" alt="Retrieval MRR 1.00 on the fixture set">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-101A3E" alt="macOS, Linux and Windows">
   <a href="https://glama.ai/mcp/servers/Rayhanson-Git/enigma"><img src="https://glama.ai/mcp/servers/Rayhanson-Git/enigma/badges/score.svg" alt="Enigma MCP on Glama"></a>
@@ -721,7 +721,7 @@ spec/         the behaviour specification the code is written from
   acceptance/   one file of acceptance cases per area
   constitution/ the vault guides installed by install-conventions
   fixtures/     the fixture vault and golden queries used by tests and evals
-tests/        1099 tests, one file per area of the specification
+tests/        1101 tests, one file per area of the specification
 examples/     harnesses that measure a part on a copy of a vault
 dev/          scripts outside the binaries: the guarded test runner, the commit guard, the night scripts
 docs/         architecture and other guides

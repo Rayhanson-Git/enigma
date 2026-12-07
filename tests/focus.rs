@@ -27,7 +27,7 @@ impl Complete for Stub {
 fn setup() -> (tempfile::TempDir, tempfile::TempDir) {
     let d = mini_vault();
     let st = tempfile::tempdir().unwrap();
-    std::fs::write(st.path().join("switches.json"), json!({"seal": "on"}).to_string()).unwrap();
+    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "focus_edits": "off"}).to_string()).unwrap();
     enigma_mcp::profile::publish(st.path(), PROFILE).unwrap();
     (d, st)
 }

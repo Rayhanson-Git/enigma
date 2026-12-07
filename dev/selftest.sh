@@ -478,7 +478,7 @@ t NW-15 "another run working (3) is no alert" '[ $rc -eq 0 ] && [ ! -e "$N/alert
 
 # NW-16…NW-20: the settings check before the sweep (spec/17 §3.2 step 6)
 RESTORED="switches.json was damaged; the last good copy was put back"
-NO_COPY="switches.json is damaged and there is no good copy to put back; every new part is off"
+NO_COPY="switches.json is damaged and there is no good copy to put back; the defaults are in use"
 NOT_PUT_BACK="switches.json is damaged and could not be put back; the last good copy is in use"
 SAME="switches.json is not damaged; nothing was changed"
 fresh
@@ -501,7 +501,7 @@ t NW-16 "an embedding step that needs attention is named after the settings find
 fresh
 settings 1 "$NO_COPY"
 run_night
-t NW-17 "a damaged settings file without a good copy: the sweep still runs, then exit 6 with one alert" '[ $rc -eq 6 ] && [ "$(count "$N/stub.calls")" = 1 ] && [ "$(stamp exit)" = 0 ] && [ "$(cat "$N/alerts")" = "Enigma night: the settings file is damaged and there is no good copy to put back; every new part is off" ]'
+t NW-17 "a damaged settings file without a good copy: the sweep still runs, then exit 6 with one alert" '[ $rc -eq 6 ] && [ "$(count "$N/stub.calls")" = 1 ] && [ "$(stamp exit)" = 0 ] && [ "$(cat "$N/alerts")" = "Enigma night: the settings file is damaged and there is no good copy to put back; the defaults are in use" ]'
 
 fresh
 settings 1 "$NOT_PUT_BACK"
@@ -548,7 +548,7 @@ fresh
 settings 1 "$NO_COPY"
 absent STAGES_NIGHT
 run_night
-t NW-23 "a settings finding and a stages step switched on without a program: exit 6, one alert that names both" '[ $rc -eq 6 ] && [ "$(cat "$N/alerts")" = "Enigma night: the settings file is damaged and there is no good copy to put back; every new part is off$ALSO_STAGES" ] && grep -q "stages step: ENIGMA_NIGHT_BIN is not a program" "$N/night/nightly.log"'
+t NW-23 "a settings finding and a stages step switched on without a program: exit 6, one alert that names both" '[ $rc -eq 6 ] && [ "$(cat "$N/alerts")" = "Enigma night: the settings file is damaged and there is no good copy to put back; the defaults are in use$ALSO_STAGES" ] && grep -q "stages step: ENIGMA_NIGHT_BIN is not a program" "$N/night/nightly.log"'
 
 fresh
 settings 0 "$SAME" "settings not allowed: 2"

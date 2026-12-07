@@ -311,11 +311,11 @@ fn toolshed_ts_15() {
 fn toolshed_ts_12() {
     let state = tempfile::tempdir().unwrap();
     assert!(enigma_mcp::guards::status(state.path()).unwrap().get("lanes").is_none(), "router off: no lanes line");
-    std::fs::write(state.path().join("switches.json"), json!({"search_lane": "on", "router": "on", "code_memory": "on"}).to_string()).unwrap();
+    std::fs::write(state.path().join("switches.json"), json!({"search_lane": "on", "router": "on", "code_memory": "on", "documents": "off"}).to_string()).unwrap();
     assert_eq!(enigma_mcp::guards::status(state.path()).unwrap()["lanes"], "words, meaning, passages; router on; scopes chats, media, archive, code");
     std::fs::write(state.path().join("switches.json"), json!({"router": "all", "search_keys": "on"}).to_string()).unwrap();
     assert_eq!(enigma_mcp::guards::status(state.path()).unwrap()["lanes"], "words, meaning, phrase; router all; scopes chats, media, archive", "keys only inside a passage lane that is on");
-    std::fs::write(state.path().join("switches.json"), json!({"router": "on", "search_lane": "on", "search_keys": "on"}).to_string()).unwrap();
+    std::fs::write(state.path().join("switches.json"), json!({"router": "on", "search_lane": "on", "search_keys": "on", "documents": "off"}).to_string()).unwrap();
     assert_eq!(enigma_mcp::guards::status(state.path()).unwrap()["lanes"], "words, meaning, passages with keys; router on; scopes chats, media, archive");
 }
 

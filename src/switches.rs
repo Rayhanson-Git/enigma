@@ -1,4 +1,4 @@
-//! The switch file (22 §1): every part of release V2 is off until `switches.json` turns it on.
+//! The switch file (22 §1): with no `switches.json` every key has its built-in default, the released behaviour.
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -15,13 +15,15 @@ enum Shape {
 }
 
 const ON_OFF: &[&str] = &["off", "on"];
+/// A part of the released behaviour: on unless switched off.
+const ON_FIRST: &[&str] = &["on", "off"];
 /// A housekeeping job on the Google model (34 §1, §7): off, or propose and on in the new space.
 const HOUSEKEEPING: &[&str] = &["off", "propose", "on"];
 
 /// Every key, in the order of 22 §1; the first value of a mode is its default.
 const KEYS: [(&str, Shape); 68] = [
     ("search_lane", Shape::Mode(&["off", "shadow", "on"])),
-    ("query_server", Shape::Mode(ON_OFF)),
+    ("query_server", Shape::Mode(ON_FIRST)),
     ("pulse", Shape::Mode(ON_OFF)),
     ("personal", Shape::Mode(ON_OFF)),
     ("personal_entrypoints", Shape::List),
@@ -54,7 +56,7 @@ const KEYS: [(&str, Shape); 68] = [
     ("codex_models", Shape::List),
     ("ocr", Shape::Mode(ON_OFF)),
     ("media_files", Shape::Mode(ON_OFF)),
-    ("profile_refresh", Shape::Mode(ON_OFF)),
+    ("profile_refresh", Shape::Mode(ON_FIRST)),
     ("second_rating", Shape::Mode(ON_OFF)),
     ("timebound_sections", Shape::List),
     ("onboard_personal", Shape::Mode(ON_OFF)),
@@ -63,14 +65,14 @@ const KEYS: [(&str, Shape); 68] = [
     ("repos", Shape::List),
     ("router", Shape::Mode(&["off", "shadow", "on", "all"])),
     ("code_memory", Shape::Mode(ON_OFF)),
-    ("facts", Shape::Mode(ON_OFF)),
+    ("facts", Shape::Mode(ON_FIRST)),
     ("similar_on_write", Shape::Mode(ON_OFF)),
-    ("focus_edits", Shape::Mode(ON_OFF)),
-    ("self_test", Shape::Mode(ON_OFF)),
+    ("focus_edits", Shape::Mode(ON_FIRST)),
+    ("self_test", Shape::Mode(ON_FIRST)),
     ("night_home", Shape::Path),
     ("night_bin", Shape::Path),
     ("search_cache", Shape::Mode(ON_OFF)),
-    ("documents", Shape::Mode(ON_OFF)),
+    ("documents", Shape::Mode(ON_FIRST)),
     ("picture_text", Shape::Mode(ON_OFF)),
     ("picture_text_min", Shape::Path),
     ("picture_text_model", Shape::Path),
@@ -88,6 +90,22 @@ const KEYS: [(&str, Shape); 68] = [
     ("merge_model_mutual", Shape::Path),
     ("merge_model_id", Shape::Path),
     ("note_lane", Shape::Mode(ON_OFF)),
+];
+
+/// Built-in values of keys read with `path` (22 §1): the housekeeping settings measured on the released model (34 §5).
+const MEASURED_ON: &str = "embeddinggemma-2-BF16:68bae29d62fb8c7d";
+const DEFAULTS: [(&str, &str); 11] = [
+    ("organizer_model_min", "0.70"),
+    ("organizer_model_neighbours", "3"),
+    ("organizer_model_shape", "first"),
+    ("organizer_model_k", "5"),
+    ("organizer_model_centred", "yes"),
+    ("organizer_model_id", MEASURED_ON),
+    ("merge_model_min", "0.75"),
+    ("merge_model_shape", "mean"),
+    ("merge_model_k", "2"),
+    ("merge_model_mutual", "yes"),
+    ("merge_model_id", MEASURED_ON),
 ];
 
 fn shape(name: &str) -> Option<&'static Shape> {
@@ -119,8 +137,8 @@ fn read_file(state: &Path) -> std::result::Result<Map<String, Value>, String> {
     };
     match serde_json::from_slice::<Value>(&bytes) {
         Ok(Value::Object(m)) => Ok(m),
-        Ok(_) => Err(format!("{}: not a JSON object; every part is off", file.display())),
-        Err(e) => Err(format!("{}: {e}; every part is off", file.display())),
+        Ok(_) => Err(format!("{}: not a JSON object; the defaults are in use", file.display())),
+        Err(e) => Err(format!("{}: {e}; the defaults are in use", file.display())),
     }
 }
 
@@ -190,8 +208,10 @@ impl Switches {
         self.values.get(name).and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default()
     }
 
+    /// A path, string or number key's value; its built-in default when unset.
     pub fn path(&self, name: &str) -> Option<PathBuf> {
-        self.values.get(name).and_then(Value::as_str).map(PathBuf::from)
+        let built_in = || DEFAULTS.iter().find(|(k, _)| *k == name).map(|(_, v)| *v);
+        self.values.get(name).and_then(Value::as_str).or_else(built_in).map(PathBuf::from)
     }
 
     /// The effective switches as one object (22 §1, `enigma-mcp switch`).
@@ -257,7 +277,7 @@ impl Restore {
         match self {
             Restore::Restored => "switches.json was damaged; the last good copy was put back",
             Restore::NotDamaged => "switches.json is not damaged; nothing was changed",
-            Restore::NoGoodCopy => "switches.json is damaged and there is no good copy to put back; every new part is off",
+            Restore::NoGoodCopy => "switches.json is damaged and there is no good copy to put back; the defaults are in use",
         }
     }
 }

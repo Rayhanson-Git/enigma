@@ -828,7 +828,9 @@ fn picture_text_pt_21() {
 #[test]
 fn picture_text_pt_22() {
     let state = tempfile::tempdir().unwrap();
-    let lanes = |v: Value| {
+    let lanes = |mut v: Value| {
+        // documents is on by default (22 §1); these lines are read without it unless named
+        v.as_object_mut().unwrap().entry("documents").or_insert(json!("off"));
         std::fs::write(state.path().join("switches.json"), v.to_string()).unwrap();
         enigma_mcp::guards::status(state.path()).unwrap()["lanes"].clone()
     };

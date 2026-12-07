@@ -114,8 +114,8 @@ is a setting in `switches.json` beside its switch, with the model id it was meas
 
 A job uses the new space only when its settings are present, readable (as the table says) and its recorded model
 id equals the store's (§2). The switch file only checks that each is a non-empty string (22 §1); the job reads
-them at the start of each run, and one that is missing or unreadable makes the job not ready (§6), naming the
-setting. The harness prints the values to record; recording them is the
+them at the start of each run. A setting not recorded has its built-in value (22 §1); one that is unreadable makes
+the job not ready (§6), naming the setting. The harness prints the values to record; recording them is the
 owner's act, and the only record that a bar passed.
 
 A minimum (`organizer_model_min`, `merge_model_min`) is read as a decimal number, with or without an exponent and

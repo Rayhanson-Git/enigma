@@ -360,7 +360,9 @@ fn note_lane_nl_07() {
 #[test]
 fn note_lane_nl_08() {
     let st = tempfile::tempdir().unwrap();
-    let lanes = |sw: Value| {
+    let lanes = |mut sw: Value| {
+        // documents is on by default (22 §1); these lines are read without it
+        sw.as_object_mut().unwrap().entry("documents").or_insert(json!("off"));
         std::fs::write(st.path().join("switches.json"), sw.to_string()).unwrap();
         search::lanes_line(st.path())
     };

@@ -26,7 +26,7 @@ fn switch(state: &Path, args: &[&str]) -> (i32, Value, String) {
 const GOOD: &str = "switches.good.json";
 const RESTORED: &str = "switches.json was damaged; the last good copy was put back\n";
 const NOT_DAMAGED: &str = "switches.json is not damaged; nothing was changed\n";
-const NO_COPY: &str = "switches.json is damaged and there is no good copy to put back; every new part is off\n";
+const NO_COPY: &str = "switches.json is damaged and there is no good copy to put back; the defaults are in use\n";
 const NOT_PUT_BACK: &str = "switches.json is damaged and could not be put back; the last good copy is in use\n";
 
 /// Every name in the state folder with its bytes (a folder has none): what "nothing was changed" compares.
@@ -149,12 +149,12 @@ fn switches_sw_08() {
 #[test]
 fn switches_sw_09() {
     let d = tempfile::tempdir().unwrap();
-    assert!(!Switches::load(d.path()).on("documents"));
-    assert_eq!(switch(d.path(), &[]).1["documents"], "off");
-    let (code, out, _) = switch(d.path(), &["documents", "on"]);
-    assert_eq!((code, &out["documents"]), (0, &json!("on")));
-    assert_eq!(switch(d.path(), &["documents", "maybe"]).0, 2);
     assert!(Switches::load(d.path()).on("documents"));
+    assert_eq!(switch(d.path(), &[]).1["documents"], "on");
+    let (code, out, _) = switch(d.path(), &["documents", "off"]);
+    assert_eq!((code, &out["documents"]), (0, &json!("off")));
+    assert_eq!(switch(d.path(), &["documents", "maybe"]).0, 2);
+    assert_eq!(Switches::load(d.path()).mode("documents"), "off");
 }
 
 #[test]
@@ -221,7 +221,7 @@ fn switches_sw_14() {
     put(d.path(), "not json");
     let alone = Switches::load(d.path()).problems;
     assert_eq!(alone.len(), 1, "{alone:?}");
-    assert!(alone[0].contains("switches.json") && alone[0].ends_with("; every part is off"), "{alone:?}");
+    assert!(alone[0].contains("switches.json") && alone[0].ends_with("; the defaults are in use"), "{alone:?}");
     for bad in ["x", "[1]"] {
         fs::write(d.path().join(GOOD), bad).unwrap();
         let s = Switches::load(d.path());
@@ -385,14 +385,54 @@ fn switches_sw_22() {
 
 #[test]
 fn switches_sw_23() {
-    // 22 §1, SW-01: with no file every key, all of them, is off, empty or unset: no new part acts
+    // 22 §1: with no file every key has its built-in default, and the defaults are the released behaviour
     let d = tempfile::tempdir().unwrap();
     let r = Switches::load(d.path()).report();
     let m = r.as_object().unwrap();
     assert_eq!(m.len(), 69, "68 keys and problems");
+    let id = "embeddinggemma-2-BF16:68bae29d62fb8c7d";
+    let built_in = json!({
+        "query_server": "on", "documents": "on", "facts": "on", "self_test": "on", "profile_refresh": "on", "focus_edits": "on",
+        "organizer_model_min": "0.70", "organizer_model_neighbours": "3", "organizer_model_shape": "first", "organizer_model_k": "5",
+        "organizer_model_centred": "yes", "organizer_model_id": id,
+        "merge_model_min": "0.75", "merge_model_shape": "mean", "merge_model_k": "2", "merge_model_mutual": "yes", "merge_model_id": id,
+    });
     for (k, v) in m {
-        let off = v == &json!("off") || v == &json!([]) || v.is_null();
-        assert!(off, "{k} is {v} with no switch file");
+        match built_in.get(k) {
+            Some(want) => assert_eq!(v, want, "{k}"),
+            None => assert!(v == &json!("off") || v == &json!([]) || v.is_null(), "{k} is {v} with no switch file"),
+        }
     }
     assert!(!d.path().join("switches.json").exists() && !d.path().join("switches.good.json").exists(), "a read writes nothing");
+}
+
+/// The effective values of one read, without its problems.
+fn effective(state: &Path) -> Value {
+    let mut r = Switches::load(state).report();
+    r.as_object_mut().unwrap().remove("problems");
+    r
+}
+
+#[test]
+fn switches_sw_24() {
+    // 22 §1: no file, a damaged file without a copy and a file of unknown keys are the same released behaviour
+    let d = tempfile::tempdir().unwrap();
+    let none = effective(d.path());
+    put(d.path(), "not json");
+    assert_eq!(effective(d.path()), none, "a damaged file without a good copy");
+    put(d.path(), r#"{"future_part": "x", "other": [1]}"#);
+    assert_eq!(effective(d.path()), none, "a file of unknown keys");
+}
+
+#[test]
+fn switches_sw_25() {
+    // 22 §1: a recorded measured setting wins; unset returns it to its built-in value
+    let d = tempfile::tempdir().unwrap();
+    let (code, out, err) = switch(d.path(), &["organizer_model_min", "0.8"]);
+    assert_eq!((code, &out["organizer_model_min"]), (0, &json!("0.8")), "{err}");
+    let (code, out, _) = switch(d.path(), &["organizer_model_min", "unset"]);
+    assert_eq!((code, &out["organizer_model_min"]), (0, &json!("0.70")));
+    let file: Value = serde_json::from_str(&fs::read_to_string(d.path().join("switches.json")).unwrap()).unwrap();
+    assert_eq!(file, json!({}));
+    assert_eq!(Switches::load(d.path()).path("organizer_model_min").as_deref(), Some(Path::new("0.70")));
 }

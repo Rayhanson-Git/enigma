@@ -33,8 +33,9 @@ fn housekeeping_hm_01() {
     assert_eq!((sw.mode("organizer_model"), sw.mode("merge_model")), ("off", "off"));
     let printed = switch(d.path(), &[]).1;
     assert_eq!((&printed["organizer_model"], &printed["merge_model"]), (&json!("off"), &json!("off")));
-    for key in SETTINGS {
-        assert_eq!(printed[key], Value::Null, "{key}");
+    let built_in = ["0.70", "3", "first", "5", "yes", "embeddinggemma-2-BF16:68bae29d62fb8c7d", "0.75", "mean", "2", "yes", "embeddinggemma-2-BF16:68bae29d62fb8c7d"];
+    for (key, value) in SETTINGS.iter().zip(built_in) {
+        assert_eq!(printed[key], value, "{key}");
     }
     assert_eq!(switch(d.path(), &["organizer_model", "propose"]).1["organizer_model"], "propose");
     assert_eq!(switch(d.path(), &["merge_model", "on"]).1["merge_model"], "on");
@@ -45,7 +46,7 @@ fn housekeeping_hm_01() {
     assert_eq!(switch(d.path(), &["organizer_model_centred", "yes"]).1["organizer_model_centred"], "yes");
     // a refused command prints nothing, which reads as null too: the exit code and the file tell them apart
     let (code, out) = switch(d.path(), &["merge_model_min", "unset"]);
-    assert_eq!((code, &out["merge_model_min"]), (0, &Value::Null));
+    assert_eq!((code, &out["merge_model_min"]), (0, &json!("0.75")), "back to its built-in value");
     let file: Value = serde_json::from_slice(&std::fs::read(d.path().join("switches.json")).unwrap()).unwrap();
     assert_eq!(file, json!({"organizer_model": "propose", "merge_model": "on", "organizer_model_centred": "yes"}), "removed, the others kept");
 }
@@ -850,13 +851,14 @@ fn housekeeping_hm_16() {
     let m = merge_settings(&loaded(&merge_set())).unwrap();
     assert_eq!(m, MergeSettings { min: 0.9, shape: Shape::Mean, k: 2, mutual: true, id: M.into() });
     let missing = |key: &str| format!("{key} is missing or unreadable");
-    for key in SETTINGS.iter().filter(|k| k.starts_with("organizer")) {
-        assert_eq!(organizer_settings(&loaded(&without(&organizer_set(), key))), Err(missing(key)));
-    }
-    for key in SETTINGS.iter().filter(|k| k.starts_with("merge")) {
-        assert_eq!(merge_settings(&loaded(&without(&merge_set(), key))), Err(missing(key)));
-    }
-    assert_eq!(organizer_settings(&loaded(&json!({}))), Err(missing("organizer_model_min")), "the first in the order of 34 §5");
+    // a setting not recorded has its built-in value (22 §1)
+    let id = "embeddinggemma-2-BF16:68bae29d62fb8c7d".to_string();
+    assert_eq!(organizer_settings(&loaded(&without(&organizer_set(), "organizer_model_min"))).unwrap().min, 0.7);
+    assert_eq!(merge_settings(&loaded(&without(&merge_set(), "merge_model_id"))).unwrap().id, id);
+    assert_eq!(organizer_settings(&loaded(&json!({}))), Ok(OrganizerSettings { min: 0.7, neighbours: 3, shape: Shape::First, k: 5, centred: true, id: id.clone() }));
+    assert_eq!(merge_settings(&loaded(&json!({}))), Ok(MergeSettings { min: 0.75, shape: Shape::Mean, k: 2, mutual: true, id }));
+    let unreadable = json!({"organizer_model_min": "x", "organizer_model_k": "x"});
+    assert_eq!(organizer_settings(&loaded(&unreadable)), Err(missing("organizer_model_min")), "the first in the order of 34 §5");
     for (key, bad) in [
         ("organizer_model_min", "0"),
         ("organizer_model_min", "1.5"),
@@ -970,8 +972,8 @@ fn both_moves() -> Vec<(String, String)> {
 fn housekeeping_hm_17() {
     let cases: [(&str, Value, &str); 5] = [
         ("no store", json!({}), "no passage store"),
-        ("unreadable", json!({"organizer_model_k": null}), "the passage store cannot be read"),
-        ("a setting missing", json!({"organizer_model_k": null}), "organizer_model_k is missing or unreadable"),
+        ("unreadable", json!({"organizer_model_k": "five"}), "the passage store cannot be read"),
+        ("a setting unreadable", json!({"organizer_model_k": "five"}), "organizer_model_k is missing or unreadable"),
         ("another model", json!({"organizer_model_id": "m:other"}), "the settings were measured on another model"),
         ("coverage", json!({}), "coverage is under the floor"),
     ];
@@ -1258,7 +1260,7 @@ fn housekeeping_hm_21() {
     let consolidate = |d: &tempfile::TempDir, st: &Path, judge: &Judge, apply: bool| consolidate::run(&open(d), st, judge, apply, &emb, &now()).unwrap();
     let cases: [(&str, Value, &str); 4] = [
         ("no store", json!({}), "no passage store"),
-        ("a setting missing", json!({"merge_model_mutual": null}), "merge_model_mutual is missing or unreadable"),
+        ("a setting unreadable", json!({"merge_model_mutual": "maybe"}), "merge_model_mutual is missing or unreadable"),
         ("another model", json!({"merge_model_id": "m:other"}), "the settings were measured on another model"),
         ("coverage", json!({}), "coverage is under the floor"),
     ];

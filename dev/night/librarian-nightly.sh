@@ -69,8 +69,8 @@ case "$sw" in
 "switches.json was damaged; the last good copy was put back")
   settings="the settings file was damaged; the last good copy was put back"
   ;;
-"switches.json is damaged and there is no good copy to put back; every new part is off")
-  settings="the settings file is damaged and there is no good copy to put back; every new part is off"
+"switches.json is damaged and there is no good copy to put back; the defaults are in use")
+  settings="the settings file is damaged and there is no good copy to put back; the defaults are in use"
   ;;
 "switches.json is damaged and could not be put back; the last good copy is in use")
   settings="the settings file is damaged and could not be put back; the last good copy is in use"

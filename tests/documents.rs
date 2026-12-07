@@ -438,9 +438,10 @@ fn documents_dc_15_program() {
     let (rig, vault) = (Rig::new(), doc_vault());
     let program = conv(rig.dir.path(), TWO_PARAGRAPHS);
     std::fs::create_dir_all(&rig.state).unwrap();
+    std::fs::write(rig.state.join("switches.json"), r#"{"documents": "off"}"#).unwrap();
     let off = night_program(&rig, &vault, &program);
     assert!(off.contains("embed: not embedded: 3 other files") && !off.contains("documents"), "{off}");
-    std::fs::write(rig.state.join("switches.json"), r#"{"documents": "on"}"#).unwrap();
+    std::fs::remove_file(rig.state.join("switches.json")).unwrap();
     let on = night_program(&rig, &vault, &program);
     assert!(on.contains("embed: coverage documents 2 of 2 files (100.0%), 2 windows; 0 without text, 0 failed, 0 cut"), "{on}");
     assert_eq!(runs(rig.dir.path()).len(), 1, "ENIGMA_PDFTOTEXT names the converter");
@@ -676,7 +677,9 @@ fn library(docs: bool, served: bool) -> Fix {
     f
 }
 
-fn switches(f: &Fix, v: Value) {
+/// The switch file `v`, with documents off unless `v` names it (it is on by default, 22 §1).
+fn switches(f: &Fix, mut v: Value) {
+    v.as_object_mut().unwrap().entry("documents").or_insert(json!("off"));
     std::fs::write(f.rig.state.join("switches.json"), v.to_string()).unwrap();
 }
 

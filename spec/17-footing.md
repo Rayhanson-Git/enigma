@@ -155,7 +155,7 @@ SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that 
 | stdout | Finding |
 |---|---|
 | `switches.json was damaged; the last good copy was put back` | `the settings file was damaged; the last good copy was put back` |
-| `switches.json is damaged and there is no good copy to put back; every new part is off` | `the settings file is damaged and there is no good copy to put back; every new part is off` |
+| `switches.json is damaged and there is no good copy to put back; the defaults are in use` | `the settings file is damaged and there is no good copy to put back; the defaults are in use` |
 | `switches.json is damaged and could not be put back; the last good copy is in use` | `the settings file is damaged and could not be put back; the last good copy is in use` |
 | `switches.json is not damaged; nothing was changed`, then the line `settings not allowed: {n}`, n a whole number above 0 | `{n} setting(s) in the settings file are not allowed and stay at their default` |
 

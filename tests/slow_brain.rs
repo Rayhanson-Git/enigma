@@ -56,7 +56,7 @@ fn slow_brain_sb_01() {
 fn slow_brain_sb_02() {
     let f = fix();
     build(&f);
-    set(&f, json!({"search_lane": "on"}));
+    set(&f, json!({"search_lane": "on", "facts": "off"}));
     let off = f.search("harbour pilot", None);
     assert!(off.iter().all(|h| h.get("facts").is_none()));
     set(&f, json!({"search_lane": "on", "facts": "on"}));
@@ -149,7 +149,7 @@ fn slow_brain_sb_06() {
     let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
     set(&f, json!({"facts": "on"}));
     assert!(enigma_mcp::archive::propose(&v, &f.rig.state, false, "2026-11-19").unwrap().is_empty(), "restated: protected");
-    set(&f, json!({}));
+    set(&f, json!({"facts": "off"}));
     assert_eq!(enigma_mcp::archive::propose(&v, &f.rig.state, false, "2026-11-19").unwrap(), ["- [ ] [[Chats/Long#t3]] 2026-11-19"]);
 }
 
@@ -636,7 +636,7 @@ fn slow_brain_sb_21() {
     let notes = enigma_mcp::focus::apply(&v, st.path(), &(common::now() + chrono::Duration::days(1))).unwrap();
     assert!(notes[0].starts_with("proposals held"), "{notes:?}");
     assert_eq!(enigma_mcp::profile::published(st.path()).unwrap(), profile);
-    std::fs::write(st.path().join("switches.json"), json!({"seal": "on"}).to_string()).unwrap();
+    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "focus_edits": "off"}).to_string()).unwrap();
     enigma_mcp::focus::owner_published(st.path(), &profile).unwrap();
     assert!(!st.path().join("profile/reference.md").exists(), "a publish with checked edits off drops the reference");
 }
