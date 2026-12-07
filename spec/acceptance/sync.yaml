@@ -588,6 +588,12 @@ cases:
     then: "schedule install --job librarian on a vault with no Librarian state in its derived state dir warns 'warning: no Librarian sweep has run on this vault yet; ...' and still installs; after a Librarian state file exists there, no warning"
   - id: SC-09 errors
     then: "a missing VAULT for install or print -> usage error, exit 2; a vault that does not exist -> 'error: VaultError: Vault root does not exist: <path>', exit 1; a bootstrap that exits 5 -> stderr starts 'error: launchctl bootstrap failed (exit 5)', exit 1, P stays"
+  - id: WN-01 Windows is given the night script
+    then: "on Windows every schedule action exits 2 with stderr 'error: schedule manages macOS launchd jobs only; on Windows, schedule \"dev\\night\\night-windows.cmd <vault>\" with Task Scheduler' and writes nothing (tests/windows.rs); the message names that text and the file exists in the repository (unit test of src/schedule.rs, every system)"
+  - id: WN-02 the Windows night's commands (17 §3.4)
+    given: "a state holding only mode lite, a vault never swept, the script's environment (ENIGMA_VAULT_PATH, ENIGMA_EXTRACTOR claude, ENIGMA_EXTRACTOR_NO_TOOLS 1)"
+    when: "each line of dev/night/night-windows.cmd that starts with \"%ENIGMA_BIN%\" or \"%ENIGMA_NIGHT_BIN%\" is run with its words before the redirections and the vault for \"%VAULT%\""
+    then: "five commands in this order: switch --restore exits 0 with 'switches.json is not damaged; nothing was changed'; librarian VAULT --max-moves 0 exits 2 with 'no Librarian sweep has run on this vault yet'; stages and embed VAULT --attended --minutes N exit 0 with 'lite: nothing to do'; stop VAULT exits 0 with 'no model server was left' (tests/schedule.rs, POSIX)"
 
   # ---------------------------------------------------------------- platform
   - id: PL-01 hard-link fallback classification (create-only writes, 03 §5.2)

@@ -21,14 +21,14 @@ fn text(bytes: &[u8]) -> String {
 
 #[test]
 fn schedule_refuses_on_windows() {
-    // 15 §9.2: launchd jobs are macOS only; nothing is written or run
+    // 15 §9.2, WN-01: launchd jobs are macOS only, the night script is named; nothing is written or run
     let d = mini_vault();
     let home = tempfile::tempdir().unwrap();
     let vault = d.path().to_str().unwrap();
     for args in [vec!["schedule", "install", "--job", "librarian", vault], vec!["schedule", "uninstall", "--job", "librarian"]] {
         let o = cli(&args, &[("HOME", home.path().to_str().unwrap())]);
         assert_eq!(o.status.code(), Some(2), "{args:?}");
-        assert!(text(&o.stderr).contains("Task Scheduler"), "{}", text(&o.stderr));
+        assert!(text(&o.stderr).contains(r#"schedule "dev\night\night-windows.cmd <vault>" with Task Scheduler"#), "{}", text(&o.stderr));
         assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 0, "nothing written under HOME");
     }
 }

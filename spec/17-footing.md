@@ -220,6 +220,37 @@ The retry command printed is
 `ENIGMA_VAULT_PATH=… ENIGMA_STATE_DIR=… {ENIGMA_BIN} index {vault} --retry-failures`, each value shell-quoted.
 No reason → exit 0, no output. `ALERT_CMD` runs as in §3.2.
 
+### 3.4 Windows
+
+`dev/night/night-windows.cmd VAULT` is the night on Windows: a `cmd.exe` script that needs no PowerShell, started by
+Task Scheduler, for example with
+`schtasks /Create /TN "Enigma night" /SC DAILY /ST 03:30 /TR "\"C:\path\night-windows.cmd\" \"D:\Vault\""`.
+It is checked out with CRLF line ends. `ENIGMA_BIN` is the full path of `enigma-mcp.exe`, from the environment or
+from the `set` line at the script's top; `ENIGMA_NIGHT_BIN` defaults to `enigma-night.exe` in the same folder, and
+`NIGHT_HOME` to the script's folder. One trailing `\` of VAULT is dropped; a vault at the root of a drive is not
+supported. No VAULT, a VAULT that is not a folder, or no `ENIGMA_BIN` → one line in the log, exit 2, nothing run.
+Otherwise, with `ENIGMA_VAULT_PATH` set to VAULT and `ENIGMA_EXTRACTOR` and `ENIGMA_EXTRACTOR_NO_TOOLS` defaulting to
+`claude` and `1` as in §3.2 step 6, it runs these steps in order, each one whatever the earlier ones gave:
+
+1. `ENIGMA_BIN switch --restore`, with no input;
+2. `ENIGMA_BIN librarian VAULT --max-moves 0`;
+3. `ENIGMA_NIGHT_BIN stages VAULT --attended --minutes 20`;
+4. `ENIGMA_NIGHT_BIN embed VAULT --attended --minutes 45`;
+5. `ENIGMA_NIGHT_BIN stop VAULT`.
+
+The state folder is `ENIGMA_STATE_DIR` when set, else the one derived from the vault (01 §4); the model settings
+come from the settings file (19 §3.1). All output goes to `NIGHT_HOME\nightly.log`, after a line
+`[{date} {time}] night start` and before `[{date} {time}] night done rc={n}`, date and time as `cmd.exe` prints them.
+The script exits with the exit code of the first step that failed, 0 when none did, and Task Scheduler shows it as
+the task's last result. Steps 1 and 2 fail on any exit but 0; step 3 on any but 0 and 3 (another run holds the
+stages, §3.2); step 4 on 10 to 14 only (§3.2 step 9); step 5 never. A program that cannot be started fails its step
+with `cmd.exe`'s 9009.
+
+It has none of the other parts of §3.1 and §3.2: no snapshot, no night lock and no indexer check, no failure
+records put back after an outage, no stamps or history, no finding of step 6 and no exit 6, no `ALERT_CMD`. Back the
+vault up some other way. The first `librarian` refuses (exit 2) until the Librarian has run once by hand with
+`--confirm-first-run` (14 §2). Under `lite` steps 3 and 4 print `lite: nothing to do` and exit 0 (20 §5).
+
 ## 4. Acceptance map
 
 | Cases | Section |
@@ -230,3 +261,4 @@ No reason → exit 0, no output. `ALERT_CMD` runs as in §3.2.
 | NW-16…NW-21 | §3.2 step 6 |
 | NW-22…NW-26 | §3.2 step 7, 20 §5 |
 | MC-01…MC-05 | §3.3 |
+| WN-01…WN-02 (in `sync.yaml`) | §3.4 |
