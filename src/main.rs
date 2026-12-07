@@ -209,11 +209,19 @@ enum Cmd {
         name: Option<String>,
         value: Option<String>,
     },
+    /// Show the mode, or set it: full or lite (14 §2, 22 §1)
+    Mode {
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        #[arg(value_parser = ["full", "lite"])]
+        value: Option<String>,
+    },
 }
 
-const SUBCOMMANDS: [&str; 21] = [
+const SUBCOMMANDS: [&str; 22] = [
     "index", "consolidate", "organize", "librarian", "cleanup", "sheets", "recall", "evals", "index-nightly",
     "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "schedule", "provision", "switch", "profile", "shed", "reach", "archive",
+    "mode",
 ];
 
 fn usage_error(e: clap::Error) -> ExitCode {
@@ -495,6 +503,46 @@ fn switch(vault: Option<PathBuf>, restore: bool, name: Option<String>, value: Op
     ExitCode::SUCCESS
 }
 
+/// enigma-mcp mode (14 §2): prints the mode, or sets it through `switches::set` and says what changed.
+fn mode(vault: Option<PathBuf>, value: Option<String>) -> ExitCode {
+    let state = match config::state_dir(vault.as_deref()) {
+        Ok(s) => s,
+        Err(e) => return fail(e, 1),
+    };
+    let was = switches::Switches::load(&state).mode("mode").to_string();
+    let Some(value) = value else {
+        println!("{was}");
+        return ExitCode::SUCCESS;
+    };
+    if let Err(msg) = switches::set(&state, "mode", &value) {
+        eprintln!("enigma-mcp mode: {msg}");
+        return ExitCode::from(2);
+    }
+    let sw = switches::Switches::load(&state);
+    let no_lane = sw.path("extractor_lane").is_none();
+    println!("mode: {value} (was {was})");
+    if value == "lite" {
+        println!("search: words and the small model; the passage store is kept and not used");
+        println!("night: enigma-night embed and stages do nothing in lite");
+        println!("organizer and merge: the small model's vote and candidates; the Librarian's applying run moves notes, as before there were modes");
+        if no_lane {
+            println!("cloud: with no lane or cap, waiting notes go to codex (or ENIGMA_EXTRACTOR) unsealed with no daily limit;");
+            println!("  enigma-mcp switch extractor_lane claude and daily_calls N limit it");
+        }
+        println!("next: the small model must be in the Hugging Face cache:");
+        println!("  hf download TaylorAI/bge-micro-v2 config.json tokenizer.json model.safetensors");
+    } else {
+        println!("search: words, passages and meaning from the store; until the store is built each search says why meaning was not used");
+        println!("next: enigma-mcp switch eg2_model PATH; enigma-mcp switch eg2_model_sha256 HEX; then enigma-night embed VAULT --attended");
+        if no_lane {
+            // the cap in effect: built in at 60 under full (27 §2), or the one the owner set
+            let cap = sw.path("daily_calls").unwrap_or_default();
+            println!("cloud: sealed; no lane is recorded: notes wait (enigma-mcp switch extractor_lane claude); at most {} calls a day", cap.display());
+        }
+    }
+    ExitCode::SUCCESS
+}
+
 fn load_model() -> Result<embed::Bge> {
     embed::Bge::load().map_err(|e| Error::new(Kind::Internal, format!("cannot load embedding model {}: {e}", embed::MODEL)))
 }
@@ -668,6 +716,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some(Cmd::Switch { vault, restore, name, value }) => switch(vault, restore, name, value),
+        Some(Cmd::Mode { vault, value }) => mode(vault, value),
         Some(Cmd::Profile { action, file }) => profile(&action, file),
         Some(Cmd::Archive { vault, apply }) => {
             let run = || -> Result<Vec<String>> {

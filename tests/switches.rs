@@ -508,6 +508,17 @@ fn switches_sw_28() {
     put(d.path(), &file.to_string());
     let (code, out, err) = switch(d.path(), &["mode", "lite"]);
     assert_eq!((code, &out["mode"]), (0, &json!("lite")), "{err}");
+    // the printed report is lite's: the twelve off, the three rails and pulse on, every other key off, empty or unset
+    let lite_off = ["search_lane", "note_lane", "router", "seal", "query_server", "documents", "facts", "self_test", "profile_refresh", "focus_edits", "organizer_model", "merge_model"];
+    for (k, v) in out.as_object().unwrap() {
+        match k.as_str() {
+            "mode" | "problems" => {}
+            "pulse" | "guards" | "drawers" | "search_cache" => assert_eq!(v, "on", "{k}"),
+            _ if lite_off.contains(&k.as_str()) => assert_eq!(v, "off", "{k}"),
+            _ => assert!(v == &json!("off") || v == &json!([]) || v.is_null(), "{k} is {v} under lite"),
+        }
+    }
+    assert_eq!(out["problems"], json!([]));
     let written: Value = serde_json::from_str(&fs::read_to_string(d.path().join("switches.json")).unwrap()).unwrap();
     assert_eq!(written, json!({"pulse": "on", "future_part": "x", "mode": "lite"}));
     assert_eq!(fs::read(d.path().join(GOOD)).unwrap(), fs::read(d.path().join("switches.json")).unwrap());
@@ -528,4 +539,86 @@ fn switches_sw_29() {
     assert_eq!((s.mode("mode"), s.mode("search_lane"), s.mode("router")), ("lite", "shadow", "all"));
     assert!(["note_lane", "seal", "guards", "drawers", "search_cache"].iter().all(|k| s.on(k)));
     assert_eq!(run(d.path(), &["--restore"]).1, NOT_DAMAGED);
+}
+
+/// `enigma-mcp mode ARGS`: exit code, stdout, stderr.
+fn mode(state: &Path, args: &[&str]) -> (i32, String, String) {
+    let o = Command::new(bin()).arg("mode").args(args).env_remove("ENIGMA_VAULT_PATH").env("ENIGMA_STATE_DIR", state).output().unwrap();
+    (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
+}
+
+/// What `enigma-mcp mode lite` prints (14 §2 mode), without and with its cloud lines.
+const LITE_HEAD: &str = "mode: lite (was full)
+search: words and the small model; the passage store is kept and not used
+night: enigma-night embed and stages do nothing in lite
+organizer and merge: the small model's vote and candidates; the Librarian's applying run moves notes, as before there were modes
+";
+const LITE_CLOUD: &str = "cloud: with no lane or cap, waiting notes go to codex (or ENIGMA_EXTRACTOR) unsealed with no daily limit;
+  enigma-mcp switch extractor_lane claude and daily_calls N limit it
+";
+const LITE_NEXT: &str = "next: the small model must be in the Hugging Face cache:
+  hf download TaylorAI/bge-micro-v2 config.json tokenizer.json model.safetensors
+";
+const FULL_HEAD: &str = "mode: full (was lite)
+search: words, passages and meaning from the store; until the store is built each search says why meaning was not used
+next: enigma-mcp switch eg2_model PATH; enigma-mcp switch eg2_model_sha256 HEX; then enigma-night embed VAULT --attended
+";
+const FULL_CLOUD: &str = "cloud: sealed; no lane is recorded: notes wait (enigma-mcp switch extractor_lane claude); at most 60 calls a day\n";
+
+#[test]
+fn switches_mo_01() {
+    // 14 §2 mode: with no value it prints the mode in effect and writes nothing
+    let d = tempfile::tempdir().unwrap();
+    let (code, out, err) = mode(d.path(), &[]);
+    assert_eq!((code, out.as_str()), (0, "full\n"), "{err}");
+    assert!(folder(d.path()).is_empty(), "a read writes nothing");
+    put(d.path(), r#"{"mode": "lite"}"#);
+    assert_eq!(mode(d.path(), &[]).1, "lite\n");
+}
+
+#[test]
+fn switches_mo_02() {
+    // 14 §2 mode: setting it clears the seven, keeps every other key and prints what changed
+    let d = tempfile::tempdir().unwrap();
+    let mut file = json!({"pulse": "on"});
+    for name in RETIRED {
+        file[name] = json!("on");
+    }
+    put(d.path(), &file.to_string());
+    let (code, out, err) = mode(d.path(), &["lite"]);
+    assert_eq!((code, out), (0, format!("{LITE_HEAD}{LITE_CLOUD}{LITE_NEXT}")), "{err}");
+    let written = |state: &Path| -> Value { serde_json::from_str(&fs::read_to_string(state.join("switches.json")).unwrap()).unwrap() };
+    assert_eq!(written(d.path()), json!({"pulse": "on", "mode": "lite"}));
+    assert_eq!(fs::read(d.path().join(GOOD)).unwrap(), fs::read(d.path().join("switches.json")).unwrap());
+    assert_eq!(mode(d.path(), &[]).1, "lite\n");
+    let (code, out, err) = mode(d.path(), &["full"]);
+    assert_eq!((code, out), (0, format!("{FULL_HEAD}{FULL_CLOUD}")), "{err}");
+    assert_eq!(written(d.path()), json!({"pulse": "on", "mode": "full"}));
+}
+
+#[test]
+fn switches_mo_03() {
+    // 14 §2 mode: a value other than full or lite is a usage error; a damaged file is refused as `switch` refuses it
+    let d = tempfile::tempdir().unwrap();
+    let (code, out, err) = mode(d.path(), &["maybe"]);
+    assert_eq!((code, out.as_str()), (2, ""));
+    assert!(err.trim_end().lines().last().unwrap().starts_with("enigma-mcp mode: error: "), "{err}");
+    assert!(folder(d.path()).is_empty(), "nothing is written");
+    put(d.path(), "not json");
+    let before = folder(d.path());
+    let (code, out, err) = mode(d.path(), &["lite"]);
+    assert_eq!((code, out.as_str()), (2, ""));
+    assert!(err.starts_with("enigma-mcp mode: ") && err.contains("nothing was set"), "{err}");
+    assert_eq!(folder(d.path()), before, "nothing is written");
+}
+
+#[test]
+fn switches_mo_04() {
+    // 14 §2 mode: with a lane recorded neither mode prints its cloud lines
+    let d = tempfile::tempdir().unwrap();
+    put(d.path(), r#"{"extractor_lane": "claude"}"#);
+    let (code, out, err) = mode(d.path(), &["lite"]);
+    assert_eq!((code, out), (0, format!("{LITE_HEAD}{LITE_NEXT}")), "{err}");
+    let (code, out, err) = mode(d.path(), &["full"]);
+    assert_eq!((code, out), (0, FULL_HEAD.to_string()), "{err}");
 }

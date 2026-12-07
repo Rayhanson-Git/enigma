@@ -63,11 +63,12 @@ cached between calls. One search reads it once and its lanes go by that reading.
 **Retired keys.** `search_lane`, `note_lane`, `router`, `seal`, `guards`, `drawers` and `search_cache` are set by
 the mode. `enigma-mcp switch NAME VALUE` refuses each of them, whatever the value: the message is
 `switch {NAME} is set by the mode (enigma-mcp mode full|lite)` on stderr, exit 2, and nothing is written.
-Setting `mode` removes all seven from the file and keeps every other key. One written into the file by hand is
+Setting `mode`, by `enigma-mcp mode full|lite` (14 §2) or `enigma-mcp switch mode VALUE`, removes all seven from the
+file and keeps every other key. One written into the file by hand is
 still read as above, and a valid value of one adds no line to `problems`.
 
 **The last good copy.** `switches.good.json` in the state folder holds the bytes of the last file that
-`enigma-mcp switch NAME VALUE` wrote. That command is its only writer: after the rename of `switches.json` has
+`enigma-mcp switch NAME VALUE` wrote. That command, and `enigma-mcp mode`, which sets through it, are its only writers: after the rename of `switches.json` has
 succeeded it writes the same bytes there (a temporary file in the same folder, mode 600, then a rename). A copy
 that cannot be written does not undo the set: the reason is one line on stderr and the command ends as it
 would have. The copy is **usable** when it is there and is a JSON object.
