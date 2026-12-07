@@ -362,6 +362,7 @@ Check 'RM-07' 'an MCP server whose search started the model server closes its ou
 }
 Check 'RM-08' 'a second embed while the server runs attaches to it (never two servers)' {
     Passed 'RM-05'
+    $before = Lock $script:StateA
     $run = Start-Run -Exe $Night -Argv @('embed', $VaultA, '--attended', '--text-only') -Log 'rm08-embed'
     $most = 0; $pids = @{}
     while (-not $run.P.HasExited) {
@@ -369,11 +370,22 @@ Check 'RM-08' 'a second embed while the server runs attaches to it (never two se
         Start-Sleep -Milliseconds 150
     }
     $r = Wait-Run $run 600
+    # what is listed right after the embed, held by handle so a later exit can be read without listing it again
+    $after = @(Servers); foreach ($p in $after) { try { $null = $p.Handle } catch { } }
+    Info "RM-08: the lock before the embed named pid $($before.pid); llama-server.exe right after it: $(($after | ForEach-Object Id) -join ', '); lock now: $(Lock $script:StateA | ConvertTo-Json -Compress)"
     Need ($r.Code -eq 0) "exit $($r.Code): $(Short ($r.Out + $r.Err))"
     Need ($most -le 1) "$most servers at once"
     Need (@($pids.Keys | Where-Object { $_ -ne $script:ServerPid }).Count -eq 0) "another server ran: $($pids.Keys -join ', ')"
     # the embed stops the server it used when it ends: no server may outlive its lock
-    if (-not (Eventually { (Servers).Count -eq 0 } 20)) { Show-Servers 'after the second embed'; throw 'a llama-server.exe still runs after the embed ended' }
+    $deadline = [DateTime]::UtcNow.AddSeconds(20)
+    while (@($after | Where-Object { -not $_.HasExited }).Count -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    foreach ($p in $after) {
+        $state = if ($p.HasExited) { "ended, exit code $(try { $p.ExitCode } catch { '?' }) at $(try { $p.ExitTime.ToString('HH:mm:ss.fff') } catch { '?' })" } else { 'still alive after 20 s' }
+        Info "RM-08: leftover llama-server.exe pid $($p.Id) $state; the embed ended at $([DateTime]::Now.AddMilliseconds(-$run.Clock.ElapsedMilliseconds + $r.Ms).ToString('HH:mm:ss.fff'))"
+    }
+    $alive = @($after | Where-Object { -not $_.HasExited })
+    $after | ForEach-Object { $_.Dispose() }  # our handles must not keep an ended server listed for RM-09
+    if ($alive.Count) { Show-Servers 'after the second embed'; throw "llama-server.exe $(($alive | ForEach-Object Id) -join ', ') still runs 20 s after the embed ended" }
     Need ($null -eq (Lock $script:StateA)) 'helper.lock is still there'
 }
 Check 'RM-09' 'enigma-night stop ends the server and its children and removes the lock' {
