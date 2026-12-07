@@ -563,10 +563,12 @@ Check 'NS-01' 'night-windows.cmd by hand in cmd.exe: log beside the script, %err
     Need ($null -ne $n.Rc) 'no "night done rc=N" line'
     Need ($n.Code -eq $n.Rc) "exit $($n.Code), log rc=$($n.Rc)"
     Need ($n.Rc -eq 2) "rc=$($n.Rc): $(Short $n.Log)"
+    $script:FirstNight = $n.Log
 }
 Check 'NS-05' 'ENIGMA_NIGHT_BIN defaults to enigma-night.exe beside ENIGMA_BIN' {
     Passed 'NS-01'
-    $t = Night-Log (Split-Path -Parent $Script)
+    # that night's own lines: the log beside the script is kept from one run of this proof to the next
+    $t = $script:FirstNight
     Need ($t -notmatch 'is not recognized') 'a program was not found'
     Need ($t -match 'embed: coverage text') 'no output of enigma-night embed'
     Need ($t -match 'model server') 'no output of enigma-night stop'
@@ -681,6 +683,15 @@ Check 'NS-09' 'after one librarian --confirm-first-run by hand, the night ends w
     Need ($r.Code -eq 0) "librarian --confirm-first-run: exit $($r.Code): $(Short ($r.Out + $r.Err))"
     $n = Night-ByHand $Script "`"$VaultA`"" $BinEnv 'ns09-night'
     Need ($n.Rc -eq 0 -and $n.Code -eq 0) "rc=$($n.Rc), exit $($n.Code): $(Short $n.Log)"
+    $script:GoodNight = $n.Log
+}
+Check 'NS-13' 'the night that ends with 0 saves its fact ledger and prints no operating-system error' {
+    Passed 'NS-09'
+    # a step's failure is a line in the log, not the night's code: the ledger could not be saved on Windows and the night still said 0
+    $bad = @($script:GoodNight -split "`n" | Where-Object { $_ -match 'os error|Access is denied' })
+    Need ($bad.Count -eq 0) "$(Short ($bad -join ' | '))"
+    Need ($script:GoodNight -match '(?m)^facts: \d+ fact\(s\) from \d+ source\(s\)') 'no "facts: N fact(s) from M source(s)" line'
+    Need (Test-Path -LiteralPath (Join-Path $script:StateA 'facts\ledger.json')) 'no facts\ledger.json in the state folder'
 }
 Check 'NS-10' 'the scheduled night after the confirmed Librarian run: Last Run Result 0' {
     Passed 'NS-02', 'NS-09'
