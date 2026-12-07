@@ -131,15 +131,29 @@ fn read_lock(state: &Path) -> Option<Lock> {
     serde_json::from_slice(&std::fs::read(state.join(LOCK)).ok()?).ok()
 }
 
-/// Is the lock's process alive and still the server it recorded, on the port it recorded?
-fn is_server(lock: &Lock) -> bool {
-    let line = if os::alive(lock.pid) { os::command_line(lock.pid) } else { String::new() };
-    line.contains(&lock.server) && line.contains(&format!("--port {} ", lock.port))
+/// How long a check may spend reading a process's command line (Windows, 19 §3).
+const READ_WITHIN: Duration = Duration::from_secs(2);
+
+/// Does a process's command line name `server` and `--port {port}`? A line read on Windows is compared without
+/// letter case, quotes or `.exe`, on both sides (19 §3.2 step 2).
+pub fn names_server(line: &str, server: &str, port: u16, windows: bool) -> bool {
+    let (line, server) = if windows { (crate::nightly::windows_command(line), crate::nightly::windows_command(server)) } else { (line.to_string(), server.to_string()) };
+    line.contains(&server) && line.contains(&format!("--port {port} "))
+}
+
+/// Is the lock's process alive and still the server it recorded, on the port it recorded? None: alive, but its
+/// command line could not be read within the time given (Windows only).
+fn check_server(lock: &Lock, within: Duration) -> Option<bool> {
+    if !os::alive(lock.pid) {
+        return Some(false);
+    }
+    os::command_line(lock.pid, within.min(READ_WITHIN)).map(|line| names_server(&line, &lock.server, lock.port, cfg!(windows)))
 }
 
 #[cfg(unix)]
 mod os {
     use std::process::Command;
+    use std::time::Duration;
 
     pub fn alive(pid: u32) -> bool {
         let Ok(pid) = libc::pid_t::try_from(pid) else { return false };
@@ -155,9 +169,9 @@ mod os {
         }
     }
 
-    pub fn command_line(pid: u32) -> String {
+    pub fn command_line(pid: u32, _within: Duration) -> Option<String> {
         let out = Command::new("ps").args(["-o", "command=", "-p", &pid.to_string()]).output();
-        out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
+        Some(out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default())
     }
 
     /// Starts the command in its own process group, so the group can be stopped as one.
@@ -171,18 +185,110 @@ mod os {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
 mod os {
-    pub fn alive(_: u32) -> bool {
-        false
+    use std::collections::HashMap;
+    use std::ffi::c_void;
+    use std::io::Read;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use std::sync::{LazyLock, Mutex};
+    use std::time::{Duration, Instant};
+
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const STILL_ACTIVE: u32 = 259;
+
+    // kernel32, which std always links: a liveness check runs on every query and every 100 ms of a start
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+        fn GetExitCodeProcess(process: *mut c_void, code: *mut u32) -> i32;
+        fn GetProcessTimes(process: *mut c_void, created: *mut u64, exited: *mut u64, kernel: *mut u64, user: *mut u64) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
     }
-    pub fn signal_group(_: u32, _: bool) {}
-    pub fn command_line(_: u32) -> String {
-        String::new()
+
+    /// The creation time of a running process: with it a pid names one process even after Windows reuses the pid.
+    fn started(pid: u32) -> Option<u64> {
+        // SAFETY: plain values in; a null handle is checked below.
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if handle.is_null() {
+            return None;
+        }
+        let (mut code, mut created, mut exited, mut kernel, mut user) = (0u32, 0u64, 0u64, 0u64, 0u64);
+        // SAFETY: the handle is open; `code` is a live u32 the call writes.
+        let running = unsafe { GetExitCodeProcess(handle, &mut code) } != 0 && code == STILL_ACTIVE;
+        // SAFETY: the handle is open; each u64 is a live 8-byte FILETIME the call writes.
+        let timed = running && unsafe { GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user) } != 0;
+        // SAFETY: the handle was opened above and is closed once, here.
+        unsafe { CloseHandle(handle) };
+        timed.then_some(created)
     }
-    pub fn spawn(_: &mut std::process::Command) -> std::io::Result<u32> {
-        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "the embedding helper starts its server on POSIX systems only"))
+
+    pub fn alive(pid: u32) -> bool {
+        started(pid).is_some()
     }
+
+    fn quiet(program: &str) -> Command {
+        let mut cmd = Command::new(program);
+        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW);
+        cmd
+    }
+
+    /// Windows has no SIGTERM: the process and every process it started end at once (19 §3.4).
+    pub fn signal_group(pid: u32, _kill: bool) {
+        let _ = quiet("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).status();
+    }
+
+    static LINES: LazyLock<Mutex<HashMap<(u32, u64), String>>> = LazyLock::new(Default::default);
+
+    /// Read through CIM, which takes about a second, once per process while it lives. None: not read in time.
+    pub fn command_line(pid: u32, within: Duration) -> Option<String> {
+        let Some(at) = started(pid) else { return Some(String::new()) };
+        if let Some(line) = LINES.lock().unwrap_or_else(|e| e.into_inner()).get(&(pid, at)) {
+            return Some(line.clone());
+        }
+        // the line comes as UTF-16 code numbers: plain ASCII whatever the console's code page
+        let script = format!("$l = (Get-CimInstance Win32_Process -Filter 'ProcessId={pid}').CommandLine; if ($l) {{ [int[]][char[]]$l -join ' ' }}");
+        let mut child = quiet("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]).stdout(Stdio::piped()).spawn().ok()?;
+        let mut out = child.stdout.take()?;
+        let reader = std::thread::spawn(move || {
+            let mut text = String::new();
+            let _ = out.read_to_string(&mut text);
+            text
+        });
+        let until = Instant::now() + within;
+        let read = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status.success(),
+                Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break false;
+                }
+            }
+        };
+        let text = reader.join().unwrap_or_default();
+        if !read {
+            return None;
+        }
+        let units: Vec<u16> = text.split_whitespace().filter_map(|n| n.parse().ok()).collect();
+        let line = String::from_utf16_lossy(&units);
+        // a process that ended meanwhile reads as no line: nothing to keep
+        if !line.is_empty() {
+            LINES.lock().unwrap_or_else(|e| e.into_inner()).insert((pid, at), line.clone());
+        }
+        Some(line)
+    }
+
+    /// Starts the command in its own process group and with no console window.
+    pub fn spawn(cmd: &mut Command) -> std::io::Result<u32> {
+        cmd.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW).spawn().map(|child| child.id())
+    }
+
+    /// No parent check on Windows: the guard stops at the deadline (19 §3.5).
     pub fn parent() -> u32 {
         0
     }
@@ -216,10 +322,11 @@ pub fn stop_leftover(state: &Path) -> bool {
     }
     // only the recorded server is ever signalled: the pid may belong to something else by now
     let read = read_lock(state);
-    if let Some(lock) = &read
-        && is_server(lock)
-    {
-        stop_group(lock.pid);
+    match read.as_ref().map(|lock| (lock, check_server(lock, READ_WITHIN))) {
+        Some((lock, Some(true))) => stop_group(lock.pid),
+        // a live process whose command line could not be read keeps its lock: never signalled, never forgotten
+        Some((_, None)) => return true,
+        _ => {}
     }
     // once this server died, a query may have recorded its own: that lock stays
     if read.is_none() || read_lock(state).map(|l| l.pid) == read.map(|r| r.pid) {
@@ -283,8 +390,17 @@ fn start_held(state: &Path, s: &Settings, load: Load, deadline: SystemTime) -> R
     let model = model_id(s);
     std::fs::create_dir_all(state).map_err(|e| Failure { fault: Fault::Start, msg: format!("{e}: {}", state.display()) })?;
     if let Some(lock) = read_lock(state) {
+        // a second server is never launched beside a live recorded one that could not be checked (Windows): waited for
+        let until = deadline.min(SystemTime::now() + READY_WITHIN);
+        let server = loop {
+            match check_server(&lock, READ_WITHIN) {
+                Some(server) => break server,
+                None if SystemTime::now() < until => std::thread::sleep(Duration::from_millis(100)),
+                None => return fail(Fault::Start, "the recorded model server could not be checked"),
+            }
+        };
         let covers = lock.load == Load::Full.name() || load == Load::Text;
-        let ours = lock.model == model && covers && is_server(&lock);
+        let ours = lock.model == model && covers && server;
         if ours && healthy(lock.port, HEALTH_WITHIN) {
             return Ok(Helper { pid: lock.pid, port: lock.port, model, state: state.to_path_buf() });
         }
@@ -399,12 +515,16 @@ pub fn query_vector(state: &Path, text: &str, budget: Duration) -> Option<Vec<f3
 
 /// The same with the model id that made the vector, or the reason there is none (22 §2).
 pub fn query_embedding(state: &Path, text: &str, budget: Duration) -> std::result::Result<(String, Vec<f32>), String> {
+    let until = SystemTime::now() + budget;
     let lock = read_lock(state).ok_or("no model server is running")?;
-    if !is_server(&lock) {
-        return Err("the recorded model server is gone".into()); // the query text goes to the recorded server or to nobody
+    // the query text goes to the recorded server or to nobody
+    match check_server(&lock, budget) {
+        Some(true) => {}
+        Some(false) => return Err("the recorded model server is gone".into()),
+        None => return Err("the recorded model server could not be checked".into()),
     }
     let helper = Helper { pid: lock.pid, port: lock.port, model: lock.model, state: state.to_path_buf() };
-    match helper.embed(&[json!(query(text))], SystemTime::now() + budget) {
+    match helper.embed(&[json!(query(text))], until) {
         Ok((vectors, _)) => vectors.into_iter().next().map(|v| (helper.model, v)).ok_or_else(|| "the model server sent no vector".into()),
         Err(f) if f.fault == Fault::Deadline => Err(format!("the model server did not answer within {} seconds", budget.as_secs_f32())),
         Err(f) => Err(format!("the model server failed: {}", f.msg)),
@@ -471,9 +591,9 @@ fn recent_failure(state: &Path, s: &Settings) -> Option<String> {
     failed.get(&fail_key(state, s)).filter(|(at, _)| at.elapsed() < RETRY_AFTER).map(|(_, why)| why.clone())
 }
 
-/// Is a live server recorded, whatever its health?
-fn recorded_alive(state: &Path) -> bool {
-    read_lock(state).is_some_and(|l| is_server(&l))
+/// Is a live server recorded, whatever its health? One that could not be checked counts as live: nothing starts beside it.
+fn recorded_alive(state: &Path, within: Duration) -> bool {
+    read_lock(state).is_some_and(|l| check_server(&l, within) != Some(false))
 }
 
 /// Is the night's embedding run holding its lock (20 §2 step 1)?
@@ -488,7 +608,7 @@ fn start_in_background(state: &Path, s: &Settings) {
     std::thread::spawn(move || {
         let _ = std::fs::create_dir_all(&state);
         let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(state.join(START_LOCK)) else { return };
-        if f.try_lock().is_err() || recorded_alive(&state) || night_busy(&state) {
+        if f.try_lock().is_err() || recorded_alive(&state, READ_WITHIN) || night_busy(&state) {
             return;
         }
         if let Err(e) = start_held(&state, &s, Load::Text, SystemTime::now() + READY_WITHIN) {
@@ -503,7 +623,7 @@ pub fn query_or_start(state: &Path, s: Option<&Settings>, text: &str, budget: Du
     let first = query_embedding(state, text, budget);
     let Some(s) = s else { return first };
     // a live server is never replaced by a query, only waited for (22 §3 step 5): it may still be loading
-    let starting = !recorded_alive(state);
+    let starting = !recorded_alive(state, budget.saturating_sub(clock.elapsed()));
     if first.is_ok() || (!starting && clock.elapsed() >= budget) {
         return first;
     }
@@ -522,7 +642,7 @@ pub fn query_or_start(state: &Path, s: Option<&Settings>, text: &str, budget: Du
             return Err(format!("the model server could not start: {why}"));
         }
         if let Some(lock) = read_lock(state)
-            && is_server(&lock)
+            && check_server(&lock, left) == Some(true)
             && healthy(lock.port, left.min(Duration::from_millis(300)))
         {
             return query_embedding(state, text, budget.saturating_sub(clock.elapsed()));
@@ -531,5 +651,22 @@ pub fn query_or_start(state: &Path, s: Option<&Settings>, text: &str, budget: Du
             return Err("the model server is starting".into());
         }
         std::thread::sleep(Duration::from_millis(100).min(left));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn eh_16_windows_command_lines_name_the_server() {
+        let server = r"C:\Program Files\Llama\llama-server.exe";
+        let line = r#""C:\PROGRAM FILES\LLAMA\llama-server.EXE" -m C:\m.gguf --host 127.0.0.1 --port 8123 --sleep-idle-seconds 30"#;
+        assert!(names_server(line, server, 8123, true));
+        assert!(!names_server(line, server, 812, true));
+        let shim = r#"C:\Windows\system32\cmd.exe /e:ON /v:OFF /d /c ""C:\t\fake-llama-server.cmd" -m x --port 8123 --offline""#;
+        assert!(names_server(shim, r"C:\t\fake-llama-server.cmd", 8123, true));
+        // a POSIX line is compared as it stands
+        assert!(!names_server("/opt/Llama-Server --port 8123 ", "/opt/llama-server", 8123, false));
     }
 }

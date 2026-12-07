@@ -23,7 +23,11 @@ CLIs' own help and documents; it is **unproven against a real login** until the 
 4. **A clean environment.** Only these are passed on, when set: `HOME`, `USER`, `LOGNAME`, `LANG`, `TMPDIR`,
    `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`,
    `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (and their lower-case forms). `PATH` is `/usr/bin:/bin:/usr/sbin:/sbin`
-   with the program's own folder first. Added: `ENIGMA_CHILD=1`, `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`,
+   with the program's own folder first. On Windows these are passed on too, and also `SystemRoot`, `SystemDrive`,
+   `windir`, `ComSpec`, `PATHEXT`, `TEMP`, `TMP`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `HOMEDRIVE` and
+   `HOMEPATH`; `PATH` is the program's own folder, `{SystemRoot}\System32` and `{SystemRoot}` joined with `;`
+   (`C:\Windows` when `SystemRoot` is unset), and a folder that cannot be joined is a run failure (rule 7). Set
+   `claude_bin` to the native `claude.exe`: an npm `claude.cmd` needs `node`, which is not on that `PATH`. Added: `ENIGMA_CHILD=1`, `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`,
    `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, and for codex `CODEX_HOME={codex_home}`. codex without `codex_home` → a
    run failure: only a home of its own keeps the owner's `AGENTS.md` out (round 7).
 5. **Time.** The call may take `call_timeout` seconds (switch; default 120). At the deadline its whole process

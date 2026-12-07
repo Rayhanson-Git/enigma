@@ -1,4 +1,4 @@
-# Acceptance: the embedding helper (spec/19-passage-store-contract.md §3). POSIX only.
+# Acceptance: the embedding helper (spec/19-passage-store-contract.md §3). POSIX only, except EH-16 (a unit test on every system).
 # FAKE = a stand-in server written by the test: it takes the real flags, records them in `argv.json` beside itself,
 # listens on --port, answers GET /health with 200 and POST /v1/embeddings with one 4-value vector per input
 # (derived from the input) and "usage": {"prompt_tokens": 7 per input}. A file `behave.json` beside it can make it
@@ -21,3 +21,4 @@ cases:
   - {id: EH-13, given: "ALL_PROXY, HTTP_PROXY and HTTPS_PROXY name a listener on loopback; NO_PROXY unset", then: "start, embed and query_vector work as without them, and the listener sees no connection"}
   - {id: EH-14, given: "a started helper; FAKE answers every input with the vector [1, null, 2] (a NaN coordinate as llama-server sends it)", then: "embed of one input is a server fault, never a shorter vector"}
   - {id: EH-15, given: "helper.lock names a live server A that, while it is being stopped, is replaced by the lock of another server B (a query's start, 22 §3)", when: "stop_leftover", then: "A is gone and helper.lock still names B"}
+  - {id: EH-16, given: "Windows command lines as Windows reports them: the quoted program in other letter case with .exe, and a .cmd run through cmd.exe /c", then: "each names the recorded server on the recorded port (compared without letter case, quotes or .exe on both sides); another port does not; a POSIX line is compared as it stands"}

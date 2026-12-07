@@ -209,7 +209,12 @@ const SEAL_KEEP: [&str; 13] = [
     "HOME", "USER", "LOGNAME", "LANG", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
     "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
 ];
+#[cfg(not(windows))]
 const SEAL_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+/// What a Windows program needs to start and reach the network, passed on besides SEAL_KEEP (24 §1 rule 4).
+#[cfg(windows)]
+const SEAL_KEEP_WINDOWS: [&str; 12] =
+    ["SystemRoot", "SystemDrive", "windir", "ComSpec", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH"];
 /// Texts that say the CLI could not sign in or may not run: a run failure, not the note's (24 §1 rule 7).
 static RUN_FAILURE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)not logged in|log ?in|sign ?in|authenticat|unauthori[sz]ed|\b40[13]\b|api key|credit balance").expect("static regex")
@@ -292,8 +297,20 @@ impl Cli {
                 }
             }
         }
-        let dir = exe.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
-        env.push(("PATH".into(), format!("{dir}:{SEAL_PATH}")));
+        let dir = exe.parent().unwrap_or(std::path::Path::new(""));
+        #[cfg(not(windows))]
+        env.push(("PATH".into(), format!("{}:{SEAL_PATH}", dir.to_string_lossy())));
+        #[cfg(windows)]
+        {
+            for k in SEAL_KEEP_WINDOWS {
+                if let Ok(v) = std::env::var(k) {
+                    env.push((k.to_string(), v));
+                }
+            }
+            let root = PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()));
+            let path = std::env::join_paths([dir.to_path_buf(), root.join("System32"), root]).map_err(|e| run_failure(format!("the sealed PATH: {e}")))?;
+            env.push(("PATH".into(), path.to_string_lossy().into_owned()));
+        }
         env.extend([("ENIGMA_CHILD", "1"), ("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1"), ("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")].map(|(k, v)| (k.to_string(), v.to_string())));
         if self.backend == "codex" {
             let home = seal.codex_home.as_ref().ok_or_else(|| run_failure("sealed codex calls need the switch codex_home: only a home of its own keeps AGENTS.md out"))?;
