@@ -1,7 +1,7 @@
 //! acceptance/lanes.yaml
 #![cfg(unix)]
 mod common;
-use common::{bin, make_executable, write_file};
+use common::{bin, make_executable, sandbox_path, write_file};
 use enigma_mcp::error::Kind;
 use enigma_mcp::lanes;
 use serde_json::{Value, json};
@@ -69,6 +69,8 @@ impl Rig {
             .env("ENIGMA_STATE_DIR", self.state.path())
             .env("ENIGMA_VAULT_PATH", self.vault.path())
             .env("ENIGMA_EXTRACTOR", extractor)
+            // only the stand-ins: a case that wrongly makes a call never reaches a real CLI
+            .env("PATH", sandbox_path(self.dir.path()))
             .output()
             .unwrap();
         (o.status.code().unwrap_or(-1), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
@@ -263,10 +265,10 @@ fn lanes_ln_21() {
 
 #[test]
 fn lanes_ln_22() {
-    // 27 §2: with no lane recorded the name is 06 §5.4's, so the variable's is checked under a cap too
+    // 27 §2: under lite with no lane recorded the name is 06 §5.4's, so the variable's is checked under a cap too
     for (cap, name) in [("daily_calls", "both"), ("daily_calls", "cluade"), ("daily_calls", ""), ("codex_week_calls", "both")] {
         let r = Rig::new();
-        r.switches(json!({cap: "3"}));
+        r.switches(json!({cap: "3", "mode": "lite"}));
         let (code, out) = r.index_as(name, &[]);
         assert_eq!(code, 1, "{cap} {name:?}: {out}");
         assert!(out.contains(&format!("error: ExtractorError: Unknown backend: {name}\n")), "{cap} {name:?}: {out}");
@@ -292,4 +294,43 @@ fn lanes_ln_33() {
     assert!(e.msg.contains(lanes::FILE), "{}", e.msg);
     assert!(lanes::used_today(st.path()).is_err());
     assert_eq!(std::fs::read_to_string(&file).unwrap(), cut);
+}
+
+#[test]
+fn lanes_ln_34() {
+    // 27 §2: under full no lane is built in and ENIGMA_EXTRACTOR (claude here) is not read: nothing is sent, the notes wait
+    for file in [false, true] {
+        let r = Rig::new();
+        if file {
+            r.switches(json!({}));
+        }
+        let (code, out) = r.index(&[]);
+        assert_eq!(code, 0, "{file}: {out}");
+        assert!(out.contains("no cloud lane is recorded; 3 notes wait"), "{file}: {out}");
+        assert_eq!((r.runs("claude"), r.runs("codex")), (0, 0), "{file}: no program starts");
+        assert_eq!(r.failures(), json!({}), "{file}: no attempt is recorded");
+        assert!(!r.state.path().join(lanes::FILE).exists(), "{file}: nothing is reserved");
+    }
+    // --backend names the lane for that one run: sealed and counted like a recorded lane
+    let r = Rig::new();
+    r.switches(json!({}));
+    let (code, out) = r.index(&["--backend", "claude"]);
+    assert_eq!((code, r.runs("claude"), r.runs("codex")), (0, 3, 0), "{out}");
+    assert_eq!(r.allowance()["used"], json!(3));
+}
+
+#[test]
+fn lanes_ln_37() {
+    // 22 §1, 27 §2: under full an unset daily_calls is 60; under lite it is no cap
+    let r = Rig::new();
+    r.switches(json!({"extractor_lane": "claude"}));
+    let today = chrono::Local::now().date_naive().to_string();
+    std::fs::write(r.state.path().join(lanes::FILE), json!({"day": today, "used": 60}).to_string()).unwrap();
+    let (code, out) = r.index(&[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("cap reached: 60 of 60 calls today; 3 notes wait"), "{out}");
+    assert_eq!(r.runs("claude"), 0);
+    r.switches(json!({"extractor_lane": "claude", "mode": "lite"}));
+    lanes::reserve(r.state.path(), "claude").unwrap();
+    assert_eq!(r.allowance()["used"], json!(61), "no cap under lite");
 }

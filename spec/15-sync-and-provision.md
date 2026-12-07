@@ -434,7 +434,7 @@ file `pid` with the runner's pid and LF. STAMP = second stamp.
 
 1. Environment for the rounds: `ENIGMA_VAULT_PATH` = VAULT; `ENIGMA_STATE_DIR` =
    STATE_DIR when given; `ENIGMA_EXTRACTOR` defaults to `claude` and
-   `ENIGMA_EXTRACTOR_NO_TOOLS` to `1` (explicit non-empty values are kept);
+   `ENIGMA_EXTRACTOR_NO_TOOLS` to `1` (explicit non-empty values are kept; only `lite` reads them, 27 §2);
    `HF_HUB_OFFLINE` is passed through and never forced.
 2. Print `[STAMP] index-nightly start`.
 3. VAULT missing or not listable → print

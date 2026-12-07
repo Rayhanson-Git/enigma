@@ -139,7 +139,8 @@ fn housekeeping_hr_01() {
     assert!(r.get("vectors").is_some(), "the merge job is not off: {r}");
     assert_eq!(emb.0.load(Ordering::SeqCst), 0, "the small model is never asked");
     let empty = tempfile::tempdir().unwrap();
-    for args in [&["organize", "--dry-run"][..], &["librarian", "--dry-run"]] {
+    // consolidate too: with no lane its judge waits (27 §2), so the command reaches its not-ready result
+    for args in [&["organize", "--dry-run"][..], &["consolidate"], &["librarian", "--dry-run"]] {
         let o = std::process::Command::new(bin())
             .env_clear()
             .args(&args[..1])

@@ -349,6 +349,8 @@ fn indexer_ix_20() {
         assert_eq!(o.status.code(), Some(1), "{args:?}");
         assert_eq!(String::from_utf8_lossy(&o.stderr), "error: ExtractorError: Unknown backend: bogus\n");
     }
+    // the variable is lite's: under full it is not read (27 §2)
+    lite(st.path());
     let o = cli_without_extractors(&["index", v], &[state, ("ENIGMA_EXTRACTOR", "")]);
     assert_eq!(o.status.code(), Some(1));
     assert_eq!(String::from_utf8_lossy(&o.stderr), "error: ExtractorError: Unknown backend: \n");

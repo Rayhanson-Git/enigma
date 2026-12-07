@@ -31,8 +31,8 @@ subcommand; without a subcommand it is the MCP server.
 Always under the caretaker lock. `--rebuild-only`: rebuild graph.db from the
 markdown (no LLM) and print compact File JSON `{"rebuilt": true, "db": "<db path>"}`
 + LF. Otherwise run one indexer batch (06 §4; batch default 25, embeddings
-precomputed) with the extraction extractor for `--backend` (else
-`ENIGMA_EXTRACTOR`) and print the counts as indented File JSON + LF. Exit 0.
+precomputed) with the extraction extractor for `--backend` (else, under `lite`,
+`ENIGMA_EXTRACTOR`; under `full` with neither a flag nor a lane, no call: 27 §2) and print the counts as indented File JSON + LF. Exit 0.
 `--backend` accepts any string when the arguments are parsed; the name is
 checked when the extractor is created, so an unknown backend is stderr
 `error: ExtractorError: Unknown backend: {name}` + LF, exit 1 (not a usage

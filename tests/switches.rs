@@ -352,14 +352,15 @@ fn switches_sw_21() {
         assert!(err.contains(&format!("switch {name}: {bad} is not allowed")), "{err}");
         assert!(!d.path().join("switches.json").exists(), "a refused set writes nothing");
     }
-    let (code, v, _) = switch(d.path(), &["daily_calls", "60"]);
-    assert_eq!((code, &v["daily_calls"]), (0, &json!("60")));
+    let (code, v, _) = switch(d.path(), &["daily_calls", "45"]);
+    assert_eq!((code, &v["daily_calls"]), (0, &json!("45")));
+    // unset: the built-in 60 of full (27 §2)
     let (code, v, _) = switch(d.path(), &["daily_calls", "unset"]);
-    assert_eq!((code, &v["daily_calls"]), (0, &Value::Null));
+    assert_eq!((code, &v["daily_calls"]), (0, &json!("60")));
     // written by hand: the key has its default, the problem is named, and the night's check counts it
     put(d.path(), r#"{"daily_calls": "ten", "seal": "on"}"#);
     let s = Switches::load(d.path());
-    assert_eq!(s.path("daily_calls"), None);
+    assert_eq!(s.path("daily_calls"), Some("60".into()));
     assert!(s.on("seal"));
     assert_eq!(s.problems, [r#"switch daily_calls: "ten" is not allowed; it stays at its default"#]);
     let (code, out, _) = run(d.path(), &["--restore"]);
@@ -378,7 +379,7 @@ fn switches_sw_22() {
     for bad in ["1.5", "-3", "true"] {
         put(d.path(), &format!(r#"{{"daily_calls": {bad}}}"#));
         let s = Switches::load(d.path());
-        assert_eq!(s.path("daily_calls"), None, "{bad}");
+        assert_eq!(s.path("daily_calls"), Some("60".into()), "{bad}: full's built-in cap");
         assert_eq!(s.problems, [format!("switch daily_calls: {bad} is not allowed; it stays at its default")]);
     }
 }
@@ -395,7 +396,7 @@ fn switches_sw_23() {
         "mode": "full",
         "query_server": "on", "documents": "on", "facts": "on", "self_test": "on", "profile_refresh": "on", "focus_edits": "on",
         "search_lane": "on", "note_lane": "on", "router": "on", "seal": "on", "guards": "on", "drawers": "on", "search_cache": "on",
-        "organizer_model": "propose", "merge_model": "propose",
+        "organizer_model": "propose", "merge_model": "propose", "daily_calls": "60",
         "organizer_model_min": "0.70", "organizer_model_neighbours": "3", "organizer_model_shape": "first", "organizer_model_k": "5",
         "organizer_model_centred": "yes", "organizer_model_id": id,
         "merge_model_min": "0.75", "merge_model_shape": "mean", "merge_model_k": "2", "merge_model_mutual": "yes", "merge_model_id": id,
@@ -436,6 +437,7 @@ fn switches_sw_26() {
         assert!(s.on(k), "{k} is on in both modes");
     }
     assert_eq!((s.path("organizer_model_min"), s.path("merge_model_id")), (None, None), "the measured settings are full's");
+    assert_eq!(s.path("daily_calls"), None, "the built-in cap is full's");
     // the owner's file with mode lite: lite's defaults, his seven still read as on
     put(d.path(), &format!(r#"{owner}, "mode": "lite"}}"#));
     let s = Switches::load(d.path());

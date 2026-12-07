@@ -164,7 +164,7 @@ SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that 
    what it is without this check. So an installed binary that does not know `--restore` runs the night as
    before.
    Then `ENIGMA_BIN librarian VAULT LIBRARIAN_ARGS…` runs with `ENIGMA_EXTRACTOR` defaulting to `claude` and
-   `ENIGMA_EXTRACTOR_NO_TOOLS` to `1`. Its output goes to the log; its last JSON object is the result.
+   `ENIGMA_EXTRACTOR_NO_TOOLS` to `1`, which only `lite` reads (27 §2). Its output goes to the log; its last JSON object is the result.
 7. Outcome, from the result's `steps.index` counts and `errors`:
 
 | Case | Exit | Meaning |

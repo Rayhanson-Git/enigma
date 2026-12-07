@@ -101,9 +101,11 @@ const LITE: [&str; 12] = [
     "search_lane", "note_lane", "router", "seal", "query_server", "documents", "facts", "self_test", "profile_refresh", "focus_edits", "organizer_model", "merge_model",
 ];
 
-/// Built-in values under `full` of keys read with `path` (22 §1): the housekeeping settings measured on the released model (34 §5).
+/// Built-in values under `full` of keys read with `path` (22 §1): the daily cap (27 §2) and the housekeeping settings
+/// measured on the released model (34 §5).
 const MEASURED_ON: &str = "embeddinggemma-2-BF16:68bae29d62fb8c7d";
-const DEFAULTS: [(&str, &str); 11] = [
+const DEFAULTS: [(&str, &str); 12] = [
+    ("daily_calls", "60"),
     ("organizer_model_min", "0.70"),
     ("organizer_model_neighbours", "3"),
     ("organizer_model_shape", "first"),

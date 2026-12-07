@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 pub const ENTITY_TYPES: [&str; 6] = ["person", "organization", "domain", "topic", "project", "source"];
 pub const RELATIONS: [&str; 6] = ["mentions", "works_at", "part_of", "operates_in", "about", "related_to"];
 const TIMEOUT_SECS: u64 = 120;
+/// Why nothing is sent under full with no lane recorded (27 §2).
+pub const NO_LANE: &str = "no cloud lane is recorded";
 
 /// Turns one note into an extraction; tests substitute fakes.
 pub trait Extract: Send + Sync {
@@ -405,15 +407,25 @@ impl Cli {
         Ok(Cli { allowance: Some(state.to_path_buf()), ..cli })
     }
 
+    /// The extractor of full with no lane recorded (27 §2): it starts nothing, and every note or batch it is given waits.
+    pub(crate) fn no_lane() -> Cli {
+        Cli { backend: String::new(), model: String::new(), which: which_box(), runner: Box::new(run_process), seal: None, allowance: None, counted: false }
+    }
+
     /// The consolidation extractor (06 §5.8), sealed when switched (24 §1): the merge judge. A recorded lane
     /// decides its backend, or it is not built; under a lane or a cap it is counted (27 §2).
     pub fn consolidation(backend: Option<&str>, state: Option<&std::path::Path>) -> Result<Cli> {
         let model = raw_var("ENIGMA_CONSOLIDATE_MODEL").unwrap_or_else(|| "sonnet".into());
         // a flag with an unknown name skips the lane, so Cli::new refuses it by name as before
-        let lane = match state.filter(|_| backend.is_none_or(|b| ["codex", "claude"].contains(&b))) {
+        let state_known = state.filter(|_| backend.is_none_or(|b| ["codex", "claude"].contains(&b)));
+        let lane = match state_known {
             Some(st) => crate::lanes::judge_backend(st)?,
             None => None,
         };
+        // under full the judge reads only a recorded lane: with none it makes no call and its batches wait
+        if lane.is_none() && state_known.is_some_and(|st| crate::switches::Switches::load(st).mode("mode") == "full") {
+            return Ok(Cli::no_lane());
+        }
         let cli = Cli::new(lane.or(backend), &model, which_box(), Box::new(run_process))?.sealed_by(state);
         let counted = state.filter(|st| {
             let sw = crate::switches::Switches::load(st);
@@ -447,6 +459,10 @@ impl Cli {
 impl Complete for Cli {
     /// complete_json (06 §5.7). The counted merge judge first reserves its call, and a resting lane gets none (27 §2).
     fn complete_json(&self, prompt: &str) -> Result<Value> {
+        // full with no lane: a reached cap's stop, so the note or the batch waits and costs no attempt (27 §2)
+        if self.backend.is_empty() {
+            return Err(Error::new(Kind::CapReached, NO_LANE));
+        }
         let Some(state) = self.allowance.as_deref().filter(|_| self.counted) else { return self.ask(prompt) };
         let lane = self.backend.as_str();
         let rests = |until| Error::new(Kind::Deferred, format!("the {lane} lane rests until {until} after a usage limit"));

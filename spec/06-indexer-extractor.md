@@ -216,12 +216,13 @@ Note content:
 
 ### 5.4 Backend and command line
 
-- Backend = the explicit backend argument, else `ENIGMA_EXTRACTOR` when it is
+- Under `lite`, as here; under `full`, the backend is the lane of 27 §2 and `ENIGMA_EXTRACTOR` is not
+  read. Backend = the explicit backend argument, else `ENIGMA_EXTRACTOR` when it is
   set (an empty value is a value here, not unset: 01 §2), else `codex`. Only
   `codex` and `claude` exist; anything else, including the empty name, →
   ExtractorError `Unknown backend: {backend}` when the extractor is created.
   This is the only error raised at creation, but for the consolidation
-  extractor under the switches: with `extractor_lane` recorded, or `merge_model`
+  extractor under the switches: with `extractor_lane` recorded, or under `lite` `merge_model`
   not `off`, 27 §2 ("The merge judge follows the lane") decides its backend or
   refuses to build it.
 - Base commands: codex → `codex exec`; claude → `claude -p`. With the switch `seal` on, the whole command
@@ -307,8 +308,8 @@ An unset variable gives the default. An empty value is kept as the model,
 so claude then gets no `--model` (§5.4) (01 §2).
 
 The consolidation extractor is the merge judge. It is built with the state
-folder, and a recorded lane decides its backend (27 §2); its model stays the
-one of this table. Under a recorded lane or cap it is counted: each call and
+folder, and a recorded lane decides its backend (27 §2); under `full` with no lane recorded it
+makes no call. Its model stays the one of this table. Under a recorded lane or cap it is counted: each call and
 its retry (§5.7) is reserved first, and a resting lane gets no call (27 §2).
 
 Tests inject the process runner and the PATH lookup.

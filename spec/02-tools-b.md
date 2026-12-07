@@ -204,8 +204,8 @@ Description: `Read notes that are new or have changed and add their entities and
 | force | boolean | false |
 
 Behaviour: if force, the refused-apply check (01 §7). Then, always, take the
-caretaker lock, build the extraction extractor (06; backend from
-`ENIGMA_EXTRACTOR`; it sends the normative prompt of 06 §5.3) and run one indexer batch (06) with the default batch
+caretaker lock, build the extraction extractor (06; its lane by 27 §2: under `lite` the
+backend of `ENIGMA_EXTRACTOR`, under `full` the recorded lane, else no call; it sends the normative prompt of 06 §5.3) and run one indexer batch (06) with the default batch
 size 25, the given force, embeddings precomputed. Returns the counts object
 with keys in this order: `processed`, `entities_created`, `entities_merged`,
 `mentions_added`, `relations_added`, `mentions_retracted`, `failed`,
