@@ -42,6 +42,19 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP/stub" | Out-Null
           rustc -O -o "$env:RUNNER_TEMP/stub/claude.exe" dev/ci/claude-stub.rs
+      # the programs this run tests, kept a week: the same files can be tried on a Windows desktop that has no linker
+      - name: Collect the programs
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP/programs" | Out-Null
+          Copy-Item target/release/enigma-mcp.exe, target/release/enigma-night.exe, "$env:RUNNER_TEMP/stub/claude.exe" "$env:RUNNER_TEMP/programs"
+      - name: Keep the programs
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-programs
+          path: ${{ runner.temp }}/programs
+          retention-days: 7
+          if-no-files-found: error
       - name: Run the proof
         shell: pwsh
         run: ./dev/ci/windows-proof.ps1 -Bin "$PWD/target/release" -Cache "$env:RUNNER_TEMP/proof-cache" -Logs "$env:RUNNER_TEMP/proof-logs" -Stub "$env:RUNNER_TEMP/stub/claude.exe"
