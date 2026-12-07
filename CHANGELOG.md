@@ -9,22 +9,25 @@ Fixes from the recheck of 6 December 2026 and from the review of them. The versi
   file, and the ledger is written whole. A focus item added under a heading that ends the profile gets its
   own line. A checked edit that holds a carriage return is refused. A focus published over its limits can be
   shortened; only growth past a limit is refused. A focus section whose last line ends in a lone carriage
-  return ends there, so the section after it is left alone.
+  return ends there, so the section after it is left alone. A focus item or a proposal that holds any line
+  break, such as U+2028, is skipped.
 - **The night's embedding step.** A vault folder that is not a folder when a walk begins is not a complete
   walk, so nothing is forgotten after it. The stamp is stored only on the pass that forgets what is gone. The
   report says when a walk met an entry it could not read. **Changed behaviour:** the night no longer opens a
   note that is not downloaded; it is counted unreadable and keeps its rows until it is on the Mac again. A
   note that an older macOS holds as a placeholder file keeps its rows too. After a pass under another model
   that could not finish, no note is skipped unread until a pass has read them all.
-- **Health.** With `drawers` on, a tracked note is listed as deleted only when it is gone. With `guards` on,
-  no note is shown as deleted on a night when a folder could not be listed.
+- **Health.** With `drawers` on, a tracked note that exists is not listed as deleted, whatever its kind. With
+  `guards` on, no note is shown as deleted on a night when a folder could not be listed. Without `guards` a
+  folder that cannot be listed still makes its notes look deleted, as in 1.3.1.
 - **Search.** A hit lists one anchor per unit, so the windows of one long exchange no longer push out a
   second exchange. Ranks and scores are unchanged.
 - **The attachment sort.** The sort looks at a note or catalog again right before replacing it, so one
   saved meanwhile is not rewritten. Undo of a finished sort looks at every moved file before it puts anything
   back, and stops on a rewritten note it cannot read. For a note changed after the sort, undo looks once more
-  before it points the links back, so a save made meanwhile stays. A catalog named twice is planned once, also
-  when the two names differ only in case.
+  before it points the links back, so a save made before that look stays; one that lands between the look
+  and the rename is still replaced, so do not edit the notes of a sort while its undo runs. A catalog named twice is planned once, also
+  when the two names differ only in case and are one file under one name.
 - **The cutover kit and the commit guard.** An install or night folder written with a slash at its end, or
   with a `.` or `..` folder in it, is refused. A backup folder that cannot be made says why. The rollback's last line says that the stale gate does not find
   servers of the new build, and to restart the agents that started them. The commit guard refuses a commit when it cannot
