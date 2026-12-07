@@ -78,6 +78,7 @@ fn consolidate_co_01() {
 fn consolidate_co_02() {
     let d = seed();
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     let mut reply = merge_reply();
     reply["merges"].as_array_mut().unwrap().extend([
         json!({"type": "organization", "canonical": "Nonexistent", "duplicates": ["Cedar Cloud"]}),
@@ -92,6 +93,7 @@ fn consolidate_co_02() {
 fn consolidate_co_03() {
     let d = seed();
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     let before = read(&d, DUP);
     let b = Backend::new(vec![Some(merge_reply())]);
     let r = run_(&d, st.path(), &b, false);
@@ -107,6 +109,7 @@ fn consolidate_co_03() {
 fn consolidate_co_04() {
     let d = seed();
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     let r = run_(&d, st.path(), &Backend::new(vec![Some(merge_reply())]), true);
     assert_eq!((r["applied"].clone(), r["merged_entities"].clone()), (json!(true), json!(1)));
     let canon = read(&d, CANON);
@@ -121,6 +124,7 @@ fn consolidate_co_04() {
 fn consolidate_co_05() {
     let d = seed();
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     graph::merge_aliases(&open(&d), CANON, &["Cedar Cloud deploy".into()]).unwrap();
     run_(&d, st.path(), &Backend::new(vec![Some(merge_reply())]), true);
     assert!(read(&d, DUP).contains("merged_into:"));
@@ -130,6 +134,7 @@ fn consolidate_co_05() {
 fn consolidate_co_06() {
     let d = seed();
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     run_(&d, st.path(), &Backend::new(vec![Some(merge_reply())]), true);
     let found = Graph::load(&st.path().join("graph.db")).unwrap().find("cedar", None);
     assert_eq!(found.len(), 1);

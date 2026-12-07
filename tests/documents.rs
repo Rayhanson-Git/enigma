@@ -680,7 +680,7 @@ fn library(docs: bool, served: bool) -> Fix {
 /// The switch file `v`, with documents off unless `v` names it (it is on by default, 22 §1).
 fn switches(f: &Fix, mut v: Value) {
     v.as_object_mut().unwrap().entry("documents").or_insert(json!("off"));
-    std::fs::write(f.rig.state.join("switches.json"), v.to_string()).unwrap();
+    std::fs::write(f.rig.state.join("switches.json"), common::lite_with(v).to_string()).unwrap();
 }
 
 fn on(f: &Fix) {
@@ -827,7 +827,7 @@ fn documents_dc_23() {
 fn documents_dc_24() {
     let state = tempfile::tempdir().unwrap();
     let lanes = |v: Value| {
-        std::fs::write(state.path().join("switches.json"), v.to_string()).unwrap();
+        std::fs::write(state.path().join("switches.json"), common::lite_with(v).to_string()).unwrap();
         enigma_mcp::guards::status(state.path()).unwrap()["lanes"].clone()
     };
     assert_eq!(lanes(json!({"search_lane": "on", "router": "on", "documents": "on"})), "words, meaning, passages with documents; router on; scopes chats, media, archive");

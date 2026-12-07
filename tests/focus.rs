@@ -27,7 +27,7 @@ impl Complete for Stub {
 fn setup() -> (tempfile::TempDir, tempfile::TempDir) {
     let d = mini_vault();
     let st = tempfile::tempdir().unwrap();
-    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "focus_edits": "off"}).to_string()).unwrap();
+    std::fs::write(st.path().join("switches.json"), json!({"mode": "lite", "seal": "on", "focus_edits": "off"}).to_string()).unwrap();
     enigma_mcp::profile::publish(st.path(), PROFILE).unwrap();
     (d, st)
 }
@@ -315,7 +315,7 @@ fn focus_fc_13() {
     assert_eq!(line, "focus: the profile changed during the call; nothing was written");
     assert!(!st.path().join("profile/proposals.json").exists(), "a proposal was kept");
     // with checked edits on and no reference pinned yet, the withdrawn profile is not pinned as one either
-    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "focus_edits": "on"}).to_string()).unwrap();
+    std::fs::write(st.path().join("switches.json"), json!({"mode": "lite", "seal": "on", "focus_edits": "on"}).to_string()).unwrap();
     enigma_mcp::profile::publish(st.path(), PROFILE).unwrap();
     let _ = std::fs::remove_file(st.path().join("profile/reference.md"));
     let state = st.path().to_path_buf();
@@ -339,7 +339,7 @@ fn focus_fc_13() {
 fn focus_fc_14() {
     // CR080: a focus that ends the profile with no final line break gets the added item on a line of its own
     let (d, st) = setup();
-    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "focus_edits": "on"}).to_string()).unwrap();
+    std::fs::write(st.path().join("switches.json"), json!({"mode": "lite", "seal": "on", "focus_edits": "on"}).to_string()).unwrap();
     let profile = "# Profile\n\n## Who he is\n- He lives in New York.\n\n## Current focus\n- Existing";
     enigma_mcp::profile::publish(st.path(), profile).unwrap();
     let stub = Stub { reply: json!({"edits": [{"op": "add", "new": "New", "source": "Daily.md"}]}), seen: Mutex::new(String::new()) };
@@ -359,7 +359,7 @@ fn focus_fc_15() {
     let line = focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
     assert_eq!(published(&st), profile.replace("- Old\n", "- New\n"), "{line}");
     // the checked edits read the same heading: an add lands under it, and the rule's line is not a focus line
-    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "focus_edits": "on"}).to_string()).unwrap();
+    std::fs::write(st.path().join("switches.json"), json!({"mode": "lite", "seal": "on", "focus_edits": "on"}).to_string()).unwrap();
     enigma_mcp::profile::publish(st.path(), &profile).unwrap();
     let edits = json!([{"op": "add", "new": "New", "source": "Daily.md"}, {"op": "remove", "old": "Never send without a yes.", "source": "Daily.md"}]);
     let stub = Stub { reply: json!({"edits": edits}), seen: Mutex::new(String::new()) };
@@ -409,7 +409,7 @@ fn focus_fc_16() {
 fn focus_fc_17() {
     // 31 §5: an empty focus whose heading ends the profile with no line break gets the added item under the heading
     let (d, st) = setup();
-    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "focus_edits": "on"}).to_string()).unwrap();
+    std::fs::write(st.path().join("switches.json"), json!({"mode": "lite", "seal": "on", "focus_edits": "on"}).to_string()).unwrap();
     let profile = "# Profile\n\n## Who he is\n- He lives in New York.\n\n## Current focus";
     enigma_mcp::profile::publish(st.path(), profile).unwrap();
     let stub = Stub { reply: json!({"edits": [{"op": "add", "new": "New", "source": "Daily.md"}]}), seen: Mutex::new(String::new()) };
@@ -429,7 +429,7 @@ fn focus_fc_18() {
     let line = focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
     assert_eq!(published(&st), profile.replace("- Old\r", "- New\n"), "{line}");
     // the checked edits read the same lines: the rule is no focus line, and the untouched item keeps its own line end
-    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "focus_edits": "on"}).to_string()).unwrap();
+    std::fs::write(st.path().join("switches.json"), json!({"mode": "lite", "seal": "on", "focus_edits": "on"}).to_string()).unwrap();
     enigma_mcp::profile::publish(st.path(), &profile).unwrap();
     let edits = json!([{"op": "add", "new": "New", "source": "Daily.md"}, {"op": "remove", "old": "Never send without a yes.", "source": "Daily.md"}]);
     let stub = Stub { reply: json!({"edits": edits}), seen: Mutex::new(String::new()) };
@@ -453,7 +453,7 @@ fn focus_fc_19() {
     // (a refresh writes the section whole, so the blank line that ended it goes, as before)
     assert_eq!(published(&st), profile.replace("- Old\n\n", "- Real\n"));
     // a checked edit is one line by the same reading
-    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "focus_edits": "on"}).to_string()).unwrap();
+    std::fs::write(st.path().join("switches.json"), json!({"mode": "lite", "seal": "on", "focus_edits": "on"}).to_string()).unwrap();
     enigma_mcp::profile::publish(st.path(), &profile).unwrap();
     let edits = json!([{"op": "add", "new": "A\u{85}## Extra", "source": "Daily.md"}, {"op": "add", "new": "New", "source": "Daily.md"}]);
     let stub = Stub { reply: json!({"edits": edits}), seen: Mutex::new(String::new()) };

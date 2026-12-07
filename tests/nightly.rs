@@ -33,6 +33,7 @@ impl Sandbox {
             fs::create_dir_all(root.path().join(d)).unwrap();
         }
         write_file(&root.path().join("vault"), "Note.md", "# Note\n\nOne note to index.\n");
+        lite(&root.path().join("state"));
         let s = Sandbox { root };
         s.stub("claude", &extractor_stub(&s.p("claude.log"), ""));
         s
@@ -127,6 +128,7 @@ fn nightly_nt_01() {
     // a state-dir argument becomes ENIGMA_STATE_DIR for the run
     let s = Sandbox::new();
     let other = s.p("other-state");
+    lite(&other);
     s.run(&[other.to_str().unwrap()], &[]);
     assert!(s.calls()[0].ends_with(&format!("STATE={}", other.display())));
     assert!(other.join("manifest.json").is_file());

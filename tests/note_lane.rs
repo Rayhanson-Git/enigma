@@ -22,7 +22,7 @@ impl enigma_mcp::embed::Embedder for NeverAsk {
 }
 
 fn set(f: &Fix, sw: Value) {
-    std::fs::write(f.rig.state.join("switches.json"), sw.to_string()).unwrap();
+    std::fs::write(f.rig.state.join("switches.json"), common::lite_with(sw).to_string()).unwrap();
 }
 
 fn and(sw: &Value, key: &str, value: &str) -> Value {
@@ -65,15 +65,17 @@ fn fix() -> Fix {
 #[test]
 fn note_lane_nl_01() {
     let d = tempfile::tempdir().unwrap();
+    common::lite(d.path());
     assert!(!Switches::load(d.path()).on("note_lane"));
     let switch = |args: &[&str]| {
         let out = std::process::Command::new(common::bin()).arg("switch").args(args).env("ENIGMA_STATE_DIR", d.path()).env_remove("ENIGMA_VAULT_PATH").output().unwrap();
         (out.status.code().unwrap(), serde_json::from_slice::<Value>(&out.stdout).unwrap_or(Value::Null))
     };
     assert_eq!(switch(&[]).1["note_lane"], "off");
-    assert_eq!(switch(&["note_lane", "on"]), (0, switch(&[]).1));
+    // the mode sets note_lane (22 §1): `switch` refuses it, a file written by hand still turns it on
+    assert_eq!(switch(&["note_lane", "on"]).0, 2);
+    std::fs::write(d.path().join("switches.json"), r#"{"mode": "lite", "note_lane": "on"}"#).unwrap();
     assert_eq!(switch(&[]).1["note_lane"], "on");
-    assert_eq!(switch(&["note_lane", "maybe"]).0, 2);
 }
 
 #[test]
@@ -285,10 +287,11 @@ fn cluster(t: &str) -> Vec<f64> {
 
 #[test]
 fn note_lane_nl_06() {
-    let note_lane = |st: &std::path::Path, on: &str| std::fs::write(st.join("switches.json"), json!({"note_lane": on}).to_string()).unwrap();
+    let note_lane = |st: &std::path::Path, on: &str| std::fs::write(st.join("switches.json"), json!({"mode": "lite", "note_lane": on}).to_string()).unwrap();
     // the index step
     let d = common::mini_vault();
     let st = tempfile::tempdir().unwrap();
+    common::lite(st.path());
     note_lane(st.path(), "on");
     let emb = NeverAsk::default();
     let opts = enigma_mcp::indexer::Options::default();
@@ -308,6 +311,7 @@ fn note_lane_nl_06() {
             ("Loose Orbit Note.md", "orbit transfer telemetry note"),
         ]);
         let st = tempfile::tempdir().unwrap();
+        common::lite(st.path());
         note_lane(st.path(), on);
         let r = enigma_mcp::organizer::run(&common::open(&d), st.path(), &common::FnEmb(cluster), true, None, &common::now()).unwrap();
         assert_eq!(r["cache_rebuilt"], true, "{on}: {r}");
@@ -320,6 +324,7 @@ fn note_lane_nl_06() {
     for (on, ok) in [("on", true), ("off", false)] {
         let d = common::mini_vault();
         let st = tempfile::tempdir().unwrap();
+        common::lite(st.path());
         note_lane(st.path(), on);
         let mut cmd = std::process::Command::new(common::bin());
         for (k, _) in std::env::vars().filter(|(k, _)| k.starts_with("ENIGMA_")) {
@@ -363,7 +368,7 @@ fn note_lane_nl_08() {
     let lanes = |mut sw: Value| {
         // documents is on by default (22 §1); these lines are read without it
         sw.as_object_mut().unwrap().entry("documents").or_insert(json!("off"));
-        std::fs::write(st.path().join("switches.json"), sw.to_string()).unwrap();
+        std::fs::write(st.path().join("switches.json"), common::lite_with(sw).to_string()).unwrap();
         search::lanes_line(st.path())
     };
     let scopes = "router on; scopes chats, media, archive";

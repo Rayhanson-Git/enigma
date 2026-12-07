@@ -140,6 +140,7 @@ fn organizer_or_26() {
     // after an applying sweep that moved a note, no note is left with a stale vector
     let d = fixture();
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     assert_eq!(froms(&sweep(&d, st.path(), true, None)), ["Loose Orbit Note.md"]);
     assert!(enigma_mcp::search::stale_notes(&open(&d), st.path()).unwrap().is_empty());
 }
@@ -149,6 +150,7 @@ fn organizer_or_25() {
     // a journal that cannot be written stops the sweep before any note moves
     let d = fixture();
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     std::fs::create_dir(st.path().join(JOURNAL)).unwrap();
     let e = run(&open(&d), st.path(), &FnEmb(cluster), true, None, &now()).unwrap_err();
     assert!(e.msg.contains(JOURNAL), "{}", e.msg);
@@ -193,6 +195,7 @@ fn organizer_or_10() {
 fn organizer_or_11() {
     let d = fixture();
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     let r = sweep(&d, st.path(), false, None);
     assert!(r["moved"].as_array().unwrap().iter().any(|m| m["from"] == "Loose Orbit Note.md" && m["to_folder"] == "02 - Orbit"));
     assert!(d.path().join("Loose Orbit Note.md").is_file());
@@ -204,6 +207,7 @@ fn organizer_or_11() {
 fn organizer_or_12() {
     let d = fixture();
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     let r = sweep(&d, st.path(), true, None);
     assert!(d.path().join("02 - Orbit/Loose Orbit Note.md").is_file());
     assert!(st.path().join(JOURNAL).exists());
@@ -217,6 +221,7 @@ fn organizer_or_13() {
     let d = fixture();
     write_file(d.path(), "Fusion Orbit Kitchen.md", "orbit recipe fusion");
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     let r = sweep(&d, st.path(), true, None);
     let p = proposal(&r, "Fusion Orbit Kitchen.md").unwrap();
     assert_eq!(p["reason"], "low confidence");
@@ -230,6 +235,7 @@ fn organizer_or_14() {
     let d = fixture();
     write_file(d.path(), "05 - Kitchen/Loose Orbit Note.md", "recipe copy");
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     let r = sweep(&d, st.path(), true, None);
     assert!(proposal(&r, "Loose Orbit Note.md").unwrap()["reason"].as_str().unwrap().contains("duplicate"));
     assert!(d.path().join("Loose Orbit Note.md").is_file());
@@ -240,6 +246,7 @@ fn organizer_or_15() {
     let d = fixture();
     write_file(d.path(), "Second Orbit.md", "orbit second confident note");
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     let r = sweep(&d, st.path(), true, Some(1));
     assert_eq!(r["moved"].as_array().unwrap().len(), 1);
     let capped: Vec<&Value> = r["skipped"].as_array().unwrap().iter().filter(|s| s["reason"] == "move cap reached").collect();
@@ -247,6 +254,7 @@ fn organizer_or_15() {
     assert!(d.path().join(capped[0]["path"].as_str().unwrap()).is_file());
     let d2 = fixture();
     let st2 = tempfile::tempdir().unwrap();
+    lite(st2.path());
     assert!(sweep(&d2, st2.path(), true, Some(0))["moved"].as_array().unwrap().is_empty());
 }
 
@@ -257,6 +265,7 @@ fn organizer_or_16() {
         write_file(d.path(), "Records/_schema.md", "---\nsheet: r\nfilename: x\nkey: [a]\ncolumns: {}\n---\n");
         write_file(d.path(), "Records/Row.md", "See [[Loose Orbit Note]].\n");
         let st = tempfile::tempdir().unwrap();
+        lite(st.path());
         let r = sweep(&d, st.path(), apply, None);
         assert!(!froms(&r).contains(&"Loose Orbit Note.md".to_string()), "apply={apply}");
         let reason = proposal(&r, "Loose Orbit Note.md").unwrap()["reason"].as_str().unwrap().to_string();
@@ -296,6 +305,7 @@ fn line(path: &str, day: &str) -> String {
 fn organizer_or_17() {
     let d = fusion();
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     sweep_on(&d, st.path(), true, 5);
     let log = read(&d, LOG_NOTE);
     let block = format!(
@@ -313,6 +323,7 @@ fn organizer_or_17() {
 fn organizer_or_18() {
     let d = fusion();
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     sweep_on(&d, st.path(), true, 5);
     let (log, state) = (read(&d, LOG_NOTE), state_text(st.path()));
     sweep_on(&d, st.path(), true, 6);
@@ -324,6 +335,7 @@ fn organizer_or_18() {
 fn organizer_or_19() {
     let d = fusion();
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     sweep_on(&d, st.path(), true, 5);
     write_file(d.path(), "Fusion Two Orbit Kitchen.md", "orbit recipe two");
     sweep_on(&d, st.path(), true, 6);
@@ -346,6 +358,7 @@ fn organizer_or_19() {
 fn organizer_or_20() {
     let d = fusion();
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     sweep_on(&d, st.path(), true, 5);
     let ticked = read(&d, LOG_NOTE).replace(&format!("- [ ] \u{60}{FUSION}"), &format!("- [x] \u{60}{FUSION}"));
     std::fs::write(d.path().join(LOG_NOTE), &ticked).unwrap();
@@ -373,6 +386,7 @@ fn organizer_or_21() {
     assert_eq!(SUGGESTION_TTL_DAYS, 15);
     let d = fusion();
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     sweep_on(&d, st.path(), true, 5);
     sweep_on(&d, st.path(), true, 19);
     assert!(read(&d, LOG_NOTE).contains(&line(FUSION, "2026-07-05")), "14 days: still there");
@@ -388,6 +402,7 @@ fn organizer_or_21() {
 fn organizer_or_22() {
     let d = fusion();
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     sweep_on(&d, st.path(), true, 5);
     let log = read(&d, LOG_NOTE);
     let (a, b) = (log.find(BLOCK_START).unwrap(), log.find(BLOCK_END).unwrap() + BLOCK_END.len());
@@ -422,6 +437,7 @@ fn organizer_or_23() {
 fn organizer_or_24() {
     let d = fusion();
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     let r = sweep_on(&d, st.path(), false, 5);
     assert!(proposal(&r, FUSION).is_some());
     assert!(!d.path().join(LOG_NOTE).exists());

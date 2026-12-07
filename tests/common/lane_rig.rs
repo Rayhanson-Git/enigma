@@ -48,7 +48,7 @@ impl Fix {
         helper::model_id(&self.rig.settings)
     }
     pub fn switch(&self, mode: &str) {
-        std::fs::write(self.rig.state.join("switches.json"), json!({"search_lane": mode}).to_string()).unwrap();
+        std::fs::write(self.rig.state.join("switches.json"), json!({"search_lane": mode, "mode": "lite"}).to_string()).unwrap();
     }
     /// Rows for the note's present split; vectors by anchor, `AWAY` for the others.
     pub fn store(&self, rel: &str, model: &str, vectors: &[(&str, &[f32])]) {

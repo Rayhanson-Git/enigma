@@ -18,6 +18,7 @@ cached between calls. One search reads it once and its lanes go by that reading.
 
 | Key | Values | Default | Turns on |
 |---|---|---|---|
+| `mode` | `full`, `lite` | `full` | which set of defaults is in use; see "Retired keys" below |
 | `search_lane` | `off`, `shadow`, `on` | `off` | the passage lane of `search_brain` (§2) |
 | `query_server` | `on`, `off` | `on` | the day path may start the shared query server (§3) |
 | `pulse` | `off`, `on` | `off` | the health line at session start (23 §1) |
@@ -56,6 +57,12 @@ cached between calls. One search reads it once and its lanes go by that reading.
   non-empty; a whole number must be digits only): that key has its default, the others keep theirs, and the problem is one line in `problems`.
   The good copy is never read for it.
 - A key this build does not know is kept in the file and otherwise ignored: a newer build may have added it.
+
+**Retired keys.** `search_lane`, `note_lane`, `router`, `seal`, `guards`, `drawers` and `search_cache` are set by
+the mode. `enigma-mcp switch NAME VALUE` refuses each of them, whatever the value: the message is
+`switch {NAME} is set by the mode (enigma-mcp mode full|lite)` on stderr, exit 2, and nothing is written.
+Setting `mode` removes all seven from the file and keeps every other key. One written into the file by hand is
+still read as above, and a valid value of one adds no line to `problems`.
 
 **The last good copy.** `switches.good.json` in the state folder holds the bytes of the last file that
 `enigma-mcp switch NAME VALUE` wrote. That command is its only writer: after the rename of `switches.json` has

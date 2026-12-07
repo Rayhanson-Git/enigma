@@ -5,7 +5,7 @@
 #![cfg(unix)]
 mod common;
 use common::released::{RELEASED, judges, merge, mode, pairs, printed, released, runs};
-use common::{FnEmb, Mcp, bin, is_error, now, open, read, sandbox_path, texts};
+use common::{FnEmb, Mcp, bin, is_error, lite, now, open, read, sandbox_path, texts};
 use enigma_mcp::error::Kind;
 use enigma_mcp::extractor::{Cli, Complete};
 use serde_json::{Value, json};
@@ -155,16 +155,17 @@ fn ln_17_child() {
     let Some(dir) = child() else { return };
     let default = std::env::var("ENIGMA_EXTRACTOR").unwrap_or_else(|_| "codex".into());
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     let as_before = |state: Option<&Path>, why: &str| {
         assert_eq!(Cli::consolidation(None, state).unwrap().argv().unwrap(), line(&dir, &default), "{why}");
         assert_eq!(Cli::consolidation(Some("claude"), state).unwrap().argv().unwrap(), line(&dir, "claude"), "{why}");
     };
-    as_before(Some(st.path()), "no switches.json");
+    as_before(Some(st.path()), "mode lite alone");
     Cli::consolidation(None, Some(st.path())).unwrap().complete_json(ASK).unwrap();
     assert_eq!(ran(&dir), if default == "codex" { (0, 1) } else { (1, 0) });
-    assert_eq!(std::fs::read_dir(st.path()).unwrap().count(), 0, "nothing is written to the state folder");
+    assert_eq!(std::fs::read_dir(st.path()).unwrap().count(), 1, "nothing is written to the state folder beside switches.json");
     as_before(None, "no state folder");
-    std::fs::write(st.path().join("switches.json"), r#"{"merge_model": "off"}"#).unwrap();
+    std::fs::write(st.path().join("switches.json"), r#"{"mode": "lite", "merge_model": "off"}"#).unwrap();
     as_before(Some(st.path()), "merge_model off and no lane");
 }
 
@@ -553,8 +554,9 @@ fn ln_30_child() {
         names
     };
     let result = |proposed: Value, skipped: u64| json!({"entities": 100, "proposed": proposed, "applied": false, "merged_entities": 0, "skipped_batches": skipped});
-    // no switch file: the judge of 06 §5.4, a call for each batch and the result's five keys
+    // lite with nothing else set: the judge of 06 §5.4, a call for each batch and the result's five keys
     let (vault, st) = pairs(50);
+    lite(st.path());
     let before = files(st.path());
     assert_eq!(run_old(&vault, st.path(), None), result(if claude { merge() } else { json!([]) }, 0));
     assert_eq!(ran(&dir), if claude { (3, 0) } else { (0, 3) }, "the calls of before");
@@ -563,7 +565,7 @@ fn ln_30_child() {
         return;
     }
     // under the seal with neither a lane nor a cap a usage limit is a skipped batch, and the next batch is still asked
-    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "claude_bin": dir.join("claude")}).to_string()).unwrap();
+    std::fs::write(st.path().join("switches.json"), json!({"mode": "lite", "seal": "on", "claude_bin": dir.join("claude")}).to_string()).unwrap();
     mode(&dir, "claude", "limit1");
     assert_eq!(run_old(&vault, st.path(), None), result(json!([]), 3));
     assert_eq!(ran(&dir), (6, 0), "every batch still gets its call");
@@ -574,7 +576,7 @@ fn ln_30_child() {
 fn lanes_ln_31() {
     // 08 §3.5 step 8: a counted judge's batch whose call failed got no verdict; its entities are not held as checked
     for merge_model in ["off", "propose"] {
-        let (dir, vault, st, _stand_ins) = paired(json!({"merge_model": merge_model}));
+        let (dir, vault, st, _stand_ins) = paired(json!({"mode": "lite", "merge_model": merge_model}));
         mode(&dir, "claude", "prose");
         let first = sweep(&vault, st.path(), 0);
         assert_eq!((&first["skipped_batches"], stop(&first)), (&json!(3), (None, None)), "{merge_model}: {first}");
@@ -585,8 +587,8 @@ fn lanes_ln_31() {
         assert_eq!(checked(st.path(), merge_model), 100, "{merge_model}: the next pass took them up");
     }
     // a judge that is not counted (no lane, no cap) records a skipped batch as before
-    let (dir, vault, st, _stand_ins) = paired(json!({"merge_model": "off"}));
-    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "claude_bin": dir.join("claude")}).to_string()).unwrap();
+    let (dir, vault, st, _stand_ins) = paired(json!({"mode": "lite", "merge_model": "off"}));
+    std::fs::write(st.path().join("switches.json"), json!({"mode": "lite", "seal": "on", "claude_bin": dir.join("claude")}).to_string()).unwrap();
     mode(&dir, "claude", "prose");
     let deps = enigma_mcp::librarian::Deps { extractor: Some(&Nothing), consolidator: Some(&Cli::consolidation(Some("claude"), Some(st.path())).unwrap()), emb: &FnEmb(numbered) };
     let r = enigma_mcp::librarian::run_sweep(&open(&vault), st.path(), &deps, true, None, &now(), false).unwrap();

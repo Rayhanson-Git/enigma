@@ -21,7 +21,8 @@ const ON_FIRST: &[&str] = &["on", "off"];
 const HOUSEKEEPING: &[&str] = &["off", "propose", "on"];
 
 /// Every key, in the order of 22 §1; the first value of a mode is its default.
-const KEYS: [(&str, Shape); 68] = [
+const KEYS: [(&str, Shape); 69] = [
+    ("mode", Shape::Mode(&["full", "lite"])),
     ("search_lane", Shape::Mode(&["off", "shadow", "on"])),
     ("query_server", Shape::Mode(ON_FIRST)),
     ("pulse", Shape::Mode(ON_OFF)),
@@ -91,6 +92,9 @@ const KEYS: [(&str, Shape); 68] = [
     ("merge_model_id", Shape::Path),
     ("note_lane", Shape::Mode(ON_OFF)),
 ];
+
+/// Keys the mode sets (22 §1 "Retired keys"): `switch` refuses them, and setting `mode` removes them from the file.
+const RETIRED: [&str; 7] = ["search_lane", "note_lane", "router", "seal", "guards", "drawers", "search_cache"];
 
 /// Built-in values of keys read with `path` (22 §1): the housekeeping settings measured on the released model (34 §5).
 const MEASURED_ON: &str = "embeddinggemma-2-BF16:68bae29d62fb8c7d";
@@ -233,6 +237,9 @@ impl Switches {
 /// set(state, name, value) (22 §1): checks, then writes the file with every other key as it was.
 pub fn set(state: &Path, name: &str, value: &str) -> std::result::Result<(), String> {
     let s = shape(name).ok_or_else(|| format!("unknown switch {name}"))?;
+    if RETIRED.contains(&name) {
+        return Err(format!("switch {name} is set by the mode (enigma-mcp mode full|lite)"));
+    }
     let v = match s {
         Shape::List => Value::from(value.split(',').map(str::trim).filter(|x| !x.is_empty()).collect::<Vec<_>>()),
         Shape::Path | Shape::Number if value == "unset" => Value::Null,
@@ -253,6 +260,9 @@ pub fn set(state: &Path, name: &str, value: &str) -> std::result::Result<(), Str
         raw.remove(name);
     } else {
         raw.insert(name.into(), v);
+    }
+    if name == "mode" {
+        raw.retain(|k, _| !RETIRED.contains(&k.as_str()));
     }
     let text = crate::json::indented(&Value::Object(raw)) + "\n";
     put(state, FILE, text.as_bytes()).map_err(|e| format!("{}: {e}", state.join(FILE).display()))?;

@@ -576,7 +576,7 @@ fn store_picture(f: &Fix, rel: &str, units: &[(&str, &[f32])]) {
 }
 
 fn switches(f: &Fix, v: Value) {
-    std::fs::write(f.rig.state.join("switches.json"), v.to_string()).unwrap();
+    std::fs::write(f.rig.state.join("switches.json"), common::lite_with(v).to_string()).unwrap();
 }
 
 /// search_brain's search.
@@ -831,7 +831,7 @@ fn picture_text_pt_22() {
     let lanes = |mut v: Value| {
         // documents is on by default (22 §1); these lines are read without it unless named
         v.as_object_mut().unwrap().entry("documents").or_insert(json!("off"));
-        std::fs::write(state.path().join("switches.json"), v.to_string()).unwrap();
+        std::fs::write(state.path().join("switches.json"), common::lite_with(v).to_string()).unwrap();
         enigma_mcp::guards::status(state.path()).unwrap()["lanes"].clone()
     };
     let full = json!({"search_lane": "on", "router": "on", "picture_text": "on", "picture_text_min": "0.6", "picture_text_model": "m:abc"});

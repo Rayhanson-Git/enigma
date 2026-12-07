@@ -27,6 +27,7 @@ fn paths(hits: &[Value]) -> Vec<String> {
 
 fn hy(d: &tempfile::TempDir, emb: &dyn Embedder, q: &str, tags: Option<&[String]>, limit: i64) -> Vec<Value> {
     let state = tempfile::tempdir().unwrap();
+    lite(state.path());
     hybrid(&open(d), state.path(), emb, q, tags, None, limit).unwrap()
 }
 

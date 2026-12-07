@@ -21,6 +21,21 @@ pub mod released;
 
 pub const LIGHTHOUSE: &str = "---\ntags: [project, grid]\n---\n\n# Lighthouse Grid\n\nGrid outage ingestion pipeline with a queue-free architecture.\n";
 
+/// The mode a test of the 2.0.2 engine runs under (22 §1); with it the test means what it meant before `mode`.
+pub const LITE: (&str, &str) = ("mode", "lite");
+
+/// Writes `{"mode": "lite"}` as the whole switch file of `state`.
+pub fn lite(state: &Path) {
+    fs::create_dir_all(state).unwrap();
+    fs::write(state.join("switches.json"), json!({"mode": "lite"}).to_string()).unwrap();
+}
+
+/// `v`, a switch file, under `mode lite`.
+pub fn lite_with(mut v: Value) -> Value {
+    v[LITE.0] = json!(LITE.1);
+    v
+}
+
 pub fn write_file(root: &Path, rel: &str, text: &str) {
     let p = root.join(rel);
     fs::create_dir_all(p.parent().unwrap()).unwrap();

@@ -255,9 +255,10 @@ fn housekeeping_hm_02() {
         .into_iter()
         .map(|switched| {
             let (d, st) = (organizer_vault(), tempfile::tempdir().unwrap());
+            common::lite(st.path());
             if switched {
                 seed(d.path(), st.path(), "02 - Orbit/CubeSat.md", &[Some((M, X))], None);
-                let mut sw = json!({"organizer_model": "off", "merge_model": "off"});
+                let mut sw = json!({"mode": "lite", "organizer_model": "off", "merge_model": "off"});
                 for (k, v) in organizer_set().as_object().unwrap().iter().chain(merge_set().as_object().unwrap()) {
                     sw[k] = v.clone();
                 }
@@ -1135,7 +1136,7 @@ fn housekeeping_hm_29() {
     use enigma_mcp::organizer::run;
     let (d, st) = phase_b_vault();
     // note_lane off: the refresh after a move needs the small model
-    organizer_switches(st.path(), "on", json!({}));
+    organizer_switches(st.path(), "on", json!({"mode": "lite"}));
     let (vault, state) = (files(d.path(), &[]), files(st.path(), &[]));
     let emb = NeverAsk::default();
     assert_eq!(moves(&organize(&d, st.path(), &emb, false), "moved"), both_moves());

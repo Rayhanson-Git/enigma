@@ -6,7 +6,7 @@ use enigma_mcp::store::Store;
 use serde_json::{Value, json};
 
 fn set(f: &Fix, sw: Value) {
-    std::fs::write(f.rig.state.join("switches.json"), sw.to_string()).unwrap();
+    std::fs::write(f.rig.state.join("switches.json"), common::lite_with(sw).to_string()).unwrap();
 }
 
 fn claims(f: &Fix, rel: &str, anchor: &str, texts: &[&str]) {
@@ -636,7 +636,7 @@ fn slow_brain_sb_21() {
     let notes = enigma_mcp::focus::apply(&v, st.path(), &(common::now() + chrono::Duration::days(1))).unwrap();
     assert!(notes[0].starts_with("proposals held"), "{notes:?}");
     assert_eq!(enigma_mcp::profile::published(st.path()).unwrap(), profile);
-    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "focus_edits": "off"}).to_string()).unwrap();
+    std::fs::write(st.path().join("switches.json"), json!({"mode": "lite", "seal": "on", "focus_edits": "off"}).to_string()).unwrap();
     enigma_mcp::focus::owner_published(st.path(), &profile).unwrap();
     assert!(!st.path().join("profile/reference.md").exists(), "a publish with checked edits off drops the reference");
 }

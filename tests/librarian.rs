@@ -72,7 +72,9 @@ struct Rig {
 
 impl Rig {
     fn new(d: TempDir) -> Rig {
-        Rig { d, st: tempfile::tempdir().unwrap(), ex: NoEntities::default(), con: Merger::default(), emb: LenEmb::default() }
+        let st = tempfile::tempdir().unwrap();
+        lite(st.path());
+        Rig { d, st, ex: NoEntities::default(), con: Merger::default(), emb: LenEmb::default() }
     }
 
     fn mv() -> Rig {
@@ -395,7 +397,8 @@ fn librarian_lb_19() {
     let res = r.sweep(false);
     assert_eq!(res["steps"]["consolidate"]["ran"], true);
     assert_eq!(snapshot(r.d.path()), vault);
-    assert!(snapshot(r.st()).is_empty(), "{:?}", snapshot(r.st()).keys());
+    let written: Vec<String> = snapshot(r.st()).into_keys().filter(|k| !k.ends_with("switches.json")).collect();
+    assert!(written.is_empty(), "{written:?}");
 }
 
 #[test]
@@ -559,6 +562,7 @@ fn librarian_lb_29() {
 fn librarian_lb_30() {
     let d = mini_vault();
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     let fake = fake_codex_dir();
     let path = path_with(fake.path());
     let env = [("PATH", path.as_str()), ("ENIGMA_EXTRACTOR", "codex")];

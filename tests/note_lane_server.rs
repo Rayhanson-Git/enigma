@@ -42,7 +42,7 @@ fn note_lane_nl_03_server() {
     let srv = Server::new(Profile::Full, emb.clone());
     for router in ["off", "on"] {
         let sw = json!({"search_lane": "on", "router": router, "similar_on_write": "on", "note_lane": "on"});
-        std::fs::write(f.rig.state.join("switches.json"), sw.to_string()).unwrap();
+        std::fs::write(f.rig.state.join("switches.json"), common::lite_with(sw).to_string()).unwrap();
         let bundle: Value = serde_json::from_str(&text(&srv, "context_bundle", json!({"query": "freight rates"}))).unwrap();
         assert!(bundle["hits"].as_array().unwrap().iter().any(|h| h["path"] == "Projects/Freight.md"), "{router}: {bundle}");
         let reply = text(&srv, "capture", json!({"content": "freight rates rose again"}));
@@ -50,7 +50,7 @@ fn note_lane_nl_03_server() {
         assert_eq!(emb.0.load(Ordering::SeqCst), 0, "{router}: the small model is never asked");
     }
     // the same calls with the switch off do ask it: the stand-in is seen
-    std::fs::write(f.rig.state.join("switches.json"), json!({"search_lane": "on", "similar_on_write": "on"}).to_string()).unwrap();
+    std::fs::write(f.rig.state.join("switches.json"), json!({"mode": "lite", "search_lane": "on", "similar_on_write": "on"}).to_string()).unwrap();
     text(&srv, "context_bundle", json!({"query": "freight rates"}));
     assert!(emb.0.load(Ordering::SeqCst) > 0);
 }
