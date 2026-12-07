@@ -833,7 +833,9 @@ fn cover(v: &Vault, store: &Store, rep: &mut Report) -> Result<()> {
             owed += if documents::doc_type(&rel).is_some() { *open } else { 0 };
         }
     }
-    let media_left: usize = if rep.media_off || rep.media_wait { 0 } else { rep.media.iter().map(|c| c.total - c.done).sum() };
+    let media_open: usize = rep.media.iter().map(|c| c.total - c.done).sum();
+    rep.media_wait &= media_open > 0; // nothing waits when every media file is embedded
+    let media_left = if rep.media_off || rep.media_wait { 0 } else { media_open };
     rep.left = rep.text_total - rep.text_done + media_left;
     if let Some(docs) = &mut rep.documents {
         // 32 §5: an empty, failed or unreadable document is not work left, so it can never make a night look stalled
@@ -906,16 +908,17 @@ pub fn run(v: &Vault, state: &Path, s: &Settings, o: &Options) -> Result<Report>
         ..Default::default()
     };
     let clock = Instant::now();
-    // before the stops below, so media that wait are never work left, whatever ends the run (20 §2 step 3)
-    let media = !o.text_only && media_to_do(v, &store, &helper::model_id(s))?;
-    // without a media file the text is still embedded; a media file without its pin stays a pin fault
-    let full = media && s.mmproj.is_some();
-    rep.media_wait = media && !full;
+    // a run that stops at once takes no look (it hashes every media file): cover() settles it from the coverage (20 §2 step 3)
+    rep.media_wait = !o.text_only && s.mmproj.is_none();
     if SystemTime::now() >= o.deadline {
         rep.stopped = Some("the deadline has passed".into());
     } else if (o.critical)() {
         rep.stopped = Some("memory pressure is critical".into());
     } else {
+        let media = !o.text_only && media_to_do(v, &store, &helper::model_id(s))?;
+        // without a media file the text is still embedded; a media file without its pin stays a pin fault
+        let full = media && s.mmproj.is_some();
+        rep.media_wait = media && !full;
         match helper::start(state, s, if full { Load::Full } else { Load::Text }, o.deadline) {
             Err(f) => rep.health = Some((if f.fault == Fault::Pin { Health::Pin } else { Health::Start }, f.msg)),
             Ok(helper) => {

@@ -67,8 +67,9 @@ else a `YYYY-MM-DD` at the start of its file name, else null. Steps:
    store does not hold complete rows for, at its own path or at another path of the same media type (a moved
    file). A full load also needs the media file (19 §3.1): with media to do and no media file set, the load is a
    text load, the text is embedded and the media **wait**. They are not queued (step 6), are not work left, so
-   they never make a night look stalled (§4), and the report says why (§3). The look is taken before step 2, so a
-   run that stops there counts waiting media the same way. A media file set without its pin is
+   they never make a night look stalled (§4), and the report says why (§3). A run that stops at step 2 takes no look, because
+   the look hashes every media file: with no media file set it counts the media its coverage shows as not
+   embedded as waiting, the same way. A media file set without its pin is
    still a `pin` fault. A fault ends the run with health `pin` or `start`.
 4. **Self-check**, before anything is written about notes. Fixed inputs (two texts and, on a full load, one
    built-in picture and one built-in tone) are embedded. A check vector the store does not hold yet is
