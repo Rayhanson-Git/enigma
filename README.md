@@ -94,8 +94,10 @@ tested and built on all three by
   command gets a Windows environment. Those parts pass the test suite in CI on Windows, with a stand-in model
   server. On every pull request I also run the release programs end to end on GitHub's Windows machine: the real
   llama.cpp server and model, the night script by hand and through Task Scheduler, and the sealed call with a
-  stand-in `claude.exe`. I have not tried Full on a Windows 11 desktop, with a real `claude.exe` sign-in, or as an
-  account that is not an administrator. Please open an issue for anything that behaves differently there.
+  stand-in `claude.exe`: 38 of its 40 checks pass, and the 2 it cannot run there (another account's process, an
+  agent harness that ends its job object) are listed as not run. I have not tried Full on a Windows 11 desktop,
+  with a real `claude.exe` sign-in, or as an account that is not an administrator. Please open an issue for
+  anything that behaves differently there.
   <!-- TODO(windows-proof): try Full on a Windows 11 desktop, with a real claude.exe sign-in and as an account that is not an administrator, then say what that showed. -->
 - The bash night script needs `python3` too, so it runs on macOS and Linux. Windows gets a shorter script that
   skips a few steps (see [The night on each system](#the-night-on-each-system)).

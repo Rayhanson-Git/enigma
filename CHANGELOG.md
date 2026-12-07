@@ -54,8 +54,10 @@ step has no model; `EMBED_NIGHT=off` in the night's settings, or `mode lite`, av
   need POSIX signals, file modes or shell stubs stay POSIX only. These tests pass in CI on Windows, and a second
   Windows job (`windows-proof.yml`) runs the release programs end to end with the real llama.cpp server and model,
   the night script by hand and through the README's `schtasks` command, and the sealed call with a stand-in
-  `claude.exe`. It found one fault, now fixed: a model server started by a search held the MCP server's output
-  open after it exited. Nothing of this has run on a Windows 11 desktop, with a real `claude.exe` sign-in, or as
+  `claude.exe`. 38 of its 40 checks pass. Two do not run there: another account's or an elevated process
+  reading as ended, and an agent harness that ends its job object along with the shared server, because that
+  machine has one administrator account and no such harness. It found one fault, now fixed: a model server
+  started by a search held the MCP server's output open after it exited. Nothing of this has run on a Windows 11 desktop, with a real `claude.exe` sign-in, or as
   an account that is not an administrator.
 - **Changed behaviour.**
   - With no settings file, or a damaged one without a good copy, Enigma runs Full. In 2.0.2 that was the earlier
