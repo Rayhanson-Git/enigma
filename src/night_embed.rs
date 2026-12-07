@@ -109,6 +109,8 @@ pub struct Report {
     /// image, audio, video
     pub media: [Cover; 3],
     pub media_off: bool,
+    /// media to do and no media file set: the media wait, and are not work left (20 §2 step 3)
+    pub media_wait: bool,
     /// none while documents are switched off
     pub documents: Option<Docs>,
     /// none while picture text is switched off
@@ -143,7 +145,11 @@ impl Report {
             percent(self.text_done, self.text_total),
             self.notes
         )];
-        let off = if self.media_off { " (media switched off)" } else { "" };
+        let off = match (self.media_off, self.media_wait) {
+            (true, _) => " (media switched off)",
+            (false, true) => " (waiting for a media file: eg2_mmproj)",
+            _ => "",
+        };
         for (kind, c) in [Type::Image, Type::Audio, Type::Video].into_iter().zip(self.media) {
             let windows = if kind == Type::Image { String::new() } else { format!(", {} windows", c.windows) };
             out.push(format!("embed: coverage {} {} of {} files ({}%){windows}{off}", kind.name(), c.done, c.total, percent(c.done, c.total)));
@@ -827,7 +833,7 @@ fn cover(v: &Vault, store: &Store, rep: &mut Report) -> Result<()> {
             owed += if documents::doc_type(&rel).is_some() { *open } else { 0 };
         }
     }
-    let media_left: usize = if rep.media_off { 0 } else { rep.media.iter().map(|c| c.total - c.done).sum() };
+    let media_left: usize = if rep.media_off || rep.media_wait { 0 } else { rep.media.iter().map(|c| c.total - c.done).sum() };
     rep.left = rep.text_total - rep.text_done + media_left;
     if let Some(docs) = &mut rep.documents {
         // 32 §5: an empty, failed or unreadable document is not work left, so it can never make a night look stalled
@@ -905,7 +911,10 @@ pub fn run(v: &Vault, state: &Path, s: &Settings, o: &Options) -> Result<Report>
     } else if (o.critical)() {
         rep.stopped = Some("memory pressure is critical".into());
     } else {
-        let full = !o.text_only && media_to_do(v, &store, &helper::model_id(s))?;
+        let media = !o.text_only && media_to_do(v, &store, &helper::model_id(s))?;
+        // without a media file the text is still embedded; a media file without its pin stays a pin fault
+        let full = media && s.mmproj.is_some();
+        rep.media_wait = media && !full;
         match helper::start(state, s, if full { Load::Full } else { Load::Text }, o.deadline) {
             Err(f) => rep.health = Some((if f.fault == Fault::Pin { Health::Pin } else { Health::Start }, f.msg)),
             Ok(helper) => {

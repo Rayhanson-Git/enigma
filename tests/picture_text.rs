@@ -1154,7 +1154,9 @@ fn cloud(picture_text: bool, captions: bool) -> Cloud {
     if captions {
         sw["captions"] = json!("on");
     }
-    switches(&f, sw);
+    // under full, since the night's stages do nothing under lite (20 §4); focus_edits and documents keep lite's values
+    (sw["focus_edits"], sw["documents"]) = (json!("off"), json!("off"));
+    std::fs::write(f.rig.state.join("switches.json"), sw.to_string()).unwrap();
     let (vault, state) = (f.vault.path().to_str().unwrap(), f.rig.state.to_str().unwrap());
     let stages = clean(env!("CARGO_BIN_EXE_enigma-night")).args(["stages", vault, "--state-dir", state, "--attended", "--minutes", "30"]).envs(f.rig.env()).output().unwrap();
     let said = format!("{}{}", String::from_utf8_lossy(&stages.stdout), String::from_utf8_lossy(&stages.stderr));

@@ -163,7 +163,8 @@ fn slow_brain_sb_07() {
         std::fs::write(&p, format!("#!/bin/sh\necho {name} >> '{}'\n", calls.display())).unwrap();
         std::fs::set_permissions(&p, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     }
-    set(&f, json!({"facts": "on"}));
+    // under full, since the night's stages do nothing under lite (20 §4); the stages full turns on are written off
+    std::fs::write(f.rig.state.join("switches.json"), json!({"facts": "on", "profile_refresh": "off", "self_test": "off"}).to_string()).unwrap();
     let path = format!("{}:{}", bin.path().display(), std::env::var("PATH").unwrap_or_default());
     let o = std::process::Command::new(env!("CARGO_BIN_EXE_enigma-night"))
         .args(["stages", f.vault.path().to_str().unwrap(), "--state-dir", f.rig.state.to_str().unwrap(), "--attended"])
@@ -713,6 +714,8 @@ fn slow_brain_sb_25() {
 fn slow_brain_sb_26() {
     // 31 §7: a stage that ran up to the stages' stop still leaves the self-test its model server
     let f = probe_notes();
+    // under full, since the night's stages do nothing under lite (20 §4); the stages full turns on are written off
+    std::fs::write(f.rig.state.join("switches.json"), json!({"self_test": "on", "profile_refresh": "off", "facts": "off"}).to_string()).unwrap();
     let bin = tempfile::tempdir().unwrap();
     let calls = bin.path().join("calls.log");
     for name in ["claude", "codex"] {

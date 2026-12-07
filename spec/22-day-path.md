@@ -33,7 +33,7 @@ cached between calls. One search reads it once and its lanes go by that reading.
 | `delegation` | `off`, `on` | `off` | server maintenance tools run `index` and `consolidate` as a child (24 §5) |
 | `codex` | `off`, `on` | `off` | the Codex form of the session-start hook (25 §1) |
 | `canary` | `off`, `on` | `off` | the session-start hook records what it can see (26 §2) |
-| `eg2_server`, `eg2_model`, `eg2_model_sha256` | a non-empty string | unset | the model server, text model and pin the day path starts (§3) |
+| `eg2_server`, `eg2_model`, `eg2_model_sha256`, `eg2_mmproj`, `eg2_mmproj_sha256` | a non-empty string | unset | the model server, the text model, the media file and their pins that the day path (§3) and the night (20 §4) start; each, when set, wins over its variable of 19 §3.1 |
 | `claude_bin`, `codex_bin`, `codex_home`, `call_timeout` | a non-empty string | unset | the sealed cloud command's programs, Codex home and time limit in seconds (24 §1) |
 | V3 keys: `extractor_lane`, `reread_snapshot`, `embed_minutes` (strings); `daily_calls`, `codex_week_calls` (whole numbers, written as strings of digits; a JSON whole number written into the file by hand is read as the same number); `search_keys`, `reread`, `keys_stage`, `captions`, `ocr`, `media_files` (off/on); `claude_models`, `codex_models` (lists) | | off or unset; `daily_calls` 60 under `full` | 27 |
 | V4 keys: `profile_refresh` (on/off, default `on`, `off` under `lite`); `second_rating` (off/on); `timebound_sections` (list) | | as named, else off or empty | 28 |
@@ -152,8 +152,8 @@ lane is computed beside today's keyword and note lanes, from the passage store t
 **Normative.** Acceptance: `acceptance/query_server.yaml` (QS cases). Code: `src/helper.rs` (`query_or_start`).
 
 Queries are embedded by the same `llama-server` (19 §3) the night uses, with the same text model file, so a
-query vector and a night vector are comparable. Its settings for the day path are the switches `eg2_server`,
-`eg2_model` and `eg2_model_sha256`, else the variables of 19 §3.1; neither → the day path never starts one.
+query vector and a night vector are comparable. Its settings for the day path, as for the night (20 §4), are the
+`eg2_*` switches (§1), else the variables of 19 §3.1; neither → the day path never starts one.
 
 1. **Off.** With `query_server` off a query only attaches to a recorded server (19 §3.6).
 2. **Attach first.** With it on, a query first attaches. When no live server is recorded (no `helper.lock`, or

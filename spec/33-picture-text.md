@@ -10,8 +10,8 @@ The night embeds each picture as one vector (20 §1) and a picture is found only
 (22 §5, 27 §4). A plain question does not bring back pictures: the try of 30 §3 missed its bar and was not
 built, and that bar is not changed here. This file takes another route to the same wish. The words written
 inside a picture (a screenshot, a scanned letter, a slide) are read on this Mac by a program, and that text is
-what a plain question is compared with. With the switch off, and with no switch file, the night and every
-answer are exactly what they were, and no picture's text is kept.
+what a plain question is compared with. With the switch off, its default under `full` and `lite` alike, the
+night and every answer are what they are without this file, and no picture's text is kept.
 
 ---
 

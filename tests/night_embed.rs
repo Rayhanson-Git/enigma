@@ -2,7 +2,7 @@
 #![cfg(unix)]
 mod common;
 use common::fake_server::{Rig, alive};
-use common::{stub_program, write_file};
+use common::{lite, stub_program, write_file};
 use enigma_mcp::helper::Settings;
 use enigma_mcp::media::{self, Tools, Type, audio_windows, media_type, plain_wav, wav};
 use enigma_mcp::night_embed::{self, Health, Options, Report, conclude};
@@ -691,4 +691,64 @@ fn night_embed_ne_26() {
     assert!(run_b().health.is_none());
     assert_ne!(store().rows("B/b.md").unwrap()[0].hash, row_b[0].hash, "downloaded again, b.md is split for model B");
     assert_ne!(store().meta("stamp").unwrap(), stamp_a, "every note was read: the stamp is model B's");
+}
+
+#[test]
+fn night_embed_ne_27() {
+    // 20 §2 step 3: pictures and sound but no media file set; the text is embedded and the media wait
+    let (rig, vault) = (Rig::new(), night_vault());
+    let no_media = Settings { mmproj: None, mmproj_sha256: None, ..rig.settings.clone() };
+    for night in 0..4 {
+        let rep = run_with(&rig, &vault, &no_media, false, &|| false, SystemTime::now() + Duration::from_secs(60));
+        assert!(rep.health.is_none(), "night {night}: {:?}", rep.health);
+        assert_eq!((rep.text_done, rep.text_total, rep.embedded, rep.left), (4, 4, if night == 0 { 4 } else { 0 }, 0), "night {night}");
+        assert_eq!(line(&rep, "embed: coverage image"), "embed: coverage image 0 of 1 files (0.0%) (waiting for a media file: eg2_mmproj)");
+        assert_eq!(conclude(&rig.state, &rep).0, 0, "night {night}: media that wait never look stalled");
+    }
+    assert!(rig.starts().iter().all(|argv| !argv.contains(&"--mmproj".to_string())), "a text load every night");
+    assert!(anchors(&rig, "Media/pic.png").is_empty() && anchors(&rig, "Media/clip.wav").is_empty());
+    // the media file set, the next run embeds the media
+    let rep = run(&rig, &vault);
+    assert_eq!((rep.embedded, rep.left), (2, 0));
+    assert!(rig.starts().last().unwrap().contains(&"--mmproj".to_string()));
+}
+
+#[test]
+fn night_embed_ne_28() {
+    // 20 §4 (D7): the model settings from the switch file alone; a value there wins over the variable
+    let (rig, vault) = (Rig::new(), night_vault());
+    let s = &rig.settings;
+    std::fs::create_dir_all(&rig.state).unwrap();
+    let sw = json!({"eg2_server": s.server, "eg2_model": s.model, "eg2_model_sha256": s.model_sha256, "eg2_mmproj": s.mmproj, "eg2_mmproj_sha256": s.mmproj_sha256});
+    std::fs::write(rig.state.join("switches.json"), sw.to_string()).unwrap();
+    let nv = vault.path().to_str().unwrap();
+    let night = || {
+        let mut cmd = night_bin(&rig, &["embed", nv, "--attended"]);
+        for (name, _) in rig.env() {
+            cmd.env_remove(name);
+        }
+        cmd
+    };
+    let (code, said) = output(&mut night());
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("embed: coverage text 4 of 4 windows (100.0%) in 2 notes"), "{said}");
+    assert!(rig.starts()[0].contains(&"--mmproj".to_string()), "the media file came from the switch file");
+    let (code, said) = output(night().env("ENIGMA_EG2_MODEL_SHA256", "0".repeat(64)));
+    assert_eq!(code, 0, "the switch's pin wins over the variable's: {said}");
+}
+
+#[test]
+fn night_embed_ne_29() {
+    // 20 §4: under lite the night's two steps start nothing and change nothing
+    let (rig, vault) = (Rig::new(), night_vault());
+    lite(&rig.state);
+    let nv = vault.path().to_str().unwrap();
+    for step in ["embed", "stages"] {
+        let (code, said) = output(&mut night_bin(&rig, &[step, nv, "--attended"]));
+        assert_eq!((code, said.trim()), (0, "lite: nothing to do"), "{step}");
+    }
+    assert!(rig.starts().is_empty(), "no model server was started");
+    for file in ["embed.lock", "stages.lock", "passages.db"] {
+        assert!(!rig.state.join(file).exists(), "{file}");
+    }
 }

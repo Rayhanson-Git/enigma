@@ -192,7 +192,8 @@ never starts the re-read or a backlog.
   A manual run is the same command and shares the allowance; `enigma-night`'s night lock keeps two from running:
   the run that finds `stages.lock` held prints that another run is working and ends with code 3, having done
   nothing. Only a held lock is that; a lock that cannot be taken for any other reason is an error, so on every
-  system a free lock lets the stages run.
+  system a free lock lets the stages run. Under `lite` (22 §1) it prints `lite: nothing to do` and exits 0
+  before the lock, whatever stage switch is on (20 §4). Its model settings are those of 20 §4.
 - **Order and shares.** The profile focus (28 §1, one call) runs first, then the re-read, then the keys. The
   re-read stops for the night once half of the day's allowance (`daily_calls`) is used, so the keys stage and
   the focus always get theirs; a call the allowance refused is not counted as made.

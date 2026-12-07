@@ -1117,7 +1117,9 @@ fn documents_dc_25() {
     for stage in ["reread", "keys_stage", "search_keys", "profile_refresh", "facts", "second_rating", "repo_briefs", "code_memory", "captions", "self_test"] {
         sw[stage] = json!("on");
     }
-    switches(&f, sw);
+    // under full, since the night's stages do nothing under lite (20 §4); focus_edits keeps lite's value
+    sw["focus_edits"] = json!("off");
+    std::fs::write(f.rig.state.join("switches.json"), sw.to_string()).unwrap();
     let (vault, state) = (f.vault.path().to_str().unwrap(), f.rig.state.to_str().unwrap());
     let stages = clean(env!("CARGO_BIN_EXE_enigma-night")).args(["stages", vault, "--state-dir", state, "--attended", "--minutes", "30"]).envs(f.rig.env()).output().unwrap();
     let said = format!("{}{}", String::from_utf8_lossy(&stages.stdout), String::from_utf8_lossy(&stages.stderr));

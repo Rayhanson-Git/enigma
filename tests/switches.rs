@@ -390,7 +390,7 @@ fn switches_sw_23() {
     let d = tempfile::tempdir().unwrap();
     let r = Switches::load(d.path()).report();
     let m = r.as_object().unwrap();
-    assert_eq!(m.len(), 70, "69 keys and problems");
+    assert_eq!(m.len(), 72, "71 keys and problems");
     let id = "embeddinggemma-2-BF16:68bae29d62fb8c7d";
     let built_in = json!({
         "mode": "full",

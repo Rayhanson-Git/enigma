@@ -2,7 +2,7 @@
 use clap::{Parser, Subcommand};
 use enigma_mcp::error::{Kind, Result};
 use enigma_mcp::attachments;
-use enigma_mcp::helper::{self, Settings};
+use enigma_mcp::helper;
 use enigma_mcp::media::Tools;
 use enigma_mcp::night_embed::{self, Health, Options};
 use enigma_mcp::vault::Vault;
@@ -11,6 +11,8 @@ use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
 
 const ATTENDED_MINUTES: u64 = 55;
+/// What `embed` and `stages` print under `lite` (20 §4): no model server, no store, no cloud stage.
+const LITE: &str = "lite: nothing to do";
 /// The time the new keys' vectors and the self-test share from the EG2 slice when the cloud stages ran up to
 /// their stop (27 §6, 31 §7).
 const PAST_STOP: Duration = Duration::from_secs(120);
@@ -125,6 +127,11 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
     use enigma_mcp::switches::Switches;
     let v = Vault::open(vault)?;
     let state = state_dir(&v, state)?;
+    let sw = Switches::load(&state);
+    if sw.mode("mode") == "lite" {
+        println!("{LITE}");
+        return Ok(0);
+    }
     let lock_path = state.join("stages.lock");
     // opened for reading too: a handle opened for appending only cannot be locked on Windows
     let lock = std::fs::OpenOptions::new().read(true).append(true).create(true).open(&lock_path).map_err(|e| enigma_mcp::error::Error::io(&e, &lock_path))?;
@@ -137,7 +144,6 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
         // no other run holds it: an error, so the night's step is seen to need attention instead of looking held
         Err(std::fs::TryLockError::Error(e)) => return Err(enigma_mcp::error::Error::io(&e, &lock_path)),
     }
-    let sw = Switches::load(&state);
     let slice = sw.path("embed_minutes").and_then(|p| p.to_string_lossy().trim().parse::<u64>().ok()).unwrap_or(10);
     let until = deadline.checked_sub(Duration::from_secs(60 * slice)).unwrap_or(deadline);
     let now = enigma_mcp::text::now();
@@ -156,7 +162,7 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
         lines.push(line.unwrap_or_else(|e| format!("re-read: {}", e.msg)));
     }
     if sw.on("keys_stage") {
-        let line = match helper::Settings::from_env() {
+        let line = match enigma_mcp::lane::day_settings(&sw) {
             Err(f) => format!("keys: no model settings ({})", f.msg),
             Ok(s) => {
                 let model = helper::model_id(&s);
@@ -171,7 +177,7 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
     // the model server's work after the cloud stages: by their stop or, past it, from the EG2 slice (27 §6, 31 §7)
     let by = until.max(SystemTime::now() + PAST_STOP).min(deadline);
     if sw.on("keys_stage")
-        && let Ok(s) = helper::Settings::from_env()
+        && let Ok(s) = enigma_mcp::lane::day_settings(&sw)
     {
         // 27 §5: the new keys get their vectors now, with the night's model server
         let embedded = helper::start(&state, &s, helper::Load::Text, by).map_err(|f| f.to_string()).and_then(|h| {
@@ -186,7 +192,7 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
     }
     if sw.on("self_test") {
         // 31 §7: probes from changed chats, with the night's model server; it only queues
-        lines.push(match helper::Settings::from_env() {
+        lines.push(match enigma_mcp::lane::day_settings(&sw) {
             Err(f) => format!("self-test: no model settings ({})", f.msg),
             Ok(s) => match helper::start(&state, &s, helper::Load::Text, by) {
                 Err(f) => format!("self-test: no model server ({f})"),
@@ -235,15 +241,20 @@ fn pressure_critical() -> bool {
 fn embed(vault: &Path, state: Option<PathBuf>, deadline: SystemTime, text_only: bool) -> Result<i32> {
     let v = Vault::open(vault)?;
     let state = state_dir(&v, state)?;
-    helper::guard(&state, deadline);
     let sw = enigma_mcp::switches::Switches::load(&state);
+    // before the guard and the run: under lite the store is neither read nor written, documents' text included
+    if sw.mode("mode") == "lite" {
+        println!("{LITE}");
+        return Ok(0);
+    }
+    helper::guard(&state, deadline);
     let documents = sw.on("documents").then(enigma_mcp::documents::Tools::from_env);
     let pictures = sw.on("picture_text").then(enigma_mcp::picture_text::Reader::from_env);
     if documents.is_some() || pictures.is_some() {
         enigma_mcp::documents::stop_on_signals(); // a converter or a reader must not outlive a night that is interrupted
     }
     let options = Options { deadline, text_only, critical: &pressure_critical, tools: Tools::from_env(&state), documents, pictures };
-    let report = match Settings::from_env() {
+    let report = match enigma_mcp::lane::day_settings(&sw) {
         Ok(settings) => night_embed::run(&v, &state, &settings, &options)?,
         // a missing setting is a pin failure like any other: reported once, never a crash
         Err(f) => night_embed::Report { health: Some((Health::Pin, f.msg)), ..Default::default() },
