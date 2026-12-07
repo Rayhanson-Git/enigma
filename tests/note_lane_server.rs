@@ -1,6 +1,5 @@
 //! acceptance/note_lane.yaml NL-03: context_bundle and similar_on_write through the server. One test in its own
 //! process, since the server finds its vault and state in the environment.
-#![cfg(unix)]
 mod common;
 use common::lane_rig::*;
 use enigma_mcp::config::Profile;

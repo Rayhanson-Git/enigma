@@ -1,12 +1,12 @@
 //! acceptance/query_server.yaml
-#![cfg(unix)]
 mod common;
 use common::fake_server::Rig;
 use enigma_mcp::helper::{self, Load, Settings};
 use serde_json::json;
 use std::time::{Duration, Instant, SystemTime};
 
-const BUDGET: Duration = Duration::from_secs(3);
+/// The day path's budget in these cases; on Windows a cold start also runs cmd.exe, Python and a PowerShell read.
+const BUDGET: Duration = Duration::from_secs(if cfg!(windows) { 10 } else { 3 });
 
 fn ask(rig: &Rig, s: Option<&Settings>) -> Result<(String, Vec<f32>), String> {
     helper::query_or_start(&rig.state, s, "q", BUDGET)
@@ -66,8 +66,10 @@ fn query_server_qs_04() {
 #[test]
 fn query_server_qs_05() {
     let rig = Rig::new();
-    let h = helper::start(&rig.state, &rig.settings, Load::Text, SystemTime::now() + Duration::from_secs(30)).unwrap();
-    rig.behave(json!({"delay": 6}));
+    let start = || helper::start(&rig.state, &rig.settings, Load::Text, SystemTime::now() + Duration::from_secs(30)).unwrap();
+    let h = start();
+    start(); // attached once more: its command line is read now (Windows), not within the query's budget
+    rig.behave(json!({"delay": BUDGET.as_secs() + 3}));
     let clock = Instant::now();
     let e = ask(&rig, Some(&rig.settings)).unwrap_err();
     assert!(e.contains("did not answer within"), "{e}");
@@ -169,15 +171,18 @@ fn query_server_qs_09() {
 fn query_server_qs_10() {
     let rig = Rig::new();
     let night = helper::start(&rig.state, &rig.settings, Load::Text, SystemTime::now() + Duration::from_secs(30)).unwrap();
-    std::process::Command::new("/bin/kill").args(["-9", &night.pid.to_string()]).status().unwrap();
+    common::fake_server::kill(night.pid);
     assert!(ask(&rig, Some(&rig.settings)).is_ok(), "the query starts its own server");
-    let ours = rig.server_pid();
     settled(&rig);
+    // the recorded pid, which on Windows is the cmd.exe running the stand-in
+    let read = || std::fs::read(rig.state.join("helper.lock")).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+    let ours = read().and_then(|l| l["pid"].as_u64()).expect("the query recorded its server") as u32;
+    assert_ne!(ours, night.pid, "the lock names the query's own server");
     night.stop();
-    let lock = std::fs::read(rig.state.join("helper.lock")).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+    let lock = read();
     let running = common::fake_server::alive(ours);
     if !done(&rig) {
-        let _ = std::process::Command::new("/bin/kill").arg(ours.to_string()).status(); // the lock was lost: stop it all the same
+        common::fake_server::kill(ours); // the lock was lost: stop it all the same
     }
     assert_eq!(lock.map(|l| l["pid"].clone()), Some(json!(ours)), "helper.lock still names the query's server");
     assert!(running);

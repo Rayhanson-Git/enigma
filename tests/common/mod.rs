@@ -12,9 +12,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tempfile::TempDir;
 
-#[cfg(unix)]
 pub mod fake_server;
-#[cfg(unix)]
 pub mod lane_rig;
 #[cfg(unix)]
 pub mod released;

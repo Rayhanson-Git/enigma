@@ -1,5 +1,4 @@
 //! acceptance/lane.yaml
-#![cfg(unix)]
 mod common;
 use common::lane_rig::*;
 use common::write_file;

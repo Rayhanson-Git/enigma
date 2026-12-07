@@ -1,5 +1,9 @@
-# Acceptance: the embedding helper (spec/19-passage-store-contract.md §3). POSIX only, except EH-16 (a unit test on every system).
-# FAKE = a stand-in server written by the test: it takes the real flags, records them in `argv.json` beside itself,
+# Acceptance: the embedding helper (spec/19-passage-store-contract.md §3). Every case runs on every system except
+# EH-13 and EH-15 (POSIX only: EH-13's test file uses POSIX stand-ins, EH-15's server A is a shell script that acts in
+# its SIGTERM trap). EH-16 is a unit test.
+# FAKE = a stand-in server written by the test in a folder whose name holds a space. On Windows it is a Python script
+# started through a .cmd file beside it (`@python "%~dp0fake-llama-server.py" %*`): the recorded process is the
+# cmd.exe running it, and stopping the server ends both. It takes the real flags, records them in `argv.json` beside itself,
 # listens on --port, answers GET /health with 200 and POST /v1/embeddings with one 4-value vector per input
 # (derived from the input) and "usage": {"prompt_tokens": 7 per input}. A file `behave.json` beside it can make it
 # never become ready ("ready": false), load slowly and bind its port only after some seconds ("load": seconds),
@@ -8,7 +12,7 @@
 cases:
   - {id: EH-01, given: "the pin of MODEL is 64 zeros", when: "start(text)", then: "pin fault naming the file; no helper.lock; FAKE was never started (no argv.json). The same for a missing MODEL file, and for start(full) without a media file setting"}
   - {id: EH-02, when: "start(full)", then: "argv is exactly [-m MODEL --mmproj MMPROJ --embedding -c 8192 -b 8192 -ub 8192 -np 1 --video-fps 1 --host 127.0.0.1 --port P --sleep-idle-seconds 30 --offline --no-webui]; helper.lock holds the server's pid, P, load full, the model id and the server path; embed of two inputs gives two vectors and 14 prompt tokens"}
-  - {id: EH-03, given: "a started helper", when: "stop", then: "the server process is gone and helper.lock is removed"}
+  - {id: EH-03, given: "a started helper", when: "stop", then: "the server process is gone, and so is FAKE itself (on Windows the recorded cmd.exe's child), and helper.lock is removed"}
   - {id: EH-04, given: "a helper started with load text", when: "start(text) again", then: "attached: same pid and port, FAKE started once. start(full) then stops that server and starts a new one whose argv has --mmproj"}
   - {id: EH-05, given: "helper.lock naming a dead pid; and, separately, naming the test's own pid with the server path of something else", when: "start(text)", then: "a new server starts and the lock names it; the test process was not signalled"}
   - {id: EH-06, given: "FAKE never becomes ready", when: "start(text) with a deadline 2 seconds away", then: "start fault within about 3 seconds; the FAKE process is gone; no helper.lock"}
@@ -22,3 +26,4 @@ cases:
   - {id: EH-14, given: "a started helper; FAKE answers every input with the vector [1, null, 2] (a NaN coordinate as llama-server sends it)", then: "embed of one input is a server fault, never a shorter vector"}
   - {id: EH-15, given: "helper.lock names a live server A that, while it is being stopped, is replaced by the lock of another server B (a query's start, 22 §3)", when: "stop_leftover", then: "A is gone and helper.lock still names B"}
   - {id: EH-16, given: "Windows command lines as Windows reports them: the quoted program in other letter case with .exe, and a .cmd run through cmd.exe /c", then: "each names the recorded server on the recorded port (compared without letter case, quotes or .exe on both sides); another port does not; a POSIX line is compared as it stands"}
+  - {id: EH-17, given: "a started helper whose command line has not been read yet", when: "query_vector twice with a budget of 5 seconds", then: "both give a 4-value vector; the test writes how long each took to its output, so the CI log shows the cost of the first read on Windows (plan R4)"}

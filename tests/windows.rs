@@ -126,3 +126,25 @@ fn search_cache_keeps_nothing_on_windows() {
     std::fs::File::options().write(true).open(&a).unwrap().set_modified(before).unwrap();
     assert!(ask().contains("zebra six and more"), "the same length and the old modified time");
 }
+
+#[test]
+fn seal_sl_13_windows() {
+    // 24 §1 rule 4 on Windows: what a program needs to start, PATH joined with ';', and nothing else of the parent's
+    use enigma_mcp::extractor::{Cli, Extract};
+    let (dir, state) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let claude = dir.path().join("claude.cmd");
+    let reply = r#"@echo {"type":"result","is_error":false,"result":"{\"entities\": [], \"relations\": []}"}"#;
+    std::fs::write(&claude, format!("@set > \"%~dp0env.txt\"\r\n{reply}\r\n")).unwrap();
+    std::fs::write(state.path().join("switches.json"), serde_json::json!({"seal": "on", "claude_bin": claude}).to_string()).unwrap();
+    let x = Cli::extraction(Some("claude"), Some(state.path())).unwrap().extract("A.md", "# A").unwrap();
+    assert!(x.entities.is_empty());
+    let env = std::fs::read_to_string(dir.path().join("env.txt")).unwrap();
+    let var = |name: &str| env.lines().find_map(|l| l.split_once('=').filter(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.to_string()));
+    let root = std::env::var("SystemRoot").unwrap();
+    assert_eq!(var("SystemRoot").as_deref(), Some(root.as_str()), "{env}");
+    let root = std::path::PathBuf::from(root);
+    let path = std::env::join_paths([dir.path().to_path_buf(), root.join("System32"), root]).unwrap();
+    assert_eq!(var("PATH"), Some(path.to_string_lossy().into_owned()), "{env}");
+    assert_eq!(var("ENIGMA_CHILD").as_deref(), Some("1"), "{env}");
+    assert!(std::env::var("OS").is_ok() && var("OS").is_none(), "a variable of the parent's that is not kept: {env}");
+}

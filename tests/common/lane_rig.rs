@@ -42,7 +42,11 @@ impl Fix {
     }
     pub fn serve(&mut self) {
         self.rig.behave(json!({"fixed": Q}));
-        self.helper = Some(helper::start(&self.rig.state, &self.rig.settings, Load::Text, SystemTime::now() + Duration::from_secs(30)).unwrap());
+        let start = || helper::start(&self.rig.state, &self.rig.settings, Load::Text, SystemTime::now() + Duration::from_secs(30)).unwrap();
+        self.helper = Some(start());
+        // attached once more, which reads the server's command line until it is read: on Windows that is done once
+        // per process and takes about a second, which a search's own read may not get (helper.yaml EH-17 times it)
+        start();
     }
     pub fn model(&self) -> String {
         helper::model_id(&self.rig.settings)
