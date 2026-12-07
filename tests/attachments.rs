@@ -596,6 +596,40 @@ fn attachments_as_24() {
 }
 
 #[test]
+fn attachments_as_25() {
+    // 21 §5: a stop between the staging of a rewrite and its rename leaves the staged file. The same command then
+    // took its own leftover for somebody's file and refused every retry, and the open run stopped the next sort too.
+    let ex = ex();
+    ex.sort().unwrap();
+    let changed = format!("{}\nA line added after the sort.\n", ex.read(BETA));
+    std::fs::write(ex.vault.join(BETA), &changed).unwrap();
+    let staged = || tree(&ex.vault).keys().filter(|rel| rel.contains(".enigma-sort")).count();
+    enigma_mcp::faults::act("sort_staged", || panic!("the process stops here (AS-25)"));
+    let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| attachments::undo(&ex.v(), &ex.states(), true)));
+    enigma_mcp::faults::reset();
+    assert!(stopped.is_err(), "the undo was to stop at its first staged file");
+    assert_eq!(staged(), 1, "the stop leaves the staged file");
+    assert_eq!(ex.journal()["status"], json!("applying"));
+    // the same command finishes it and takes its own leftover away
+    let lines = ex.undo(true);
+    assert!(lines.iter().any(|l| l.contains(BETA)), "{lines:?}");
+    assert_eq!(staged(), 0);
+    let now = ex.read(BETA);
+    assert!(now.contains("A line added after the sort.") && !now.contains("_shared/"), "{now}");
+    assert_eq!(ex.journal()["status"], json!("undone"));
+    // the sort itself stopped there: its note is unchanged, so the undo has nothing to restore in it, and the
+    // staged file beside it goes all the same
+    let ex = self::ex();
+    let before = tree(&ex.vault);
+    enigma_mcp::faults::act("sort_staged", || panic!("the process stops here (AS-25, the sort)"));
+    let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ex.sort()));
+    enigma_mcp::faults::reset();
+    assert!(stopped.is_err(), "the sort was to stop at its first staged file");
+    ex.undo(true);
+    assert_eq!(tree(&ex.vault), before);
+}
+
+#[test]
 fn attachments_as_14() {
     let ex = ex();
     let settings = "Settings/plugin.json";

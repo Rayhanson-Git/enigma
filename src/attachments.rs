@@ -639,18 +639,30 @@ fn one_entry(a: &Path, b: &Path) -> bool {
     same_file(dir, other) && listed(dir) == Some(1)
 }
 
+/// Where a run stages the new bytes of a file: beside it, under a name that holds the run's id.
+fn staged(run: &Path, path: &Path) -> PathBuf {
+    let part = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    path.with_file_name(format!(".{}.enigma-sort-{}", part(path), part(run)))
+}
+
 /// Replaces a file's bytes and gives it the given modification time; its permissions stay. Only a file that still
-/// has the SHA-256 `unchanged` is replaced.
-fn write_keeping_time(path: &Path, unchanged: &str, bytes: &[u8], mtime: (u64, u32)) -> Result<()> {
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let tmp = path.with_file_name(format!(".{name}.enigma-sort"));
+/// has the SHA-256 `unchanged` is replaced. The new bytes are staged beside it under a name that holds the run's id.
+fn write_keeping_time(run: &Path, path: &Path, unchanged: &str, bytes: &[u8], mtime: (u64, u32)) -> Result<()> {
+    let tmp = staged(run, path);
     let written = (|| {
         use std::io::Write;
-        // create_new: a file of that name is somebody's, and is not touched
+        // a file of that name is this run's own, left by a stop before its rename: it is taken away, or the same
+        // command could never finish the run. No other run and nobody else names a file by this run's id
+        match std::fs::remove_file(&tmp) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        // create_new all the same: whatever is put at the name after that is not written through
         let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
         file.write_all(bytes)?;
         file.set_permissions(std::fs::metadata(path)?.permissions())?;
         file.set_modified(SystemTime::UNIX_EPOCH + Duration::new(mtime.0, mtime.1))?;
+        crate::faults::at("sort_staged");
         // looked at last: the caller's look is older than every move, and an editor or a sync client may have saved since
         // shortcut: a save between this look and the rename is still replaced; swap the two files in one call and check what came out if that is ever seen
         if file_sha256(path)? != unchanged {
@@ -765,7 +777,7 @@ pub fn sort(v: &Vault, export: &str, catalogs: &[String], states: &[PathBuf], no
             rename(&abs(from)?, &abs(to)?)?;
         }
         for (rewrite, written) in plan.rewrites.iter().zip(&journal.rewrites) {
-            write_keeping_time(&abs(&rewrite.path)?, &written.before, &rewrite.bytes, written.mtime)?;
+            write_keeping_time(&run, &abs(&rewrite.path)?, &written.before, &rewrite.bytes, written.mtime)?;
         }
         // folders the moves left empty; anything still in one keeps it
         for (from, _) in &plan.moves {
@@ -819,6 +831,8 @@ fn undo_run(v: &Vault, states: &[PathBuf], run: &Path, journal: &mut Journal) ->
     }
     for w in &journal.rewrites {
         let file = v.resolve(&w.path)?;
+        // what a stop left staged beside it goes also where nothing is rewritten again
+        let _ = std::fs::remove_file(staged(run, &file));
         let now = match std::fs::read(&file) {
             Ok(now) => now,
             // gone since the sort: nothing of it to put back
@@ -831,7 +845,7 @@ fn undo_run(v: &Vault, states: &[PathBuf], run: &Path, journal: &mut Journal) ->
         }
         if hash == w.after {
             let copy = run.join("before").join(&w.path);
-            write_keeping_time(&file, &w.after, &std::fs::read(&copy).map_err(io(&copy))?, w.mtime)?;
+            write_keeping_time(run, &file, &w.after, &std::fs::read(&copy).map_err(io(&copy))?, w.mtime)?;
             restored += 1;
             continue;
         }
@@ -847,7 +861,7 @@ fn undo_run(v: &Vault, states: &[PathBuf], run: &Path, journal: &mut Journal) ->
             // replaced as a restore is (21 §5 step 4): the new bytes are staged first and the file is looked at last,
             // so a save made since the read above stays, and the undo stops where the same command can take it up again
             let at = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
-            write_keeping_time(&file, &hash, &new, (at.as_secs(), at.subsec_nanos()))?;
+            write_keeping_time(run, &file, &hash, &new, (at.as_secs(), at.subsec_nanos()))?;
         }
         kept.push(w.path.clone());
     }

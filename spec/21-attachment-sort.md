@@ -123,7 +123,9 @@ separate state for this vault.
    for the source: after the hard link the old name is removed only while it is still the linked file (same
    device and inode); a file put there in between is left, and the moved file is at its destination. (Windows
    gives no such identity: there the old name is removed unchecked.)
-   Notes and catalogs are rewritten through a temporary file and a rename, and keep their permissions and
+   Notes and catalogs are rewritten through a temporary file and a rename (the file is staged beside the
+   original as `.NAME.enigma-sort-RUN`, RUN being the run's own id; a stop between the staging and the rename
+   leaves it, and the undo of that run, or its retry, takes it away), and keep their permissions and
    their old modification time: a sort must not make sixty old chats look as if they changed today. A file
    that changed since the plan read it is not rewritten: the sort stops before anything moves. Each file is
    looked at once more right before its rename: one that changed after the first look is not replaced, and
