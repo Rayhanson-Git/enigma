@@ -201,7 +201,9 @@ Media takes no prefix.
 ### 3.4 stop, stop_leftover(state)
 
 The server's process group gets SIGTERM; if the server is still alive after 5 seconds, SIGKILL. Windows has no
-SIGTERM: the server and every process it started are ended at once (`taskkill /T /F`). An unchecked recorded
+SIGTERM: the server and every process it started are ended at once (`taskkill /T /F`). `stop` first checks, as
+§3.2 step 2 does, that the process at the pid is still the server this helper started or attached to: one that is
+not is never signalled. An unchecked recorded
 process (§3) is not signalled and its lock stays. The lock is
 removed when it still names this server: once this one died, a query may have started and recorded its own
 (22 §3), which is left running and recorded. `stop_leftover` does the same from the lock file alone and

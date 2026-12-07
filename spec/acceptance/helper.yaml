@@ -1,6 +1,6 @@
 # Acceptance: the embedding helper (spec/19-passage-store-contract.md §3). Every case runs on every system except
 # EH-13 and EH-15 (POSIX only: EH-13's test file uses POSIX stand-ins, EH-15's server A is a shell script that acts in
-# its SIGTERM trap). EH-16 is a unit test.
+# its SIGTERM trap). EH-16 is a unit test; EH-18 is a POSIX-only unit test (its stand-in is `sleep`).
 # FAKE = a stand-in server written by the test in a folder whose name holds a space. On Windows it is a Python script
 # started through a .cmd file beside it (`@python "%~dp0fake-llama-server.py" %*`): the recorded process is the
 # cmd.exe running it, and stopping the server ends both. It takes the real flags, records them in `argv.json` beside itself,
@@ -27,3 +27,4 @@ cases:
   - {id: EH-15, given: "helper.lock names a live server A that, while it is being stopped, is replaced by the lock of another server B (a query's start, 22 §3)", when: "stop_leftover", then: "A is gone and helper.lock still names B"}
   - {id: EH-16, given: "Windows command lines as Windows reports them: the quoted program in other letter case with .exe, and a .cmd run through cmd.exe /c", then: "each names the recorded server on the recorded port (compared without letter case, quotes or .exe on both sides); another port does not; a POSIX line is compared as it stands"}
   - {id: EH-17, given: "a started helper whose command line has not been read yet", when: "query_vector twice with a budget of 5 seconds", then: "both give a 4-value vector; the test writes how long each took to its output, so the CI log shows the cost of the first read on Windows (plan R4)"}
+  - {id: EH-18, given: "a helper whose pid now belongs to another live process (sleep in a group of its own) and helper.lock naming that pid", when: "stop", then: "the other process is still alive and helper.lock is removed"}

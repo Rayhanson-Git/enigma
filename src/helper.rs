@@ -356,6 +356,7 @@ pub struct Helper {
     pub port: u16,
     pub model: String,
     state: PathBuf,
+    server: String,
 }
 
 /// start(state, settings, load, deadline) (19 §3.2): under helper.start.lock, waited for until the deadline.
@@ -402,7 +403,7 @@ fn start_held(state: &Path, s: &Settings, load: Load, deadline: SystemTime) -> R
         let covers = lock.load == Load::Full.name() || load == Load::Text;
         let ours = lock.model == model && covers && server;
         if ours && healthy(lock.port, HEALTH_WITHIN) {
-            return Ok(Helper { pid: lock.pid, port: lock.port, model, state: state.to_path_buf() });
+            return Ok(Helper { pid: lock.pid, port: lock.port, model, state: state.to_path_buf(), server: lock.server });
         }
     }
     stop_leftover(state);
@@ -433,7 +434,7 @@ fn launch(state: &Path, s: &Settings, media: Option<&PathBuf>, load: Load, model
     cmd.stdin(Stdio::null()).stdout(log).stderr(errors);
     let pid = os::spawn(&mut cmd).map_err(|e| start_fault(format!("cannot start {}: {e}", s.server.display())))?;
     let lock = Lock { pid, port, load: load.name().into(), model: model.to_string(), server: s.server.to_string_lossy().into_owned() };
-    let helper = Helper { pid, port, model: model.to_string(), state: state.to_path_buf() };
+    let helper = Helper { pid, port, model: model.to_string(), state: state.to_path_buf(), server: lock.server.clone() };
     if let Err(e) = std::fs::write(state.join(LOCK), serde_json::to_vec(&lock).unwrap_or_default()) {
         helper.stop();
         return Err(start_fault(format!("{e}: {}", state.join(LOCK).display())));
@@ -485,7 +486,14 @@ impl Helper {
 
     /// stop (19 §3.4).
     pub fn stop(self) {
-        stop_group(self.pid);
+        // the pid may belong to something else by now: only this helper's own server is signalled
+        let ours = Lock { pid: self.pid, port: self.port, load: String::new(), model: String::new(), server: self.server };
+        match check_server(&ours, READ_WITHIN) {
+            Some(true) => stop_group(self.pid),
+            // unchecked (Windows): never signalled, its lock kept
+            None => return,
+            Some(false) => {}
+        }
         // once this server died, a query may have recorded its own: that lock stays
         if read_lock(&self.state).is_some_and(|l| l.pid == self.pid) {
             let _ = std::fs::remove_file(self.state.join(LOCK));
@@ -523,7 +531,7 @@ pub fn query_embedding(state: &Path, text: &str, budget: Duration) -> std::resul
         Some(false) => return Err("the recorded model server is gone".into()),
         None => return Err("the recorded model server could not be checked".into()),
     }
-    let helper = Helper { pid: lock.pid, port: lock.port, model: lock.model, state: state.to_path_buf() };
+    let helper = Helper { pid: lock.pid, port: lock.port, model: lock.model, state: state.to_path_buf(), server: lock.server };
     match helper.embed(&[json!(query(text))], until) {
         Ok((vectors, _)) => vectors.into_iter().next().map(|v| (helper.model, v)).ok_or_else(|| "the model server sent no vector".into()),
         Err(f) if f.fault == Fault::Deadline => Err(format!("the model server did not answer within {} seconds", budget.as_secs_f32())),
@@ -668,5 +676,20 @@ mod tests {
         assert!(names_server(shim, r"C:\t\fake-llama-server.cmd", 8123, true));
         // a POSIX line is compared as it stands
         assert!(!names_server("/opt/Llama-Server --port 8123 ", "/opt/llama-server", 8123, false));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn eh_18_stop_never_signals_a_process_that_is_not_its_server() {
+        let state = tempfile::tempdir().unwrap();
+        let pid = os::spawn(Command::new("sleep").arg("30")).unwrap();
+        let lock = Lock { pid, port: 9, load: "text".into(), model: "m".into(), server: "/nowhere/llama-server".into() };
+        std::fs::write(state.path().join(LOCK), serde_json::to_vec(&lock).unwrap()).unwrap();
+        let helper = Helper { pid, port: 9, model: "m".into(), state: state.path().to_path_buf(), server: lock.server };
+        helper.stop();
+        let survived = os::alive(pid);
+        os::signal_group(pid, true);
+        assert!(survived, "stop signalled a process that is not its server");
+        assert!(!state.path().join(LOCK).exists());
     }
 }
