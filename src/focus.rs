@@ -219,6 +219,18 @@ fn load(state: &Path) -> Result<Vec<Value>> {
     }
 }
 
+/// One writer of the ledger at a time (28 §2): the night's reading and saving and the owner's tick or untick take
+/// turns, so neither saves an older reading over the other's change. Waited for, and held for a read and its
+/// save only, never across the model's call. A file of its own, since the ledger is replaced by a rename.
+fn turn(state: &Path) -> Result<std::fs::File> {
+    let d = dir(state);
+    std::fs::create_dir_all(&d).map_err(|e| Error::io(&e, &d))?;
+    let f = d.join("proposals.lock");
+    let file = std::fs::OpenOptions::new().append(true).create(true).open(&f).map_err(|e| Error::io(&e, &f))?;
+    file.lock().map_err(|e| Error::io(&e, &f))?;
+    Ok(file)
+}
+
 fn save(state: &Path, all: &[Value]) -> Result<()> {
     let f = dir(state).join(PROPOSALS);
     // whole or not at all: a full disk or a kill never leaves half a ledger (temporary file, rename)
@@ -272,7 +284,9 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &chrono::N
         return Ok(format!("profile refresh refused: it would exceed {} characters", crate::profile::CAP));
     }
     // read again, not kept from before the call: a tick made while the model answered stands
+    let _turn = turn(state)?;
     let mut all = load(state)?;
+    crate::faults::at("focus_ledger");
     let mut kept = 0;
     for p in reply["proposals"].as_array().into_iter().flatten() {
         let (Some(old), Some(new), Some(source)) = (p["old"].as_str(), p["new"].as_str(), p["source"].as_str()) else { continue };
@@ -286,7 +300,6 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &chrono::N
             kept += 1;
         }
     }
-    std::fs::create_dir_all(dir(state)).map_err(|e| Error::io(&e, &dir(state)))?;
     save(state, &all)?;
     if built != profile {
         keep_history(state, &profile, now)?;
@@ -313,7 +326,9 @@ pub fn apply(v: &Vault, state: &Path, now: &chrono::NaiveDateTime) -> Result<Vec
     let sw = Switches::load(state);
     let listed = sw.list("timebound_sections");
     let timebound: Vec<String> = if listed.is_empty() { DEFAULT_TIMEBOUND.iter().map(|s| s.to_string()).collect() } else { listed };
+    let _turn = turn(state)?;
     let mut all = load(state)?;
+    crate::faults::at("focus_ledger");
     let (mut notices, mut held) = (vec![], vec![]);
     let before = profile.clone();
     for p in all.iter_mut().filter(|p| matches!(p["status"].as_str(), Some("pending" | "ticked"))) {
@@ -359,6 +374,7 @@ pub fn apply(v: &Vault, state: &Path, now: &chrono::NaiveDateTime) -> Result<Vec
 
 /// tick or untick a proposal (28 §2).
 pub fn mark(state: &Path, id: &str, ticked: bool) -> Result<()> {
+    let _turn = turn(state)?;
     let mut all = load(state)?;
     let p = all.iter_mut().find(|p| p["id"] == json!(id)).ok_or_else(|| Error::invalid(format!("no proposal {id}")))?;
     p["status"] = json!(if ticked { "ticked" } else { "unticked" });

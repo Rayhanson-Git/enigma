@@ -461,3 +461,42 @@ fn focus_fc_19() {
     assert_eq!(line, "focus: 1 checked edit(s) applied; 0 new proposal(s)");
     assert_eq!(published(&st), profile.replace("- Old\n", "- Old\n- New\n"));
 }
+
+#[test]
+fn focus_fc_20() {
+    // 28 §2: the night's reading and saving of the ledger and the owner's tick or untick take turns. An untick that
+    // landed between the night's read and its save was saved over, and the stopped proposal applied itself later.
+    let (d, st) = setup();
+    write_file(d.path(), "Projects/Lanternfish.md", "Lanternfish was retired in July.");
+    let v = Vault::open(d.path()).unwrap();
+    let props = json!([
+        {"old": "- He builds Lanternfish.", "new": "- He retired Lanternfish in July.", "source": "Projects/Lanternfish.md"},
+        {"old": "- He lives in New York.", "new": "- He lives in Boston.", "source": "Projects/Lanternfish.md"}
+    ]);
+    let stub = Stub { reply: json!({"focus": ["Enigma"], "proposals": props}), seen: Mutex::new(String::new()) };
+    focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
+    let status = |old: &str| focus::proposals(st.path()).iter().find(|p| p["old"] == old).unwrap()["status"].clone();
+    let id = |old: &str| focus::proposals(st.path()).iter().find(|p| p["old"] == old).unwrap()["id"].as_str().unwrap().to_string();
+    // the owner's command starts while the night holds its reading of the ledger
+    let during = |id: String, ticked: bool| {
+        let state = st.path().to_path_buf();
+        let (tx, rx) = std::sync::mpsc::channel();
+        enigma_mcp::faults::act("focus_ledger", move || {
+            tx.send(std::thread::spawn(move || focus::mark(&state, &id, ticked))).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        });
+        rx
+    };
+    let untick = during(id("- He builds Lanternfish."), false);
+    focus::refresh(&v, st.path(), &stub, &day(1)).unwrap();
+    untick.recv().unwrap().join().unwrap().unwrap();
+    let tick = during(id("- He lives in New York."), true);
+    focus::apply(&v, st.path(), &day(1)).unwrap();
+    tick.recv().unwrap().join().unwrap().unwrap();
+    enigma_mcp::faults::reset();
+    assert_eq!(status("- He builds Lanternfish."), json!("unticked"), "the untick made during the focus stands");
+    assert_eq!(status("- He lives in New York."), json!("ticked"), "the tick made during the apply stands");
+    focus::apply(&v, st.path(), &day(7)).unwrap();
+    let p = published(&st);
+    assert!(p.contains("- He builds Lanternfish.") && p.contains("- He lives in Boston."), "{p}");
+}
