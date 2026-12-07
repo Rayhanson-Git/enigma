@@ -682,7 +682,7 @@ fn attachments_as_28() {
     // somebody's file now stands at the staged name
     let name = ex.vault.join(&staged()[0]);
     std::fs::write(&name, "somebody's file").unwrap();
-    let e = attachments::undo(&ex.v(), &ex.states(), true).err().expect("a file the run did not stage stops the retry");
+    let e = attachments::undo(&ex.v(), &ex.states(), true).expect_err("a file the run did not stage stops the retry");
     assert!(e.msg.contains("did not stage"), "{e}");
     assert_eq!(std::fs::read_to_string(&name).unwrap(), "somebody's file");
     assert_eq!(ex.journal()["status"], json!("applying"));
