@@ -629,6 +629,80 @@ fn attachments_as_25() {
     assert_eq!(tree(&ex.vault), before);
 }
 
+#[cfg(unix)]
+#[test]
+fn attachments_as_26() {
+    // 21 §4: a catalog named in another case than its folder lists it by is that entry, on a volume that takes the
+    // two spellings for one file. The rewrite was kept under the name as typed, the check of what is left behind
+    // read the old bytes under the listed name, and the plan was refused, alone or named first of two spellings.
+    let shouted = "SHARED/CATALOG.JSON";
+    for named in [vec![shouted], vec![shouted, CATALOG]] {
+        let ex = ex();
+        if !ex.vault.join(shouted).exists() {
+            eprintln!("this volume tells names apart by case: AS-26 not run");
+            return;
+        }
+        let before = tree(&ex.vault);
+        let named: Vec<String> = named.iter().map(|n| n.to_string()).collect();
+        let lines = attachments::sort(&ex.v(), "Exp", &named, &ex.states(), &now()).unwrap();
+        assert!(lines.last().unwrap().starts_with("sorted: 7 files moved, 5 files rewritten"), "{lines:?}");
+        assert!(ex.journal()["rewrites"].as_array().unwrap().iter().any(|w| w["path"] == CATALOG), "the journal holds the listed name");
+        ex.undo(true);
+        assert_eq!(tree(&ex.vault), before);
+    }
+}
+
+#[test]
+fn attachments_as_27() {
+    // 21 §5: the staged name fits where the note's own name fits. It held the whole name of the note, so a note
+    // whose name fills most of the 255 bytes a folder allows could not be staged, and the sort was put back.
+    let ex = ex();
+    let long = format!("{}.md", "n".repeat(236));
+    write_file(&ex.vault, &long, "# Long\n\n[p](Exp/_source-export/file_a1-pic.png)\n");
+    let before = tree(&ex.vault);
+    let lines = ex.sort().unwrap();
+    assert!(lines.last().unwrap().starts_with("sorted: 7 files moved, 6 files rewritten"), "{lines:?}");
+    assert!(ex.read(&long).contains(&format!("{S}/{A}/files/file_a1-pic.png")), "{}", ex.read(&long));
+    ex.undo(true);
+    assert_eq!(tree(&ex.vault), before);
+}
+
+#[test]
+fn attachments_as_28() {
+    // 21 §5: only what the run staged is taken away at its staged name. The name alone was the proof, so a file
+    // somebody else put there was removed by the retry and by the undo.
+    let ex = ex();
+    ex.sort().unwrap();
+    std::fs::write(ex.vault.join(BETA), format!("{}\nA line added after the sort.\n", ex.read(BETA))).unwrap();
+    let staged = || tree(&ex.vault).keys().filter(|rel| rel.contains(".enigma-sort")).cloned().collect::<Vec<_>>();
+    enigma_mcp::faults::act("sort_staged", || panic!("the process stops here (AS-28)"));
+    let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| attachments::undo(&ex.v(), &ex.states(), true)));
+    enigma_mcp::faults::reset();
+    assert!(stopped.is_err() && staged().len() == 1);
+    // somebody's file now stands at the staged name
+    let name = ex.vault.join(&staged()[0]);
+    std::fs::write(&name, "somebody's file").unwrap();
+    let e = attachments::undo(&ex.v(), &ex.states(), true).err().expect("a file the run did not stage stops the retry");
+    assert!(e.msg.contains("did not stage"), "{e}");
+    assert_eq!(std::fs::read_to_string(&name).unwrap(), "somebody's file");
+    assert_eq!(ex.journal()["status"], json!("applying"));
+    // with it out of the way the same command finishes
+    std::fs::remove_file(&name).unwrap();
+    ex.undo(true);
+    assert!(staged().is_empty() && ex.journal()["status"] == json!("undone"));
+    // the sort stopped at its staged file, and somebody's file there instead: the undo leaves it
+    let ex = self::ex();
+    enigma_mcp::faults::act("sort_staged", || panic!("the process stops here (AS-28, the sort)"));
+    let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ex.sort()));
+    enigma_mcp::faults::reset();
+    assert!(stopped.is_err());
+    let left = tree(&ex.vault).keys().find(|rel| rel.contains(".enigma-sort")).cloned().unwrap();
+    std::fs::write(ex.vault.join(&left), "somebody's file").unwrap();
+    ex.undo(true);
+    assert_eq!(std::fs::read_to_string(ex.vault.join(&left)).unwrap(), "somebody's file");
+    assert_eq!(ex.journal()["status"], json!("undone"));
+}
+
 #[test]
 fn attachments_as_14() {
     let ex = ex();

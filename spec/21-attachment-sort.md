@@ -83,10 +83,11 @@ Prints the inventory and what a sort would do, and changes nothing:
 - **catalogs**: in each `--catalog` file (vault-relative; a JSON file that names vault files by path, such as
   a listing kept by an agent or a plugin's settings) every JSON string that is exactly the vault-relative path
   of a file that moves is replaced by its new path, and so is every such path that is one item of a
-  comma-separated list in a string (Smart Connections keeps its `file_exclusions` that way). A catalog named
-  twice is one file and is rewritten once, also when the two names differ only in case on a volume that takes
-  them for one file (the same device and inode behind both, in one folder that lists the file once under such a name, however many names the file has elsewhere; Windows gives no such identity, so there
-  only the same spelling is one file). Two hard-linked names of a catalog are two files to rewrite, since a
+  comma-separated list in a string (Smart Connections keeps its `file_exclusions` that way). A catalog is
+  planned under the name its folders list it by (the path the system gives for it, read against the vault's
+  own): typed in another case on a volume that takes the two spellings for one file, it is that one entry,
+  alone or beside its listed spelling, whatever other names the file has elsewhere. A catalog named twice is
+  rewritten once. Two hard-linked names of a catalog are two entries and two files to rewrite, since a
   rewrite replaces one name;
 - the link table: how many links resolve today and how many do not.
 
@@ -124,8 +125,12 @@ separate state for this vault.
    device and inode); a file put there in between is left, and the moved file is at its destination. (Windows
    gives no such identity: there the old name is removed unchecked.)
    Notes and catalogs are rewritten through a temporary file and a rename (the file is staged beside the
-   original as `.NAME.enigma-sort-RUN`, RUN being the run's own id; a stop between the staging and the rename
-   leaves it, and the undo of that run, or its retry, takes it away), and keep their permissions and
+   original as `.enigma-sort-RUN-DIGEST`, RUN being the run's own id and DIGEST the first 16 hex digits of the
+   SHA-256 of the original's name, so the staged name fits wherever the original's does; a stop between the
+   staging and the rename leaves it. The retry takes away what stands there only when it is the bytes it is
+   about to stage, whole or cut short, and the undo of a stopped sort only when it is the sort's rewrite by
+   the hash in the journal. Any other file at that name is somebody's: it stays, the retry stops and names
+   it, and the undo passes it by. A staged file cut short that the undo cannot know stays as well), and keep their permissions and
    their old modification time: a sort must not make sixty old chats look as if they changed today. A file
    that changed since the plan read it is not rewritten: the sort stops before anything moves. Each file is
    looked at once more right before its rename: one that changed after the first look is not replaced, and

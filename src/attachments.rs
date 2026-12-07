@@ -387,20 +387,22 @@ pub fn plan(v: &Vault, export: &str, catalogs: &[String]) -> Result<Plan> {
         }
         rewrites.push(Rewrite { path: rel.clone(), before: sha256_hex(bytes), bytes: new.into_bytes(), count });
     }
-    let mut named: Vec<PathBuf> = vec![];
+    let mut named: Vec<String> = vec![];
     for catalog in catalogs {
         if Path::new(catalog).is_absolute() {
             return refuse(format!("a catalog is named by its path inside the vault, not {catalog}"));
         }
         let abs = v.resolve(catalog)?;
-        // named twice it is still one file: a second rewrite would find the first one's bytes and stop the sort.
-        // A name that differs only in case is the same one where the volume says so (one file behind both, at
-        // one directory entry); a second hard-linked name is not, since a rewrite replaces one name only.
-        let folded = |p: &Path| p.to_string_lossy().to_lowercase();
-        if named.iter().any(|n| *n == abs || (folded(n) == folded(&abs) && same_file(n, &abs) && one_entry(n, &abs))) {
+        // A catalog is planned under the name its folders list it by: typed in another case on a volume that takes
+        // the two spellings for one file, it is that one entry, and the check below reads the rewrite under the
+        // listed name. Named twice it is one rewrite: a second would find the first one's bytes and stop the sort.
+        // A second hard-linked name is another entry and another rewrite, since a rewrite replaces one name only.
+        let listed = listed_as(&v.resolve("")?, &abs).filter(|rel| rel.to_lowercase() == catalog.to_lowercase());
+        let catalog = listed.as_ref().unwrap_or(catalog);
+        if named.contains(catalog) {
             continue;
         }
-        named.push(abs.clone());
+        named.push(catalog.clone());
         let old = std::fs::read(&abs).map_err(io(&abs))?;
         let (bytes, count) = catalog_rewrite(&old, &map, catalog)?;
         if count > 0 {
@@ -628,35 +630,41 @@ fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Are two names that differ only in case one directory entry? They are when both stand in one folder and that
-/// folder lists the file once under such a name. How many names the file has elsewhere says nothing: on a volume
-/// that folds case a hard-linked catalog is still one entry here, and on one that does not, two entries are listed.
-/// False when the folder cannot be listed, and where there is no file identity.
-fn one_entry(a: &Path, b: &Path) -> bool {
-    let (Some(dir), Some(other), Some(name)) = (b.parent(), a.parent(), b.file_name()) else { return false };
-    let folded = name.to_string_lossy().to_lowercase();
-    let listed = |dir: &Path| std::fs::read_dir(dir).ok().map(|d| d.flatten().filter(|e| e.file_name().to_string_lossy().to_lowercase() == folded && same_file(&e.path(), b)).count());
-    same_file(dir, other) && listed(dir) == Some(1)
+/// The path of a file inside the vault as its folders list it: the spelling a walk gives, whatever case it was
+/// typed in. None when the file or the vault cannot be read, or the file is reached through a link out of the vault.
+fn listed_as(root: &Path, file: &Path) -> Option<String> {
+    let (root, file) = (std::fs::canonicalize(root).ok()?, std::fs::canonicalize(file).ok()?);
+    Some(file.strip_prefix(&root).ok()?.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>().join("/"))
 }
 
-/// Where a run stages the new bytes of a file: beside it, under a name that holds the run's id.
+/// Where a run stages the new bytes of a file: beside it, under a name made of the run's id and a short digest of
+/// the file's own name, so that it fits wherever the file's name fits.
 fn staged(run: &Path, path: &Path) -> PathBuf {
     let part = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    path.with_file_name(format!(".{}.enigma-sort-{}", part(path), part(run)))
+    path.with_file_name(format!(".enigma-sort-{}-{}", part(run), &sha256_hex(part(path).as_bytes())[..16]))
+}
+
+/// Takes away what stands at a run's staged name when `ours` knows its bytes as the run's. Anything else there is
+/// somebody's file: it stays, and the error (AlreadyExists) says so. Nothing there is no error.
+fn clear_staged(tmp: &Path, ours: impl Fn(&[u8]) -> bool) -> std::io::Result<()> {
+    match std::fs::read(tmp) {
+        Ok(left) if ours(&left) => std::fs::remove_file(tmp),
+        Ok(_) => Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, format!("a file this run did not stage stands at {} and was left as it is; move it away and run this again", tmp.display()))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 /// Replaces a file's bytes and gives it the given modification time; its permissions stay. Only a file that still
-/// has the SHA-256 `unchanged` is replaced. The new bytes are staged beside it under a name that holds the run's id.
+/// has the SHA-256 `unchanged` is replaced. The new bytes are staged beside it under the run's own name for it.
 fn write_keeping_time(run: &Path, path: &Path, unchanged: &str, bytes: &[u8], mtime: (u64, u32)) -> Result<()> {
     let tmp = staged(run, path);
     let written = (|| {
         use std::io::Write;
-        // a file of that name is this run's own, left by a stop before its rename: it is taken away, or the same
-        // command could never finish the run. No other run and nobody else names a file by this run's id
-        match std::fs::remove_file(&tmp) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
-            _ => {}
-        }
+        // what a stop before the rename left there is taken away, or the same command could never finish the run:
+        // these same bytes, whole or cut short. The name alone is no proof, so any other file there stops the run
+        // shortcut: a note changed again between a stopped undo and its retry leaves a staged file that is not known as the run's; the message names it
+        clear_staged(&tmp, |left| bytes.starts_with(left))?;
         // create_new all the same: whatever is put at the name after that is not written through
         let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
         file.write_all(bytes)?;
@@ -831,8 +839,9 @@ fn undo_run(v: &Vault, states: &[PathBuf], run: &Path, journal: &mut Journal) ->
     }
     for w in &journal.rewrites {
         let file = v.resolve(&w.path)?;
-        // what a stop left staged beside it goes also where nothing is rewritten again
-        let _ = std::fs::remove_file(staged(run, &file));
+        // what the sort's own stop left staged beside it goes also where nothing is rewritten again: the sort's
+        // bytes, known by the hash in the journal. A staged file cut short, or somebody's file, stays
+        let _ = clear_staged(&staged(run, &file), |left| sha256_hex(left) == w.after);
         let now = match std::fs::read(&file) {
             Ok(now) => now,
             // gone since the sort: nothing of it to put back
