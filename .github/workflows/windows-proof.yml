@@ -1,0 +1,54 @@
+name: Windows proof
+
+# The release programs on Windows, end to end: a real llama-server.exe and model, the sealed cloud call with a
+# stand-in claude.exe, the night script by hand and through Task Scheduler, and Lite (dev/ci/windows-proof.ps1).
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      HF_HUB_OFFLINE: "1"
+      LLAMA_TAG: b13043
+      LLAMA_SHA256: cda6bd83045242f4d1490bc7ff7bf44720db61e71175d23a67c7a86cc5d57886
+      MODEL_SHA256: 68bae29d62fb8c7d23e98d21fd4662753ddd636e6b62b8a70dfe059a9844f216
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Lite's search runs the small model; fetch it before going offline, as ci.yml does.
+      - name: Fetch the small embedding model
+        env:
+          HF_HUB_OFFLINE: "0"
+        shell: bash
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" -m pip install --user --break-system-packages -U huggingface_hub
+          "$PY" -c "from huggingface_hub import snapshot_download; snapshot_download('TaylorAI/bge-micro-v2', allow_patterns=['config.json', 'tokenizer.json', 'model.safetensors'])"
+      - name: Cache llama.cpp and the model
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/proof-cache
+          key: windows-proof-${{ env.LLAMA_TAG }}-${{ env.LLAMA_SHA256 }}-${{ env.MODEL_SHA256 }}
+      - run: cargo build --release --bin enigma-mcp --bin enigma-night
+      - name: Build the stand-in claude.exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP/stub" | Out-Null
+          rustc -O -o "$env:RUNNER_TEMP/stub/claude.exe" dev/ci/claude-stub.rs
+      - name: Run the proof
+        shell: pwsh
+        run: ./dev/ci/windows-proof.ps1 -Bin "$PWD/target/release" -Cache "$env:RUNNER_TEMP/proof-cache" -Logs "$env:RUNNER_TEMP/proof-logs" -Stub "$env:RUNNER_TEMP/stub/claude.exe"
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-proof-logs
+          path: ${{ runner.temp }}/proof-logs
+          if-no-files-found: warn
