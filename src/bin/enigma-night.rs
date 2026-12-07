@@ -126,10 +126,16 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
     let v = Vault::open(vault)?;
     let state = state_dir(&v, state)?;
     let lock_path = state.join("stages.lock");
-    let lock = std::fs::OpenOptions::new().create(true).append(true).open(&lock_path).map_err(|e| enigma_mcp::error::Error::io(&e, &lock_path))?;
-    if lock.try_lock().is_err() {
-        println!("stages: another night or manual run is working; nothing done");
-        return Ok(3);
+    // opened for reading too: a handle opened for appending only cannot be locked on Windows
+    let lock = std::fs::OpenOptions::new().read(true).append(true).create(true).open(&lock_path).map_err(|e| enigma_mcp::error::Error::io(&e, &lock_path))?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => {
+            println!("stages: another night or manual run is working; nothing done");
+            return Ok(3);
+        }
+        // no other run holds it: an error, so the night's step is seen to need attention instead of looking held
+        Err(std::fs::TryLockError::Error(e)) => return Err(enigma_mcp::error::Error::io(&e, &lock_path)),
     }
     let sw = Switches::load(&state);
     let slice = sw.path("embed_minutes").and_then(|p| p.to_string_lossy().trim().parse::<u64>().ok()).unwrap_or(10);

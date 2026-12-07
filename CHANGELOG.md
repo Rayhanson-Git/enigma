@@ -34,6 +34,9 @@ Fixes from the recheck of 6 December 2026 and from the review of them.
   named by its run, `.enigma-sort-RUN-DIGEST` (short enough for the longest note name); the retry stages under
   the run's next free name and then takes away what its own stop left. Nothing is taken away on the name alone:
   somebody's file there, an empty one and one that cannot be read stay.
+- **Windows.** The night's stages step can take its lock: the lock file was opened in a way that cannot be
+  locked there, so every run took it for held and did nothing. A lock that fails for any reason other than
+  being held is now an error on every system.
 - **The cutover kit and the commit guard.** An install or night folder written with a slash at its end, or
   with a `.` or `..` folder in it, is refused. A backup folder that cannot be made says why. The rollback's last line says that the stale gate does not find
   servers of the new build, and to restart the agents that started them. The commit guard refuses a commit when it cannot
