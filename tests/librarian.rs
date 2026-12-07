@@ -393,12 +393,11 @@ fn librarian_lb_18() {
 fn librarian_lb_19() {
     let r = Rig::mv();
     r.acme_pair();
-    let vault = snapshot(r.d.path());
+    let (vault, state) = (snapshot(r.d.path()), snapshot(r.st()));
     let res = r.sweep(false);
     assert_eq!(res["steps"]["consolidate"]["ran"], true);
     assert_eq!(snapshot(r.d.path()), vault);
-    let written: Vec<String> = snapshot(r.st()).into_keys().filter(|k| !k.ends_with("switches.json")).collect();
-    assert!(written.is_empty(), "{written:?}");
+    assert_eq!(snapshot(r.st()), state);
 }
 
 #[test]
