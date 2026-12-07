@@ -265,3 +265,42 @@ fn helper_eh_17() {
     let _ = writeln!(std::io::stderr(), "EH-17: first query after a start {:?}, second {:?}", took[0], took[1]);
     h.stop();
 }
+
+#[test]
+fn helper_eh_19() {
+    // a client reads the MCP server's output to its end: a model server its search started must not hold it open
+    use std::io::{Read, Write};
+    let rig = Rig::new();
+    let vault = tempfile::tempdir().unwrap();
+    std::fs::write(vault.path().join("Note.md"), "# Note\n\nOne note about the garden.\n").unwrap();
+    let mut env = rig.env();
+    env.extend([("ENIGMA_VAULT_PATH", vault.path().to_string_lossy().into_owned()), ("ENIGMA_STATE_DIR", rig.state.to_string_lossy().into_owned())]);
+    let pairs: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let mut child = common::spawn(&pairs);
+    let mut input = child.stdin.take().unwrap();
+    for line in [
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "probe", "version": "0"}}}),
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "search_brain", "arguments": {"query": "garden"}}}),
+    ] {
+        writeln!(input, "{line}").unwrap();
+    }
+    drop(input);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let pipes: [Box<dyn Read + Send>; 2] = [Box::new(child.stdout.take().unwrap()), Box::new(child.stderr.take().unwrap())];
+    for mut pipe in pipes {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let mut text = String::new();
+            let _ = pipe.read_to_string(&mut text);
+            let _ = tx.send(text);
+        });
+    }
+    let status = child.wait().unwrap();
+    let started = eventually(|| rig.state.join("helper.lock").exists());
+    let ends: Vec<bool> = (0..2).map(|_| rx.recv_timeout(Duration::from_secs(10)).is_ok()).collect();
+    let running = rig.server_running();
+    helper::stop_leftover(&rig.state);
+    assert!(status.success() && started && running, "the search started no server that ran on");
+    assert_eq!(ends, [true, true], "the output stayed open while the model server ran");
+}

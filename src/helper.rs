@@ -199,6 +199,10 @@ mod os {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
     const STILL_ACTIVE: u32 = 259;
+    const STD_INPUT_HANDLE: u32 = -10i32 as u32;
+    const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+    const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+    const HANDLE_FLAG_INHERIT: u32 = 1;
 
     // kernel32, which std always links: a liveness check runs on every query and every 100 ms of a start
     #[link(name = "kernel32")]
@@ -207,6 +211,8 @@ mod os {
         fn GetExitCodeProcess(process: *mut c_void, code: *mut u32) -> i32;
         fn GetProcessTimes(process: *mut c_void, created: *mut u64, exited: *mut u64, kernel: *mut u64, user: *mut u64) -> i32;
         fn CloseHandle(handle: *mut c_void) -> i32;
+        fn GetStdHandle(which: u32) -> *mut c_void;
+        fn SetHandleInformation(handle: *mut c_void, mask: u32, flags: u32) -> i32;
     }
 
     /// The creation time of a running process: with it a pid names one process even after Windows reuses the pid.
@@ -285,6 +291,17 @@ mod os {
 
     /// Starts the command in its own process group and with no console window.
     pub fn spawn(cmd: &mut Command) -> std::io::Result<u32> {
+        // this program's own standard handles came to it inheritable, and every child would hold them open: a client
+        // reading our output to its end would wait for the server (19 §3.2 step 3). std duplicates them for a child
+        // that inherits them on purpose, so clearing the flag here changes nothing else.
+        for n in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            // SAFETY: a plain value in; the handle that comes back is only passed on.
+            let handle = unsafe { GetStdHandle(n) };
+            if !handle.is_null() && handle as isize != -1 {
+                // SAFETY: a handle of this process; a failure leaves it as it was.
+                unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) };
+            }
+        }
         cmd.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW).spawn().map(|child| child.id())
     }
 

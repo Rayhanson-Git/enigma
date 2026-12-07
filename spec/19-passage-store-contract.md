@@ -169,7 +169,9 @@ query's start under way (22 §3 step 3) is never stopped by it and never runs be
 3. **Start.** A free loopback port is taken. The server is started in its own process group with exactly
    `-m {model} [--mmproj {media file}] --embedding -c 8192 -b 8192 -ub 8192 -np 1 --video-fps 1 --host 127.0.0.1
    --port {port} --sleep-idle-seconds {idle} --offline --no-webui` (`--mmproj` for a full load only). Its output
-   goes to `helper.log` in the state folder, replaced at each start. The lock is written. The server is ready
+   goes to `helper.log` in the state folder, replaced at each start. On Windows the server inherits no handle of
+   the starting program's standard input, output or error: a client that reads that program's output to its end
+   gets the end when the program exits, while the server runs on. The lock is written. The server is ready
    when `GET /health` answers 200. If it is not ready by the deadline or within 120 seconds, whichever is
    sooner, it is stopped, the lock is removed and the result is a `start` fault. A server that exits before
    it is ready is started once more on another port (another program can take the free port before the server
