@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2.0.2
 
-Fixes from the recheck of 6 December 2026 and from the review of them. The version number is unchanged.
+Fixes from the recheck of 6 December 2026 and from the review of them.
 
 - **Your profile.** The focus heading is found only as a line of its own, so a line that names it is left
   alone. A proposals ledger that cannot be read stops the focus and the apply with a line that names the
@@ -28,9 +28,11 @@ Fixes from the recheck of 6 December 2026 and from the review of them. The versi
   back, and stops on a rewritten note it cannot read. For a note changed after the sort, undo looks once more
   before it points the links back, so a save made before that look stays; one that lands between the look
   and the rename is still replaced, so do not edit the notes of a sort while its undo runs. A catalog named twice is planned once, also
-  when the two names differ only in case and are one entry of their folder, whatever other names the file has.
+  when the two names differ only in case and are one entry of their folder, whatever other names the file has;
+  a catalog typed in another case than its folder lists it by is planned under the listed name.
   A run that stopped right after it staged a file can be finished by the same command: the staged file is
-  named by its run, `.NAME.enigma-sort-RUN`, and the run's undo takes it away.
+  named by its run, `.enigma-sort-RUN-DIGEST` (short enough for the longest note name), and the retry or the
+  run's undo takes it away when its bytes are the run's. Any other file at that name is left and named.
 - **The cutover kit and the commit guard.** An install or night folder written with a slash at its end, or
   with a `.` or `..` folder in it, is refused. A backup folder that cannot be made says why. The rollback's last line says that the stale gate does not find
   servers of the new build, and to restart the agents that started them. The commit guard refuses a commit when it cannot
