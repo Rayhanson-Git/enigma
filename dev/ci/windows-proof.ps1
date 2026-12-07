@@ -213,6 +213,12 @@ function Eventually([scriptblock] $What, [int] $Seconds = 15) {
     $true
 }
 function Stop-Servers { Servers | ForEach-Object { & taskkill.exe /PID $_.Id /T /F *> $null }; $null = Eventually { (Servers).Count -eq 0 } }
+function Show-Servers([string] $When) {
+    foreach ($p in (Get-CimInstance Win32_Process -Filter "Name='llama-server.exe'")) {
+        Info "$When`: llama-server.exe pid $($p.ProcessId), parent $($p.ParentProcessId), started $($p.CreationDate): $($p.CommandLine)"
+    }
+    Info "$When`: helper.lock $(if ($script:StateA) { Lock $script:StateA | ConvertTo-Json -Compress })"
+}
 function Command-Line([int] $ProcessId) { (Get-CimInstance Win32_Process -Filter "ProcessId=$ProcessId").CommandLine }
 
 # ------------------------------------------------------------------ facts about the runner
@@ -344,11 +350,15 @@ Check 'RM-06' 'a fresh MCP process attaches to the running server: passages on t
     $now = @(Servers)
     Need ($now.Count -eq 1 -and $now[0].Id -eq $script:ServerPid) "servers now: $($now.Id -join ', ')"
 }
-Check 'RM-07' 'the MCP server closes its output when it exits, with the model server left running' {
+Check 'RM-07' 'an MCP server whose search started the model server closes its output when it exits' {
     Passed 'RM-05'
-    $s = Mcp-Session -Vault $VaultA -Queries @('basil') -Log 'rm07-pipe'
+    Stop-Servers
+    Remove-Item -LiteralPath (Join-Path $script:StateA 'helper.lock') -ErrorAction SilentlyContinue
+    $s = Mcp-Session -Vault $VaultA -Queries @('pinch the basil') -Until $ByPassages -Seconds 150 -Log 'rm07-pipe'
+    Need ((Servers).Count -eq 1) "$((Servers).Count) llama-server.exe running after the session"
     Need ($s.Exited) 'the MCP server did not exit after its input closed'
-    Need ($s.OutputClosed) 'its output stayed open: a program it started holds the pipe'
+    Need ($s.OutputClosed) 'its output stayed open: the model server it started holds the pipe'
+    $script:ServerPid = (Lock $script:StateA).pid
 }
 Check 'RM-08' 'a second embed while the server runs attaches to it (never two servers)' {
     Passed 'RM-05'
@@ -376,6 +386,7 @@ Check 'RM-09' 'enigma-night stop ends the server and its children and removes th
     Need (Eventually { $null -eq (Get-Process -Id $l.pid -ErrorAction SilentlyContinue) }) "server $($l.pid) still running"
     foreach ($k in $kids) { Need (Eventually { $null -eq (Get-Process -Id $k -ErrorAction SilentlyContinue) }) "child $k still running" }
     Need ($null -eq (Lock $script:StateA)) 'helper.lock is still there'
+    if (-not (Eventually { (Servers).Count -eq 0 })) { Show-Servers 'after stop'; throw 'a llama-server.exe is still running' }
 }
 Check 'RM-10' 'after Stop-Process -Force on the server, the next run removes the stale lock and starts a new server' {
     Passed 'RM-02'
@@ -383,7 +394,7 @@ Check 'RM-10' 'after Stop-Process -Force on the server, the next run removes the
         $null = Mcp-Session -Vault $VaultA -Queries @('arborio') -Until $ByPassages -Seconds 150 -Log 'rm10-start'
     }
     $old = (Lock $script:StateA).pid
-    Need ($old -gt 0) 'no server to kill'
+    if (-not ($old -gt 0)) { Show-Servers 'RM-10'; throw 'no server to kill' }
     Stop-Process -Id $old -Force
     Need (Eventually { $null -eq (Get-Process -Id $old -ErrorAction SilentlyContinue) }) 'the server did not end'
     Need ($null -ne (Lock $script:StateA)) 'the lock went with the server (nothing stale to test)'
