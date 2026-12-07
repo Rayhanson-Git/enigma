@@ -19,6 +19,7 @@ fn lane_pl_01() {
     let mut f = Fix::new(&[("Chats/Sea.md", &three_chat()), ("Freight.md", "# Freight\n\nfreight rates\n")]);
     f.serve();
     f.store("Chats/Sea.md", &f.model(), &[("t5", &Q)]);
+    common::lite(&f.rig.state);
     let off = f.search("freight", None);
     assert!(off.iter().all(|h| h.get("anchors").is_none() && h.get("notice").is_none()));
     f.switch("off");

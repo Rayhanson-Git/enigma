@@ -30,9 +30,13 @@ const SETTINGS: [&str; 11] = [
 fn housekeeping_hm_01() {
     let d = tempfile::tempdir().unwrap();
     let sw = Switches::load(d.path());
-    assert_eq!((sw.mode("organizer_model"), sw.mode("merge_model")), ("off", "off"));
+    assert_eq!((sw.mode("organizer_model"), sw.mode("merge_model")), ("propose", "propose"));
     let printed = switch(d.path(), &[]).1;
-    assert_eq!((&printed["organizer_model"], &printed["merge_model"]), (&json!("off"), &json!("off")));
+    assert_eq!((&printed["organizer_model"], &printed["merge_model"]), (&json!("propose"), &json!("propose")));
+    let lite = tempfile::tempdir().unwrap();
+    common::lite(lite.path());
+    let sw = Switches::load(lite.path());
+    assert_eq!((sw.mode("organizer_model"), sw.mode("merge_model")), ("off", "off"), "lite's default");
     let built_in = ["0.70", "3", "first", "5", "yes", "embeddinggemma-2-BF16:68bae29d62fb8c7d", "0.75", "mean", "2", "yes", "embeddinggemma-2-BF16:68bae29d62fb8c7d"];
     for (key, value) in SETTINGS.iter().zip(built_in) {
         assert_eq!(printed[key], value, "{key}");

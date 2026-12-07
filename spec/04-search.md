@@ -259,8 +259,8 @@ that work is done once per note and again only for a note whose file changed.
 ## 9. Per-note search cache
 
 **Normative.** Acceptance: `acceptance/search_cache.yaml` (SC cases). Code:
-`src/note_cache.rs`, `src/search.rs`. Switch: `search_cache` (22 §1), off by
-default. With the switch off nothing of this section runs.
+`src/note_cache.rs`, `src/search.rs`. Switch: `search_cache` (22 §1), on in both
+modes. With the switch off nothing of this section runs.
 
 A search reads, tokenizes and hashes every candidate note. With the switch on,
 the server process keeps that work per note and repeats it only for a note

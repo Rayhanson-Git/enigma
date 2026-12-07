@@ -62,10 +62,10 @@ impl Embedder for NoSmallModel {
 
 fn arms() -> Vec<(&'static str, Value, bool)> {
     vec![
-        ("V5", json!({"search_lane": "on"}), false),
-        ("all lanes", json!({"search_lane": "on", "router": "all"}), false),
-        ("router", json!({"search_lane": "on", "router": "on"}), false),
-        (NO_SMALL, json!({"search_lane": "on", "router": "on"}), true),
+        ("V5", json!({"mode": "lite", "search_lane": "on"}), false),
+        ("all lanes", json!({"mode": "lite", "search_lane": "on", "router": "all"}), false),
+        ("router", json!({"mode": "lite", "search_lane": "on", "router": "on"}), false),
+        (NO_SMALL, json!({"mode": "lite", "search_lane": "on", "router": "on"}), true),
     ]
 }
 
@@ -163,7 +163,7 @@ pub fn check(v: &Vault, state: &Path, settings: &Settings, small: &dyn Embedder,
     let untouched = NoSmallModel::default();
     let archived = crate::archive::archived(v);
     let mut store = vec![];
-    if failed.is_none() && std::fs::write(copy.0.join("switches.json"), json!({"search_lane": "on", "router": "on"}).to_string()).is_err() {
+    if failed.is_none() && std::fs::write(copy.0.join("switches.json"), json!({"mode": "lite", "search_lane": "on", "router": "on"}).to_string()).is_err() {
         failed = Some("the switch set cannot be written to the copy".to_string());
     }
     for shape in Shape::ALL.into_iter().filter(|_| failed.is_none()) {

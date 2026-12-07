@@ -9,8 +9,10 @@ Passages and anchors are 18 and 19; the night that fills the store is 20.
 
 **Normative.** Acceptance: `acceptance/switches.yaml` (SW cases). Code: `src/switches.rs`.
 
-With no settings file, or a damaged one with no usable good copy, every key has its built-in default, and the
-built-in defaults are the one released behaviour. A key is switched by a file, not by a restart:
+A key's value is the value the file holds when it is allowed; otherwise its default in the column `mode` selects;
+`mode`'s own default is `full`. So with no settings file, or a damaged one with no usable good copy, every key
+has its `full` default. The Default column below is `full`'s; a key whose `lite` default differs names it, and
+`lite`'s defaults are the 2.0.2 values except `guards`, `drawers` and `search_cache`, which are on in both modes. A key is switched by a file, not by a restart:
 many long-lived servers and the hook read their environment from several harness configurations, so an
 environment variable cannot turn a part on without restarting them all. `switches.json` lives in the state
 folder (16 §1). It is read on every call that uses a switch (a tool call, a hook run, a night run); nothing is
@@ -19,36 +21,36 @@ cached between calls. One search reads it once and its lanes go by that reading.
 | Key | Values | Default | Turns on |
 |---|---|---|---|
 | `mode` | `full`, `lite` | `full` | which set of defaults is in use; see "Retired keys" below |
-| `search_lane` | `off`, `shadow`, `on` | `off` | the passage lane of `search_brain` (§2) |
-| `query_server` | `on`, `off` | `on` | the day path may start the shared query server (§3) |
+| `search_lane` | `on`, `off`, `shadow` | `on` (`off` under `lite`) | the passage lane of `search_brain` (§2) |
+| `query_server` | `on`, `off` | `on` (`off` under `lite`) | the day path may start the shared query server (§3) |
 | `pulse` | `off`, `on` | `off` | the health line at session start (23 §1) |
 | `personal` | `off`, `on` | `off` | the personal profile at session start (23 §2) |
 | `personal_entrypoints` | list of strings | empty | the entrypoints that may get the personal profile (23 §2) |
 | `personal_require`, `personal_deny`, `personal_deny_ancestors` | list of strings | empty | more rules of who gets the personal profile (23 §2.1 rule 7) |
-| `seal` | `off`, `on` | `off` | the sealed cloud command (24 §1) |
-| `guards` | `off`, `on` | `off` | the unreadable-note guards (24 §2) |
-| `drawers` | `off`, `on` | `off` | the kind function in the scan and in search weighting (24 §4) |
+| `seal` | `on`, `off` | `on` (`off` under `lite`) | the sealed cloud command (24 §1) |
+| `guards` | `on`, `off` | `on` (both modes) | the unreadable-note guards (24 §2) |
+| `drawers` | `on`, `off` | `on` (both modes) | the kind function in the scan and in search weighting (24 §4) |
 | `delegation` | `off`, `on` | `off` | server maintenance tools run `index` and `consolidate` as a child (24 §5) |
 | `codex` | `off`, `on` | `off` | the Codex form of the session-start hook (25 §1) |
 | `canary` | `off`, `on` | `off` | the session-start hook records what it can see (26 §2) |
 | `eg2_server`, `eg2_model`, `eg2_model_sha256` | a non-empty string | unset | the model server, text model and pin the day path starts (§3) |
 | `claude_bin`, `codex_bin`, `codex_home`, `call_timeout` | a non-empty string | unset | the sealed cloud command's programs, Codex home and time limit in seconds (24 §1) |
 | V3 keys: `extractor_lane`, `reread_snapshot`, `embed_minutes` (strings); `daily_calls`, `codex_week_calls` (whole numbers, written as strings of digits; a JSON whole number written into the file by hand is read as the same number); `search_keys`, `reread`, `keys_stage`, `captions`, `ocr`, `media_files` (off/on); `claude_models`, `codex_models` (lists) | | off or unset | 27 |
-| V4 keys: `profile_refresh` (on/off, default `on`); `second_rating` (off/on); `timebound_sections` (list) | | as named, else off or empty | 28 |
+| V4 keys: `profile_refresh` (on/off, default `on`, `off` under `lite`); `second_rating` (off/on); `timebound_sections` (list) | | as named, else off or empty | 28 |
 | V5 keys: `onboard_personal`, `repo_briefs` (off/on); `onboard_agents`, `repos` (lists) | | off or empty | 29 |
-| V6 keys: `router` (off/shadow/on/all); `code_memory` (off/on) | | off | 30 |
-| V7 keys: `facts`, `focus_edits`, `self_test` (on/off, default `on`); `similar_on_write` (off/on) | | as named, else off | 31 |
+| V6 keys: `router` (on/off/shadow/all, default `on`, `off` under `lite`); `code_memory` (off/on) | | as named, else off | 30 |
+| V7 keys: `facts`, `focus_edits`, `self_test` (on/off, default `on`, `off` under `lite`); `similar_on_write` (off/on) | | as named, else off | 31 |
 | `night_home` | a path | unset | the folder that holds the night's stamps (17 §3) |
 | `night_bin` | a path | unset | the `enigma-mcp` that delegation runs; unset = the server's own (24 §5). Never `enigma-night`: it has no `index` or `consolidate` |
-| `search_cache` | `off`, `on` | `off` | the per-note search cache (04 §9); keeps nothing on Windows |
-| `documents` | `on`, `off` | `on` | PDFs and other documents are embedded at night, found by `search_brain` and read by anchor (32) |
+| `search_cache` | `on`, `off` | `on` (both modes) | the per-note search cache (04 §9); keeps nothing on Windows |
+| `documents` | `on`, `off` | `on` (`off` under `lite`) | PDFs and other documents are embedded at night, found by `search_brain` and read by anchor (32) |
 | `picture_text` | `off`, `on` | `off` | the text inside each picture is read on this Mac at night and embedded (33); it is not `ocr`, and it opens nothing of the upload gate (27 §7) |
 | `picture_text_min`, `picture_text_model` | a non-empty string | unset | the calibrated lowest score of a picture's text in a plain search, and the model id it was measured on; with either unset a plain search does not use picture text (33 §6) |
-| `organizer_model`, `merge_model` | `off`, `propose`, `on` | `off` | the organizer's vote and the choice of merge candidates on the Google model's stored vectors (34 §7): `propose` reports what the job would do and acts on nothing, `on` acts; either is not ready, and acts on nothing, without its settings or a usable store (34 §6) |
-| `organizer_model_min`, `organizer_model_neighbours`, `organizer_model_shape`, `organizer_model_k`, `organizer_model_centred`, `organizer_model_id`; `merge_model_min`, `merge_model_shape`, `merge_model_k`, `merge_model_mutual`, `merge_model_id` | a non-empty string | built in: `organizer_model_min` `0.70`, `_neighbours` `3`, `_shape` `first`, `_k` `5`, `_centred` `yes`, `_id` `embeddinggemma-2-BF16:68bae29d62fb8c7d`; `merge_model_min` `0.75`, `_shape` `mean`, `_k` `2`, `_mutual` `yes`, `_id` `embeddinggemma-2-BF16:68bae29d62fb8c7d` | each job's measured settings and the model id they were measured on (34 §5); `unset` returns a key to its built-in value; the job, not the switch file, reads each as 34 §5 says, and with one unreadable the job is not ready (34 §6) |
-| `note_lane` | `off`, `on` | `off` | search's meaning lane comes from the passage store and the small model is never asked (35) |
+| `organizer_model`, `merge_model` | `propose`, `off`, `on` | `propose` (`off` under `lite`) | the organizer's vote and the choice of merge candidates on the Google model's stored vectors (34 §7): `propose` reports what the job would do and acts on nothing, `on` acts; either is not ready, and acts on nothing, without its settings or a usable store (34 §6) |
+| `organizer_model_min`, `organizer_model_neighbours`, `organizer_model_shape`, `organizer_model_k`, `organizer_model_centred`, `organizer_model_id`; `merge_model_min`, `merge_model_shape`, `merge_model_k`, `merge_model_mutual`, `merge_model_id` | a non-empty string | built in under `full` (unset under `lite`): `organizer_model_min` `0.70`, `_neighbours` `3`, `_shape` `first`, `_k` `5`, `_centred` `yes`, `_id` `embeddinggemma-2-BF16:68bae29d62fb8c7d`; `merge_model_min` `0.75`, `_shape` `mean`, `_k` `2`, `_mutual` `yes`, `_id` `embeddinggemma-2-BF16:68bae29d62fb8c7d` | each job's measured settings and the model id they were measured on (34 §5); `unset` returns a key to its built-in value; the job, not the switch file, reads each as 34 §5 says, and with one unreadable the job is not ready (34 §6) |
+| `note_lane` | `on`, `off` | `on` (`off` under `lite`) | search's meaning lane comes from the passage store and the small model is never asked (35) |
 
-- No file: every key has its default. A missing file is never put back, and the good copy below is never read
+- No file: every key has its `full` default. A missing file is never put back, and the good copy below is never read
   for it: removing the file is how every key goes back to its default. No file, a damaged file without a usable
   copy, and a file of keys this build does not know give the same effective values.
 - A file that cannot be read, is not JSON, or is not a JSON object is **damaged**. Without a usable good copy

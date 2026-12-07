@@ -498,7 +498,8 @@ fn search_cache_sc_15() {
         (ask(root, state, plain("zebra")), guards::skipped())
     };
     let (off, on) = (search(&guarded, false), [search(&guarded, true), search(&guarded, true)]);
-    let (plain_off, plain_on) = (search(&json!({}), false), search(&json!({}), true));
+    let unguarded = json!({"guards": "off"});
+    let (plain_off, plain_on) = (search(&unguarded, false), search(&unguarded, true));
     faults::reset();
     assert!(!answered, "a note whose bytes are not here is not answered from the cache");
     assert_eq!(off, ("[]".to_string(), 1), "with the guards it is skipped and counted");

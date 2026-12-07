@@ -4,7 +4,7 @@ Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance: `acceptance/hou
 Code: `src/housekeeping.rs` (the reader), `src/housekeeping_check.rs` and `src/housekeeping_explore.rs` (the
 measurement, whose vote and candidate rule the jobs share), `src/housekeeping_jobs.rs` (settings, readiness and
 the jobs' new space), `src/switches.rs`, `src/consolidate.rs`, `src/organizer.rs`, `src/librarian.rs`. Harness: `examples/housekeeping_check.rs`.
-Switches: `organizer_model` and `merge_model` (`off`, `propose`, `on`; default `off`, 22 §1), each with the
+Switches: `organizer_model` and `merge_model` (`propose`, `off`, `on`; default `propose` under `full`, `off` under `lite`, 22 §1), each with the
 settings of §5.
 
 Two housekeeping jobs still compare vectors of the old small model (01 §8): the organizer's neighbour vote
@@ -114,7 +114,7 @@ is a setting in `switches.json` beside its switch, with the model id it was meas
 
 A job uses the new space only when its settings are present, readable (as the table says) and its recorded model
 id equals the store's (§2). The switch file only checks that each is a non-empty string (22 §1); the job reads
-them at the start of each run. A setting not recorded has its built-in value (22 §1); one that is unreadable makes
+them at the start of each run. A setting not recorded has its built-in value under `full` and is unset under `lite` (22 §1); one that is unreadable makes
 the job not ready (§6), naming the setting. The harness prints the values to record; recording them is the
 owner's act, and the only record that a bar passed.
 

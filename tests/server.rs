@@ -439,7 +439,9 @@ fn server_sv_16() {
 #[test]
 fn server_sv_17() {
     let (_d, st, mut m) = mv_server(&[]);
-    assert_eq!(serde_json::from_str::<Value>(&text(&m.call("librarian_status", json!({})))).unwrap(), json!({"status": "no sweep yet"}));
+    // the guards, on in both modes, name the file that is not there
+    let none: Value = serde_json::from_str(&text(&m.call("librarian_status", json!({})))).unwrap();
+    assert!(none["status"] == "no sweep yet" && none["detail"].as_str().is_some_and(|d| d.ends_with("librarian_state.json")), "{none}");
     std::fs::write(st.path().join("librarian_state.json"), r#"{"last_sweep": "2026-07-09 12:00:00", "steps": {}}"#).unwrap();
     let s: Value = serde_json::from_str(&text(&m.call("librarian_status", json!({})))).unwrap();
     assert_eq!(s["last_sweep"], "2026-07-09 12:00:00");

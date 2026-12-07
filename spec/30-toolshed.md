@@ -39,7 +39,7 @@ harnesses print counts only.
 ## 2. The router
 
 **Normative.** Acceptance: `acceptance/toolshed.yaml` (TS cases). Code: `src/search.rs`. Switch: `router`
-(`off`, `shadow`, `on`, `all`).
+(`on`, `off`, `shadow`, `all`): `on` under `full`, `off` under `lite` (22 §1); `shadow` and `all` are measurement values, written into the file by hand.
 
 With no `scope`, search fuses lanes (04 §7, 22 §2). The lanes, by name:
 

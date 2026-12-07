@@ -1,4 +1,4 @@
-//! The switch file (22 §1): with no `switches.json` every key has its built-in default, the released behaviour.
+//! The switch file (22 §1): a value the file holds wins; an unset key takes its default from the column `mode` selects.
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -17,13 +17,13 @@ enum Shape {
 const ON_OFF: &[&str] = &["off", "on"];
 /// A part of the released behaviour: on unless switched off.
 const ON_FIRST: &[&str] = &["on", "off"];
-/// A housekeeping job on the Google model (34 §1, §7): off, or propose and on in the new space.
-const HOUSEKEEPING: &[&str] = &["off", "propose", "on"];
+/// A housekeeping job on the Google model (34 §1, §7): propose and on in the new space, or off.
+const HOUSEKEEPING: &[&str] = &["propose", "off", "on"];
 
-/// Every key, in the order of 22 §1; the first value of a mode is its default.
+/// Every key, in the order of 22 §1; the first value of a mode is its default under `full`.
 const KEYS: [(&str, Shape); 69] = [
     ("mode", Shape::Mode(&["full", "lite"])),
-    ("search_lane", Shape::Mode(&["off", "shadow", "on"])),
+    ("search_lane", Shape::Mode(&["on", "off", "shadow"])),
     ("query_server", Shape::Mode(ON_FIRST)),
     ("pulse", Shape::Mode(ON_OFF)),
     ("personal", Shape::Mode(ON_OFF)),
@@ -31,9 +31,9 @@ const KEYS: [(&str, Shape); 69] = [
     ("personal_require", Shape::List),
     ("personal_deny", Shape::List),
     ("personal_deny_ancestors", Shape::List),
-    ("seal", Shape::Mode(ON_OFF)),
-    ("guards", Shape::Mode(ON_OFF)),
-    ("drawers", Shape::Mode(ON_OFF)),
+    ("seal", Shape::Mode(ON_FIRST)),
+    ("guards", Shape::Mode(ON_FIRST)),
+    ("drawers", Shape::Mode(ON_FIRST)),
     ("delegation", Shape::Mode(ON_OFF)),
     ("codex", Shape::Mode(ON_OFF)),
     ("canary", Shape::Mode(ON_OFF)),
@@ -64,7 +64,7 @@ const KEYS: [(&str, Shape); 69] = [
     ("onboard_agents", Shape::List),
     ("repo_briefs", Shape::Mode(ON_OFF)),
     ("repos", Shape::List),
-    ("router", Shape::Mode(&["off", "shadow", "on", "all"])),
+    ("router", Shape::Mode(&["on", "off", "shadow", "all"])),
     ("code_memory", Shape::Mode(ON_OFF)),
     ("facts", Shape::Mode(ON_FIRST)),
     ("similar_on_write", Shape::Mode(ON_OFF)),
@@ -72,7 +72,7 @@ const KEYS: [(&str, Shape); 69] = [
     ("self_test", Shape::Mode(ON_FIRST)),
     ("night_home", Shape::Path),
     ("night_bin", Shape::Path),
-    ("search_cache", Shape::Mode(ON_OFF)),
+    ("search_cache", Shape::Mode(ON_FIRST)),
     ("documents", Shape::Mode(ON_FIRST)),
     ("picture_text", Shape::Mode(ON_OFF)),
     ("picture_text_min", Shape::Path),
@@ -90,13 +90,18 @@ const KEYS: [(&str, Shape); 69] = [
     ("merge_model_k", Shape::Path),
     ("merge_model_mutual", Shape::Path),
     ("merge_model_id", Shape::Path),
-    ("note_lane", Shape::Mode(ON_OFF)),
+    ("note_lane", Shape::Mode(ON_FIRST)),
 ];
 
 /// Keys the mode sets (22 §1 "Retired keys"): `switch` refuses them, and setting `mode` removes them from the file.
 const RETIRED: [&str; 7] = ["search_lane", "note_lane", "router", "seal", "guards", "drawers", "search_cache"];
 
-/// Built-in values of keys read with `path` (22 §1): the housekeeping settings measured on the released model (34 §5).
+/// Keys whose default under `lite` differs from `full`'s (22 §1): the old engine's values.
+const LITE: [&str; 12] = [
+    "search_lane", "note_lane", "router", "seal", "query_server", "documents", "facts", "self_test", "profile_refresh", "focus_edits", "organizer_model", "merge_model",
+];
+
+/// Built-in values under `full` of keys read with `path` (22 §1): the housekeeping settings measured on the released model (34 §5).
 const MEASURED_ON: &str = "embeddinggemma-2-BF16:68bae29d62fb8c7d";
 const DEFAULTS: [(&str, &str); 11] = [
     ("organizer_model_min", "0.70"),
@@ -195,10 +200,15 @@ impl Switches {
         out
     }
 
-    /// A mode key's value; its default when unset.
+    fn lite(&self) -> bool {
+        self.values.get("mode").and_then(Value::as_str) == Some("lite")
+    }
+
+    /// A mode key's value; when unset, its default in the column `mode` selects.
     pub fn mode(&self, name: &str) -> &str {
         match (self.values.get(name).and_then(Value::as_str), shape(name)) {
             (Some(v), _) => v,
+            (None, _) if self.lite() && LITE.contains(&name) => "off",
             (None, Some(Shape::Mode(values))) => values[0],
             _ => "",
         }
@@ -212,9 +222,9 @@ impl Switches {
         self.values.get(name).and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default()
     }
 
-    /// A path, string or number key's value; its built-in default when unset.
+    /// A path, string or number key's value; when unset, its built-in default under `full`.
     pub fn path(&self, name: &str) -> Option<PathBuf> {
-        let built_in = || DEFAULTS.iter().find(|(k, _)| *k == name).map(|(_, v)| *v);
+        let built_in = || DEFAULTS.iter().find(|(k, _)| *k == name && !self.lite()).map(|(_, v)| *v);
         self.values.get(name).and_then(Value::as_str).or_else(built_in).map(PathBuf::from)
     }
 

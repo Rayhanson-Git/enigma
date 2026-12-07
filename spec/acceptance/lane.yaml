@@ -3,7 +3,7 @@
 # search.yaml for the small-model lane. STORE(path, anchor, vector) = a row of the note's present bytes and a
 # vector under the fake server's model id, unless a case says otherwise.
 cases:
-  - {id: PL-01, given: "search_lane off, a store and a running fake server", then: "search_brain is exactly today's result: no anchors, no notice, no search_lane.jsonl"}
+  - {id: PL-01, given: "mode lite, so search_lane off, a store and a running fake server", then: "search_brain is exactly today's result: no anchors, no notice, no search_lane.jsonl"}
   - {id: PL-02, given: "search_lane on; a chat note whose rows t2, t4 point away from Q and t6 toward it; the query appears nowhere in any note", then: "the chat is a hit with anchors [t6, …] best first, and its excerpt is the start of t6's passage, not of the note"}
   - {id: PL-03, given: "search_lane on; one note with 5 rows near Q", then: "anchors holds 3, best first"}
   - {id: PL-04, given: "search_lane on; every row's vector stored under another model id", then: "today's result, the first hit's notice names the model; the log line has used false"}
