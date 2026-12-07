@@ -13,9 +13,9 @@ release 2.0 they move to the Google model, whose vectors the night already keeps
 20). This file fixes how, and fixes the bars a job must meet first, before anything is measured.
 
 **Phase A** measured and acted on nothing: the switches, a reader of the store and a harness that counts.
-**Phase B** (this build) wires both jobs behind their switches, off by default (§7). It was to wire only a job
+**Phase B** (this build) wires both jobs behind their switches, `propose` by default under `full` and `off` under `lite` (§7, 22 §1). It was to wire only a job
 whose bar (§8) was met on the owner's copy; the owner chose to release both on the Google model all the same
-(§9, "The owner's acceptance"). With no switch file, and with both switches off, every answer and every file is
+(§9, "The owner's acceptance"). With both switches off, as under `lite`, every answer and every file is
 exactly what it was (HM-02).
 
 ---
@@ -334,7 +334,7 @@ fewer batches at its T wins; a tie goes to `first`. None passes → the merge jo
 
 ## 9. What ships
 
-Both jobs are wired in phase B (§7), each behind its switch, off by default, and each acting only with the
+Both jobs are wired in phase B (§7), each behind its switch (`propose` under `full`, `off` under `lite`), and each acting only with the
 settings of §5 recorded by the owner from the harness's lines (§10): the organizer's vote with the method of
 §7.1, the merge candidates with the rule of §7.2. The released 2.0 setup runs on the Google model only, with
 `note_lane` on and both switches set (§7.4); the old small model does no housekeeping work there. A job whose

@@ -2,12 +2,12 @@
 
 Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance: `acceptance/documents.yaml` (DC cases).
 Code: `src/documents.rs`, `src/store.rs`, `src/night_embed.rs`, `src/lane.rs`, `src/search.rs`, `src/reader.rs`.
-Switch: `documents` (`off`, `on`; default `off`, 22 §1).
+Switch: `documents` (`on`, `off`; on under `full`, off under `lite`, 22 §1).
 
 The night embeds notes, chats, pictures, sound and video (20). Any other file was counted and not embedded, so a
 PDF or a spreadsheet export in the vault could not be found. With `documents` on, the text of such a file is
 taken out at night, cut into units, embedded by the same local model and found by a plain search. With the
-switch off, and with no switch file, the night and every answer are exactly what they were, and no document's
+switch off, as under `lite`, the night and every answer are exactly what they were, and no document's
 text is kept (§5).
 
 ---

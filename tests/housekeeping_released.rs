@@ -73,7 +73,7 @@ fn housekeeping_hm_25() {
     }
     // the server's tools: the recorded lane picks the judge among the stand-ins on PATH (27 §2)
     let fake = judges();
-    // SAFETY: the only test of this process, set before the server reads them
+    // SAFETY: set before the server reads them; HR-01, the other test of this process, passes its vault and state by hand and gives its commands their whole environment
     unsafe {
         std::env::set_var("ENIGMA_VAULT_PATH", d.path());
         std::env::set_var("ENIGMA_STATE_DIR", s);

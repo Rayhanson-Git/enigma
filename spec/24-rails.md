@@ -77,7 +77,7 @@ it look deleted. With `guards` on:
 ## 3. The small model, loaded late
 
 **Normative.** Acceptance: `acceptance/server.yaml` (SV-19, SV-24). Code: `src/embed.rs`, `src/main.rs`,
-`src/search.rs`. Not switched: it changes no answer while the model is there.
+`src/search.rs`. Not switched: it changes no answer while the model is there. The small model is `lite`'s (22 §1); under `full` the note lane stands in its place (35).
 
 Every server loaded the small model at start, and a missing model made every server exit, so every Enigma
 tool disappeared from every agent. Now:

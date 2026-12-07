@@ -189,7 +189,7 @@ file):
 
 ## 7. Hybrid search
 
-Release V2 adds an optional third lane, the passage lane, off by default (22 §2). With it off, this section is the
+Release V2 adds an optional third lane, the passage lane, on under `full` and off under `lite` (22 §1, §2). With it off, this section is the
 whole of `hybrid`.
 
 hybrid(query, tags = null, folder = null, limit = 20) → list of
