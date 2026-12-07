@@ -85,7 +85,7 @@ Prints the inventory and what a sort would do, and changes nothing:
   of a file that moves is replaced by its new path, and so is every such path that is one item of a
   comma-separated list in a string (Smart Connections keeps its `file_exclusions` that way). A catalog named
   twice is one file and is rewritten once, also when the two names differ only in case on a volume that takes
-  them for one file (the same device and inode behind both, and that file has one name; Windows gives no such identity, so there
+  them for one file (the same device and inode behind both, in one folder that lists the file once under such a name, however many names the file has elsewhere; Windows gives no such identity, so there
   only the same spelling is one file). Two hard-linked names of a catalog are two files to rewrite, since a
   rewrite replaces one name;
 - the link table: how many links resolve today and how many do not.

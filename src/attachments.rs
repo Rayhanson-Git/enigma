@@ -394,10 +394,10 @@ pub fn plan(v: &Vault, export: &str, catalogs: &[String]) -> Result<Plan> {
         }
         let abs = v.resolve(catalog)?;
         // named twice it is still one file: a second rewrite would find the first one's bytes and stop the sort.
-        // A name that differs only in case is the same one where the volume says so (one file behind both, under
-        // one name); a second hard-linked name is not, since a rewrite replaces one name only.
+        // A name that differs only in case is the same one where the volume says so (one file behind both, at
+        // one directory entry); a second hard-linked name is not, since a rewrite replaces one name only.
         let folded = |p: &Path| p.to_string_lossy().to_lowercase();
-        if named.iter().any(|n| *n == abs || (folded(n) == folded(&abs) && same_file(n, &abs) && single_name(&abs))) {
+        if named.iter().any(|n| *n == abs || (folded(n) == folded(&abs) && same_file(n, &abs) && one_entry(n, &abs))) {
             continue;
         }
         named.push(abs.clone());
@@ -628,18 +628,15 @@ fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Has the file one name only (unix)? A second hard-linked name is another directory entry of the same file.
-fn single_name(p: &Path) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        std::fs::symlink_metadata(p).is_ok_and(|m| m.nlink() == 1)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = p;
-        false
-    }
+/// Are two names that differ only in case one directory entry? They are when both stand in one folder and that
+/// folder lists the file once under such a name. How many names the file has elsewhere says nothing: on a volume
+/// that folds case a hard-linked catalog is still one entry here, and on one that does not, two entries are listed.
+/// False when the folder cannot be listed, and where there is no file identity.
+fn one_entry(a: &Path, b: &Path) -> bool {
+    let (Some(dir), Some(other), Some(name)) = (b.parent(), a.parent(), b.file_name()) else { return false };
+    let folded = name.to_string_lossy().to_lowercase();
+    let listed = |dir: &Path| std::fs::read_dir(dir).ok().map(|d| d.flatten().filter(|e| e.file_name().to_string_lossy().to_lowercase() == folded && same_file(&e.path(), b)).count());
+    same_file(dir, other) && listed(dir) == Some(1)
 }
 
 /// Replaces a file's bytes and gives it the given modification time; its permissions stay. Only a file that still

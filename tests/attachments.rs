@@ -575,6 +575,26 @@ fn attachments_as_23() {
     assert!(ex.read(CATALOG) != before && ex.read(shouted) == ex.read(CATALOG), "both names hold the rewritten catalog");
 }
 
+#[cfg(unix)]
+#[test]
+fn attachments_as_24() {
+    // 21 §4: on a volume that takes names differing only in case for one file, two such spellings are one directory
+    // entry however many other names the file has. A catalog with a hard link elsewhere was planned twice, and the
+    // second rewrite found the first one's bytes and the whole sort was put back.
+    let ex = ex();
+    let shouted = "SHARED/CATALOG.JSON";
+    if !ex.vault.join(shouted).exists() {
+        eprintln!("this volume tells names apart by case: AS-24 not run");
+        return;
+    }
+    let elsewhere = ex.dir.path().join("catalog-elsewhere.json");
+    std::fs::hard_link(ex.vault.join(CATALOG), &elsewhere).unwrap();
+    let before = ex.read(CATALOG);
+    let lines = attachments::sort(&ex.v(), "Exp", &[CATALOG.to_string(), shouted.to_string()], &ex.states(), &now()).unwrap();
+    assert!(lines.last().unwrap().starts_with("sorted: 7 files moved, 5 files rewritten"), "{lines:?}");
+    assert!(ex.read(CATALOG) != before && std::fs::read_to_string(&elsewhere).unwrap() == before, "one name is replaced; the other name keeps the old bytes");
+}
+
 #[test]
 fn attachments_as_14() {
     let ex = ex();
