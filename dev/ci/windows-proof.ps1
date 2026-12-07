@@ -127,7 +127,7 @@ function Mcp-Session {
     $p = [Diagnostics.Process]::Start($psi)
     $errText = $p.StandardError.ReadToEndAsync()
     $transcript = [Collections.Generic.List[string]]::new()
-    $until = [DateTime]::UtcNow.AddSeconds($Seconds)
+    $deadline = [DateTime]::UtcNow.AddSeconds($Seconds)
     $script:mcpId = 0
     $ask = {
         param([string] $Method, $Params)
@@ -135,7 +135,7 @@ function Mcp-Session {
         $msg = @{ jsonrpc = '2.0'; id = $script:mcpId; method = $Method; params = $Params } | ConvertTo-Json -Depth 20 -Compress
         $transcript.Add(">> $msg"); $p.StandardInput.WriteLine($msg); $p.StandardInput.Flush()
         while ($true) {
-            $left = [int]([Math]::Max(1, ($until - [DateTime]::UtcNow).TotalMilliseconds))
+            $left = [int]([Math]::Max(1, ($deadline - [DateTime]::UtcNow).TotalMilliseconds))
             $t = $p.StandardOutput.ReadLineAsync()
             if (-not $t.Wait($left)) { throw "no reply to $Method within the session's $Seconds s" }
             if ($null -eq $t.Result) { throw "the server closed its output before replying to $Method" }
@@ -158,7 +158,7 @@ function Mcp-Session {
                 $reply = [pscustomobject]@{ Query = $Queries[$i]; Hits = $hits; Raw = ($m | ConvertTo-Json -Depth 20 -Compress); Ms = $clock.ElapsedMilliseconds }
                 $replies.Add($reply)
                 $last = $i -eq $Queries.Count - 1
-                if (-not $last -or $null -eq $Until -or (& $Until $reply) -or [DateTime]::UtcNow -ge $until) { break }
+                if (-not $last -or $null -eq $Until -or (& $Until $reply) -or [DateTime]::UtcNow -ge $deadline) { break }
                 Start-Sleep -Milliseconds 1000
             }
         }
@@ -208,8 +208,8 @@ function Lock([string] $State) {
     if (Test-Path -LiteralPath $f) { Get-Content -LiteralPath $f -Raw | ConvertFrom-Json } else { $null }
 }
 function Eventually([scriptblock] $What, [int] $Seconds = 15) {
-    $until = [DateTime]::UtcNow.AddSeconds($Seconds)
-    while (-not (& $What)) { if ([DateTime]::UtcNow -ge $until) { return $false }; Start-Sleep -Milliseconds 200 }
+    $deadline = [DateTime]::UtcNow.AddSeconds($Seconds)
+    while (-not (& $What)) { if ([DateTime]::UtcNow -ge $deadline) { return $false }; Start-Sleep -Milliseconds 200 }
     $true
 }
 function Stop-Servers { Servers | ForEach-Object { & taskkill.exe /PID $_.Id /T /F *> $null }; $null = Eventually { (Servers).Count -eq 0 } }
@@ -300,7 +300,7 @@ Check 'RM-02' 'enigma-night embed --attended --text-only embeds the notes and ex
     $r = Run -Exe $Night -Argv @('embed', $VaultA, '--attended', '--text-only') -Log 'rm02-embed' -Timeout 600
     Info "first embed took $($r.Ms) ms"
     Need ($r.Code -eq 0) "exit $($r.Code): $(Short ($r.Out + $r.Err))"
-    Need ($r.Out -match 'embed: coverage text (\d+) of (\d+) windows \(100%\)' -and [int]$Matches[1] -gt 0) "output: $(Short $r.Out)"
+    Need ($r.Out -match 'embed: coverage text (\d+) of (\d+) windows \(100(\.0)?%\)' -and [int]$Matches[1] -gt 0) "output: $(Short $r.Out)"
 }
 Check 'RM-03' 'the embed run stops its server: no llama-server.exe and no lock afterwards' {
     Passed 'RM-02'
@@ -507,9 +507,9 @@ Check 'SC-05' 'an npm-style claude.cmd that calls node fails cleanly and quickly
     $r = Run -Exe $Mcp -Argv @('index', $vault) -Log 'sc05-index' -Timeout 120
     Info "claude.cmd index: exit $($r.Code) in $($r.Ms) ms: $(Short ($r.Out + ' ' + $r.Err))"
     Need (-not $r.TimedOut -and $r.Ms -lt 60000) "took $($r.Ms) ms"
-    $o = try { $r.Out | ConvertFrom-Json } catch { $null }
-    Need ($null -ne $o -and $o.failed -ge 1 -and $o.processed -eq 0) "output: $(Short $r.Out)"
-    Need (($r.Out + $r.Err) -match '9009|not recognized|claude') "no message says why: $(Short ($r.Out + $r.Err))"
+    # every note fails, so index reports an outage and counts no attempt (27 §2): a clear exit, not a hang
+    Need ($r.Code -ne 0) "exit 0: $(Short $r.Out)"
+    Need (($r.Out + $r.Err) -match "'node' is not recognized") "no message says why: $(Short ($r.Out + $r.Err))"
 }
 
 # ------------------------------------------------------------------ NS: the night script
@@ -662,14 +662,14 @@ Check 'NS-10' 'the scheduled night after the confirmed Librarian run: Last Run R
     Need ($t.Done -and $t.Result -eq 0 -and $t.Rc -eq 0) "Last Run Result $($t.Result), log rc=$($t.Rc): $(Short $t.Log)"
 }
 Check 'NS-11' 'with no enigma-night.exe beside enigma-mcp.exe the stages step sets rc=9009' {
-    Passed 'NS-03'
-    $r = Run -Exe $Mcp -Argv @('librarian', $VaultB, '--confirm-first-run') -Log 'ns11-confirm' -Timeout 600
-    Need ($r.Code -eq 0) "librarian --confirm-first-run: exit $($r.Code)"
+    Passed 'NS-09'
     $lonely = Join-Path $Work 'lonely'
     New-Item -ItemType Directory -Force -Path $lonely | Out-Null
     Copy-Item -LiteralPath $Mcp -Destination $lonely
-    $n = Night-ByHand $Script "`"$VaultB`"" @{ ENIGMA_BIN = (Join-Path $lonely 'enigma-mcp.exe') } 'ns11-lonely'
+    # vault one: its Librarian run was confirmed in NS-09, so the stages step is the first to fail
+    $n = Night-ByHand $Script "`"$VaultA`"" @{ ENIGMA_BIN = (Join-Path $lonely 'enigma-mcp.exe') } 'ns11-lonely'
     Need ($n.Rc -eq 9009 -and $n.Code -eq 9009) "rc=$($n.Rc), exit $($n.Code): $(Short $n.Log)"
+    Need ($n.Log -match 'is not recognized') "log: $(Short $n.Log)"
 }
 $null = Run -Exe 'schtasks.exe' -Argv @('/Delete', '/TN', 'Enigma night', '/F') -Log 'sched-delete'
 

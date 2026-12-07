@@ -244,7 +244,7 @@ come from the settings file (19 §3.1). All output goes to `NIGHT_HOME\nightly.l
 The script exits with the exit code of the first step that failed, 0 when none did, and Task Scheduler shows it as
 the task's last result. Steps 1 and 2 fail on any exit but 0; step 3 on any but 0 and 3 (another run holds the
 stages, §3.2); step 4 on 10 to 14 only (§3.2 step 9); step 5 never. A program that cannot be started fails its step
-with `cmd.exe`'s 9009.
+with `cmd.exe`'s 9009, or 3 when its folder does not exist.
 
 It has none of the other parts of §3.1 and §3.2: no snapshot, no night lock and no indexer check, no failure
 records put back after an outage, no stamps or history, no finding of step 6 and no exit 6, no `ALERT_CMD`. Back the
