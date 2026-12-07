@@ -372,6 +372,9 @@ Check 'RM-08' 'a second embed while the server runs attaches to it (never two se
     Need ($r.Code -eq 0) "exit $($r.Code): $(Short ($r.Out + $r.Err))"
     Need ($most -le 1) "$most servers at once"
     Need (@($pids.Keys | Where-Object { $_ -ne $script:ServerPid }).Count -eq 0) "another server ran: $($pids.Keys -join ', ')"
+    # the embed stops the server it used when it ends: no server may outlive its lock
+    if (-not (Eventually { (Servers).Count -eq 0 } 20)) { Show-Servers 'after the second embed'; throw 'a llama-server.exe still runs after the embed ended' }
+    Need ($null -eq (Lock $script:StateA)) 'helper.lock is still there'
 }
 Check 'RM-09' 'enigma-night stop ends the server and its children and removes the lock' {
     Passed 'RM-02'
