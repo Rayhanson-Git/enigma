@@ -356,7 +356,7 @@ pub fn rebuild(v: &Vault, db: &Path) -> Result<()> {
     let graph_dir = v.resolve("Claude/Graph")?;
     let notes = if graph_dir.is_dir() { crate::search::walk(v, Some("Claude/Graph"))? } else { vec![] };
     for (abs, rel) in notes {
-        let text = read_lenient(&abs)?;
+        let Some(text) = crate::guards::read(&abs)? else { continue };
         let meta = parse(&text)?;
         if truthy(get(&meta, "merged_into")) || truthy(get(&meta, "retired")) {
             continue;

@@ -15,7 +15,7 @@ flowchart TB
 
   subgraph bin["enigma-mcp, one Rust binary"]
     server["MCP server<br/>25 tools over stdio"]
-    cli["16 commands"]
+    cli["21 commands"]
     lib["Librarian<br/>the nightly run"]
     subgraph core["Modules"]
       notes["Notes and tasks<br/>notes.rs"]
@@ -118,12 +118,15 @@ flowchart TB
   linkStyle default stroke:#7C9BEA,stroke-width:1.5px
 ```
 
+The diagrams on this page show an install with no switch set. What the 2.0 parts add, all off by default, is
+in [What 2.0 adds](#what-20-adds-behind-switches).
+
 ## One rule: the notes are the truth
 
 Everything Enigma knows is in the vault as Markdown. Search indexes, vectors and the graph database are derived
 from the notes and live in a separate state folder. If that folder is lost, Enigma rebuilds them. The organizer's
-undo history is the one file there that cannot be rebuilt, and after a loss the Librarian asks for a confirmed
-first run again. Nothing in the folder needs to be synced.
+undo history is the one file of a default install that cannot be rebuilt, and after a loss the Librarian asks for
+a confirmed first run again. Nothing in the folder needs to be synced.
 
 | File in the state folder | What it holds | Rebuilt by |
 |---|---|---|
@@ -136,6 +139,11 @@ first run again. Nothing in the folder needs to be synced.
 | `organizer_suggestions.json` | Open and dismissed filing suggestions | the next organize run |
 | `eval_history.jsonl` | Past benchmark results | optional |
 | `caretaker.lock` | The lock that makes maintenance runs take turns | created on demand |
+| `switches.json` | Which 2.0 parts are on, and their settings | not rebuildable: it holds the owner's choices; without it every part is off |
+| `passages.db` | The passage store of the 2.0 parts: the night's passages and their EmbeddingGemma 2 vectors | `enigma-night embed`, over the next nights; search keys, when that stage is on, by the night's cloud stage again |
+
+The 2.0 parts keep more files here once they are switched on. `spec/16-file-formats.md` §1 and the specification
+of each part list them.
 
 ## Search
 
@@ -199,6 +207,11 @@ flowchart LR
 6. **Excerpt.** The first line containing the query, or the note's first non-empty line.
 
 Notes are embedded whole and cut at 512 tokens, so a long note is represented by its beginning.
+
+That is search with no switch set. With the 2.0 switch `search_lane` on, a passage ranking is fused with the
+others: the night cuts each note into passages and embeds them with EmbeddingGemma 2, and a note is ranked by
+its best passage against the query, embedded by the same model. With `note_lane` on as well, the meaning
+ranking comes from those stored passages and `bge-micro-v2` is never asked.
 
 ## The graph
 
@@ -287,31 +300,78 @@ flowchart LR
 | Health | Stale vectors, manifest drift, orphans, cache consistency, pending proposals, invalid sheet rows |
 | Report | Appends a section to `Claude/Librarian.md` and saves the state |
 
+## What 2.0 adds, behind switches
+
+Everything above is what runs with no switch set. Each part 2.0 adds is off until `switches.json` in the state
+folder turns it on (`enigma-mcp switch NAME VALUE`). [`spec/22-day-path.md`](../spec/22-day-path.md) lists
+every switch in its first section, and the changelog's 2.0.0 section says what each part does.
+
+- **A second program.** `enigma-night` is built beside `enigma-mcp`. `enigma-night embed` cuts the notes into
+  passages, one per chat exchange and by section for other notes, and embeds them, with pictures, sound and
+  video, into `passages.db` in the state folder. `enigma-night stages` runs the night's cloud stages, each
+  behind its own switch.
+- **A second embedding model.** The night embeds with EmbeddingGemma 2, run on this machine by a `llama-server`
+  that Enigma starts and stops; the model files are pinned by SHA-256. The day's query is embedded by the same
+  model server. `bge-micro-v2` stays the model of a search with no switch set.
+- **A passage lane in search** (`search_lane`). Notes are ranked by their best stored passage, and that ranking
+  is fused with the others. A hit can carry anchors, and `read_note` opens one as a short excerpt.
+- **Housekeeping on the same vectors** (`organizer_model`, `merge_model`). The organizer's vote and the choice
+  of merge candidates read the stored vectors. A job without its measured settings or a usable store is not
+  ready and acts on nothing.
+- **The night script.** `dev/night/librarian-nightly.sh` takes a snapshot, runs the Librarian, and then runs
+  `enigma-night stages` and `enigma-night embed` when its settings turn them on. The launchd job that
+  `enigma-mcp schedule` installs runs only the Librarian or the indexing runner.
+
 ## Module map
 
-| Module | Lines | Role |
+All paths are under `src/`. The first table holds the modules 1.3.1 had; the second holds the modules added
+since, for the 2.0 parts.
+
+| Module | Role |
+|---|---|
+| `main.rs` | Command-line entry point for the server and the 21 commands |
+| `server.rs` | The MCP surface: tool table, profiles, argument handling, results |
+| `vault.rs` | Path resolution, the write rules, atomic writes, frontmatter |
+| `search.rs` | Note walk, BM25L, vectors, fusion, and the scan tools |
+| `embed.rs` | Sentence embeddings with `bge-micro-v2` |
+| `graph.rs` | Entity notes and the `graph.db` cache |
+| `indexer.rs` | The incremental indexer and its manifest |
+| `extractor.rs` | Calling the model command and parsing its reply |
+| `consolidate.rs` | Finding and merging duplicate entities |
+| `cleanup.rs` | Deleted notes, broken relations, orphaned entities |
+| `organizer.rs` | The filing vote and the suggestions block |
+| `mover.rs` | Link-safe moves, the journal and undo |
+| `librarian.rs` | The nightly run, health checks and report |
+| `sheets.rs` | Typed sheets: schemas, validation, upsert, query |
+| `notes.rs` | Session logs, captures, concepts and tasks |
+| `recall.rs` | The digest and resume bundles and the session context block |
+| `evals.rs` | The retrieval benchmark |
+| `conventions.rs` | Bundled guides and skills, and their installers |
+| `provision.rs` | Pinned Obsidian plugins and settings |
+| `mcp_sync.rs` | Registering MCP servers with Claude Code |
+| `hooks.rs` | The Claude Code hooks and their installer |
+| `nightly.rs`, `schedule.rs` | The indexing runner and the launchd job installer |
+| `yaml.rs`, `json.rs`, `text.rs` | Exact YAML, JSON and text rules for notes and state files |
+| `config.rs`, `error.rs`, `lock.rs`, `faults.rs`, `lib.rs` | Settings, error kinds, the maintenance lock, test-only fault hooks |
+
+| Module | Role | Spec |
 |---|---|---|
-| `main.rs` | 534 | Command-line entry point for the server and the 16 commands |
-| `server.rs` | 507 | The MCP surface: tool table, profiles, argument handling, results |
-| `vault.rs` | 305 | Path resolution, the write rules, atomic writes, frontmatter |
-| `search.rs` | 513 | Note walk, BM25L, vectors, fusion, and the scan tools |
-| `embed.rs` | 83 | Sentence embeddings with `bge-micro-v2` |
-| `graph.rs` | 574 | Entity notes and the `graph.db` cache |
-| `indexer.rs` | 216 | The incremental indexer and its manifest |
-| `extractor.rs` | 314 | Calling the model command and parsing its reply |
-| `consolidate.rs` | 404 | Finding and merging duplicate entities |
-| `cleanup.rs` | 306 | Deleted notes, broken relations, orphaned entities |
-| `organizer.rs` | 315 | The filing vote and the suggestions block |
-| `mover.rs` | 230 | Link-safe moves, the journal and undo |
-| `librarian.rs` | 521 | The nightly run, health checks and report |
-| `sheets.rs` | 796 | Typed sheets: schemas, validation, upsert, query |
-| `notes.rs` | 144 | Session logs, captures, concepts and tasks |
-| `recall.rs` | 179 | The digest and resume bundles and the session context block |
-| `evals.rs` | 316 | The retrieval benchmark |
-| `conventions.rs` | 111 | Bundled guides and skills, and their installers |
-| `provision.rs` | 216 | Pinned Obsidian plugins and settings |
-| `mcp_sync.rs` | 264 | Registering MCP servers with Claude Code |
-| `hooks.rs` | 185 | The Claude Code hooks and their installer |
-| `nightly.rs`, `schedule.rs` | 316 | The indexing runner and the launchd job installer |
-| `yaml.rs`, `json.rs`, `text.rs` | 1,440 | Exact YAML, JSON and text rules for notes and state files |
-| `config.rs`, `error.rs`, `lock.rs`, `faults.rs`, `lib.rs` | 289 | Settings, error kinds, the maintenance lock, test-only fault hooks |
+| `switches.rs` | The switch file: which parts are on, and their settings | 22 §1 |
+| `bin/enigma-night.rs` | The second program: the night's embedding, its cloud stages, the attachment sort | 20, 21, 27 |
+| `passages.rs` | File kinds, and notes cut into passages | 18 |
+| `store.rs` | The passage store `passages.db`: the rows of each file and one vector per window | 19 §1 |
+| `helper.rs` | Starts, reaches and stops the `llama-server` that runs EmbeddingGemma 2 | 19 §3 |
+| `night_embed.rs`, `media.rs` | The night's embedding pass, and what of a picture, a sound file or a video is given to the model | 20 |
+| `documents.rs`, `picture_text.rs` | The text of PDFs and other documents, and the words read inside pictures | 32, 33 |
+| `attachments.rs` | The attachment sort: every export file gets its conversation, and links follow | 21 |
+| `lane.rs`, `media_map.rs`, `reader.rs` | The passage lane of search, media found by meaning, and bounded reads at an anchor | 22, 27 §4 |
+| `note_cache.rs` | The per-note search cache | 04 §9 |
+| `pulse.rs`, `profile.rs`, `focus.rs` | The health line at session start, the personal profile, and the profile that keeps itself current | 23, 28 |
+| `guards.rs`, `shed.rs` | Guards for notes that cannot be read, and the drawers by file kind | 24 |
+| `reach.rs` | Enigma's blocks in the agents' own files, and their delivery check | 25 |
+| `lanes.rs`, `redact.rs`, `stages.rs`, `keys.rs`, `gate.rs`, `pick.rs` | The night's cloud stages: lanes and allowances, redaction, the re-read, search keys, the upload gate, the model pick | 27 |
+| `archive.rs`, `briefs.rs` | The archive list and the repository briefs | 29 |
+| `code.rs` | Code memory for listed repositories | 30 §5 |
+| `facts.rs`, `selftest.rs` | Dated facts with evidence, and the nightly self-test | 31 |
+| `housekeeping.rs`, `housekeeping_jobs.rs` | The organizer's vote and the merge candidates on the stored vectors | 34 |
+| `housekeeping_check.rs`, `housekeeping_explore.rs`, `search_check.rs` | Measuring code that the harnesses in `examples/` call | 30 §1, 34 §10 |

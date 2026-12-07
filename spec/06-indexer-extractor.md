@@ -25,7 +25,7 @@ normative statement of its load, save and rename rules.
   file fails the operation with InvalidData (never silently reset). A missing or null `hashes` /
   `failures` key becomes an empty map. A failure value that is a plain string
   `s` becomes `{"error": s, "attempts": 1}`. Entries for the *caretaker notes*
-  `Claude/Organizer.md` and `Claude/Librarian.md` are dropped from both maps.
+  `Claude/Organizer.md`, `Claude/Librarian.md` and `Claude/Archive.md` (29 §1) are dropped from both maps.
 - **Save**: written to `manifest.json.tmp` beside it, then renamed over it (the
   rename under the lock retry rule of 03 §5.1), in the format of 16 §6, so a
   crash never leaves a half-written manifest. Map
@@ -37,7 +37,7 @@ normative statement of its load, save and rename rules.
 ## 3. Scanning and pending work
 
 Constants: `DEFAULT_IGNORE` = (`copilot`), `DEFAULT_BATCH` = 25, `MAX_ATTEMPTS` = 3,
-caretaker notes = {`Claude/Organizer.md`, `Claude/Librarian.md`}.
+caretaker notes = {`Claude/Organizer.md`, `Claude/Librarian.md`, `Claude/Archive.md`}.
 
 **scan_notes(vault)** → ordered map path → hash. Walk notes in 04-search
 iteration order (which already skips `.obsidian`, `.trash`, `.git`) and drop:
@@ -85,14 +85,23 @@ from `hashes` (or is absent there) or it has any failure record.
      missing entity note is ignored. Then `apply(path, extraction)` (05 §2.9)
      and add its four counts. Record hashes[path] = the scanned hash, remove
      any failure record, processed += 1.
-7. Save the manifest (always).
+7. Save the manifest (always), after the outage rule of step 10 has been applied to it.
 8. If processed > 0 or graph.db does not exist → rebuild the cache.
 9. If `precompute_embeddings` → compute note vectors with persistence
    (04-search `get_note_vectors`), using the process's embedder, for every
    walked note whose text can be read (04 §5 lenient read); notes that cannot
    be read are left out, not an error (their failure is in the manifest when
    they were in this batch, and later runs reach them).
-10. Return the counts.
+10. **Outage.** When two or more notes were tried, none was processed and every failure of step 6 was an
+    ExtractorError, the cause is the extractor (a dead login, no network, a missing CLI), not the notes. The
+    run then takes back the attempt it counted for each of those notes (attempts = the value before the run;
+    0 for a note that had no record, which keeps its error text and stays pending) before the manifest is
+    saved, carries out steps 8 and 9, and fails with ExtractorError
+    `index outage: all {n} notes tried failed ({error of the first}); no attempt was counted`.
+    An outage therefore never moves a note towards `MAX_ATTEMPTS`, however many runs or rounds it lasts.
+    One failing note, or a failure of another kind in the batch, is not an
+    outage: those are per-note failures and count as before.
+11. Return the counts.
 
 **Run errors.** Only these stop a run, because continuing could lose or
 corrupt data; each propagates to the caller (CLI exit 1, MCP tool error,
@@ -107,6 +116,7 @@ Librarian step error):
 | graph.db cannot be loaded and rebuilding it fails (step 5), or the rebuild of step 8 fails | the cache that keeps mentions consistent is unusable |
 | saving the manifest fails (step 7) | progress cannot be recorded |
 | the embedding model fails while embedding (step 9) | a model fault, not a note fault |
+| an outage (step 10) | retrying note after note would only burn their attempts; the caller must hear that nothing was indexed |
 
 When a run error happens after step 6 began, the manifest is saved first
 (when possible), so the work of earlier notes in the batch is kept.
@@ -210,18 +220,23 @@ Note content:
   set (an empty value is a value here, not unset: 01 §2), else `codex`. Only
   `codex` and `claude` exist; anything else, including the empty name, →
   ExtractorError `Unknown backend: {backend}` when the extractor is created.
-  This is the only error raised at creation.
-- Base commands: codex → `codex exec`; claude → `claude -p`.
+  This is the only error raised at creation, but for the consolidation
+  extractor under the switches: with `extractor_lane` recorded, or `merge_model`
+  not `off`, 27 §2 ("The merge judge follows the lane") decides its backend or
+  refuses to build it.
+- Base commands: codex → `codex exec`; claude → `claude -p`. With the switch `seal` on, the whole command
+  line, its folder, environment and time limit are those of 24 §1 instead.
 - The command line below is built at **each invocation** (§5.5), not when the
   extractor is created. Resolve the executable name on `PATH` (on Windows
   honouring `PATHEXT`) at that moment. Not found → ExtractorError
   `{backend} CLI not found on PATH` for that invocation, nothing is run and
-  nothing is retried. So a missing CLI is an ordinary per-note failure in the
-  indexer (§4: recorded in `failures`, the run continues and ends normally;
-  later runs retry the note automatically until it is benched at 3 attempts,
-  `retry_failures` resets the count, and a later success clears the record,
-  IX-21)
-  and a skipped batch in consolidation (07 §3.3), never a run or step error.
+  nothing is retried. In the indexer it is a per-note ExtractorError (§4): when
+  only one note is tried it is an ordinary failure (recorded in `failures` with
+  its attempt counted, the run ends normally; IX-29), and when two or more notes
+  are tried and all fail with it the run is an outage under §4 step 10 (exit 1,
+  no attempt counted, never benched; IX-19, IX-21). A later run with the CLI
+  back processes the notes and clears their records (IX-21). In consolidation
+  it is a skipped batch (07 §3.3), never a run or step error.
 - argv by the resolved file's extension (case-insensitive):
   `.cmd`/`.bat` → `["cmd", "/c", <path>, <base args>]`; `.ps1` →
   `["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", <path>, <base args>]`;
@@ -237,7 +252,9 @@ Note content:
 ### 5.5 Invocation
 
 Run argv with the prompt on stdin, capture stdout and stderr (decoded as
-UTF-8, invalid bytes replaced), timeout 120 s.
+UTF-8, invalid bytes replaced), timeout 120 s. The timeout covers the output too: a program the CLI started
+that still holds stdout or stderr after the CLI exits is waited for only until the timeout, which is then a
+timeout (a run in its own process group has the group killed).
 
 | Outcome | Result |
 |---|---|
@@ -289,6 +306,11 @@ retried. So exactly one retry happens (EX-07).
 An unset variable gives the default. An empty value is kept as the model,
 so claude then gets no `--model` (§5.4) (01 §2).
 
+The consolidation extractor is the merge judge. It is built with the state
+folder, and a recorded lane decides its backend (27 §2); its model stays the
+one of this table. Under a recorded lane or cap it is counted: each call and
+its retry (§5.7) is reserved first, and a resting lane gets no call (27 §2).
+
 Tests inject the process runner and the PATH lookup.
 
 ---
@@ -306,4 +328,4 @@ without saving the manifest" was dropped after v1: see §4, run errors.)
 
 ## 7. Acceptance map
 
-IX-01…IX-24 → §§1–4 (IX-19…IX-22 also 14 §2); EX-01…EX-21 → §5.
+IX-01…IX-24 → §§1–4 (IX-19…IX-22 also 14 §2); EX-01…EX-22 → §5.

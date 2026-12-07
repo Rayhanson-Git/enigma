@@ -1,0 +1,85 @@
+# 26 — Cutover, canaries and rollback of release V2
+
+Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance: `acceptance/cutover.yaml` (CO cases).
+Code: `dev/cutover/`, `src/hooks.rs`. The rules are 19 §5; this file is how they are carried out.
+
+---
+
+## 1. The swap
+
+Run from a plain Terminal, never from an agent session: restarting the Desktop app ends the sessions it hosts.
+`dev/cutover/cutover.sh CONF` reads a shell file that sets `INSTALL_DIR` (the folder of the installed
+`enigma-mcp`), `NEW_MCP` (the new binary), `STATE_DIR`, `VAULT`, `BACKUP_ROOT` and the bash array
+`HARNESS_FILES` (absolute paths of harness files the step may change; empty for step 1). Optional, for a release
+that ships the night program (V1-V7): `NEW_NIGHT` (the new `enigma-night`), and `NIGHT_DIR` (the folder the live
+night runs its scripts from) with `NEW_NIGHT_SCRIPTS` (a folder holding the new night scripts, such as a copy of
+`dev/night/`).
+
+1. **Refusals.** `CLAUDECODE` is set (an agent's shell) → exit 2. A night of this install is running (a process of
+   `{INSTALL_DIR}/enigma-night`, of `{INSTALL_DIR}/enigma-mcp librarian` or `index`, or of
+   `{NIGHT_DIR}/librarian-nightly.sh`), at any hour, or the process list cannot be read → exit 2. A server of
+   the install is not a night and does not refuse the cutover; no hour of the clock does. `NEW_MCP` missing, or
+   `{NEW_MCP} --version` failing → exit 2. `NEW_NIGHT` set but not a program, or
+   `{NEW_NIGHT} --version` failing → exit 2. Only one of `NIGHT_DIR` and `NEW_NIGHT_SCRIPTS` set, either not a
+   folder, `NEW_NIGHT_SCRIPTS` holding no script, or `NIGHT_DIR` not an absolute path → exit 2. `INSTALL_DIR` or
+   `NIGHT_DIR` written with a `/` at its end, a `//` inside or a folder that is `.` or `..` → exit 2, and
+   `stale-check.sh` refuses such an `INSTALL_DIR` the same way: the process list is matched against both as text,
+   so a server or a night started under the plain spelling would not be found. (A folder whose name only begins
+   with a dot is a plain spelling. A spelling through a symbolic link is not told apart by its text: the two
+   folders are written as the programs are started.) The backup
+   folder of step 2 already there (a second cutover in the same second) → exit 2: a backup is made once and
+   never written into again, or the swapped-in build would replace the kept old one. A backup folder that cannot
+   be made for another reason (a `BACKUP_ROOT` that cannot be written into) → exit 2 with `could not be made` and
+   mkdir's own reason, never with the line of the same second. Nothing is changed by a refusal.
+2. **Backup.** `BACKUP = BACKUP_ROOT/{YYYYMMDD-HHMMSS}`, mode 700: the installed `enigma-mcp` (and `enigma-night`
+   when present), `manifest.json`, `graph.db`, `switches.json` and its last good copy `switches.good.json`
+   (22 §1) of `STATE_DIR` when present,
+   `VAULT/Claude/Graph/` as a whole, every `HARNESS_FILES` entry that exists, and each file of `NIGHT_DIR` that
+   a new night script will replace (never the folder as a whole: it may hold logs and stamps), each under a name
+   that says where it came from, plus `SHA256SUMS` and `WHERE` (one `{copy}\t{original}` line per file). Copies
+   are clones where the disk allows (`cp -c`).
+3. **Swap by rename.** The new binary is copied to `INSTALL_DIR/.enigma-mcp.new`, made executable, then renamed
+   over `INSTALL_DIR/enigma-mcp`. The swap time is written to `BACKUP/SWAPPED_AT`. With `NEW_NIGHT`, the new
+   `enigma-night` is then swapped the same way beside it (`.enigma-night.new`). With `NIGHT_DIR`, each file of
+   `NEW_NIGHT_SCRIPTS` is copied with its mode to `NIGHT_DIR/.{name}.new` and renamed over `NIGHT_DIR/{name}`,
+   so the night never reads half a script. `night.conf` is never copied, backed up or changed: the night's
+   switches (`EMBED_NIGHT`, `STAGES_NIGHT`) stay as the owner set them. No new part is switched on: a missing
+   `switches.json` means every part is off (22 §1), and switching the stages step on (`STAGES_NIGHT=on`) is a
+   later step, taken only with the owner's yes.
+4. **Stale gate.** Step 4 is `stale-check.sh` (§3); the cutover ends with its result and the list of agents to
+   restart. Exit 0 only when no server of the old build is left.
+
+## 2. Canaries
+
+With the switch `canary` on, each session-start hook run writes `canary/session-start-{epoch}-{pid}.json` in the
+state folder (mode 600): the time, the payload's `source`, the values of `CLAUDE_CODE_ENTRYPOINT`,
+`CLAUDE_CODE_CHILD_SESSION`, `CLAUDE_CODE_SESSION_ATTENDED` and `CLAUDECODE`, the **names** (never the values)
+of every other environment variable, the first word of each ancestor's command line (23 §2.1 rule 6), and the
+gate's answer (23 §2.1: `allowed`, or the first rule that said no). The hook's output is unchanged. These
+files are what sets `personal_entrypoints`: each installed Claude Code copy, the Desktop Code tab, an
+OpenClaw-launched session and a headless run are started once with the canary on, and the owner reads the
+values. The sealed flag line (24 §1) gets its own canary: one sealed call per installed `claude` with a planted
+marker in a `CLAUDE.md` of the working folder's parents and in the user instruction file, run by hand.
+
+## 3. Stale gate
+
+`dev/cutover/stale-check.sh CONF` lists every process whose command line holds `INSTALL_DIR/enigma-mcp` as a word (the first, or the second after an interpreter),
+whatever spaces the install folder's name holds,
+and that started before `SWAPPED_AT` of the newest backup or in that same second (such a start cannot be told
+from one before the rename, so it counts as old): the servers still running the old build. It prints
+their count and parent program names and exits 1 while there is any, 0 when there is none. Start times are read
+in the C locale, whatever the Terminal's language. A listed process that still runs but whose start time cannot
+be read counts as old and is named with `start time unreadable`: the gate never passes on what it cannot tell.
+For the same reason, a process list that cannot be read (`ps` fails or prints nothing) makes the gate exit 1
+with `the process list could not be read`, never with the line that no old server runs.
+
+## 4. Rollback
+
+`dev/cutover/rollback.sh BACKUP` checks `SHA256SUMS`, then puts every file of `WHERE` back where it came from (a
+binary by copy to `.enigma-mcp.new` and rename; a folder file by file), and checks that each original now has
+the copy's bytes. Each file it overwrites is first kept in `BACKUP/replaced-{stamp}/`. It deletes nothing: an
+entity note made after the cutover stays, and so does a file the cutover added where none was (a first
+`enigma-night`, a night script the old set did not have). The kept `enigma-night` and night scripts come back
+like every other file of `WHERE`, and so does the switch file's last good copy. It prints a reminder to
+restart the agents, because servers started on the new build keep running it until then. The stale gate of §3
+does not find those servers: it looks for servers older than the cutover, and the reminder says so.

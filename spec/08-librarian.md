@@ -43,6 +43,7 @@ Blocks that appear over time:
 | `consolidation.pending_proposals` | merges proposed by the last pass |
 | `consolidation.last_pass` | second stamp |
 | `consolidation.backstop_last_advance` | second stamp; absent until the first applying sweep |
+| `consolidation.google` | the same keys for the merge candidates of the Google model, with its `model`, `mode` and `rule` (`would_merge` in place of `pending_proposals` in `propose`); its `checked_hash` holds only entities that had a vector when their slice was checked; written only while `merge_model` is not `off` (34 §7.3), and left as it is when the switch goes back to `off` |
 | `cleanup.pending_retirements` | orphan records (12 §6) |
 | `cleanup.last_pass` | second stamp |
 
@@ -72,6 +73,8 @@ Each step runs isolated: if it fails with any error, `steps[name]` = null and
   `skipped`, which take the latest round's values. Stop after a round with
   remaining 0. If remaining is still > 0 after 40 rounds → Internal
   `index did not drain after 40 rounds; {remaining} notes still pending`.
+  An outage (06 §4 step 10) ends the drain at once as this step's error; no attempt of any note is used up
+  and the sweep's other steps still run.
 - Dry run: `{"pending": n}` where n = number of pending notes per 06 §3
   (benched notes are not counted). Nothing is extracted or written.
 
@@ -115,7 +118,8 @@ stub flatten, suspect_mass_deletion: suspect(deleted)}` (12 §§2–4).
    `last_pass` = now; it is stored back into the state.
 3. live = entity paths of gather_entities (07 §1). pruned =
    prune_entity_vectors(live) + prune_checked_hash(consolidation block, live)
-   (12 §8; see Edge cases).
+   (12 §8; see Edge cases). With `merge_model` not `off`, pruned also counts
+   prune_checked_hash(the block `consolidation.google`, live) (34 §7.3).
 4. If pending repairs is null and ret reports suspect_mass_deletion, compute
    pending repairs now.
 5. Return (key order): `applied: true, auto_repair: auto, pending_repairs,
@@ -144,17 +148,29 @@ entities this sweep just unsupported.
    attach the block to the state. Return `{ran: false, reason: "nothing to
    check", proposed: [], skipped_batches: 0}`.
 7. Otherwise clusters = candidate_clusters(slice, entities); batches; (proposed,
-   skipped) = adjudicate_batches with the consolidation extractor (or the
+   skipped, stop) = adjudicate_batches with the consolidation extractor (or the
    injected consolidator). reason = `backstop ({len(slice)})` when used, else
    `{len(slice)} unchecked`.
 8. Apply only: checked[path] = identity hash for every slice entity; block
    gets `checked_hash` = checked, `cursor` = new cursor, `pending_proposals` =
    proposed, `last_pass` = now; when used or the block has no marker key,
-   marker = now; attach the block to the state.
-9. Return `{ran: true, reason, proposed, skipped_batches: skipped}`.
+   marker = now; attach the block to the state. After a stop (07 §3.3) no
+   entity of a batch that was not judged is held in checked: its path is taken
+   out, also when an earlier pass had recorded it, so the next pass takes it
+   up again (27 §2). The same holds for a skipped batch of a counted judge
+   (27 §2): a batch whose call failed (the program could not run, or its
+   reply and the retry were not JSON) got no verdict, so its entities are
+   not held in checked either. A judge that is not counted records the
+   entities of a skipped batch as checked, as before.
+9. Return `{ran: true, reason, proposed, skipped_batches: skipped}`, after a
+   stop followed by `stopped` and `waiting_batches` (07 §5).
+
+With `merge_model` not `off`, the step uses the Google model's candidates and its own block (34 §7.3). There
+the slice of step 5 is chosen among the entities that have a stored vector, and only those are recorded in step
+8: a new or edited entity costs its call on the first ready pass after the night has embedded it.
 
 A batch with zero clusters makes no LLM call, so an unchanged vault costs
-nothing (LB-15) and one edited entity costs one call (LB-16).
+nothing (LB-15) and one edited entity costs one call (LB-16); both cases are of the old space.
 
 ## 4. Health checks
 
@@ -163,11 +179,11 @@ Run after the steps, each isolated: a failing check's value becomes
 
 | Key | Value |
 |---|---|
-| `stale_embeddings` | number of notes whose vector is stale (04-search `stale_notes`; read-only), not counting the caretaker notes `Claude/Organizer.md` and `Claude/Librarian.md` (06 §3): the sweep itself writes them after the index step has embedded the vault, so they are always stale at this point and are never a reason to warn. A user note edited after it was embedded still counts. |
-| `manifest_drift` | `{deleted_but_tracked: sorted(manifest hashes keys − scanned paths), present_but_untracked: sorted(scanned − hashes keys)}` (failures are not "tracked" here) |
+| `stale_embeddings` | number of notes whose vector is stale (04-search `stale_notes`; read-only), not counting the caretaker notes `Claude/Organizer.md` and `Claude/Librarian.md` (06 §3): the sweep itself writes them after the index step has embedded the vault, so they are always stale at this point and are never a reason to warn. A user note edited after it was embedded still counts. With `note_lane` on it is `not applicable` (35 §3). |
+| `manifest_drift` | `{deleted_but_tracked: sorted(manifest hashes keys − scanned paths), present_but_untracked: sorted(scanned − hashes keys)}` (failures are not "tracked" here). With `drawers` on, a tracked note that exists is not listed under `deleted_but_tracked`, whatever its kind: present is the same as for deleted notes (24 §4 rule 2). |
 | `orphaned_entities` | graph.db missing → `[]`; else distinct (entity_path, note_path) mention rows (first-occurrence row order) whose `{vault}/{note_path}.md` is not a file → `[{entity, missing_note}]` |
 | `cache_consistency` | md = number of gathered entities; db missing → `{db_entities: null, md_entities: md, consistent: md == 0}`; else `{db_entities: rows in entities, md_entities: md, consistent: equal}` |
-| `pending_proposals` | number of organize proposals (0 if the step failed) + (consolidate ran → its proposed count; else the stored `consolidation.pending_proposals` count) |
+| `pending_proposals` | number of organize proposals (0 if the step failed) + (consolidate ran → its proposed count; else the stored `consolidation.pending_proposals` count, or `consolidation.google.pending_proposals` while `merge_model` is not `off`, 34 §7.3) |
 | `invalid_sheet_rows` | rows failing required validation over all discovered sheets (10 §9) |
 | `pending_retirements` | length of `cleanup.pending_retirements` in the state |
 | `sweep_errors` | copy of the errors map |
@@ -182,7 +198,9 @@ Run after the steps, each isolated: a failing check's value becomes
    `health` = health, `errors` = copy of errors; save the state; append the
    report (§7) for `now`.
 5. Return result. A dry run writes nothing to the vault or the state directory
-   (vectors are computed in memory), even from cold caches.
+   (vectors are computed in memory), even from cold caches. Its consolidate
+   step still asks the judge: the calls of a counted judge are counted in
+   `allowance.json` (27 §2).
 
 The caller holds the caretaker lock for applying sweeps; dry runs do not take
 it (LK-05). The CLI refuses an applying first sweep (14 §2).
@@ -196,6 +214,11 @@ it (LK-05). The CLI refuses an applying first sweep (14 §2).
 | cache | the step value |
 | cleanup | null, or the subset of `retracted_notes, fixed_relations, removed_relations, flattened_stubs, retired_stubs, pruned_cache_keys, pending_retirements` present, followed by `auto_repair` (absent → `false`) and `pending_repairs` (absent → null) |
 | consolidate | null, or `{ran, reason, proposed: count, skipped_batches}` (`skipped_batches` absent → 0) |
+
+With the step value holding `vectors` (34 §7: its switch is not `off`), organize's and consolidate's stored summaries also
+keep `vectors` as it is, and `would_move` (organize) or `would_merge` (consolidate) as a count when the value has it.
+After a stop (§3.5 step 9) consolidate's stored summary also keeps `stopped` and `waiting_batches` as they are,
+after `skipped_batches`.
 
 A step value lacking a defaulted key is summarised with the default, never
 reported as an error.
@@ -230,13 +253,21 @@ Each line ends with LF; `{x}` are integers unless noted.
 7. consolidate: `- consolidate: FAILED`; ran → `- consolidate: ran ({reason}) —
    {len(proposed)} merge proposals`; else `- consolidate: skipped ({reason})`.
    `{reason}` is the step value's `reason` text echoed verbatim; the report
-   never interprets it (a sweep produces only the four reasons of §3.5, but
-   the formatter accepts any text, which LB-24 relies on).
+   never interprets it (a sweep produces only the four reasons of §3.5 and,
+   with `merge_model` not `off` and the job not ready, the phrases of 34 §6
+   (34 §7.3); the formatter accepts any text, which LB-24 relies on).
+   With `vectors` in the organize or consolidate value (34 §7), its line (3 or 7) ends with
+   `; Google model {mode}: not ready ({reason})` when `ready` is false, else with
+   `; Google model {mode}: covered {covered} of {counted}`, followed by `, would move {n}` (organize) or
+   `, would merge {n}` (consolidate) when the value has `would_move` or `would_merge`.
+   With `stopped` in the consolidate value (§3.5 step 9), its line then ends with
+   `; stopped: {stopped}; {waiting_batches} batches wait`.
 8. health (one line, segments joined by ` | `):
    `- health: stale_embeddings {a} {m} | manifest_drift {b} {m} |
    orphaned_entities {c} {m} | cache_consistency {m} | invalid_sheet_rows {d} {m}
    | pending_proposals {e} | pending_retirements {f}` where:
-   a = stale_embeddings if an integer else −1; b = total of both drift lists,
+   a = stale_embeddings if an integer else −1 (with `note_lane` on it is shown as `stale_embeddings not
+   applicable`, with no mark: 35 §3); b = total of both drift lists,
    −1 if the value is not a drift mapping or holds an error; c = number of
    orphan records, −1 if not a list; d = invalid_sheet_rows if an integer else
    −1; mark {m} = `✓` when the number is 0, else `⚠`; for cache_consistency `✓`
@@ -267,4 +298,5 @@ never scans it (06 §3).
 
 ## 9. Acceptance map
 
-LB-01…LB-40 → §§1–7; LK-04/LK-05 → §5 and 14 §2.
+LB-01…LB-40 → §§1–7; LK-04/LK-05 → §5 and 14 §2; LN-23…LN-26
+(`acceptance/lanes.yaml`) → §3.5 steps 7–9, §6 and §7.1 (a counted judge's stop).

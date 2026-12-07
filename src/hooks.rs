@@ -29,8 +29,137 @@ pub fn project_of(stdin: &str) -> Option<String> {
     Some(project).filter(|p| !p.is_empty())
 }
 
-/// hook session-start (15 §3) → (stdout, stderr).
+/// hook session-start (15 §3, 23) → (stdout, stderr).
 pub fn session_start(stdin: &str) -> (String, String) {
+    let (recall, err) = recall_part(stdin);
+    let Some(state) = hook_state() else { return (recall, err) };
+    let sw = crate::switches::Switches::load(&state);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let skipped = if sw.on("guards") { unreadable_in_reads() } else { 0 };
+    let health = crate::pulse::health_line(&sw, skipped, now);
+    let source = payload(stdin).and_then(|p| p.get("source").and_then(Value::as_str).map(String::from));
+    let names: Vec<String> = std::env::vars_os().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
+    let ancestors = (sw.on("personal") || sw.on("canary")).then(crate::profile::ancestors).flatten();
+    let gate = crate::profile::allowed(&sw, source.as_deref(), &crate::config::var, &names, ancestors.as_deref());
+    if sw.on("canary") {
+        canary(&state, source.as_deref(), &names, ancestors.as_deref(), &gate);
+    }
+    let profile = gate.ok().and_then(|()| crate::profile::published(&state));
+    let cwd = payload(stdin).and_then(|p| p.get("cwd").and_then(Value::as_str).map(PathBuf::from));
+    let brief = sw.on("repo_briefs").then(|| cwd.as_deref().and_then(|c| crate::briefs::repo_of(&sw, c))).flatten().and_then(|r| crate::briefs::brief(&state, &r));
+    if health.is_none() && profile.is_none() && brief.is_none() {
+        return (recall, err); // exactly 15 §3
+    }
+    (assemble_with(health, &recall, profile, brief), err)
+}
+
+/// The canary record of one hook run (26 §2): names of variables, never their values, except four that gate the profile.
+fn canary(state: &Path, source: Option<&str>, names: &[String], ancestors: Option<&[String]>, gate: &std::result::Result<(), &str>) {
+    const SHOWN: [&str; 4] = ["CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDECODE"];
+    let values: Map<String, Value> = SHOWN.iter().filter_map(|k| crate::config::var(k).map(|v| ((*k).to_string(), json!(v)))).collect();
+    let mut sorted: Vec<&String> = names.iter().collect();
+    sorted.sort();
+    let firsts: Option<Vec<&str>> = ancestors.map(|a| a.iter().map(|l| l.split_whitespace().next().unwrap_or("")).collect());
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let record = json!({"at": at, "source": source, "values": values, "names": sorted, "ancestors": firsts, "gate": match gate { Ok(()) => "allowed", Err(why) => *why }});
+    let dir = state.join("canary");
+    if std::fs::create_dir_all(&dir).is_ok() {
+        let file = dir.join(format!("session-start-{at}-{}.json", std::process::id()));
+        if std::fs::write(&file, crate::json::indented(&record)).is_ok() {
+            let _ = crate::config::owner_only(&file, 0o600);
+        }
+    }
+}
+
+/// The unreadable notes among the places the recall block reads (11 §4, 24 §2 rule 4).
+fn unreadable_in_reads() -> usize {
+    let Some(vault) = crate::config::var("ENIGMA_VAULT_PATH") else { return 0 };
+    let Ok(v) = crate::vault::Vault::open(Path::new(&vault)) else { return 0 };
+    let mut files: Vec<PathBuf> = crate::search::walk(&v, Some("Claude/Sessions")).unwrap_or_default().into_iter().map(|(abs, _)| abs).collect();
+    files.extend(["Claude/Decisions.md", "Claude/Tasks.md"].iter().map(|r| v.root.join(r)).filter(|p| p.exists()));
+    files.iter().filter(|f| crate::guards::unreadable(f)).count()
+}
+
+/// hook session-start --codex (25 §1): the date, the health line, and the profile only for an interactive run.
+pub fn session_start_codex() -> String {
+    let Some(state) = hook_state() else { return String::new() };
+    let sw = crate::switches::Switches::load(&state);
+    if !sw.on("codex") {
+        return String::new();
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let date = format!("Today is {}.", crate::text::now().format("%Y-%m-%d"));
+    let health = crate::pulse::health_line(&sw, 0, now).map_or(date.clone(), |h| format!("{date}\n{h}"));
+    let names: Vec<String> = std::env::vars_os().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
+    let interactive = crate::profile::ancestors().is_some_and(|a| !a.iter().any(|l| codex_batch(l)));
+    let fresh = sw.on("personal")
+        && interactive
+        && crate::config::var("ENIGMA_CHILD").is_none()
+        && !names.iter().any(|n| n.starts_with("OPENCLAW"));
+    let profile = fresh.then(|| crate::profile::published(&state)).flatten();
+    assemble(Some(health), "", profile)
+}
+
+/// Is a command line that of `codex exec` (25 §1)?
+fn codex_batch(args: &str) -> bool {
+    let words: Vec<&str> = args.split_whitespace().collect();
+    words.iter().position(|w| *w == "codex" || w.ends_with("/codex")).is_some_and(|i| words[i + 1..].contains(&"exec"))
+}
+
+/// hook first-touch (29 §3): the repository brief once per session, JSON for the harness.
+pub fn first_touch(stdin: &str) -> Option<String> {
+    crate::briefs::first_touch(&hook_state()?, &Value::Object(payload(stdin)?))
+}
+
+/// The state folder the hook reads switches from, without creating it.
+fn hook_state() -> Option<PathBuf> {
+    if let Some(d) = crate::config::var("ENIGMA_STATE_DIR") {
+        return Some(PathBuf::from(d));
+    }
+    let vault = crate::config::var("ENIGMA_VAULT_PATH")?;
+    crate::config::derived_state_dir(Path::new(&vault)).ok()
+}
+
+/// Every hook block together stays within this many characters (23 §3).
+pub const HOOK_BUDGET: usize = 9500;
+const RECALL_CUT: &str = "[enigma: recall cut to fit]";
+const RECALL_MIN: usize = 200;
+
+/// The health line, the recall block and the personal profile within the budget (23 §3).
+pub fn assemble(health: Option<String>, recall: &str, profile: Option<String>) -> String {
+    assemble_with(health, recall, profile, None)
+}
+
+/// The same with a repository brief after the profile (29 §3): the brief is cut to what the profile leaves.
+pub fn assemble_with(health: Option<String>, recall: &str, profile: Option<String>, brief: Option<String>) -> String {
+    let chars = |s: &str| s.chars().count();
+    let profile = profile.map(|p| format!("{}\n{}", p.trim_end(), crate::profile::END));
+    let mut used = health.as_deref().map_or(0, chars) + profile.as_deref().map_or(0, |p| chars(p) + 2);
+    let brief = brief.and_then(|b| {
+        let room = HOOK_BUDGET.saturating_sub(used + 3).min(crate::briefs::CAP);
+        (room >= RECALL_MIN).then(|| b.chars().take(room).collect::<String>())
+    });
+    used += brief.as_deref().map_or(0, |b| chars(b) + 2);
+    let recall = recall.trim_end();
+    let left = HOOK_BUDGET.saturating_sub(used + 2 + 1);
+    let recall = if recall.is_empty() || left < RECALL_MIN {
+        None
+    } else if chars(recall) <= left {
+        Some(recall.to_string())
+    } else {
+        let room = left - chars(RECALL_CUT) - 1;
+        let head: String = recall.chars().take(room).collect();
+        let kept = head.rfind('\n').map_or(head.as_str(), |i| &head[..i]);
+        Some(format!("{kept}\n{RECALL_CUT}"))
+    };
+    used += recall.as_deref().map_or(0, chars);
+    debug_assert!(used <= HOOK_BUDGET);
+    let parts: Vec<String> = [health, recall, profile, brief].into_iter().flatten().collect();
+    format!("{}\n", parts.join("\n\n"))
+}
+
+/// The recall part of the hook: exactly 15 §3.
+fn recall_part(stdin: &str) -> (String, String) {
     let Some(project) = project_of(stdin) else { return Default::default() };
     let vault = std::env::var("ENIGMA_VAULT_PATH").unwrap_or_default();
     if vault.is_empty() {

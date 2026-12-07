@@ -155,7 +155,7 @@ fn consolidate_co_08() {
     let all = ents(&["Cedar Cloud", "Cedar Cloud deploy", "Acme", "Acme Inc"]);
     let batches = vec![all[2..].to_vec(), all[..2].to_vec()];
     let b = Backend::new(vec![None, Some(merge_reply())]);
-    let (merges, skipped) = adjudicate(&b, &batches, &all);
+    let (merges, skipped, _) = adjudicate(&b, &batches, &all);
     assert_eq!(skipped, 1);
     assert_eq!(merges, [Merge { ty: "organization".into(), canonical: "Cedar Cloud".into(), duplicates: vec!["Cedar Cloud deploy".into()] }]);
 }
@@ -165,7 +165,7 @@ fn consolidate_co_09() {
     let all = ents(&["Cedar Cloud", "Cedar Cloud deploy"]);
     let same = json!({"merges": [{"type": "organization", "canonical": "cedar cloud", "duplicates": ["CEDAR CLOUD DEPLOY"]}]});
     let b = Backend::new(vec![Some(merge_reply()), Some(same)]);
-    let (merges, skipped) = adjudicate(&b, &[all.clone(), all.clone()], &all);
+    let (merges, skipped, _) = adjudicate(&b, &[all.clone(), all.clone()], &all);
     assert_eq!((merges.len(), skipped), (1, 0));
 }
 

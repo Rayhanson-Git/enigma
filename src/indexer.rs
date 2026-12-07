@@ -13,7 +13,7 @@ use std::path::Path;
 
 pub const DEFAULT_BATCH: usize = 25;
 const MAX_ATTEMPTS: i64 = 3;
-pub const CARETAKER_NOTES: [&str; 2] = ["Claude/Organizer.md", "Claude/Librarian.md"];
+pub const CARETAKER_NOTES: [&str; 3] = ["Claude/Organizer.md", "Claude/Librarian.md", "Claude/Archive.md"];
 const DEFAULT_IGNORE: [&str; 1] = ["copilot"];
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -95,12 +95,32 @@ pub fn scan_notes(v: &Vault) -> Result<IndexMap<String, String>> {
     let mut out = IndexMap::new();
     for (abs, rel) in crate::search::walk(v, None)? {
         let first = rel.split('/').next().unwrap_or("");
-        if rel.starts_with("Claude/Graph/") || CARETAKER_NOTES.contains(&rel.as_str()) || DEFAULT_IGNORE.contains(&first) {
+        let skip = if crate::switches::call_on("drawers") {
+            // 24 §4 rule 1: the kind decides; generated notes, instructions and entities never feed extraction
+            use crate::passages::Kind;
+            !matches!(crate::passages::kind(&rel, None), Kind::Note | Kind::Session | Kind::Chat)
+        } else {
+            rel.starts_with("Claude/Graph/") || CARETAKER_NOTES.contains(&rel.as_str())
+        };
+        if skip || DEFAULT_IGNORE.contains(&first) {
             continue;
         }
-        // unreadable: the empty hash keeps it pending, so run records the read error per note
-        let hash = std::fs::read(&abs).map(|bytes| Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect()).unwrap_or_default();
+        if crate::guards::active() && crate::guards::dataless(&abs) {
+            out.insert(rel, crate::guards::SKIPPED_HASH.into());
+            continue;
+        }
+        // unreadable: the empty hash keeps it pending, so run records the read error per note (24 §2: '-' with the guards)
+        let hash = match std::fs::read(&abs) {
+            Ok(bytes) => Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect(),
+            Err(_) if crate::guards::active() => crate::guards::SKIPPED_HASH.into(),
+            Err(_) => String::new(),
+        };
         out.insert(rel, hash);
+    }
+    if crate::guards::active() {
+        for note in crate::guards::blind_spots(v).1 {
+            out.entry(note).or_insert_with(|| crate::guards::SKIPPED_HASH.into());
+        }
     }
     Ok(out)
 }
@@ -109,6 +129,9 @@ pub fn scan_notes(v: &Vault) -> Result<IndexMap<String, String>> {
 pub fn pending_notes(m: &Manifest, scan: &IndexMap<String, String>) -> (Vec<String>, i64) {
     let (mut pending, mut benched) = (Vec::new(), 0);
     for (path, hash) in scan {
+        if hash == crate::guards::SKIPPED_HASH {
+            continue; // 24 §2 rule 2: a skipped note is never pending
+        }
         match m.failures.get(path) {
             Some(f) if f.attempts >= MAX_ATTEMPTS => benched += 1,
             Some(_) => pending.push(path.clone()),
@@ -119,7 +142,7 @@ pub fn pending_notes(m: &Manifest, scan: &IndexMap<String, String>) -> (Vec<Stri
     (pending, benched)
 }
 
-#[derive(Debug, Clone, Copy, Default, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct Counts {
     pub processed: i64,
     pub entities_created: i64,
@@ -130,17 +153,29 @@ pub struct Counts {
     pub failed: i64,
     pub skipped: i64,
     pub remaining: i64,
+    /// Notes no lane could read this run; they wait and cost no attempt (27 §2).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub waiting: i64,
+    /// Why the batch ended early: a spent allowance or a resting lane (27 §2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<String>,
+}
+
+fn is_zero(n: &i64) -> bool {
+    *n == 0
 }
 
 pub struct Options {
     pub batch: usize,
     pub force: bool,
     pub retry_failures: bool,
+    /// Only notes whose file changed on the local day (27 §3).
+    pub changed_today: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { batch: DEFAULT_BATCH, force: false, retry_failures: false }
+        Options { batch: DEFAULT_BATCH, force: false, retry_failures: false, changed_today: false }
     }
 }
 
@@ -167,7 +202,16 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
         m.failures.clear();
     }
     let scan = scan_notes(v)?;
-    let (pending, skipped) = if o.force { (scan.keys().cloned().collect(), 0) } else { pending_notes(&m, &scan) };
+    // 24 §2 rule 2: a note the guards set aside is never pending, a forced run included
+    let forced = || scan.iter().filter(|(_, h)| h.as_str() != crate::guards::SKIPPED_HASH).map(|(p, _)| p.clone()).collect();
+    let (mut pending, skipped) = if o.force { (forced(), 0) } else { pending_notes(&m, &scan) };
+    if o.changed_today {
+        let today = chrono::Local::now().date_naive();
+        let changed = |rel: &String| {
+            std::fs::metadata(v.root.join(rel)).and_then(|m| m.modified()).is_ok_and(|t| chrono::DateTime::<chrono::Local>::from(t).date_naive() == today)
+        };
+        pending.retain(changed);
+    }
     let mut c = Counts { skipped, remaining: pending.len().saturating_sub(o.batch) as i64, ..Default::default() };
     let db = state_dir.join("graph.db");
     let cache = match db.exists() {
@@ -181,8 +225,25 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
             }
         },
     };
+    // the first extractor fault, and whether any note failed for a reason of its own (06 §4 step 10)
+    let (mut extractor_fault, mut note_fault) = (None, false);
+    let mut run_failed: Option<Error> = None;
+    // the notes this run counted an attempt for: an outage gives back only these
+    let mut counted: Vec<&String> = vec![];
     for path in pending.iter().take(o.batch) {
         match index_note(v, path, ex, cache.as_ref(), now) {
+            // 24 §1 rule 7: a sign-in or CLI failure stops the batch and costs no note an attempt
+            Err(e) if e.kind == Kind::RunFailure => {
+                run_failed = Some(e);
+                break;
+            }
+            // 27 §2: a spent allowance or a resting lane ends the batch cleanly; no attempt is used
+            Err(e) if matches!(e.kind, Kind::CapReached | Kind::UsageLimit) => {
+                let left = pending.len().min(o.batch).saturating_sub((c.processed + c.failed + c.waiting) as usize);
+                c.stopped = Some(if e.kind == Kind::CapReached { format!("{}; {left} notes wait", e.msg) } else { e.msg });
+                break;
+            }
+            Err(e) if e.kind == Kind::Deferred => c.waiting += 1,
             Ok((a, retracted)) => {
                 c.entities_created += a.entities_created;
                 c.entities_merged += a.entities_merged;
@@ -195,22 +256,46 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
             }
             // errors never stop the run: record them and retry on later runs (06 §4)
             Err(e) => {
-                let msg = if e.kind == Kind::ExtractorError { e.msg } else { e.to_string() };
+                let from_extractor = e.kind == Kind::ExtractorError;
+                let msg: String = if from_extractor { e.msg } else { e.to_string() }.chars().take(300).collect();
+                if from_extractor {
+                    extractor_fault.get_or_insert_with(|| msg.clone());
+                } else {
+                    note_fault = true;
+                }
                 let attempts = m.failures.get(path).map_or(0, |f| f.attempts) + 1;
-                m.failures.insert(path.clone(), Failure { error: msg.chars().take(300).collect(), attempts });
+                m.failures.insert(path.clone(), Failure { error: msg, attempts });
+                counted.push(path);
                 c.failed += 1;
             }
         }
     }
-    m.save(state_dir)?;
-    if c.processed > 0 || !db.exists() {
-        graph::rebuild(v, &db)?;
+    // every note tried failed on the extractor: a dead login or network, not bad notes, so no attempt is used up
+    let outage = extractor_fault.filter(|_| c.processed == 0 && c.failed >= 2 && !note_fault);
+    if outage.is_some() {
+        for path in counted {
+            if let Some(f) = m.failures.get_mut(path) {
+                f.attempts -= 1;
+            }
+        }
     }
-    if let Some(emb) = emb {
+    m.save(state_dir)?;
+    // the notes done before a run failure are no longer pending: the cache takes their entities first
+    let rebuilt = if c.processed > 0 || (run_failed.is_none() && !db.exists()) { graph::rebuild(v, &db) } else { Ok(()) };
+    if let Some(e) = run_failed {
+        return Err(e); // a rebuild error never hides it
+    }
+    rebuilt?;
+    // 35 §2: with the note lane, search never reads these vectors, so none is worked out for it
+    if let Some(emb) = emb.filter(|_| !crate::switches::Switches::load(state_dir).on("note_lane")) {
         // notes that cannot be read are left out; their failures are in the manifest
         let texts: Vec<(String, String)> =
             crate::search::walk(v, None)?.into_iter().filter_map(|(abs, rel)| crate::vault::read_lenient(&abs).ok().map(|t| (rel, t))).collect();
         crate::search::note_vectors(v, state_dir, emb, Some(&texts), true)?;
+    }
+    if let Some(first) = outage {
+        let msg = format!("index outage: all {} notes tried failed ({first}); no attempt was counted", c.failed);
+        return Err(Error::new(Kind::ExtractorError, msg));
     }
     Ok(c)
 }

@@ -1,0 +1,10 @@
+# Acceptance: media by meaning and by exchange (spec/27-powerhouse.md §4, §7). The rig of lane.yaml, search_lane on.
+cases:
+  - {id: MD-01, given: "media_files on; a picture file_abcdefgh123-x.png listed by a markdown link in the head of a chat and named by an asset pointer in turn 3", then: "its parent anchor is t3"}
+  - {id: MD-02, given: "media_files on; a voice clip whose own vector points away from the query, in an exchange whose passage is near it", then: "the clip is the first hit, with its file path, its conversation and anchor"}
+  - {id: MD-03, given: "media_files on; a picture near the query", then: "the hit has conversation, anchor and media image, and no file; once gate/cleared.txt names it, the hit has file"}
+  - {id: MD-04, given: "media_files off", then: "scope=media is 22 §5 exactly: no file field"}
+  - {id: MD-06, given: "media_files on; a picture whose own vector and passages point away from the query, in an exchange whose key points to it; a voice clip near the query", then: "search_keys off: the clip is first; on: the picture is first"}
+  - {id: MD-07, given: "the layout of MD-01 with t3 archived", then: "the picture is not found, though the head links it; unarchived, it is found"}
+  - {id: MD-08, given: "the layout of MD-02 (the picture's parent t3 dated 2026-01-02, the clip's t5 dated 2026-01-03)", when: "after=2026-01-03, then before=2026-01-02", then: "the clip and not the picture, then the picture and not the clip"}
+  - {id: MD-09, given: "media_files on; a picture whose own vector is of model A, in an exchange whose passage vector is of model B", when: "a scope=media query embedded by B", then: "the picture is found through its exchange; with no row of B at all it is not found"}

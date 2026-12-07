@@ -30,6 +30,106 @@ fn hy(d: &tempfile::TempDir, emb: &dyn Embedder, q: &str, tags: Option<&[String]
     hybrid(&open(d), state.path(), emb, q, tags, None, limit).unwrap()
 }
 
+/// 04 §4 read plainly: every token of every document counted in a map, then steps 3 to 7.
+fn rank_plainly(corpus: &[(String, String)], query: &str, limit: usize) -> Vec<(String, u64)> {
+    use std::collections::HashMap;
+    if corpus.is_empty() {
+        return vec![];
+    }
+    let docs: Vec<HashMap<String, usize>> = corpus
+        .iter()
+        .map(|(rel, text)| {
+            let mut tf = HashMap::new();
+            for t in tokenize(text) {
+                *tf.entry(t).or_insert(0) += 1;
+            }
+            for t in tokenize(Path::new(rel).file_name().unwrap().to_str().unwrap().strip_suffix(".md").unwrap()) {
+                *tf.entry(t).or_insert(0) += 3;
+            }
+            tf
+        })
+        .collect();
+    let lens: Vec<f64> = docs.iter().map(|d| d.values().sum::<usize>() as f64).collect();
+    let n = corpus.len() as f64;
+    let avgdl = lens.iter().sum::<f64>() / n;
+    let df = |t: &str| docs.iter().filter(|d| d.contains_key(t)).count();
+    let mut scored: Vec<(String, f64)> = vec![];
+    for ((rel, _), (d, dl)) in corpus.iter().zip(docs.iter().zip(&lens)) {
+        let mut score = 0.0;
+        for t in tokenize(query) {
+            let tf = d.get(&t).copied().unwrap_or(0) as f64;
+            if tf == 0.0 {
+                continue;
+            }
+            let idf = (n + 1.0).ln() - (df(&t) as f64 + 0.5).ln();
+            let c = tf / (1.0 - 0.75 + 0.75 * dl / avgdl);
+            score += idf * (1.5 + 1.0) * (c + 0.5) / (1.5 + c + 0.5);
+        }
+        scored.push((rel.clone(), score));
+    }
+    scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+    scored.into_iter().filter(|(_, s)| *s > 0.0).take(limit).map(|(rel, s)| (rel, s.to_bits())).collect()
+}
+
+#[test]
+fn search_bm_07() {
+    let long = format!("{} filler words about other things entirely", "varroa ".repeat(400));
+    let docs = corpus(&[
+        ("Chat Export.md", long.as_str()),
+        ("Bees/Varroa Mites.md", "How to COUNT and treat them in a hive; count twice."),
+        ("Bees/Queen.md", "the queen, the hive, the brood"),
+        ("Same A.md", "equal words about a hive"),
+        ("Same B.md", "equal words about a hive"),
+        ("Ünï.md", "CAFÉ hive İstanbul \u{212a}9 ΣΟΦΟΣ 日本語 hive_9 count"),
+        ("Empty.md", ""),
+    ]);
+    let mut queries: Vec<String> = ["varroa mites", "hive", "the the hive", "count COUNT varroa", "queen brood hive export", "k9 i", "same", "", "nothing here", "caf 9 hive"].map(String::from).into();
+    // long queries: few enough different words to be looked for one by one, just more than that, and hundreds
+    let have = ["varroa", "mites", "hive", "count", "queen", "brood", "the", "equal", "words", "about", "export", "9"];
+    queries.extend([15, 16, 17, 400].map(|n| long_query(&have, n)));
+    let mut compared = 0;
+    for corpus in [&docs[..], &docs[1..4], &docs[6..]] {
+        for q in &queries {
+            for limit in [50, 2] {
+                let plain = rank_plainly(corpus, q, limit);
+                let got: Vec<(String, u64)> = rank(corpus, q, limit).into_iter().map(|(rel, s)| (rel, s.to_bits())).collect();
+                assert_eq!(got, plain, "{q:?}");
+                compared += plain.len();
+            }
+        }
+    }
+    assert!(compared > 100, "{compared} scores compared");
+}
+
+#[test]
+fn search_bm_08() {
+    // 200 documents of 1,000 words out of 5,000; the long query asks for 2,000 different ones
+    let docs: Vec<(String, String)> = (0..200).map(|d| (format!("N{d}.md"), (0..1000).map(|i| format!("w{}", (d * 1000 + i) * 7919 % 5000)).collect::<Vec<_>>().join(" "))).collect();
+    let long = (0..2000).map(|i| format!("w{i}")).collect::<Vec<_>>().join(" ");
+    let best = |q: &str| {
+        let run = || {
+            let clock = std::time::Instant::now();
+            assert!(!rank(&docs, q, 50).is_empty());
+            clock.elapsed()
+        };
+        (0..3).map(|_| run()).min().unwrap()
+    };
+    let (three, many) = (best("w1 w2 w3"), best(&long));
+    assert!(many < three * 20, "three words {three:?}, 2,000 words {many:?}");
+}
+
+#[test]
+fn search_bm_09() {
+    // 300 documents that each have three of the query's 2,000 different words, one of them twice
+    let docs: Vec<(String, String)> = (0..300).map(|d| (format!("N{d}.md"), format!("w{d} w{} w{} and other words, w{d} again", d + 300, d + 600))).collect();
+    let long = (0..2000).map(|i| format!("w{i}")).collect::<Vec<_>>().join(" ");
+    let (counts, room) = rank_counts(None, &docs, &long);
+    assert_eq!(counts, 900, "one count per document and query word it has");
+    assert!(room < 300 * 2000 / 100, "room for {room} counts");
+    assert_eq!(rank(&docs, &long, 500).len(), 300);
+    assert_eq!(rank_counts(None, &docs, "nothing here").0, 0);
+}
+
 #[test]
 fn search_bm_06() {
     // a long note that repeats a word many times does not beat the short note about that word
@@ -421,4 +521,48 @@ fn search_private_state() {
     std::fs::create_dir(&fresh).unwrap();
     enigma_mcp::config::owner_only(&fresh, 0o700).unwrap();
     assert_eq!(std::fs::metadata(&fresh).unwrap().permissions().mode() & 0o777, 0o700);
+}
+
+/// BM-10's corpus: titles, repeated words, and a query that asks some words twice.
+fn bm_10_docs() -> Vec<(String, String)> {
+    let words = ["freight", "harbour", "pilot", "tide", "buoy", "lens", "ship", "quay", "crane", "dock"];
+    (0..40)
+        .map(|d| {
+            let text: Vec<&str> = (0..(d % 7 + 3)).map(|i| words[(d * 3 + i * i) % words.len()]).collect();
+            (format!("Notes/{} {d}.md", words[d % words.len()]), text.join(" "))
+        })
+        .collect()
+}
+
+#[test]
+fn search_bm_10() {
+    // CR026: rank's scores are the same bit for bit, for a short query and one past LOOKED_THROUGH
+    let docs = bm_10_docs();
+    let long: String = (0..40).map(|i| format!("x{i} ")).collect::<String>() + "harbour freight pilot harbour crane";
+    // the sha256 of each result's {(path, score bits)} list, taken before the change
+    let want = [
+        ("freight harbour freight pilot zeta harbour", 36, "82b296f5264da29c8d99cf58c83878a6ffc4d853d7a429039967fa1ddf6054e0"),
+        (long.as_str(), 38, "10bcc05036547640f5803383c847acd6c812fadb77e66a7d8306ddf8f206d825"),
+    ];
+    for (q, n, hash) in want {
+        let got: Vec<(String, u64)> = rank(&docs, q, 100).into_iter().map(|(p, s)| (p, s.to_bits())).collect();
+        assert_eq!((got.len(), enigma_mcp::store::sha256_hex(format!("{got:?}").as_bytes()).as_str()), (n, hash), "{q:?}: {got:?}");
+    }
+}
+
+#[test]
+fn search_bm_11() {
+    // CR026: 100,000 one-word documents: a 5,000-word query costs about what a 3-word one does, not 5,000 times more
+    let docs: Vec<(String, String)> = (0..100_000).map(|d| (format!("N{d}.md"), format!("w{}", d % 7000))).collect();
+    let long = (0..5000).map(|i| format!("w{i}")).collect::<Vec<_>>().join(" ");
+    let best = |q: &str| {
+        let run = || {
+            let clock = std::time::Instant::now();
+            assert!(!rank(&docs, q, 50).is_empty());
+            clock.elapsed()
+        };
+        (0..2).map(|_| run()).min().unwrap()
+    };
+    let (three, many) = (best("w1 w2 w3"), best(&long));
+    assert!(many < three * 20, "three words {three:?}, 5,000 words {many:?}");
 }

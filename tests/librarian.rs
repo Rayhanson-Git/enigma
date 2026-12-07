@@ -704,3 +704,30 @@ fn librarian_lb_40() {
     std::fs::write(r.d.path().join(daily), "# Daily\n\nEdited after indexing.\n").unwrap();
     assert_eq!(r.sweep(false)["health"]["stale_embeddings"], json!(1));
 }
+
+/// Fails every note the way a dead login does and counts the calls.
+#[derive(Default)]
+struct Down(Mutex<usize>);
+
+impl Extract for Down {
+    fn extract(&self, _path: &str, _content: &str) -> Result<Extraction> {
+        *self.0.lock().unwrap() += 1;
+        Err(enigma_mcp::error::Error::new(enigma_mcp::error::Kind::ExtractorError, "login expired"))
+    }
+}
+
+#[test]
+fn librarian_lb_41() {
+    let notes: Vec<(String, String)> = (0..30).map(|i| (format!("N{i:02}.md"), format!("note {i}"))).collect();
+    let refs: Vec<(&str, &str)> = notes.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let r = Rig::new(vault_with(&refs));
+    let ex = Down::default();
+    let deps = Deps { extractor: Some(&ex), consolidator: Some(&r.con), emb: &r.emb };
+    let res = run_sweep(&open(&r.d), r.st(), &deps, true, None, &now9(), false).unwrap();
+    assert!(res["steps"]["index"].is_null());
+    assert_eq!(res["errors"]["index"], "ExtractorError: index outage: all 25 notes tried failed (login expired); no attempt was counted");
+    assert_eq!(*ex.0.lock().unwrap(), 25, "one round, not forty");
+    let m = enigma_mcp::indexer::Manifest::load(r.st()).unwrap();
+    assert!(m.failures.len() == 25 && m.failures.values().all(|f| f.attempts == 0));
+    assert!(!res["steps"]["cleanup"].is_null());
+}

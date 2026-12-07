@@ -2,7 +2,7 @@
 use crate::error::{Error, Result};
 use crate::graph::{Graph, truthy};
 use crate::text::{casefold, collapse_ws, display, minute_stamp, split_lines};
-use crate::vault::{Vault, body, get, parse, read_lenient};
+use crate::vault::{Vault, body, get, parse};
 use chrono::{Duration, Local, NaiveDate, NaiveDateTime};
 use regex::Regex;
 use serde_json::{Map, Value, json};
@@ -90,6 +90,11 @@ pub fn digest(v: &Vault, state_dir: &Path, since: Option<&str>, now: &NaiveDateT
 
 /// resume(project, limit) (11 §3).
 pub fn resume(v: &Vault, state_dir: &Path, project: &str, limit: usize) -> Value {
+    bundle(v, state_dir, project, limit, false)
+}
+
+/// The resume bundle; `light` reads only the three places of 11 §4 step 2 and no graph cache.
+fn bundle(v: &Vault, state_dir: &Path, project: &str, limit: usize, light: bool) -> Value {
     let q = casefold(project);
     json!({
         "mode": "resume",
@@ -98,7 +103,7 @@ pub fn resume(v: &Vault, state_dir: &Path, project: &str, limit: usize) -> Value
             let mut found: Vec<(String, Value)> = Vec::new();
             if v.resolve("Claude/Sessions")?.is_dir() {
                 for (abs, rel) in crate::search::walk(v, Some("Claude/Sessions"))? {
-                    let text = read_lenient(&abs)?;
+                    let Some(text) = crate::guards::read_walked(&v.root, &abs, &rel)? else { continue };
                     let meta = parse(&text)?;
                     let proj = get(&meta, "project").map(display).unwrap_or_default();
                     if !casefold(&format!("{proj} {}", crate::graph::stem(&rel))).contains(&q) {
@@ -125,10 +130,22 @@ pub fn resume(v: &Vault, state_dir: &Path, project: &str, limit: usize) -> Value
             Ok(one("lines", Value::Array(lines)))
         }),
         "tasks": section(|| {
-            let open = crate::notes::list_tasks(v, false, None)?;
+            let open = if light {
+                // read as list_tasks reads it (lenient, guarded), so one bad byte does not drop the section
+                let (rel, abs) = ("Claude/Tasks.md", v.resolve("Claude/Tasks.md")?);
+                match abs.is_file().then(|| crate::guards::read_walked(&v.root, &abs, rel)).transpose()?.flatten() {
+                    Some(text) => crate::notes::tasks_of(rel, &text, false),
+                    None => vec![],
+                }
+            } else {
+                crate::notes::list_tasks(v, false, None)?
+            };
             Ok(one("tasks", open.into_iter().filter(|t| casefold(t["text"].as_str().unwrap_or_default()).contains(&q)).collect()))
         }),
         "entities": section(|| {
+            if light {
+                return Ok(one("entities", json!([])));
+            }
             let db = state_dir.join("graph.db");
             if !db.exists() {
                 let mut m = one("entities", json!([]));
@@ -146,7 +163,7 @@ pub fn context_block(v: &Vault, state_dir: &Path, project: &str, budget: i64) ->
     if project.is_empty() {
         return String::new();
     }
-    let b = resume(v, state_dir, project, 10);
+    let b = bundle(v, state_dir, project, 10, true);
     let ok = |k: &str| b[k]["status"] == "ok";
     let mut parts: Vec<String> = Vec::new();
     if ok("sessions") {

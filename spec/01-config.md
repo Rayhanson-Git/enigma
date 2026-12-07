@@ -176,10 +176,10 @@ Loading:
   by `refs/main`.
 - If the files are absent and `HF_HUB_OFFLINE` is not truthy, Enigma MAY
   download them from the Hugging Face hub into that cache.
-- The server loads the model before it starts serving MCP requests (warm
-  start). If loading fails, the server writes one line to stderr starting
-  with `enigma-mcp: cannot load embedding model TaylorAI/bge-micro-v2: ` and
-  exits with status 1.
+- The server loads the model on the first call that embeds, not at start (24 §3). If loading fails, the
+  server keeps serving: search answers by keyword with a notice, and a tool that cannot work without the
+  model fails with a message starting `cannot load embedding model TaylorAI/bge-micro-v2: `. The model's
+  threads are capped at 2 unless `RAYON_NUM_THREADS` is set.
 - CLI commands that embed (index, librarian, organize, consolidate, evals)
   load the model when they first need it.
 
@@ -193,3 +193,27 @@ Loading:
 | Protocol versions | MUST accept `2024-11-05`; MAY accept newer ones |
 | Capabilities | tools only |
 | Instructions | the text of 02 §2 |
+
+## 10. Staged builds
+
+A build that is still being tested must not be able to reach a live install. The rule lives in the binary, so
+forgetting an environment variable cannot switch it off.
+
+- At start-up the binary takes the resolved path of its own executable and looks for a file named
+  `.enigma-staged` in each parent folder, nearest first. No such file: the binary is not staged and this
+  section does not apply.
+- The file lists **refused paths**, one absolute path per line. Blank lines and lines starting with `#` are
+  skipped. The file is read once per process. A file that exists but cannot be read as UTF-8 text, or that
+  holds a line that is not an absolute path, refuses every path; so does a `.enigma-staged` whose presence
+  cannot be checked.
+- A staged binary refuses a path when the path, resolved the way a vault root is (§3), equals a refused path
+  or lies below one. The comparison is by whole path components. A folder that is opened as a whole tree (a
+  vault root, the state directory) is also refused when a refused path lies below it: a parent folder of a
+  live vault is not a way in.
+- Refusal is the error `VaultError: staged build refuses live path: {path}`. It is raised before anything is
+  created or written, by: opening a vault root (§3), resolving the state directory (§4, both the explicit and
+  the derived one), the commands that take a vault without opening it that way (`install-conventions`,
+  `provision`, `evals --init-live`), and the commands that write agent settings: `mcp-sync` (its config file), `skill-sync`
+  (its destination), `hook-sync` (the settings file) and `schedule` (the `Library/LaunchAgents` and `.enigma-mcp` folders under the home folder).
+- Installing a build is done by moving the binary out of the folder tree that holds `.enigma-staged`; the
+  same bytes then run unstaged. `.enigma-staged` names private paths and is never committed.

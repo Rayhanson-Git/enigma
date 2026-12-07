@@ -1,0 +1,21 @@
+# Settings for the night scripts (spec/17-footing.md §3). Copy to night.conf beside the scripts, or name the
+# copy in ENIGMA_NIGHT_CONF. This is a bash file; the real one names private paths and is never committed.
+ENIGMA_BIN="$HOME/tools/enigma-mcp/bin/enigma-mcp"
+ENIGMA_VAULT_PATH="$HOME/path/to/vault"
+ENIGMA_STATE_DIR="$HOME/.enigma-mcp/state"
+NIGHT_HOME="$HOME/.enigma-mcp"
+SNAPSHOT_ROOT="$HOME/.enigma-snapshots"   # hidden, owner-only, outside the vault and any synced folder
+SNAPSHOT_KEEP=14
+# Agent setting files worth restoring. Login and credential files are refused even if listed here.
+SNAPSHOT_FILES=(.claude/settings.json .claude/CLAUDE.md .codex/AGENTS.md .codex/hooks.json .codex/config.toml)
+# The embedding step (spec/20-night-embedding.md). Ships switched off; the model files are pinned by SHA-256.
+# EMBED_NIGHT=on
+# STAGES_NIGHT=on    # the cloud stages (each still off until its own switch)
+# ENIGMA_NIGHT_BIN="$HOME/tools/enigma-mcp/bin/enigma-night"
+# export ENIGMA_EG2_SERVER=/opt/homebrew/bin/llama-server
+# export ENIGMA_EG2_MODEL="$HOME/models/embeddinggemma-2-BF16.gguf" ENIGMA_EG2_MODEL_SHA256=...
+# export ENIGMA_EG2_MMPROJ="$HOME/models/mmproj-embeddinggemma-2-BF16.gguf" ENIGMA_EG2_MMPROJ_SHA256=...
+# export ENIGMA_PDFTOTEXT=/opt/homebrew/bin/pdftotext   # the documents switch (spec/32-documents.md): the night has no login PATH
+# export ENIGMA_TESSERACT=/opt/homebrew/bin/tesseract ENIGMA_TESSERACT_LANGS=eng   # the picture_text switch (spec/33-picture-text.md)
+# ALERT_CMD="/path/to/notify"             # optional; the scheduler normally delivers the alert
+# export ENIGMA_AGENT_NAME=night PATH="/opt/homebrew/bin:$PATH"

@@ -18,6 +18,14 @@ pub enum Kind {
     EvalConfigError,
     ProvisionError,
     SyncError,
+    /// A sign-in or CLI failure of a cloud call: the run failed, not the note (24 §1 rule 7).
+    RunFailure,
+    /// A usage or rate limit: the lane rests, the run goes on (27 §2).
+    UsageLimit,
+    /// The daily allowance or a weekly budget is spent: the batch ends cleanly (27 §2).
+    CapReached,
+    /// No lane may read this note, or judge this batch, now; it waits and costs no attempt (27 §2).
+    Deferred,
     Internal,
 }
 

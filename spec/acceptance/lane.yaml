@@ -1,0 +1,22 @@
+# Acceptance: the passage lane (spec/22-day-path.md §2). A temporary vault and state folder, the fake model
+# server of helper.yaml with behave {fixed: Q} (every input embeds to Q), the keyword fake embedder of
+# search.yaml for the small-model lane. STORE(path, anchor, vector) = a row of the note's present bytes and a
+# vector under the fake server's model id, unless a case says otherwise.
+cases:
+  - {id: PL-01, given: "search_lane off, a store and a running fake server", then: "search_brain is exactly today's result: no anchors, no notice, no search_lane.jsonl"}
+  - {id: PL-02, given: "search_lane on; a chat note whose rows t2, t4 point away from Q and t6 toward it; the query appears nowhere in any note", then: "the chat is a hit with anchors [t6, …] best first, and its excerpt is the start of t6's passage, not of the note"}
+  - {id: PL-03, given: "search_lane on; one note with 5 rows near Q", then: "anchors holds 3, best first"}
+  - {id: PL-04, given: "search_lane on; every row's vector stored under another model id", then: "today's result, the first hit's notice names the model; the log line has used false"}
+  - {id: PL-05, given: "search_lane on; rows whose vectors have another length than Q", then: "refused: today's result with a notice"}
+  - {id: PL-06, given: "search_lane on; store rows for a note that was deleted since", then: "that path is never a hit"}
+  - {id: PL-07, then: "merge(passage=[A, B, C], small=[N, B, A], fresh={A, C}) is [A, N, B, C]: N (new) and B (changed) take their small-model place, a passage place comes first on a tie, A is not repeated"}
+  - {id: PL-08, given: "a note whose bytes changed after its rows were written", then: "it is a hit without anchors"}
+  - {id: PL-09, given: "no model server", when: "search_lane on, then shadow", then: "on: today's result, the first hit's notice says no model server; shadow: today's result exactly, no notice; one log line each with used false"}
+  - {id: PL-10, given: "search_lane shadow and a running server", then: "today's result exactly; the log line has used true, hits ≥ 1, and does not hold the query text"}
+  - {id: PL-11, given: "search_lane on and folder=Projects", then: "no note outside Projects is a hit, whatever its rows score"}
+  - {id: PL-12, given: "search_lane on, query_server on, the fake server's settings in eg2_server, eg2_model and eg2_model_sha256, no server running", then: "the search starts the server and the chat is a hit with anchors; one start"}
+  - {id: PL-13, given: "a search with the lane on, then passages.db deleted and rebuilt at the same path with other rows", then: "the next search reads the new rows"}
+  - {id: PL-14, given: "search_lane on; a chat whose rows are dated 2026-01-01 to 2026-01-03, which has since gained a turn dated 2026-01-04", when: "after=2026-01-04", then: "the first hit's notice and the log line's reason say no row may score in this search and do not name the model; with every row under another model id, they name the model"}
+  - {id: PL-15, given: "one note's rows scoring passage t1 0.9, key t1 0.85, key t1 0.8, passage t2 0.7", when: "rank", then: "the note's anchors are [t1, t2], each once, and its score is 0.9"}
+  - {id: PL-16, given: "search_lane on; a chat with three exchanges whose user turn is numbered 7 (t7, t7~2, t7~3), each with its own words; t7 archived; t7~2 nearest the query", then: "the hit's anchor is t7~2 and its excerpt quotes the second exchange, not the third"}
+  - {id: PL-17, given: "one note's rows scoring t1 0.9, t1.2 0.85, t1.3 0.8 (one exchange in three windows) and t2 0.7", when: "rank", then: "the note's anchors are [t1, t2] and its score is 0.9; with t1.2 scoring 0.95 instead they are [t1.2, t2] and the score is 0.95: the first anchor is the best row's own"}

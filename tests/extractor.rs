@@ -295,8 +295,8 @@ fn ex_17_models() {
     }
     let want = std::env::var("EX17_WANT").unwrap();
     let (e, c) = want.split_once(',').unwrap();
-    assert!(Cli::extraction(None).unwrap().argv().unwrap().windows(2).any(|w| w == ["--model", e]));
-    assert!(Cli::consolidation(None).unwrap().argv().unwrap().windows(2).any(|w| w == ["--model", c]));
+    assert!(Cli::extraction(None, None).unwrap().argv().unwrap().windows(2).any(|w| w == ["--model", e]));
+    assert!(Cli::consolidation(None, None).unwrap().argv().unwrap().windows(2).any(|w| w == ["--model", c]));
 }
 
 #[test]
@@ -343,9 +343,9 @@ fn ex_20_empty() {
         return;
     }
     // an empty value is a value, not unset
-    let e = Cli::extraction(None).err().unwrap();
+    let e = Cli::extraction(None, None).err().unwrap();
     assert_eq!((e.kind, e.msg.as_str()), (Kind::ExtractorError, "Unknown backend: "));
-    for c in [Cli::extraction(Some("claude")).unwrap(), Cli::consolidation(Some("claude")).unwrap()] {
+    for c in [Cli::extraction(Some("claude"), None).unwrap(), Cli::consolidation(Some("claude"), None).unwrap()] {
         // on Windows the stand-in is a .cmd, so the command starts with cmd /c <path>
         assert_eq!(c.argv().unwrap()[if cfg!(windows) { 3 } else { 1 }..], ["-p", "--tools", "", "--strict-mcp-config"]);
     }
@@ -361,4 +361,19 @@ fn extractor_ex_21() {
     // placeholder text inside the values is sent unchanged
     let p = prompt("{content}.md", "say {path}");
     assert!(p.contains("Note path: {content}.md\nNote content:\n---\nsay {path}\n---") && p.ends_with("---"));
+}
+
+#[cfg(unix)]
+#[test]
+fn extractor_ex_22() {
+    // a program the CLI started keeps its stdout open after the CLI exits: the call still ends at its timeout
+    let started = std::time::Instant::now();
+    let mut cmd = Command::new("/bin/sh");
+    cmd.args(["-c", "sleep 30 & echo hi"]);
+    assert!(matches!(run_command(cmd, "", 1, true), RunOutcome::Timeout));
+    assert!(started.elapsed() < std::time::Duration::from_secs(10), "took {:?}", started.elapsed());
+    // a program that ends with its children gives its output as before
+    let mut cmd = Command::new("/bin/sh");
+    cmd.args(["-c", "echo hi"]);
+    assert!(matches!(run_command(cmd, "", 5, true), RunOutcome::Exit { code: 0, ref stdout, .. } if stdout == "hi\n"));
 }

@@ -6,7 +6,7 @@ use crate::json::{mcp_text, structured};
 use crate::vault::Vault;
 use crate::extractor::Cli;
 use crate::graph::{self, Graph};
-use crate::{consolidate, indexer, librarian, lock, mover, notes, organizer, recall, search, sheets, text};
+use crate::{consolidate, indexer, lock, mover, notes, organizer, reader, recall, search, sheets, text};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, ListToolsResult,
     PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
@@ -65,8 +65,8 @@ fn tool_defs() -> Vec<ToolDef> {
     use Ty::*;
     let t = |name, desc, params, out, read_only| ToolDef { name, desc, params, out, read_only };
     vec![
-        t("search_brain", "Find notes by exact words and by meaning at once: a keyword ranking and an embedding ranking are merged into one list. Narrow it with frontmatter tags or a folder. Each result is a note path with a short excerpt, most relevant first.",
-          vec![req("query", Str), opt("tags", StrArray), opt("folder", Str), def("limit", Int, json!(20))], ObjList, true),
+        t("search_brain", "Find notes by exact words and by meaning at once: a keyword ranking and an embedding ranking are merged into one list. Narrow it with frontmatter tags or a folder, scope='chats' or scope='media' (pictures, voice clips and video, given as the conversation that holds them), scope='archive' or scope='code' (set-aside exchanges, notes about listed repositories) on purpose, and after/before dates (YYYY-MM-DD). Each result is a note path with a short excerpt, most relevant first; a hit with anchors can be opened at one with read_note.",
+          vec![req("query", Str), opt("tags", StrArray), opt("folder", Str), def("limit", Int, json!(20)), opt("scope", Str), opt("after", Str), opt("before", Str)], ObjList, true),
         t("context_bundle", "Search plus graph context in a single call. Returns the best-matching notes for the query, the entities those notes mention, and other notes reachable from those entities in up to hops steps.",
           vec![req("query", Str), def("hops", Int, json!(2)), def("limit", Int, json!(10))], Obj, true),
         t("organize_vault", "Suggest where loose notes belong by comparing each one with its most similar filed notes. The default is a preview that changes nothing and lists moved, proposals and skipped. With apply=true the suggestion list is refreshed and no more than ENIGMA_MAX_MOVES notes are moved (0 unless the owner raises it); every move is journaled and undo_move reverses it.",
@@ -83,7 +83,8 @@ fn tool_defs() -> Vec<ToolDef> {
           vec![opt("sheet", Str)], Obj, true),
         t("undo_move", "Put a note the organizer moved back where it was. Pass the note's present path inside the vault; the latest move of that note is reversed, including the links that were rewritten and the note's indexing record.",
           vec![req("path", Str)], Obj, false),
-        t("read_note", "Return the text of one note. path is relative to the vault root, for example 'Claude/Index.md'.", vec![req("path", Str)], Text, true),
+        t("read_note", "Return the text of one note. path is relative to the vault root, for example 'Claude/Index.md'. Pass a search hit's anchor to get only that part, at most about 8,000 characters; a reply that ends with a 'next offset' line continues when you pass that offset.",
+          vec![req("path", Str), opt("anchor", Str), opt("offset", Int)], Text, true),
         t("log_session", "Save a session log as a new note in Claude/Sessions/ and list it in Claude/Index.md. Call it when a meaningful piece of work ends, and say what happened, what was learned and what was decided.",
           vec![req("title", Str), req("content", Str), req("project", Str), opt("tags", StrArray)], Text, false),
         t("capture", "Add one timestamped line to today's note in Claude/Inbox/, for thoughts worth keeping that do not need a note of their own yet.", vec![req("content", Str)], Text, false),
@@ -133,9 +134,9 @@ pub fn instructions(p: Profile) -> String {
 }
 
 const CHEAT_SHEET: [&str; 15] = [
-    "search_brain(query, tags?, folder?, limit?) \u{2014} find notes by words and by meaning",
+    "search_brain(query, tags?, folder?, limit?, scope?, after?, before?) \u{2014} find notes by words and by meaning",
     "query_notes(project?, tags?, folder?) \u{2014} select notes by frontmatter",
-    "read_note(path) / write_note(path, content) \u{2014} writes stay inside Claude/ unless confirmed",
+    "read_note(path, anchor?, offset?) / write_note(path, content) \u{2014} anchors open one part; writes stay inside Claude/ unless confirmed",
     "log_session(title, content, project, tags) \u{2014} file a work log when work ends",
     "capture(content) \u{2014} one line into today's Inbox note",
     "upsert_concept(name, content) \u{2014} lasting topic notes; search before calling",
@@ -279,6 +280,29 @@ fn refuse_apply(what: &str, cli: &str) -> Result<()> {
     Ok(())
 }
 
+/// The personal profile for onboard (29 §2): only for listed agents, in a server that is not a child or OpenClaw's.
+fn onboard_profile(st: &std::path::Path) -> Option<String> {
+    let sw = crate::switches::Switches::load(st);
+    let clean = config::var("ENIGMA_CHILD").is_none() && !std::env::vars_os().any(|(k, _)| k.to_string_lossy().starts_with("OPENCLAW"));
+    let listed = sw.list("onboard_agents").contains(&config::agent_name());
+    (sw.on("onboard_personal") && clean && listed).then(|| crate::profile::published(st)).flatten()
+}
+
+/// Runs `index` or `consolidate` in a child `enigma-mcp` (night_bin, else this executable; 24 §5) → its JSON output.
+fn delegate(v: &Vault, st: &std::path::Path, command: &str, flag: Option<&str>) -> Result<Value> {
+    const LIMIT_SECS: u64 = 20 * 60;
+    let program = crate::switches::Switches::load(st).path("night_bin").unwrap_or_else(crate::hooks::exe);
+    let mut cmd = std::process::Command::new(&program);
+    cmd.arg(command).arg(&v.root).args(flag).env("ENIGMA_VAULT_PATH", &v.root).env("ENIGMA_STATE_DIR", st).env("ENIGMA_CHILD", "1");
+    let failed = |why: String| Error::new(Kind::Internal, format!("delegated {command} failed: {why}"));
+    match crate::extractor::run_command(cmd, "", LIMIT_SECS, true) {
+        crate::extractor::RunOutcome::Exit { code: 0, stdout, .. } => serde_json::from_str(stdout.trim()).map_err(|e| failed(format!("its output is not JSON: {e}"))),
+        crate::extractor::RunOutcome::Exit { stderr, code, .. } => Err(failed(stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or(&format!("exit {code}")).trim().to_string())),
+        crate::extractor::RunOutcome::Timeout => Err(failed(format!("no answer within {} minutes", LIMIT_SECS / 60))),
+        crate::extractor::RunOutcome::SpawnError(e) => Err(failed(format!("{}: {e}", program.display()))),
+    }
+}
+
 fn not_implemented(name: &str) -> Result<Ret> {
     Err(Error::new(Kind::Internal, format!("{name} is not implemented in this build")))
 }
@@ -290,6 +314,14 @@ pub struct Server {
 }
 
 impl Server {
+    /// 31 §6: after a write, up to 3 other notes like what was written; a search that fails adds nothing.
+    fn with_similar(&self, v: &Vault, state: Option<std::path::PathBuf>, written: String, content: &str) -> String {
+        let Some(state) = state.filter(|s| crate::switches::Switches::load(s).on("similar_on_write")) else { return written };
+        let hits = search::hybrid(v, &state, self.emb.as_ref(), content, None, None, 4).unwrap_or_default();
+        let others: Vec<&str> = hits.iter().filter_map(|h| h["path"].as_str()).filter(|p| *p != written).take(3).collect();
+        if others.is_empty() { written } else { format!("{written}\nSimilar notes: {}", others.join("; ")) }
+    }
+
     pub fn new(profile: Profile, emb: Arc<dyn Embedder>) -> Self {
         Server { profile, emb }
     }
@@ -310,33 +342,44 @@ impl Server {
 
     fn run(&self, name: &str, a: &Args) -> Result<Ret> {
         let v = Vault::from_env()?;
-        let state = || config::state_dir(Some(&v.root));
+        // found once per call: the folder is made and checked (01 §4, §10) once, not at every use below
+        let found = config::state_dir(Some(&v.root));
+        let state = || found.clone();
+        if let Ok(st) = &found {
+            crate::guards::refresh(st);
+        }
         let now = text::now();
         Ok(match name {
             "search_brain" => {
                 let tags = a.list("tags");
-                Ret::List(search::hybrid(&v, &state()?, self.emb.as_ref(), a.s("query"), tags.as_deref(), a.os("folder"), a.i("limit"))?)
+                let hints = search::Hints { scope: a.os("scope").map(String::from), after: a.os("after").map(String::from), before: a.os("before").map(String::from) };
+                let (hits, placed) = search::hybrid_placed(&v, &state()?, self.emb.as_ref(), a.s("query"), tags.as_deref(), a.os("folder"), a.i("limit"), &hints)?;
+                Ret::List(crate::guards::with_notice_placed(hits, &placed))
             }
-            "read_note" => Ret::Str(v.read(a.s("path"))?),
+            "read_note" => Ret::Str(reader::read_in(&v, state().ok().as_deref(), a.s("path"), a.os("anchor"), a.0.get("offset").and_then(Value::as_i64))?),
             "log_session" => {
                 let tags = a.list("tags").unwrap_or_default();
-                Ret::Str(notes::log_session(&v, a.s("title"), a.s("content"), a.s("project"), &tags, &now, &config::agent_name())?)
+                let written = notes::log_session(&v, a.s("title"), a.s("content"), a.s("project"), &tags, &now, &config::agent_name())?;
+                Ret::Str(self.with_similar(&v, state().ok(), written, a.s("content")))
             }
-            "capture" => Ret::Str(notes::capture(&v, a.s("content"), &now)?),
-            "upsert_concept" => Ret::Str(notes::upsert_concept(&v, a.s("name"), a.s("content"), &now, &config::agent_name())?),
+            "capture" => Ret::Str(self.with_similar(&v, state().ok(), notes::capture(&v, a.s("content"), &now)?, a.s("content"))),
+            "upsert_concept" => {
+                let written = notes::upsert_concept(&v, a.s("name"), a.s("content"), &now, &config::agent_name())?;
+                Ret::Str(self.with_similar(&v, state().ok(), written, a.s("content")))
+            }
             "write_note" => {
                 v.write(a.s("path"), a.s("content"), a.b("overwrite"), a.b("confirm_outside_claude"))?;
                 Ret::Str(a.s("path").to_string())
             }
             "add_task" => Ret::Str(notes::add_task(&v, a.s("content"), a.os("due"))?),
-            "list_tasks" => Ret::List(notes::list_tasks(&v, a.b("include_done"), a.os("folder"))?),
+            "list_tasks" => Ret::List(crate::guards::with_notice_item(notes::list_tasks(&v, a.b("include_done"), a.os("folder"))?)),
             "query_notes" => {
                 let tags = a.list("tags");
                 Ret::List(search::query_notes(&v, a.os("project"), tags.as_deref(), a.os("folder"), a.i("limit"))?)
             }
             "get_backlinks" => Ret::List(search::backlinks(&v, a.s("path"))?.into_iter().map(Value::String).collect()),
             "list_recent" => Ret::List(search::list_recent(&v, a.i("n"))?),
-            "onboard" => Ret::Obj(self.onboard(&v)?),
+            "onboard" => Ret::Obj(self.onboard(&v, state())?),
             "graph_stats" => Ret::Obj(Graph::load(&graph::require_db(&state()?)?)?.stats()),
             "find_entity" => Ret::List(Graph::load(&graph::require_db(&state()?)?)?.find(a.s("query"), a.os("type"))),
             "related_notes" => Ret::List(Graph::load(&graph::require_db(&state()?)?)?.related(a.s("path"), a.i("hops"), a.i("limit"))?),
@@ -346,15 +389,24 @@ impl Server {
                     refuse_apply("index_brain(force=true)", "enigma-mcp index <vault> --force")?;
                 }
                 let st = state()?;
+                if crate::switches::call_on("delegation") {
+                    return Ok(Ret::Obj(delegate(&v, &st, "index", Some(if a.b("force") { "--force" } else { "--changed-today" }))?));
+                }
                 let _lock = lock::acquire(&st)?;
-                let ex = Cli::extraction(None)?;
+                let ex = crate::lanes::extractor(None, &st)?;
                 let o = indexer::Options { force: a.b("force"), ..Default::default() };
-                Ret::Obj(serde_json::to_value(indexer::run(&v, &st, &ex, Some(self.emb.as_ref()), &o, &now)?).unwrap_or_default())
+                Ret::Obj(serde_json::to_value(indexer::run(&v, &st, ex.as_ref(), Some(self.emb.as_ref()), &o, &now)?).unwrap_or_default())
             }
             "consolidate_graph" => {
-                let ex = Cli::consolidation(None)?;
                 let st = state()?;
                 let apply = a.b("apply");
+                if crate::switches::call_on("delegation") {
+                    if apply {
+                        refuse_apply("consolidate_graph(apply=true)", "enigma-mcp consolidate <vault> --apply")?;
+                    }
+                    return Ok(Ret::Obj(delegate(&v, &st, "consolidate", apply.then_some("--apply"))?));
+                }
+                let ex = Cli::consolidation(None, Some(&st))?;
                 let _lock = if apply {
                     refuse_apply("consolidate_graph(apply=true)", "enigma-mcp consolidate <vault> --apply")?;
                     Some(lock::acquire(&st)?)
@@ -391,15 +443,21 @@ impl Server {
                 let _lock = lock::acquire(&st)?;
                 Ret::Obj(mover::undo_move(&v, &st, a.s("path"), &now)?)
             }
-            "librarian_status" => Ret::Obj(librarian::status(&state()?)?),
-            "recall_bundle" => match a.s("mode") {
-                "digest" => Ret::Obj(recall::digest(&v, &state()?, a.os("since"), &now)?),
-                "resume" => match a.os("project").filter(|p| !p.is_empty()) {
-                    Some(p) => Ret::Obj(recall::resume(&v, &state()?, p, 10)),
-                    None => return Err(Error::vault("mode='resume' requires project")),
-                },
-                other => return Err(Error::vault(format!("mode must be 'digest' or 'resume', got {}", text::quote_str(other)))),
-            },
+            "librarian_status" => Ret::Obj(crate::guards::status(&state()?)?),
+            "recall_bundle" => {
+                let mut bundle = match a.s("mode") {
+                    "digest" => recall::digest(&v, &state()?, a.os("since"), &now)?,
+                    "resume" => match a.os("project").filter(|p| !p.is_empty()) {
+                        Some(p) => recall::resume(&v, &state()?, p, 10),
+                        None => return Err(Error::vault("mode='resume' requires project")),
+                    },
+                    other => return Err(Error::vault(format!("mode must be 'digest' or 'resume', got {}", text::quote_str(other)))),
+                };
+                if let Some(n) = crate::guards::notice() {
+                    bundle["health"] = json!(n);
+                }
+                Ret::Obj(bundle)
+            }
             _ => return not_implemented(name),
         })
     }
@@ -428,13 +486,14 @@ impl Server {
         Ok(json!({"hits": hits, "entities": g.entities_at(&paths), "related_notes": related}))
     }
 
-    fn onboard(&self, v: &Vault) -> Result<Value> {
+    fn onboard(&self, v: &Vault, state: Result<std::path::PathBuf>) -> Result<Value> {
         let read_or = |rel: &str, fallback: &str| match v.read(rel) {
             Ok(t) => Ok(t),
             Err(e) if e.is(Kind::VaultError) => Ok(fallback.to_string()),
             Err(e) => Err(e),
         };
-        let db = config::state_dir(Some(&v.root))?.join("graph.db");
+        let state = state?;
+        let db = state.join("graph.db");
         let graph = if db.exists() { Graph::load(&db)?.stats() } else { json!("not built yet \u{2014} call index_brain") };
         Ok(json!({
             "instructions": instructions(self.profile),
@@ -443,6 +502,12 @@ impl Server {
             "tools": CHEAT_SHEET,
             "graph": graph,
         }))
+        .map(|mut o: Value| {
+            if let Some(p) = onboard_profile(&state) {
+                o["personal_profile"] = json!(p);
+            }
+            o
+        })
     }
 
     /// One tools/call, rendered per 02 §3.

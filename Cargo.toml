@@ -1,12 +1,13 @@
 [package]
 name = "enigma-mcp"
-version = "1.3.1"
+version = "2.0.2"
 edition = "2024"
 rust-version = "1.89"
 authors = ["Harvey Rayhanson (Rayhanson-Git)"]
 license = "MIT"
 description = "Enigma MCP: memory server for an Obsidian vault"
 repository = "https://github.com/Rayhanson-Git/enigma"
+default-run = "enigma-mcp"
 
 [dependencies]
 candle-core = "0.11.1"

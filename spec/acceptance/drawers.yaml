@@ -1,0 +1,14 @@
+# Acceptance: drawers (spec/24-rails.md §4). A temporary vault holding: Plain.md, Chats/C.md (a chat),
+# Claude/Sessions/S.md, Claude/Evals.md, team/skills/x.md, AGENTS.md, Claude/README.md, copilot/q.md,
+# Claude/Graph/Topics/T.md (an entity mentioning AGENTS.md and Plain.md), pic.png.
+cases:
+  - {id: DR-01, given: "drawers off", then: "scan_notes holds Claude/Evals.md, team/skills/x.md and AGENTS.md, as today"}
+  - {id: DR-02, given: "drawers on", then: "scan_notes holds exactly Plain.md, Chats/C.md and Claude/Sessions/S.md"}
+  - {id: DR-03, given: "drawers on, AGENTS.md and Plain.md tracked in the manifest", then: "deleted_notes is empty"}
+  - {id: DR-04, given: "drawers on; AGENTS.md and Note.md with the same text", then: "search ranks Note.md above AGENTS.md; with drawers off AGENTS.md (first in path order) ranks first"}
+  - {id: DR-05, when: "shed", then: "the drawers' counts add up to the number of files; each kind appears; reclassified is [AGENTS.md] when AGENTS.md and Plain.md are tracked"}
+  - {id: DR-06, when: "shed --retract --expect {a list naming another path} --apply, then with [AGENTS.md]", then: "first exit 2 and nothing changed; then T.md no longer mentions AGENTS.md but still mentions Plain.md, the manifest no longer tracks AGENTS.md, and shed-undo/{stamp}/ holds manifest.json, graph.db and Claude/Graph/Topics/T.md"}
+  - {id: DR-07, given: "after DR-06", then: "deleted_notes is empty"}
+  - {id: DR-08, given: "after DR-06", when: "shed --undo --apply", then: "manifest.json, graph.db and T.md are byte for byte as before the retraction"}
+  - {id: DR-09, given: "after a retraction, a second one whose copy of graph.db fails", when: "shed --undo", then: "the second run exits with an error and retracts nothing; undo names the first run's copy, whose files are unchanged"}
+  - {id: DR-10, given: "drawers on; AGENTS.md, Plain.md and a Gone.md that does not exist tracked in the manifest", when: "the health checks", then: "manifest_drift's deleted_but_tracked is [Gone.md], the same list as deleted_notes; present_but_untracked is still the scanned notes the manifest lacks"}
