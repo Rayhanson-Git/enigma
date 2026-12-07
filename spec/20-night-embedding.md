@@ -67,7 +67,8 @@ else a `YYYY-MM-DD` at the start of its file name, else null. Steps:
    store does not hold complete rows for, at its own path or at another path of the same media type (a moved
    file). A full load also needs the media file (19 §3.1): with media to do and no media file set, the load is a
    text load, the text is embedded and the media **wait**. They are not queued (step 6), are not work left, so
-   they never make a night look stalled (§4), and the report says why (§3). A media file set without its pin is
+   they never make a night look stalled (§4), and the report says why (§3). The look is taken before step 2, so a
+   run that stops there counts waiting media the same way. A media file set without its pin is
    still a `pin` fault. A fault ends the run with health `pin` or `start`.
 4. **Self-check**, before anything is written about notes. Fixed inputs (two texts and, on a full load, one
    built-in picture and one built-in tone) are embedded. A check vector the store does not hold yet is
@@ -231,5 +232,6 @@ Under `lite` both steps print `lite: nothing to do` and exit 0 (§4), so neither
 | ME-01…ME-06 | §1 |
 | NE-01…NE-26 | §2–§4, 19 §3.5 |
 | NE-27…NE-29 | §2 step 3, §3, §4 (the media wait, the settings from the switch file, `lite`) |
+| NE-30 | §2 steps 2 and 3, §4 (a run that stops at once counts waiting media as not work left) |
 | NW-11…NW-13 (`acceptance/footing.yaml`) | §5 |
 | NW-22…NW-26 (`acceptance/footing.yaml`) | §5, 17 §3.2 step 7 |

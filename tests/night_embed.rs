@@ -727,6 +727,23 @@ fn night_embed_ne_27() {
 }
 
 #[test]
+fn night_embed_ne_30() {
+    // 20 §2 steps 2 and 3: a run that stops at once counts media that wait as not work left, like any other run
+    let (rig, vault) = (Rig::new(), night_vault());
+    let no_media = Settings { mmproj: None, mmproj_sha256: None, ..rig.settings.clone() };
+    assert!(run_with(&rig, &vault, &no_media, false, &|| false, SystemTime::now() + Duration::from_secs(60)).health.is_none());
+    let past = SystemTime::now() - Duration::from_secs(1);
+    let later = SystemTime::now() + Duration::from_secs(60);
+    for (night, critical, deadline) in [(0, false, past), (1, false, past), (2, false, past), (3, true, later)] {
+        let rep = run_with(&rig, &vault, &no_media, false, &|| critical, deadline);
+        assert!(rep.stopped.is_some(), "night {night}");
+        assert_eq!(rep.left, 0, "night {night}");
+        assert_eq!(line(&rep, "embed: coverage image"), "embed: coverage image 0 of 1 files (0.0%) (waiting for a media file: eg2_mmproj)");
+        assert_eq!(conclude(&rig.state, &rep).0, 0, "night {night}: media that wait never look stalled");
+    }
+}
+
+#[test]
 fn night_embed_ne_28() {
     // 20 §4 (D7): the model settings from the switch file alone; a value there wins over the variable
     let (rig, vault) = (Rig::new(), night_vault());

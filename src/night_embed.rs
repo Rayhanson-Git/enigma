@@ -906,15 +906,16 @@ pub fn run(v: &Vault, state: &Path, s: &Settings, o: &Options) -> Result<Report>
         ..Default::default()
     };
     let clock = Instant::now();
+    // before the stops below, so media that wait are never work left, whatever ends the run (20 §2 step 3)
+    let media = !o.text_only && media_to_do(v, &store, &helper::model_id(s))?;
+    // without a media file the text is still embedded; a media file without its pin stays a pin fault
+    let full = media && s.mmproj.is_some();
+    rep.media_wait = media && !full;
     if SystemTime::now() >= o.deadline {
         rep.stopped = Some("the deadline has passed".into());
     } else if (o.critical)() {
         rep.stopped = Some("memory pressure is critical".into());
     } else {
-        let media = !o.text_only && media_to_do(v, &store, &helper::model_id(s))?;
-        // without a media file the text is still embedded; a media file without its pin stays a pin fault
-        let full = media && s.mmproj.is_some();
-        rep.media_wait = media && !full;
         match helper::start(state, s, if full { Load::Full } else { Load::Text }, o.deadline) {
             Err(f) => rep.health = Some((if f.fault == Fault::Pin { Health::Pin } else { Health::Start }, f.msg)),
             Ok(helper) => {
