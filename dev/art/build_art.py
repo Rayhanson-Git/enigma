@@ -74,7 +74,7 @@ def dashed(d, col=CYAN, delay=0.0, sw=1.6):
 
 
 def logo(cx, cy, size):
-    s = (ASSETS / 'logo.svg').read_text()
+    s = (ASSETS / 'logo.svg').read_text(encoding='utf-8')
     body = s[s.index('<path fill="var(--signal)"'):s.rindex('</svg>')].strip()
     ring_at = body.index('<circle cx="128" cy="128" r="67.2"')
     arcs, rest = body[:ring_at], body[ring_at:]
@@ -276,10 +276,10 @@ if __name__ == '__main__':
         assert '<script' not in new and 'http' not in new.replace('http://www.w3.org/2000/svg', ''), f'{name}: must be self-contained'
         path = ASSETS / name
         if check:
-            if not path.exists() or path.read_text() != new:
+            if not path.exists() or path.read_text(encoding='utf-8') != new:
                 stale.append(name)
         else:
-            path.write_text(new)
+            path.write_text(new, encoding='utf-8')
             print(f'wrote assets/{name} ({len(new) // 1024} KB)')
     if check:
         print('assets are up to date' if not stale else 'out of date, run dev/art/build_art.py: ' + ', '.join(stale))
