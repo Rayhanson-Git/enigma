@@ -212,7 +212,8 @@ function Find-NewState([string[]] $Before) {
     $new[0]
 }
 function States { @(Get-ChildItem -LiteralPath $StateRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object FullName) }
-function Servers { @(Get-Process -Name 'llama-server' -ErrorAction SilentlyContinue) }
+# Get-Process still lists a process that has ended while any handle to it is open; such a one is not a running server.
+function Servers { @(Get-Process -Name 'llama-server' -ErrorAction SilentlyContinue | Where-Object { try { -not $_.HasExited } catch { $true } }) }
 function Lock([string] $State) {
     $f = Join-Path $State 'helper.lock'
     if (Test-Path -LiteralPath $f) { Get-Content -LiteralPath $f -Raw | ConvertFrom-Json } else { $null }
