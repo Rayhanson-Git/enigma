@@ -151,7 +151,8 @@ fn keys_ky_07() {
     let f = Fix::new(&[("Chats/C.md", &three_chat())]);
     let hash = enigma_mcp::store::key_hash(&f.model(), "harbour pilot boarding");
     Store::open(&f.rig.state).unwrap().put_keys("Chats/C.md", "t1", &[("question".into(), "harbour pilot boarding".into(), hash.clone())]).unwrap();
-    std::fs::write(f.rig.state.join("switches.json"), r#"{"seal": "on", "keys_stage": "on"}"#).unwrap();
+    // a lane is recorded: under full the keys stage makes no call without one (27 §2)
+    std::fs::write(f.rig.state.join("switches.json"), r#"{"seal": "on", "keys_stage": "on", "extractor_lane": "claude"}"#).unwrap();
     let bin = tempfile::tempdir().unwrap();
     let calls = bin.path().join("calls.log");
     for name in ["claude", "codex"] {

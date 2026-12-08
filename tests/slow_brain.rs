@@ -738,6 +738,39 @@ fn slow_brain_sb_26() {
 }
 
 #[test]
+fn slow_brain_sb_33() {
+    // 27 §2: under full no lane is built in, so a stage that calls Claude itself makes no call until one is recorded
+    let f = fix();
+    let bin = tempfile::tempdir().unwrap();
+    let calls = bin.path().join("calls.log");
+    let claude = bin.path().join("claude");
+    std::fs::write(&claude, format!("#!/bin/sh\necho claude >> '{}'\n", calls.display())).unwrap();
+    std::fs::set_permissions(&claude, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::create_dir_all(f.rig.state.join("profile")).unwrap();
+    std::fs::write(enigma_mcp::profile::file(&f.rig.state), "# Me\n\n## Current focus\n- bread\n").unwrap();
+    let path = format!("{}:{}", bin.path().display(), std::env::var("PATH").unwrap_or_default());
+    let stages = |switches: Value| {
+        std::fs::write(f.rig.state.join("switches.json"), switches.to_string()).unwrap();
+        let o = std::process::Command::new(env!("CARGO_BIN_EXE_enigma-night"))
+            .args(["stages", f.vault.path().to_str().unwrap(), "--state-dir", f.rig.state.to_str().unwrap(), "--attended"])
+            .env("PATH", &path)
+            .env_remove("ENIGMA_VAULT_PATH")
+            .output()
+            .unwrap();
+        format!("{} {}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
+    };
+    // profile_refresh is on by default under full, and a profile is published
+    let off = json!({"self_test": "off", "facts": "off", "claude_bin": claude.to_str().unwrap()});
+    let out = stages(off.clone());
+    assert!(out.contains("focus: no cloud lane is recorded; no call was made (enigma-mcp switch extractor_lane claude)"), "{out}");
+    assert!(!calls.exists(), "no lane: no cloud call");
+    let mut on = off;
+    on["extractor_lane"] = json!("claude");
+    let out = stages(on);
+    assert!(calls.exists(), "a recorded lane: the focus call is made: {out}");
+}
+
+#[test]
 fn slow_brain_sb_27() {
     let f = fix();
     build(&f);

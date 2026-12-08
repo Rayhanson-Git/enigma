@@ -150,7 +150,7 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
     let mut lines = vec![];
     if sw.on("profile_refresh") {
         // 28: the nightly focus, then the proposals that are due; first, so the re-read can never starve it (27 §6)
-        let focus = enigma_mcp::extractor::Cli::for_lane("claude", &state).and_then(|c| enigma_mcp::focus::refresh(&v, &state, &c, &now));
+        let focus = enigma_mcp::lanes::stage_claude(&state).and_then(|c| enigma_mcp::focus::refresh(&v, &state, &c, &now));
         lines.push(focus.unwrap_or_else(|e| format!("focus: {}", e.msg)));
         match enigma_mcp::focus::apply(&v, &state, &now) {
             Ok(notices) => lines.extend(notices),
@@ -166,7 +166,7 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
             Err(f) => format!("keys: no model settings ({})", f.msg),
             Ok(s) => {
                 let model = helper::model_id(&s);
-                match enigma_mcp::extractor::Cli::for_lane("claude", &state).and_then(|c| enigma_mcp::keys::stage(&v, &state, &model, &c, until)) {
+                match enigma_mcp::lanes::stage_claude(&state).and_then(|c| enigma_mcp::keys::stage(&v, &state, &model, &c, until)) {
                     Ok(p) => format!("keys: {} calls, {} exchanges keyed, {} left{}", p.calls, p.keyed, p.left, p.stopped.map_or(String::new(), |s| format!(" ({s})"))),
                     Err(e) => format!("keys: {}", e.msg),
                 }

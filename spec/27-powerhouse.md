@@ -39,6 +39,10 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   reached cap (`CapReached`), costs no attempt, and exits 0 with the line
   `no cloud lane is recorded; {n} notes wait`. `ENIGMA_EXTRACTOR` is lite's: under `full` it is never read, so
   it neither chooses a lane nor is refused. Under `lite` the bullet above holds as it stands (LN-34, LN-37).
+  The night's stages that call Claude themselves, the profile's focus (28 §1) and the keys stage (§5), make no
+  call either while no lane is recorded under `full`, whatever their own switches say: each prints
+  `{focus|keys}: no cloud lane is recorded; no call was made (enigma-mcp switch extractor_lane claude)`, and
+  nothing is counted. With a lane recorded they call Claude as before, whichever lane it names (SB-33).
 - **Who may use Codex.** The Codex lane is used for a note only when `seal` is on, `codex_home` is set, the
   Codex preflight has recorded a pass in `codex-preflight.json` (a planted secret not returned, an empty tool
   list; the preflight itself is not built yet, so Codex stays off), the note is not sensitive (§1), and the lane

@@ -73,7 +73,9 @@ step has no model; `EMBED_NIGHT=off` in the night's settings, or `mode lite`, av
     `no cloud lane is recorded; N notes wait`. `--backend` is used only when no lane is recorded.
     `ENIGMA_EXTRACTOR` is read only under Lite. The merge judge uses
     only a recorded lane, so `consolidate` and the Librarian's consolidate step report
-    `stopped: no cloud lane is recorded` and their batches wait.
+    `stopped: no cloud lane is recorded` and their batches wait. The night's own Claude calls wait for a lane
+    too: the profile's current focus and the keys stage each print
+    `no cloud lane is recorded; no call was made` until one is recorded.
   - Under Full, the night's re-read stops once half the daily limit is used, which is 30 calls with the built-in
     60.
   - `enigma-mcp switch NAME VALUE` exits 2 for any of the seven settings the mode sets.

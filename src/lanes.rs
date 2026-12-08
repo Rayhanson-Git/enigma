@@ -201,6 +201,16 @@ pub fn judge_backend(state: &Path) -> Result<Option<&'static str>> {
     }
 }
 
+/// The Claude command of a night stage that calls Claude itself (the profile's focus, the keys). Under `full` no
+/// lane is built in (27 §2): with none recorded the stage makes no call.
+pub fn stage_claude(state: &Path) -> Result<Cli> {
+    let sw = Switches::load(state);
+    if sw.mode("mode") == "full" && sw.path("extractor_lane").is_none() {
+        return Err(Error::new(Kind::Deferred, "no cloud lane is recorded; no call was made (enigma-mcp switch extractor_lane claude)".to_string()));
+    }
+    Cli::for_lane("claude", state)
+}
+
 /// The extractor for indexing (27 §2): the lanes when a lane or a cap is set, else 06 §5.8 as today. Under full the
 /// built-in cap always gives the lanes, and with neither a lane nor `--backend` no call is made.
 pub fn extractor(backend: Option<&str>, state: &Path) -> Result<Box<dyn Extract>> {
