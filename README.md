@@ -29,6 +29,7 @@
   <a href="#architecture">Architecture</a> |
   <a href="#features">Features</a> |
   <a href="#getting-started">Getting started</a> |
+  <a href="#install">Install</a> |
   <a href="#mcp-client-configuration">Client configuration</a> |
   <a href="#tool-reference">Tool reference</a> |
   <a href="#operator-commands">Operator commands</a> |
@@ -330,7 +331,16 @@ The skills are in [`skills/`](skills/) and are compiled into the binary. `enigma
 First install Enigma on your system. Then either [set up Full](#set-up-full), the default, or
 [choose Lite](#choose-lite).
 
-### Install
+<p align="center">
+  <b><a href="#install">Install</a></b> |
+  <b><a href="#macos">macOS</a></b> |
+  <b><a href="#linux">Linux</a></b> |
+  <b><a href="#windows">Windows</a></b> |
+  <b><a href="#set-up-full">Set up Full</a></b> |
+  <b><a href="#choose-lite">Choose Lite</a></b>
+</p>
+
+## Install
 
 You need:
 
@@ -346,13 +356,14 @@ Or let Cargo build the latest release from [crates.io](https://crates.io/crates/
 cargo install enigma-mcp --locked
 ```
 
-`--locked` builds with the dependency versions the release was tested with. That puts `enigma-mcp` and `enigma-night` in Cargo's `bin` folder, which rustup adds to your `PATH`. Skip the
-`git clone` and `cargo build` lines below, and in the other steps type `enigma-mcp` where they show
-`./target/release/enigma-mcp` (on Windows, `enigma-mcp.exe`).
+`--locked` builds with the dependency versions the release was tested with. That puts `enigma-mcp` and
+`enigma-night` in Cargo's `bin` folder, which rustup adds to your `PATH`. Skip the `git clone` and `cargo build`
+lines below, and in the other steps type `enigma-mcp` where they show `./target/release/enigma-mcp` (on Windows,
+`enigma-mcp.exe`).
 The skills, the vault guides and the plugin list are inside the programs. The night scripts are not: they are in
 this repository's `dev/night/` folder, so you need a copy of that folder for the nightly run.
 
-#### macOS
+### macOS
 
 ```bash
 git clone https://github.com/Rayhanson-Git/enigma
@@ -391,7 +402,7 @@ Install the skills and the session hooks:
 ./target/release/enigma-mcp skill-sync && ./target/release/enigma-mcp hook-sync --install
 ```
 
-#### Linux
+### Linux
 
 Rust needs a C compiler and linker, and SQLite is compiled into the program. On Debian and Ubuntu both come with
 the `build-essential` package.
@@ -414,7 +425,7 @@ a systemd timer: see [The night on each system](#the-night-on-each-system).
 Every pull request is built, linted and tested on Ubuntu in CI. I do not use Enigma day to day on Linux, and the
 night script has not been run from start to end there: the tests cover its parts.
 
-#### Windows
+### Windows
 
 The steps are the same, typed in PowerShell. Two things differ:
 
@@ -437,10 +448,10 @@ $env:ENIGMA_VAULT_PATH = "C:\path\to\vault"
 `mcp-sync --check` previews; the line after it registers.
 Note paths are written with `/` inside Enigma on every system, so a note is `Claude/Index.md` on Windows too.
 
-In the rest of this section, `enigma-mcp` and `enigma-night` stand for the programs you built, wherever you keep
+From here on, `enigma-mcp` and `enigma-night` stand for the programs you built or installed, wherever you keep
 them.
 
-### Set up Full
+## Set up Full
 
 Full needs nothing else to start. A vault with no settings file is already Full; to be sure, run
 `enigma-mcp mode --vault "/path/to/vault" full`. Until the steps below
@@ -535,7 +546,7 @@ enigma-mcp librarian "/path/to/vault" --confirm-first-run
 
 In a new agent session, call the `onboard` tool first.
 
-#### The night on each system
+### The night on each system
 
 On macOS and Linux the night is the script `dev/night/librarian-nightly.sh`. Copy `dev/night/` to a folder of
 your own, copy `night.conf.example` to `night.conf` beside the scripts, and set the four paths it needs:
@@ -575,7 +586,7 @@ It skips what the bash night adds: the snapshot, the take-back after a cloud out
 check, the code 6 for a step that needs attention, and `ALERT_CMD`. There is no morning check on Windows. Back up
 the vault some other way.
 
-#### What some parts need
+### What some parts need
 
 | Part | Needs |
 |---|---|
@@ -585,7 +596,7 @@ the vault some other way.
 | The profile | a profile you publish with `enigma-mcp profile publish FILE`, the `personal` setting and `personal_entrypoints` |
 | Merge suggestions | a cloud lane recorded in step 3; the merge judge makes no call without one |
 
-### Choose Lite
+## Choose Lite
 
 Lite needs no model server, no `enigma-night` work and no passage store.
 
@@ -641,7 +652,7 @@ variable Lite uses `codex`. Set the same variable in the server's environment to
 To go back, run `enigma-mcp mode --vault "/path/to/vault" full` and follow [Set up Full](#set-up-full). With no
 lane recorded, its last line says that notes wait and gives the daily limit in effect.
 
-### Settings that are real choices
+## Settings that are real choices
 
 Settings live in `switches.json` in the state folder and are read on every call, so no restart is needed. Show
 them, or set one:
