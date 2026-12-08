@@ -24,6 +24,16 @@ $LlamaTag = $env:LLAMA_TAG
 $LlamaSha = $env:LLAMA_SHA256
 $ModelSha = $env:MODEL_SHA256
 $ModelName = 'embeddinggemma-2-BF16.gguf'
+# Only for a machine with nothing of the user's running: the checks end every llama-server.exe and create, replace
+# and delete the scheduled task "Enigma night". Either one already there stops the proof before it changes anything.
+if (Get-Process -Name 'llama-server' -ErrorAction SilentlyContinue) {
+    Write-Output 'STOP a llama-server.exe is already running, and this proof would end it'
+    exit 2
+}
+if (Get-ScheduledTask -TaskName 'Enigma night' -ErrorAction SilentlyContinue) {
+    Write-Output 'STOP a scheduled task named "Enigma night" exists, and this proof would replace and delete it'
+    exit 2
+}
 New-Item -ItemType Directory -Force -Path $Logs, $Cache | Out-Null
 if (Test-Path -LiteralPath $Work) { Remove-Item -LiteralPath $Work -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
