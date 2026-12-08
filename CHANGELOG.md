@@ -2,8 +2,10 @@
 
 ## 2.0.3
 
-One build now has two modes, Full and Lite, and Full is the default. **If you upgrade:** a 2.0.2 install with no
-settings file becomes Full. It then searches by words only until a model is set up, and sends no note to the
+One build now has two modes, Full and Lite, and Full is the default. This is the first 2.x version published as a
+release: 2.0.0 to 2.0.2 were never released, so an install of the 1.3.1 release gets everything in the four
+sections below at once. **If you upgrade:** a 1.3.1 or 2.0.2 install with no settings file (1.3.1 never had one)
+becomes Full. It then searches by words only until a model is set up, and sends no note to the
 cloud until you record a lane. To keep the small model and the earlier engine, run
 `enigma-mcp mode --vault VAULT lite` once. An install that already has a settings file keeps the values recorded
 in it. The seven on/off settings that the mode now sets are still read from that file until you set the mode.
@@ -59,7 +61,9 @@ step has no model; `EMBED_NIGHT=off` in the night's settings, or `mode lite`, av
   machine has one administrator account and no such harness. I ran the same checks once on a Windows 11 Pro
   laptop, from an elevated session and from a desktop session that is not elevated: they passed in both, with
   the elevated-process check run for real, and the sealed call worked with a real, signed-in `claude.exe`. Not
-  tried: a standard account that is not in the Administrators group, and a process of another account. This
+  tried: a standard account that is not in the Administrators group, and a process of another account. The setup
+  commands (`install-conventions`, `provision`, `mcp-sync`, `skill-sync`) were not run on that laptop either, and
+  Obsidian was not installed on it; on Windows the test suite covers them with stand-ins. This
   work found two faults, both fixed. A model server started by a search held the MCP server's output open after
   it exited. And the night's stages step could not save its fact ledger: it synced the new file through a handle
   opened for reading, which Windows refuses, so each night printed `Access is denied` for `facts/ledger.json`,
