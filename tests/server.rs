@@ -13,6 +13,7 @@ fn set(names: &[&str]) -> BTreeSet<String> {
 fn mv_server(extra: &[(&str, &str)]) -> (tempfile::TempDir, tempfile::TempDir, Mcp) {
     let d = mini_vault();
     let state = tempfile::tempdir().unwrap();
+    lite(state.path());
     let m = Mcp::vault(d.path(), state.path(), extra);
     (d, state, m)
 }
@@ -384,6 +385,7 @@ fn server_concurrent_writes_never_interleave() {
 fn server_sv_15() {
     let d = vault_with(&[("02 - Orbit/Orbits.md", "orbit orbits"), ("Loose.md", "orbit loose note")]);
     let state = tempfile::tempdir().unwrap();
+    lite(state.path());
     let mut m = Mcp::vault(d.path(), state.path(), &[]);
     let r: Value = serde_json::from_str(&text(&m.call("organize_vault", json!({})))).unwrap();
     assert!(r["moved"].as_array().unwrap().iter().any(|x| x["from"] == "Loose.md" && x["to_folder"] == "02 - Orbit"), "{r}");
@@ -396,6 +398,7 @@ fn server_sv_22() {
     for (env, moves) in [(vec![], false), (vec![("ENIGMA_MAX_MOVES", "x")], false), (vec![("ENIGMA_MAX_MOVES", "1")], true)] {
         let d = vault_with(&[("02 - Orbit/Orbits.md", "orbit orbits"), ("Loose.md", "orbit loose note")]);
         let state = tempfile::tempdir().unwrap();
+        lite(state.path());
         let mut m = Mcp::vault(d.path(), state.path(), &env);
         let r: Value = serde_json::from_str(&text(&m.call("organize_vault", json!({"apply": true})))).unwrap();
         assert_eq!(d.path().join("02 - Orbit/Loose.md").is_file(), moves, "{r}");
@@ -436,7 +439,9 @@ fn server_sv_16() {
 #[test]
 fn server_sv_17() {
     let (_d, st, mut m) = mv_server(&[]);
-    assert_eq!(serde_json::from_str::<Value>(&text(&m.call("librarian_status", json!({})))).unwrap(), json!({"status": "no sweep yet"}));
+    // the guards, on in both modes, name the file that is not there
+    let none: Value = serde_json::from_str(&text(&m.call("librarian_status", json!({})))).unwrap();
+    assert!(none["status"] == "no sweep yet" && none["detail"].as_str().is_some_and(|d| d.ends_with("librarian_state.json")), "{none}");
     std::fs::write(st.path().join("librarian_state.json"), r#"{"last_sweep": "2026-07-09 12:00:00", "steps": {}}"#).unwrap();
     let s: Value = serde_json::from_str(&text(&m.call("librarian_status", json!({})))).unwrap();
     assert_eq!(s["last_sweep"], "2026-07-09 12:00:00");

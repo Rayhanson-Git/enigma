@@ -112,7 +112,8 @@ fn save(state: &Path, facts: &[Fact]) -> Result<()> {
     std::fs::create_dir_all(dir).map_err(|e| Error::io(&e, dir))?;
     let tmp = dir.join(format!("ledger.json.{}.tmp", std::process::id()));
     let res = std::fs::write(&tmp, serde_json::to_vec(facts).unwrap_or_default())
-        .and_then(|_| std::fs::File::open(&tmp)?.sync_all())
+        // opened for writing: Windows refuses to sync a file that was opened for reading
+        .and_then(|_| std::fs::OpenOptions::new().write(true).open(&tmp)?.sync_all())
         .and_then(|_| crate::config::owner_only(&tmp, 0o600))
         .and_then(|_| std::fs::rename(&tmp, &file));
     res.map_err(|e| {
@@ -249,4 +250,22 @@ pub fn of_notes(state: &Path, archived: &HashSet<(String, String)>, notes: Optio
             (note, list.into_iter().map(|(_, v, at)| (v, at)).collect())
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sb_32_the_ledger_is_saved_and_read_back_on_every_system() {
+        // runs on Windows too: the other ledger tests (tests/slow_brain.rs) need a POSIX shell
+        let state = tempfile::tempdir().unwrap();
+        let facts = vec![Fact { id: "f1".into(), fact: "the bread proves overnight".into(), sources: vec![] }];
+        save(state.path(), &facts).unwrap();
+        assert_eq!(load_strict(state.path()).unwrap(), facts);
+        // the next night replaces the file that is there
+        save(state.path(), &[]).unwrap();
+        assert!(load_strict(state.path()).unwrap().is_empty());
+        assert_eq!(std::fs::read_dir(state.path().join("facts")).unwrap().count(), 1, "a temporary file was left");
+    }
 }

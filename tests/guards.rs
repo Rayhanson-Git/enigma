@@ -15,7 +15,7 @@ fn mode(p: &Path, m: u32) {
 }
 
 fn switch(state: &Path, on: bool) {
-    std::fs::write(state.join("switches.json"), json!({"guards": if on { "on" } else { "off" }}).to_string()).unwrap();
+    std::fs::write(state.join("switches.json"), json!({"mode": "lite", "guards": if on { "on" } else { "off" }}).to_string()).unwrap();
     guards::refresh(state);
 }
 

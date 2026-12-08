@@ -19,8 +19,8 @@ including empty and unset, is off.
 | `ENIGMA_READONLY` | once, at server start | off | Truthy: the read-only tool profile. | §6 |
 | `ENIGMA_NO_TOOL_APPLY` | at each tool call | off | Truthy: MCP calls may not trigger caretaker apply actions. | §7 |
 | `ENIGMA_MAX_MOVES` | at each `organize_vault(apply=true)` call | `0` | Most notes one such MCP call may move; not an integer or negative counts as 0. The CLI is not affected. | 02 §5.3 |
-| `ENIGMA_EXTRACTOR` | when an extractor is built | `codex` | Extractor CLI backend: `codex` or `claude`. | 06 |
-| `ENIGMA_EXTRACTOR_NO_TOOLS` | when each extractor invocation's command is built | on | The extractor CLI is denied its tools unless this is `0`, `false`, `no` or `off`. | 06 |
+| `ENIGMA_EXTRACTOR` | when an extractor is built | `codex` | Extractor CLI backend: `codex` or `claude`. Lite only: never read under `full` (27 §2). | 06 |
+| `ENIGMA_EXTRACTOR_NO_TOOLS` | when each extractor invocation's command is built | on | The extractor CLI is denied its tools unless this is `0`, `false`, `no` or `off`. Read only by the unsealed command (24 §1), which is lite's. | 06 |
 | `ENIGMA_EXTRACT_MODEL` | when the extraction extractor is built | `haiku` | Model for entity extraction (claude backend only). | 06 |
 | `ENIGMA_CONSOLIDATE_MODEL` | when the consolidation extractor is built | `sonnet` | Model for duplicate adjudication (claude backend only). | 06, 07 |
 | `ENIGMA_AUTO_CLEANUP` | at sweep start when no CLI flag decides | off | Truthy: the Librarian applies mechanical graph repairs. | 08 |
@@ -34,7 +34,7 @@ including empty and unset, is off.
 
 An empty value is treated exactly like an unset variable for every
 `ENIGMA_*` variable except three, where an
-empty value is a value: `ENIGMA_EXTRACTOR` (empty → ExtractorError
+empty value is a value: `ENIGMA_EXTRACTOR` (under `lite`, empty → ExtractorError
 `Unknown backend: `), `ENIGMA_EXTRACT_MODEL` and `ENIGMA_CONSOLIDATE_MODEL`
 (empty → claude runs without `--model`) (06 §5.4, §5.8).
 

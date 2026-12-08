@@ -438,9 +438,10 @@ fn documents_dc_15_program() {
     let (rig, vault) = (Rig::new(), doc_vault());
     let program = conv(rig.dir.path(), TWO_PARAGRAPHS);
     std::fs::create_dir_all(&rig.state).unwrap();
+    std::fs::write(rig.state.join("switches.json"), r#"{"documents": "off"}"#).unwrap();
     let off = night_program(&rig, &vault, &program);
     assert!(off.contains("embed: not embedded: 3 other files") && !off.contains("documents"), "{off}");
-    std::fs::write(rig.state.join("switches.json"), r#"{"documents": "on"}"#).unwrap();
+    std::fs::remove_file(rig.state.join("switches.json")).unwrap();
     let on = night_program(&rig, &vault, &program);
     assert!(on.contains("embed: coverage documents 2 of 2 files (100.0%), 2 windows; 0 without text, 0 failed, 0 cut"), "{on}");
     assert_eq!(runs(rig.dir.path()).len(), 1, "ENIGMA_PDFTOTEXT names the converter");
@@ -676,8 +677,10 @@ fn library(docs: bool, served: bool) -> Fix {
     f
 }
 
-fn switches(f: &Fix, v: Value) {
-    std::fs::write(f.rig.state.join("switches.json"), v.to_string()).unwrap();
+/// The switch file `v`, with documents off unless `v` names it (it is on by default, 22 §1).
+fn switches(f: &Fix, mut v: Value) {
+    v.as_object_mut().unwrap().entry("documents").or_insert(json!("off"));
+    std::fs::write(f.rig.state.join("switches.json"), common::lite_with(v).to_string()).unwrap();
 }
 
 fn on(f: &Fix) {
@@ -824,7 +827,7 @@ fn documents_dc_23() {
 fn documents_dc_24() {
     let state = tempfile::tempdir().unwrap();
     let lanes = |v: Value| {
-        std::fs::write(state.path().join("switches.json"), v.to_string()).unwrap();
+        std::fs::write(state.path().join("switches.json"), common::lite_with(v).to_string()).unwrap();
         enigma_mcp::guards::status(state.path()).unwrap()["lanes"].clone()
     };
     assert_eq!(lanes(json!({"search_lane": "on", "router": "on", "documents": "on"})), "words, meaning, passages with documents; router on; scopes chats, media, archive");
@@ -1114,7 +1117,9 @@ fn documents_dc_25() {
     for stage in ["reread", "keys_stage", "search_keys", "profile_refresh", "facts", "second_rating", "repo_briefs", "code_memory", "captions", "self_test"] {
         sw[stage] = json!("on");
     }
-    switches(&f, sw);
+    // under full, since the night's stages do nothing under lite (20 §4); focus_edits keeps lite's value
+    sw["focus_edits"] = json!("off");
+    std::fs::write(f.rig.state.join("switches.json"), sw.to_string()).unwrap();
     let (vault, state) = (f.vault.path().to_str().unwrap(), f.rig.state.to_str().unwrap());
     let stages = clean(env!("CARGO_BIN_EXE_enigma-night")).args(["stages", vault, "--state-dir", state, "--attended", "--minutes", "30"]).envs(f.rig.env()).output().unwrap();
     let said = format!("{}{}", String::from_utf8_lossy(&stages.stdout), String::from_utf8_lossy(&stages.stderr));

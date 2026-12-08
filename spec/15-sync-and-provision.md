@@ -434,7 +434,7 @@ file `pid` with the runner's pid and LF. STAMP = second stamp.
 
 1. Environment for the rounds: `ENIGMA_VAULT_PATH` = VAULT; `ENIGMA_STATE_DIR` =
    STATE_DIR when given; `ENIGMA_EXTRACTOR` defaults to `claude` and
-   `ENIGMA_EXTRACTOR_NO_TOOLS` to `1` (explicit non-empty values are kept);
+   `ENIGMA_EXTRACTOR_NO_TOOLS` to `1` (explicit non-empty values are kept; only `lite` reads them, 27 §2);
    `HF_HUB_OFFLINE` is passed through and never forced.
 2. Print `[STAMP] index-nightly start`.
 3. VAULT missing or not listable → print
@@ -576,7 +576,9 @@ exit 1) and HOME. Printed commands quote each word as in 15 §6.3 (POSIX).
    - JOB is `librarian` and the Librarian state file (08, 16 §7) does not exist
      in the state dir the job will use (01 §4 derived from HOME and the vault,
      ignoring `ENIGMA_STATE_DIR`, which the job does not get) →
-     `warning: no Librarian sweep has run on this vault yet; the scheduled sweep will refuse until you run "enigma-mcp librarian {vault} --dry-run", review the report, then run "enigma-mcp librarian {vault} --confirm-first-run"`.
+     `warning: no Librarian sweep has run on this vault yet; the scheduled sweep will refuse until you run "enigma-mcp librarian {vault} --dry-run", review the report, then run "enigma-mcp librarian {vault} --confirm-first-run"`;
+   - JOB is `librarian`, always, after the line above →
+     `warning: the librarian job runs the Librarian only, not the night's embedding and stages (enigma-night); under mode full, schedule dev/night/librarian-nightly.sh to run them`.
 2. *Refusals* (stderr `error: {message}` + LF, exit 2, nothing written or run):
    - P' exists →
      `com.enigma.{OTHER} is already installed ({P'}); install only one of the two jobs. Remove it first with: enigma-mcp schedule uninstall --job {OTHER}`;
@@ -615,13 +617,13 @@ arguments.
 
 Enigma ships no Windows scheduled-task file (00 §7). On Windows every ACTION
 fails at once, before anything is read, written or run: stderr
-`error: schedule manages macOS launchd jobs only; on Windows, schedule "enigma-mcp librarian <vault>" with Task Scheduler`
-+ LF, exit 2. A Windows user who wants nightly sweeps can schedule
-`EXE librarian VAULT` with Task Scheduler and the same two environment
-variables (informative).
+`error: schedule manages macOS launchd jobs only; on Windows, schedule "dev\night\night-windows.cmd <vault>" with Task Scheduler`
++ LF, exit 2. That script is the night on Windows (17 §3.4). A Windows user
+who wants only the sweeps can schedule `EXE librarian VAULT` with Task
+Scheduler and the same two environment variables (informative).
 
 ## 10. Acceptance map
 
 CV-01…CV-09 → §2; HK-01…HK-06 → §3; HK-10…HK-14 → §4; HS-01…HS-09 → §5;
-SK-01…SK-07 → §8; MS-01…MS-16 → §6; PV-01…PV-13 → §7; NT-01…NT-11 → §9; SC-01…SC-09 → §9.2;
+SK-01…SK-07 → §8; MS-01…MS-16 → §6; PV-01…PV-13 → §7; NT-01…NT-11 → §9; SC-01…SC-10 → §9.2; WN-01 → §9.2 and 17 §3.4;
 PL-01 → 03 §5.2; PL-02 → this file's preamble.

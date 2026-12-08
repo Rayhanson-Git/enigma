@@ -1,5 +1,6 @@
-//! acceptance/housekeeping.yaml HM-25: in the released setup the small model is never asked or loaded by the
-//! housekeeping jobs. One test in its own process, since the server finds its vault and state in the environment.
+//! acceptance/housekeeping.yaml HM-25 and HR-01: in the released setup, and with no switch file, the small model is
+//! never asked or loaded by the housekeeping jobs. Its own process, since HM-25's server finds its vault and state in
+//! the environment; HR-01 passes its vault and state by hand and its commands their whole environment.
 #![cfg(unix)]
 mod common;
 use common::released::{RELEASED, judges, merge, printed, released, runs};
@@ -72,7 +73,7 @@ fn housekeeping_hm_25() {
     }
     // the server's tools: the recorded lane picks the judge among the stand-ins on PATH (27 §2)
     let fake = judges();
-    // SAFETY: the only test of this process, set before the server reads them
+    // SAFETY: set before the server reads them; HR-01, the other test of this process, passes its vault and state by hand and gives its commands their whole environment
     unsafe {
         std::env::set_var("ENIGMA_VAULT_PATH", d.path());
         std::env::set_var("ENIGMA_STATE_DIR", s);
@@ -123,4 +124,36 @@ fn housekeeping_hm_25() {
     let (ok, _, said) = run(&["consolidate"], &RELEASED.replace(r#""merge_model": "on""#, r#""merge_model": "off""#));
     assert!(!ok && said.contains("cannot load embedding model"), "{said}");
     assert_eq!((runs(fake.path(), "claude"), runs(fake.path(), "codex")), (3, 0), "claude judged for the tool and the two commands; codex never started");
+}
+
+#[test]
+fn housekeeping_hr_01() {
+    // 22 §1: no switch file is full, and under full no housekeeping path asks or loads the small model
+    let emb = NeverAsk::default();
+    let (d, st) = released();
+    std::fs::remove_file(st.path().join("switches.json")).unwrap();
+    let (v, s) = (open(&d), st.path());
+    let r = enigma_mcp::organizer::run(&v, s, &emb, false, None, &now()).unwrap();
+    assert_eq!(r["moved"], json!([]), "propose moves nothing: {r}");
+    let r = enigma_mcp::consolidate::run(&v, s, &Judge::default(), false, &emb, &now()).unwrap();
+    assert!(r.get("vectors").is_some(), "the merge job is not off: {r}");
+    assert_eq!(emb.0.load(Ordering::SeqCst), 0, "the small model is never asked");
+    let empty = tempfile::tempdir().unwrap();
+    // consolidate too: with no lane its judge waits (27 §2), so the command reaches its not-ready result
+    for args in [&["organize", "--dry-run"][..], &["consolidate"], &["librarian", "--dry-run"]] {
+        let o = std::process::Command::new(bin())
+            .env_clear()
+            .args(&args[..1])
+            .arg(d.path())
+            .args(&args[1..])
+            .env("ENIGMA_STATE_DIR", s)
+            .env("HOME", s)
+            .env("PATH", common::sandbox_path(empty.path()))
+            .env("HF_HUB_CACHE", empty.path())
+            .output()
+            .unwrap();
+        let said = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+        assert!(o.status.success() && !said.contains("cannot load embedding model"), "{args:?}: {said}");
+    }
+    assert!(!s.join("switches.json").exists(), "nothing wrote a switch file");
 }

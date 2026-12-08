@@ -25,14 +25,24 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
 
 **Normative.** Acceptance: `acceptance/lanes.yaml` (LN cases). Code: `src/lanes.rs`, `src/extractor.rs`, `src/indexer.rs`.
 
-- **Lane setting.** The switch `extractor_lane` is `claude`, `codex` or `both`; unset → the backend of 06 §5.4
-  as today. `both` runs both lanes on a note and keeps the union of their entities and relations (by casefolded
+- **Lane setting.** The switch `extractor_lane` is `claude`, `codex` or `both`; unset → under `lite` the
+  backend of 06 §5.4 as today, under `full` no lane (below). `both` runs both lanes on a note and keeps the union of their entities and relations (by casefolded
   name and type). A recorded lane wins over `--backend` and over `ENIGMA_EXTRACTOR`. A `--backend` name that is
   not `claude` or `codex` is refused first as `Unknown backend: {name}` (14 §2), whatever lane or cap is
   recorded, and no program starts. With no lane recorded a cap changes nothing about the name: it is the flag,
   else `ENIGMA_EXTRACTOR` (an empty value is a value), else `codex` (06 §5.4), and a name that is not `claude`
   or `codex` is refused the same way, wherever it comes from; `both` is a value of the switch only. Under a
   recorded lane the variable chooses nothing and is not checked.
+- **No built-in lane under `full`.** With no lane recorded, a `--backend` of `claude` or `codex` is the lane
+  for that one run: sealed and counted like a recorded lane, and a `codex` one is used only as a recorded
+  `codex` lane is (below). With neither, no cloud call is made: the run stops at its first note as at a
+  reached cap (`CapReached`), costs no attempt, and exits 0 with the line
+  `no cloud lane is recorded; {n} notes wait`. `ENIGMA_EXTRACTOR` is lite's: under `full` it is never read, so
+  it neither chooses a lane nor is refused. Under `lite` the bullet above holds as it stands (LN-34, LN-37).
+  The night's stages that call Claude themselves, the profile's focus (28 §1) and the keys stage (§5), make no
+  call either while no lane is recorded under `full`, whatever their own switches say: each prints
+  `{focus|keys}: no cloud lane is recorded; no call was made (enigma-mcp switch extractor_lane claude)`, and
+  nothing is counted. With a lane recorded they call Claude as before, whichever lane it names (SB-33).
 - **Who may use Codex.** The Codex lane is used for a note only when `seal` is on, `codex_home` is set, the
   Codex preflight has recorded a pass in `codex-preflight.json` (a planted secret not returned, an empty tool
   list; the preflight itself is not built yet, so Codex stays off), the note is not sensitive (§1), and the lane
@@ -47,11 +57,16 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
     Codex preflight has recorded a pass (the first three conditions of "Who may use Codex"; code keeps them in
     one place for the notes and the judge). Otherwise building the judge fails with ExtractorError
     `the merge judge cannot use Codex: extractor_lane is codex, and Codex needs seal on, codex_home set and a passed preflight`.
-  - No lane is recorded and `merge_model` (34 §1) is `propose` or `on`: building the judge fails with
+  - Under `full`, no lane is recorded: the judge is built, whatever `merge_model`, `--backend` and
+    `ENIGMA_EXTRACTOR` say (an unknown `--backend` name is still refused, below), and it makes no call. Each
+    batch it is given waits as at a refused reservation: the pass stops at its first batch with `stopped`
+    `no cloud lane is recorded` and every batch in `waiting_batches`, nothing is reserved and no program
+    starts. A judge with no batch to judge is never asked, so a not-ready result (34 §6) is unchanged.
+  - Under `lite`, no lane is recorded and `merge_model` (34 §1) is `propose` or `on`: building the judge fails with
     ExtractorError `the merge judge needs a recorded lane while merge_model is not off: record extractor_lane first`,
     whatever `--backend` and `ENIGMA_EXTRACTOR` say.
-  - No lane is recorded and `merge_model` is `off`, or there is no switch file, or no state folder is given:
-    nothing changes. The backend is that of 06 §5.4: the flag, else `ENIGMA_EXTRACTOR`, else `codex`.
+  - Under `lite`, no lane is recorded and `merge_model` is `off`; or no state folder is given: nothing
+    changes. The backend is that of 06 §5.4: the flag, else `ENIGMA_EXTRACTOR`, else `codex`.
   - A recorded lane that is not `claude`, `codex` or `both` is the error index gives:
     `extractor_lane must be claude, codex or both, got {value}`. A `--backend` name that is not `claude` or
     `codex` is refused first as `Unknown backend: {name}` (06 §5.4), lane or no lane.
@@ -60,10 +75,11 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   before the job reads the store, so this refusal comes before a not-ready result (34 §6): the command prints
   `error: ExtractorError: …` and exits 1, and the tool returns the error. The Librarian builds the judge only
   when a slice has something to check (08 §3.5 step 7), so there the refusal is the consolidate step's error.
+  Under `full` the refusals for no lane do not arise: there the judge waits, as above.
   The judge keeps its own model (06 §5.8).
 - **The merge judge follows the allowance and the halts.** The judge is **counted** when its backend comes
-  from the recorded lane, when `daily_calls` is recorded, or when `codex_week_calls` is recorded and its
-  backend is codex. Its lane is its backend. For each batch it is given (07 §3.3), in this order:
+  from the recorded lane, when `daily_calls` is recorded or built in (under `full`, so a judge that calls is
+  always counted there), or when `codex_week_calls` is recorded and its backend is codex. Its lane is its backend. For each batch it is given (07 §3.3), in this order:
   1. Its lane rests (a halt to a later day): no call is made.
   2. The call is reserved before it starts, as an extraction call is, and so is its one retry (06 §5.7). A
      refused reservation makes no call.
@@ -76,7 +92,8 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   does: the command exits 0 and the tool returns its result. The result says so in two keys, present only
   after a stop: `stopped`, which is
   `cap reached: {used} of {cap} calls today`, `cap reached: {used} of {cap} Codex calls this week` or
-  `the {lane} lane rests until {date} after a usage limit`; and `waiting_batches`, the number of batches not
+  `the {lane} lane rests until {date} after a usage limit`, or under `full` with no lane
+  `no cloud lane is recorded` (LN-35, LN-36); and `waiting_batches`, the number of batches not
   judged. The stop and these two keys hold on every way the judge is reached: `consolidate` with and without
   `--apply`, `consolidate_graph` in the server and as a delegated child, and the Librarian's consolidate step
   with `merge_model` `off`, `propose` or `on`. A dry run asks the judge too, so its calls are counted and
@@ -96,7 +113,7 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
     such run can also use all that is left of the day's allowance, or of the week's Codex budget, which
     the other jobs share. Under a cap, the Librarian's nightly step is what works through the whole graph.
 
-  A judge that is not counted (no lane and no such cap recorded, no switch file, or no state folder) runs as
+  A judge that is not counted (under `lite`, no lane and no such cap recorded; or no state folder) runs as
   before: every batch gets its call, a usage limit is one skipped batch (07 §3.3), nothing is reserved, no
   lane is halted and `allowance.json` is not written (LN-30).
 - **Usage limits are their own outcome.** A failing call whose last stderr line, or a claude reply with
@@ -109,7 +126,7 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   reserved under an OS lock on `allowance.lock` **before** it starts; the one retry after a reply that is not JSON
   (06 §5.7) is a call of its own and is reserved the same way. With the cap reached the call is not made:
   the error kind `CapReached` ends the batch cleanly, costs no attempt, and the run exits 0 with the line
-  `cap reached: {used} of {cap} calls today; {n} notes wait`. Unset → no cap. A value that is not a whole
+  `cap reached: {used} of {cap} calls today; {n} notes wait`. Unset → 60 under `full`, no cap under `lite`. A value that is not a whole
   number is not allowed (22 §1): `enigma-mcp switch` refuses it, and written into the file by hand it leaves
   the key at its default with the problem named by `enigma-mcp switch` and counted by the night's settings
   check (17 §3.2), so a cap that cannot be read is never no cap without a word. The same holds for
@@ -179,7 +196,8 @@ never starts the re-read or a backlog.
   A manual run is the same command and shares the allowance; `enigma-night`'s night lock keeps two from running:
   the run that finds `stages.lock` held prints that another run is working and ends with code 3, having done
   nothing. Only a held lock is that; a lock that cannot be taken for any other reason is an error, so on every
-  system a free lock lets the stages run.
+  system a free lock lets the stages run. Under `lite` (22 §1) it prints `lite: nothing to do` and exits 0
+  before the lock, whatever stage switch is on (20 §4). Its model settings are those of 20 §4.
 - **Order and shares.** The profile focus (28 §1, one call) runs first, then the re-read, then the keys. The
   re-read stops for the night once half of the day's allowance (`daily_calls`) is used, so the keys stage and
   the focus always get theirs; a call the allowance refused is not counted as made.

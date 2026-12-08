@@ -65,7 +65,12 @@ else a `YYYY-MM-DD` at the start of its file name, else null. Steps:
 3. **Helper.** `start` (19 §3.2) with a full load only when there is media to do, else a text load. There is
    media to do when media is not switched off and a read-only look finds a media file (§1) whose bytes the
    store does not hold complete rows for, at its own path or at another path of the same media type (a moved
-   file). A fault ends the run with health `pin` or `start`.
+   file). A full load also needs the media file (19 §3.1): with media to do and no media file set, the load is a
+   text load, the text is embedded and the media **wait**. They are not queued (step 6), are not work left, so
+   they never make a night look stalled (§4), and the report says why (§3). A run that stops at step 2 takes no look, because
+   the look hashes every media file: with no media file set it counts the media its coverage shows as not
+   embedded as waiting, the same way. A media file set without its pin is
+   still a `pin` fault. A fault ends the run with health `pin` or `start`.
 4. **Self-check**, before anything is written about notes. Fixed inputs (two texts and, on a full load, one
    built-in picture and one built-in tone) are embedded. A check vector the store does not hold yet is
    stored. One it holds must match: cosine at least 0.999. A mismatch, or a failed check request, ends the run
@@ -138,7 +143,8 @@ With `picture_text` on there is one more coverage line after that one (33 §4); 
 
 A media file is done when it has rows and every one has a vector; its windows are its rows. `{p}` has one
 decimal and is rounded down, so `100.0` means all. With media switched off the three media lines end in
-` (media switched off)`. A run that stopped early adds `; stopped: {reason}` to the run line. A run that
+` (media switched off)`; when the media wait for a media file (§2 step 3) they end in
+` (waiting for a media file: eg2_mmproj)`. A run that stopped early adds `; stopped: {reason}` to the run line. A run that
 embedded something and left something adds `embed: about {n} more runs like this one to finish` (what is left
 divided by what this run embedded, rounded up). A health failure adds a line `embed: health {name}: {message}`.
 A run whose walk met an entry it could not read (§2 step 7) adds, right after the `not embedded` line,
@@ -154,7 +160,11 @@ the exit code is not changed by it (§4).
 - It runs only for the scheduled night, which hands down `--deadline` (seconds since the epoch), or with an
   explicit `--attended` (deadline: N minutes from now, default 55). With neither it prints why and exits 2.
 - The guard of 19 §3.5 runs for the whole run.
-- `ENIGMA_EG2_*` (19 §3.1), `ENIGMA_FFMPEG` and `ENIGMA_FFPROBE` are read from the environment; so are
+- Under `lite` (22 §1) `embed`, like `stages` (27 §6), prints the one line `lite: nothing to do` and exits 0: no
+  guard, no lock, no model server, and the store is neither read nor written. Under `full` it runs as below.
+- The model settings of 19 §3.1 are the `eg2_*` switches (22 §1), else the variables `ENIGMA_EG2_*`: a value in
+  the switch file wins, as on the day path (22 §3).
+- `ENIGMA_FFMPEG` and `ENIGMA_FFPROBE` are read from the environment; so are
   `ENIGMA_PDFTOTEXT` and `ENIGMA_TEXTUTIL` (32 §1), used only while the switch `documents` is on, and
   `ENIGMA_TESSERACT` and `ENIGMA_TESSERACT_LANGS` (33 §1), used only while `picture_text` is on.
 
@@ -179,8 +189,8 @@ was one.
 ## 5. In the night script
 
 `dev/night/librarian-nightly.sh` (17 §3.2) runs the step last, after the sweep's stamp and result line are
-written, and only when `night.conf` sets `EMBED_NIGHT=on` (default `off`: new night parts ship switched off).
-`ENIGMA_NIGHT_BIN` names the `enigma-night` binary; the deadline handed down is the script's start plus
+written, unless `night.conf` sets `EMBED_NIGHT=off` (default `on`). `ENIGMA_NIGHT_BIN` names the `enigma-night`
+binary (default: beside `ENIGMA_BIN`); the deadline handed down is the script's start plus
 `EMBED_DEADLINE_MINUTES` (default 55). The step's output goes to `nightly.log`. Right after the step the
 script runs `enigma-night stop` (§4): a step that was killed cannot stop its own model server.
 
@@ -200,7 +210,7 @@ script runs `enigma-night stop` (§4): a step that was killed cannot stop its ow
   night. No other code so far gains a clause: the sweep's 1 or 4 keeps the sweep's text alone, and a 6 that
   came from the stages step keeps the stages text alone.
 
-**The stages step (27 §6).** With `night.conf` setting `STAGES_NIGHT=on` (default `off`), the script runs
+**The stages step (27 §6).** Unless `night.conf` sets `STAGES_NIGHT=off` (default `on`), the script runs
 `enigma-night stages VAULT --state-dir STATE --deadline D` after the sweep's stamp and **before** the embedding
 step, with the same absolute deadline (the stage runner leaves the embedding step its `embed_minutes`, less at
 most 2 minutes for the new search keys' vectors when the cloud stages ran up to their stop, 27 §6). Each
@@ -214,11 +224,15 @@ text gain a clause: it is followed by `; the stages step also needs attention (s
 steps need attention after a settings finding the alert has both clauses, the stages step's first, and it is
 still one line.
 
+Under `lite` both steps print `lite: nothing to do` and exit 0 (§4), so neither changes the script's code.
+
 ## 6. Acceptance map
 
 | Cases | Section |
 |---|---|
 | ME-01…ME-06 | §1 |
-| NE-01…NE-18 | §2–§4, 19 §3.5 |
+| NE-01…NE-26 | §2–§4, 19 §3.5 |
+| NE-27…NE-29 | §2 step 3, §3, §4 (the media wait, the settings from the switch file, `lite`) |
+| NE-30 | §2 steps 2 and 3, §4 (a run that stops at once counts waiting media as not work left) |
 | NW-11…NW-13 (`acceptance/footing.yaml`) | §5 |
 | NW-22…NW-26 (`acceptance/footing.yaml`) | §5, 17 §3.2 step 7 |

@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 pub const ENTITY_TYPES: [&str; 6] = ["person", "organization", "domain", "topic", "project", "source"];
 pub const RELATIONS: [&str; 6] = ["mentions", "works_at", "part_of", "operates_in", "about", "related_to"];
 const TIMEOUT_SECS: u64 = 120;
+/// Why nothing is sent under full with no lane recorded (27 §2).
+pub const NO_LANE: &str = "no cloud lane is recorded";
 
 /// Turns one note into an extraction; tests substitute fakes.
 pub trait Extract: Send + Sync {
@@ -207,7 +209,12 @@ const SEAL_KEEP: [&str; 13] = [
     "HOME", "USER", "LOGNAME", "LANG", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
     "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
 ];
+#[cfg(not(windows))]
 const SEAL_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+/// What a Windows program needs to start and reach the network, passed on besides SEAL_KEEP (24 §1 rule 4).
+#[cfg(windows)]
+const SEAL_KEEP_WINDOWS: [&str; 12] =
+    ["SystemRoot", "SystemDrive", "windir", "ComSpec", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH"];
 /// Texts that say the CLI could not sign in or may not run: a run failure, not the note's (24 §1 rule 7).
 static RUN_FAILURE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)not logged in|log ?in|sign ?in|authenticat|unauthori[sz]ed|\b40[13]\b|api key|credit balance").expect("static regex")
@@ -290,8 +297,20 @@ impl Cli {
                 }
             }
         }
-        let dir = exe.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
-        env.push(("PATH".into(), format!("{dir}:{SEAL_PATH}")));
+        let dir = exe.parent().unwrap_or(std::path::Path::new(""));
+        #[cfg(not(windows))]
+        env.push(("PATH".into(), format!("{}:{SEAL_PATH}", dir.to_string_lossy())));
+        #[cfg(windows)]
+        {
+            for k in SEAL_KEEP_WINDOWS {
+                if let Ok(v) = std::env::var(k) {
+                    env.push((k.to_string(), v));
+                }
+            }
+            let root = PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()));
+            let path = std::env::join_paths([dir.to_path_buf(), root.join("System32"), root]).map_err(|e| run_failure(format!("the sealed PATH: {e}")))?;
+            env.push(("PATH".into(), path.to_string_lossy().into_owned()));
+        }
         env.extend([("ENIGMA_CHILD", "1"), ("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1"), ("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")].map(|(k, v)| (k.to_string(), v.to_string())));
         if self.backend == "codex" {
             let home = seal.codex_home.as_ref().ok_or_else(|| run_failure("sealed codex calls need the switch codex_home: only a home of its own keeps AGENTS.md out"))?;
@@ -405,15 +424,25 @@ impl Cli {
         Ok(Cli { allowance: Some(state.to_path_buf()), ..cli })
     }
 
+    /// The extractor of full with no lane recorded (27 §2): it starts nothing, and every note or batch it is given waits.
+    pub(crate) fn no_lane() -> Cli {
+        Cli { backend: String::new(), model: String::new(), which: which_box(), runner: Box::new(run_process), seal: None, allowance: None, counted: false }
+    }
+
     /// The consolidation extractor (06 §5.8), sealed when switched (24 §1): the merge judge. A recorded lane
     /// decides its backend, or it is not built; under a lane or a cap it is counted (27 §2).
     pub fn consolidation(backend: Option<&str>, state: Option<&std::path::Path>) -> Result<Cli> {
         let model = raw_var("ENIGMA_CONSOLIDATE_MODEL").unwrap_or_else(|| "sonnet".into());
         // a flag with an unknown name skips the lane, so Cli::new refuses it by name as before
-        let lane = match state.filter(|_| backend.is_none_or(|b| ["codex", "claude"].contains(&b))) {
+        let state_known = state.filter(|_| backend.is_none_or(|b| ["codex", "claude"].contains(&b)));
+        let lane = match state_known {
             Some(st) => crate::lanes::judge_backend(st)?,
             None => None,
         };
+        // under full the judge reads only a recorded lane: with none it makes no call and its batches wait
+        if lane.is_none() && state_known.is_some_and(|st| crate::switches::Switches::load(st).mode("mode") == "full") {
+            return Ok(Cli::no_lane());
+        }
         let cli = Cli::new(lane.or(backend), &model, which_box(), Box::new(run_process))?.sealed_by(state);
         let counted = state.filter(|st| {
             let sw = crate::switches::Switches::load(st);
@@ -447,6 +476,10 @@ impl Cli {
 impl Complete for Cli {
     /// complete_json (06 §5.7). The counted merge judge first reserves its call, and a resting lane gets none (27 §2).
     fn complete_json(&self, prompt: &str) -> Result<Value> {
+        // full with no lane: a reached cap's stop, so the note or the batch waits and costs no attempt (27 §2)
+        if self.backend.is_empty() {
+            return Err(Error::new(Kind::CapReached, NO_LANE));
+        }
         let Some(state) = self.allowance.as_deref().filter(|_| self.counted) else { return self.ask(prompt) };
         let lane = self.backend.as_str();
         let rests = |until| Error::new(Kind::Deferred, format!("the {lane} lane rests until {until} after a usage limit"));

@@ -43,9 +43,9 @@ night runs its scripts from) with `NEW_NIGHT_SCRIPTS` (a folder holding the new 
    `enigma-night` is then swapped the same way beside it (`.enigma-night.new`). With `NIGHT_DIR`, each file of
    `NEW_NIGHT_SCRIPTS` is copied with its mode to `NIGHT_DIR/.{name}.new` and renamed over `NIGHT_DIR/{name}`,
    so the night never reads half a script. `night.conf` is never copied, backed up or changed: the night's
-   switches (`EMBED_NIGHT`, `STAGES_NIGHT`) stay as the owner set them. No new part is switched on: a missing
-   `switches.json` means every part is off (22 §1), and switching the stages step on (`STAGES_NIGHT=on`) is a
-   later step, taken only with the owner's yes.
+   switches (`EMBED_NIGHT`, `STAGES_NIGHT`) stay as the owner set them; one it does not name takes the new
+   scripts' default, `on` (17 §3), and the cutover says so. `switches.json` is not changed either: a setting it
+   does not hold takes the default of its `mode` (22 §1).
 4. **Stale gate.** Step 4 is `stale-check.sh` (§3); the cutover ends with its result and the list of agents to
    restart. Exit 0 only when no server of the old build is left.
 

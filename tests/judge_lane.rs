@@ -1,11 +1,11 @@
 //! acceptance/lanes.yaml LN-14 to LN-20: the merge judge follows the recorded lane (27 §2); LN-23 to LN-30: it
-//! follows the allowance and the halts. The judge reads ENIGMA_EXTRACTOR and ENIGMA_CONSOLIDATE_MODEL from its own
+//! follows the allowance and the halts; LN-35 and LN-36: under full with no lane it makes no call. The judge reads ENIGMA_EXTRACTOR and ENIGMA_CONSOLIDATE_MODEL from its own
 //! process, so LN-14 to LN-18 and LN-30 build it in a child process without them; LN-19, LN-20 and the commands
 //! and tools of LN-23, LN-25 and LN-26 start the binary, which is a child already.
 #![cfg(unix)]
 mod common;
 use common::released::{RELEASED, judges, merge, mode, pairs, printed, released, runs};
-use common::{FnEmb, Mcp, bin, is_error, now, open, read, sandbox_path, texts};
+use common::{FnEmb, Mcp, bin, is_error, lite, now, open, read, sandbox_path, texts};
 use enigma_mcp::error::Kind;
 use enigma_mcp::extractor::{Cli, Complete};
 use serde_json::{Value, json};
@@ -15,6 +15,7 @@ use tempfile::TempDir;
 
 const ASK: &str = "Some lines in this list may be duplicate entries.";
 const NO_LANE: &str = "the merge judge needs a recorded lane while merge_model is not off: record extractor_lane first";
+const NO_CLOUD: &str = enigma_mcp::extractor::NO_LANE;
 const NO_CODEX: &str = "the merge judge cannot use Codex: extractor_lane is codex, and Codex needs seal on, codex_home set and a passed preflight";
 
 /// Runs the named test again in a child: no ENIGMA_* variable but `env`, and fresh stand-ins as the only
@@ -136,7 +137,7 @@ fn ln_16_child() {
     let Some(dir) = child() else { return };
     for mode in ["on", "propose"] {
         for backend in [None, Some("claude")] {
-            let st = sealed(&dir, json!({"merge_model": mode}));
+            let st = sealed(&dir, json!({"mode": "lite", "merge_model": mode}));
             assert_eq!(refused(backend, &st), (Kind::ExtractorError, NO_LANE.into()), "{mode} {backend:?}");
         }
     }
@@ -155,16 +156,17 @@ fn ln_17_child() {
     let Some(dir) = child() else { return };
     let default = std::env::var("ENIGMA_EXTRACTOR").unwrap_or_else(|_| "codex".into());
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     let as_before = |state: Option<&Path>, why: &str| {
         assert_eq!(Cli::consolidation(None, state).unwrap().argv().unwrap(), line(&dir, &default), "{why}");
         assert_eq!(Cli::consolidation(Some("claude"), state).unwrap().argv().unwrap(), line(&dir, "claude"), "{why}");
     };
-    as_before(Some(st.path()), "no switches.json");
+    as_before(Some(st.path()), "mode lite alone");
     Cli::consolidation(None, Some(st.path())).unwrap().complete_json(ASK).unwrap();
     assert_eq!(ran(&dir), if default == "codex" { (0, 1) } else { (1, 0) });
-    assert_eq!(std::fs::read_dir(st.path()).unwrap().count(), 0, "nothing is written to the state folder");
+    assert_eq!(std::fs::read_dir(st.path()).unwrap().count(), 1, "nothing is written to the state folder beside switches.json");
     as_before(None, "no state folder");
-    std::fs::write(st.path().join("switches.json"), r#"{"merge_model": "off"}"#).unwrap();
+    std::fs::write(st.path().join("switches.json"), r#"{"mode": "lite", "merge_model": "off"}"#).unwrap();
     as_before(Some(st.path()), "merge_model off and no lane");
 }
 
@@ -255,7 +257,7 @@ fn lanes_ln_19() {
 
 #[test]
 fn lanes_ln_20() {
-    let no_lane = json!({"extractor_lane": null});
+    let no_lane = json!({"extractor_lane": null, "mode": "lite"});
     // the command and the tool refuse before the store is read: no not-ready result
     let s = Setup::new(no_lane.clone());
     std::fs::remove_file(s.state.path().join("passages.db")).unwrap();
@@ -523,7 +525,7 @@ fn lanes_ln_28() {
 #[test]
 fn lanes_ln_29() {
     let no_lane = |extra: Value, backend: &str| {
-        let (dir, vault, st, _stand_ins) = paired(with(json!({"merge_model": "off", "extractor_lane": null}), extra));
+        let (dir, vault, st, _stand_ins) = paired(with(json!({"mode": "lite", "merge_model": "off", "extractor_lane": null}), extra));
         let r = run_old(&vault, st.path(), Some(backend));
         (ran(&dir), st.path().join("allowance.json").exists(), r)
     };
@@ -553,8 +555,9 @@ fn ln_30_child() {
         names
     };
     let result = |proposed: Value, skipped: u64| json!({"entities": 100, "proposed": proposed, "applied": false, "merged_entities": 0, "skipped_batches": skipped});
-    // no switch file: the judge of 06 §5.4, a call for each batch and the result's five keys
+    // lite with nothing else set: the judge of 06 §5.4, a call for each batch and the result's five keys
     let (vault, st) = pairs(50);
+    lite(st.path());
     let before = files(st.path());
     assert_eq!(run_old(&vault, st.path(), None), result(if claude { merge() } else { json!([]) }, 0));
     assert_eq!(ran(&dir), if claude { (3, 0) } else { (0, 3) }, "the calls of before");
@@ -563,7 +566,7 @@ fn ln_30_child() {
         return;
     }
     // under the seal with neither a lane nor a cap a usage limit is a skipped batch, and the next batch is still asked
-    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "claude_bin": dir.join("claude")}).to_string()).unwrap();
+    std::fs::write(st.path().join("switches.json"), json!({"mode": "lite", "seal": "on", "claude_bin": dir.join("claude")}).to_string()).unwrap();
     mode(&dir, "claude", "limit1");
     assert_eq!(run_old(&vault, st.path(), None), result(json!([]), 3));
     assert_eq!(ran(&dir), (6, 0), "every batch still gets its call");
@@ -574,7 +577,7 @@ fn ln_30_child() {
 fn lanes_ln_31() {
     // 08 §3.5 step 8: a counted judge's batch whose call failed got no verdict; its entities are not held as checked
     for merge_model in ["off", "propose"] {
-        let (dir, vault, st, _stand_ins) = paired(json!({"merge_model": merge_model}));
+        let (dir, vault, st, _stand_ins) = paired(json!({"mode": "lite", "merge_model": merge_model}));
         mode(&dir, "claude", "prose");
         let first = sweep(&vault, st.path(), 0);
         assert_eq!((&first["skipped_batches"], stop(&first)), (&json!(3), (None, None)), "{merge_model}: {first}");
@@ -585,11 +588,51 @@ fn lanes_ln_31() {
         assert_eq!(checked(st.path(), merge_model), 100, "{merge_model}: the next pass took them up");
     }
     // a judge that is not counted (no lane, no cap) records a skipped batch as before
-    let (dir, vault, st, _stand_ins) = paired(json!({"merge_model": "off"}));
-    std::fs::write(st.path().join("switches.json"), json!({"seal": "on", "claude_bin": dir.join("claude")}).to_string()).unwrap();
+    let (dir, vault, st, _stand_ins) = paired(json!({"mode": "lite", "merge_model": "off"}));
+    std::fs::write(st.path().join("switches.json"), json!({"mode": "lite", "seal": "on", "claude_bin": dir.join("claude")}).to_string()).unwrap();
     mode(&dir, "claude", "prose");
     let deps = enigma_mcp::librarian::Deps { extractor: Some(&Nothing), consolidator: Some(&Cli::consolidation(Some("claude"), Some(st.path())).unwrap()), emb: &FnEmb(numbered) };
     let r = enigma_mcp::librarian::run_sweep(&open(&vault), st.path(), &deps, true, None, &now(), false).unwrap();
     assert_eq!(r["steps"]["consolidate"]["skipped_batches"], json!(3), "{r}");
     assert_eq!(checked(st.path(), "off"), 100, "an uncounted judge is as in 1.3.1");
+}
+
+#[test]
+fn lanes_ln_35() {
+    for env in [&[][..], &[("ENIGMA_EXTRACTOR", "claude")]] {
+        in_child("ln_35_child", env);
+    }
+}
+
+#[test]
+fn ln_35_child() {
+    let Some(dir) = child() else { return };
+    // under full the judge reads only a recorded lane: with none, whatever merge_model, the flag and the variable say,
+    // it is built, and each batch it is given waits with nothing started and nothing reserved
+    for merge_model in ["on", "propose", "off"] {
+        for backend in [None, Some("claude"), Some("codex")] {
+            let st = sealed(&dir, json!({"merge_model": merge_model, "codex_home": dir}));
+            let e = Cli::consolidation(backend, Some(st.path())).unwrap().complete_json(ASK).unwrap_err();
+            assert_eq!((e.kind, e.msg.as_str()), (Kind::CapReached, NO_CLOUD), "{merge_model} {backend:?}");
+            assert_eq!(std::fs::read_dir(st.path()).unwrap().count(), 1, "{merge_model} {backend:?}: only switches.json");
+        }
+    }
+    let st = tempfile::tempdir().unwrap();
+    let e = Cli::consolidation(None, Some(st.path())).unwrap().complete_json(ASK).unwrap_err();
+    assert_eq!((e.kind, e.msg.as_str()), (Kind::CapReached, NO_CLOUD), "no switch file");
+    assert_eq!(ran(&dir), (0, 0), "no program starts");
+}
+
+#[test]
+fn lanes_ln_36() {
+    let line = format!("; stopped: {NO_CLOUD}; 3 batches wait\n");
+    for (site, r, s, text) in five_ways(&|extra| Setup::over(pairs(50), with(json!({"extractor_lane": null}), extra))) {
+        assert_eq!(stop(&r), (Some(NO_CLOUD), Some(3)), "{site}: {r}");
+        assert_eq!((&r["proposed"], &r["skipped_batches"]), (&json!([]), &json!(0)), "{site}: {r}");
+        assert_eq!(s.ran(), (0, 0), "{site}: no program starts");
+        assert!(!s.state.path().join("allowance.json").exists(), "{site}: nothing is reserved");
+        if site == "librarian --dry-run" {
+            assert!(text.contains(&line), "{text}");
+        }
+    }
 }

@@ -119,7 +119,13 @@ note), `s{n}` (a section), each optionally followed by `.{k}` for the k-th windo
 
 The model runs in `llama-server` (llama.cpp) as its own process; Enigma talks to it over loopback HTTP
 (`POST /v1/embeddings`). Enigma never links the model, so a model crash cannot take an Enigma process down.
-Starting and stopping the server is POSIX-only; on other systems `start` fails with a `start` fault.
+On Windows the same steps run with the system's own means: the server starts in a process group of its own with
+no console window (§3.2 step 3); liveness is the process's own state, asked of the system, and a pid names one
+process together with its creation time; the command line of step 2 is read once per process while it lives,
+through CIM, within 2 seconds (or the query's budget when that is shorter), and compared without letter case,
+quotes or `.exe` on both sides. A live recorded process whose command line could not be read in that time is
+**unchecked**: it is never signalled and its lock is kept (§3.4), a start reads it again until it can be checked
+and starts nothing beside it (step 2), and a query sends nothing (§3.6). Stopping (§3.4) and the guard (§3.5) have Windows sentences of their own.
 The client goes to `127.0.0.1` directly: a proxy named in the environment (`ALL_PROXY`, `HTTP_PROXY`,
 `HTTPS_PROXY`) is not used and no redirect is followed, so the text to embed never leaves for another host.
 
@@ -137,7 +143,10 @@ wall-clock time, handed down by whoever started the work (the night script, 20 �
 | `ENIGMA_EG2_MMPROJ_SHA256` | its pin. |
 | `ENIGMA_EG2_IDLE_SECONDS` | seconds of idleness after which the server unloads the model. Default 30. |
 
-A required variable that is unset is a `pin` fault naming it. The **model id** is
+Each setting is read from its switch first (22 §1: `eg2_server`, `eg2_model`, `eg2_model_sha256`, `eg2_mmproj`,
+`eg2_mmproj_sha256`), when the switch file holds it, and from the variable otherwise; `ENIGMA_EG2_IDLE_SECONDS`
+has no switch. The night (20 §4) and the day path (22 §3) read them the same way.
+A required setting that is unset in both is a `pin` fault naming its variable. The **model id** is
 `{file name of the text model without its extension}:{first 16 hex digits of its pin, lowercase}`.
 
 ### 3.2 start(state, settings, load, deadline)
@@ -154,11 +163,15 @@ query's start under way (22 §3 step 3) is never stopped by it and never runs be
    covers the one asked for (`full` covers `text`) and which answers `GET /health` with 200 within 2 seconds,
    `start` **attaches** to it and starts nothing. Otherwise the leftover is stopped (§3.4) and the lock removed.
    A lock whose pid is dead, or is some other program, is only removed: a process that is not the recorded
-   server on the recorded port is never signalled.
+   server on the recorded port is never signalled. A live recorded process that is unchecked (Windows, §3) is
+   read again until it can be checked; still unchecked at the deadline or after 120 seconds, whichever is sooner,
+   it is a `start` fault, `the recorded model server could not be checked`, and nothing is started beside it.
 3. **Start.** A free loopback port is taken. The server is started in its own process group with exactly
    `-m {model} [--mmproj {media file}] --embedding -c 8192 -b 8192 -ub 8192 -np 1 --video-fps 1 --host 127.0.0.1
    --port {port} --sleep-idle-seconds {idle} --offline --no-webui` (`--mmproj` for a full load only). Its output
-   goes to `helper.log` in the state folder, replaced at each start. The lock is written. The server is ready
+   goes to `helper.log` in the state folder, replaced at each start. On Windows the server inherits no handle of
+   the starting program's standard input, output or error: a client that reads that program's output to its end
+   gets the end when the program exits, while the server runs on. The lock is written. The server is ready
    when `GET /health` answers 200. If it is not ready by the deadline or within 120 seconds, whichever is
    sooner, it is stopped, the lock is removed and the result is a `start` fault. A server that exits before
    it is ready is started once more on another port (another program can take the free port before the server
@@ -189,7 +202,11 @@ Media takes no prefix.
 
 ### 3.4 stop, stop_leftover(state)
 
-The server's process group gets SIGTERM; if the server is still alive after 5 seconds, SIGKILL. The lock is
+The server's process group gets SIGTERM; if the server is still alive after 5 seconds, SIGKILL. Windows has no
+SIGTERM: the server and every process it started are ended at once (`taskkill /T /F`). `stop` first checks, as
+§3.2 step 2 does, that the process at the pid is still the server this helper started or attached to: one that is
+not is never signalled. An unchecked recorded
+process (§3) is not signalled and its lock stays. The lock is
 removed when it still names this server: once this one died, a query may have started and recorded its own
 (22 §3), which is left running and recorded. `stop_leftover` does the same from the lock file alone and
 reports whether there was one. In this release the night is the only owner, so stopping an attached helper
@@ -198,7 +215,8 @@ stops the server too.
 ### 3.5 guard(state, deadline)
 
 A background check, once a second, for a process that must not outlive its night: when the deadline is 15
-seconds past, or the process that started this one is gone (the night script was killed), it stops the
+seconds past, or the process that started this one is gone (the night script was killed; on Windows this is
+not checked, so only the deadline counts), it stops the
 server (§3.4) and a document converter that is still running (32 §2 step 6), and ends the process with exit code 75. Together with the idle unload this is what leaves no
 loaded server behind, whichever of the script, the helper's owner or the server is killed.
 
@@ -209,7 +227,7 @@ section is the attach-only rule both build on.
 
 `query_vector(state, text, budget)` gives the query's vector or nothing. It reads the lock and makes one
 request; it never starts a server, never fails and never takes longer than the budget. No lock, a pid that is
-not the recorded server (the query text is sent to that server or to nobody), a refused connection, a slow or
+not the recorded server (the query text is sent to that server or to nobody), an unchecked one (§3), a refused connection, a slow or
 bad reply: nothing. The caller then answers the way it does today and says that
 meaning search was not used. Search calls it only when the passage lane is switched on (22 §2); with the lane
 off, search answers exactly as before whether or not a helper exists.

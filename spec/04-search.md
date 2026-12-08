@@ -189,7 +189,7 @@ file):
 
 ## 7. Hybrid search
 
-Release V2 adds an optional third lane, the passage lane, off by default (22 §2). With it off, this section is the
+Release V2 adds an optional third lane, the passage lane, on under `full` and off under `lite` (22 §1, §2). With it off, this section is the
 whole of `hybrid`.
 
 hybrid(query, tags = null, folder = null, limit = 20) → list of
@@ -259,8 +259,8 @@ that work is done once per note and again only for a note whose file changed.
 ## 9. Per-note search cache
 
 **Normative.** Acceptance: `acceptance/search_cache.yaml` (SC cases). Code:
-`src/note_cache.rs`, `src/search.rs`. Switch: `search_cache` (22 §1), off by
-default. With the switch off nothing of this section runs.
+`src/note_cache.rs`, `src/search.rs`. Switch: `search_cache` (22 §1), on in both
+modes. With the switch off nothing of this section runs.
 
 A search reads, tokenizes and hashes every candidate note. With the switch on,
 the server process keeps that work per note and repeats it only for a note

@@ -7,7 +7,7 @@ Each part here is off until its switch (22 §1) turns it on, unless the section 
 
 ## 1. The sealed cloud command
 
-**Normative.** Acceptance: `acceptance/seal.yaml` (SL cases). Code: `src/extractor.rs`. Switch: `seal`.
+**Normative.** Acceptance: `acceptance/seal.yaml` (SL cases). Code: `src/extractor.rs`. Switch: `seal`, set by the mode (22 §1): on under `full`, off under `lite`, whose default backend is an unsealed Codex call that a sealed one without `codex_home` would refuse.
 
 The one function that builds the extractor's command (06 §5.4) builds a sealed one when `seal` is on, for every
 caller: the night, `index`, `consolidate`, and the server tools. The flag line is the one round 7 found in the
@@ -23,7 +23,11 @@ CLIs' own help and documents; it is **unproven against a real login** until the 
 4. **A clean environment.** Only these are passed on, when set: `HOME`, `USER`, `LOGNAME`, `LANG`, `TMPDIR`,
    `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`,
    `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (and their lower-case forms). `PATH` is `/usr/bin:/bin:/usr/sbin:/sbin`
-   with the program's own folder first. Added: `ENIGMA_CHILD=1`, `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`,
+   with the program's own folder first. On Windows these are passed on too, and also `SystemRoot`, `SystemDrive`,
+   `windir`, `ComSpec`, `PATHEXT`, `TEMP`, `TMP`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `HOMEDRIVE` and
+   `HOMEPATH`; `PATH` is the program's own folder, `{SystemRoot}\System32` and `{SystemRoot}` joined with `;`
+   (`C:\Windows` when `SystemRoot` is unset), and a folder that cannot be joined is a run failure (rule 7). Set
+   `claude_bin` to the native `claude.exe`: an npm `claude.cmd` needs `node`, which is not on that `PATH`. Added: `ENIGMA_CHILD=1`, `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`,
    `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, and for codex `CODEX_HOME={codex_home}`. codex without `codex_home` → a
    run failure: only a home of its own keeps the owner's `AGENTS.md` out (round 7).
 5. **Time.** The call may take `call_timeout` seconds (switch; default 120). At the deadline its whole process
@@ -49,7 +53,7 @@ CLIs' own help and documents; it is **unproven against a real login** until the 
 
 ## 2. Read guards
 
-**Normative.** Acceptance: `acceptance/guards.yaml` (GD cases). Code: `src/guards.rs`. Switch: `guards`.
+**Normative.** Acceptance: `acceptance/guards.yaml` (GD cases). Code: `src/guards.rs`. Switch: `guards`, on in both modes (22 §1).
 
 The vault lives in iCloud. A note may be unreadable (permissions, a disk error) or not downloaded (a dataless
 file, or an iCloud placeholder `.{name}.icloud` in place of `{name}`). Today one such note stops a search or a
@@ -77,7 +81,7 @@ it look deleted. With `guards` on:
 ## 3. The small model, loaded late
 
 **Normative.** Acceptance: `acceptance/server.yaml` (SV-19, SV-24). Code: `src/embed.rs`, `src/main.rs`,
-`src/search.rs`. Not switched: it changes no answer while the model is there.
+`src/search.rs`. Not switched: it changes no answer while the model is there. The small model is `lite`'s (22 §1); under `full` the note lane stands in its place (35).
 
 Every server loaded the small model at start, and a missing model made every server exit, so every Enigma
 tool disappeared from every agent. Now:
@@ -95,7 +99,7 @@ tool disappeared from every agent. Now:
 ## 4. Drawers: the kind function in the scan and in search
 
 **Normative.** Acceptance: `acceptance/drawers.yaml` (DR cases). Code: `src/shed.rs`, `src/indexer.rs`,
-`src/search.rs`, `src/cleanup.rs`, `src/librarian.rs`. Switch: `drawers`.
+`src/search.rs`, `src/cleanup.rs`, `src/librarian.rs`. Switch: `drawers`, on in both modes (22 §1).
 
 Three hard-coded lists decide today what the indexer reads (the `Claude/Graph/` prefix, the caretaker notes, the
 ignored `copilot` folder) and one decides what search counts half (the `Claude/Graph/` prefix). With `drawers`

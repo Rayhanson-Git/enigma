@@ -95,7 +95,7 @@ A dry run moves nothing and writes no journal, no vectors, no suggestions
 state and nothing in the move log note.
 
 **On the Google model.** §2 and the steps above are the sweep with
-`organizer_model` `off` (22 §1), and so the sweep with no switch file. With
+`organizer_model` `off` (22 §1), and so the sweep under `lite`. With
 the switch `propose` or `on` the sweep is that of 34 §6–§7.1:
 
 - Step 1 is left out: the vote reads no vector of the small model. The vote

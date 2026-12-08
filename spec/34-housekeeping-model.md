@@ -4,7 +4,7 @@ Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance: `acceptance/hou
 Code: `src/housekeeping.rs` (the reader), `src/housekeeping_check.rs` and `src/housekeeping_explore.rs` (the
 measurement, whose vote and candidate rule the jobs share), `src/housekeeping_jobs.rs` (settings, readiness and
 the jobs' new space), `src/switches.rs`, `src/consolidate.rs`, `src/organizer.rs`, `src/librarian.rs`. Harness: `examples/housekeeping_check.rs`.
-Switches: `organizer_model` and `merge_model` (`off`, `propose`, `on`; default `off`, 22 §1), each with the
+Switches: `organizer_model` and `merge_model` (`propose`, `off`, `on`; default `propose` under `full`, `off` under `lite`, 22 §1), each with the
 settings of §5.
 
 Two housekeeping jobs still compare vectors of the old small model (01 §8): the organizer's neighbour vote
@@ -13,9 +13,9 @@ release 2.0 they move to the Google model, whose vectors the night already keeps
 20). This file fixes how, and fixes the bars a job must meet first, before anything is measured.
 
 **Phase A** measured and acted on nothing: the switches, a reader of the store and a harness that counts.
-**Phase B** (this build) wires both jobs behind their switches, off by default (§7). It was to wire only a job
+**Phase B** (this build) wires both jobs behind their switches, `propose` by default under `full` and `off` under `lite` (§7, 22 §1). It was to wire only a job
 whose bar (§8) was met on the owner's copy; the owner chose to release both on the Google model all the same
-(§9, "The owner's acceptance"). With no switch file, and with both switches off, every answer and every file is
+(§9, "The owner's acceptance"). With both switches off, as under `lite`, every answer and every file is
 exactly what it was (HM-02).
 
 ---
@@ -114,8 +114,8 @@ is a setting in `switches.json` beside its switch, with the model id it was meas
 
 A job uses the new space only when its settings are present, readable (as the table says) and its recorded model
 id equals the store's (§2). The switch file only checks that each is a non-empty string (22 §1); the job reads
-them at the start of each run, and one that is missing or unreadable makes the job not ready (§6), naming the
-setting. The harness prints the values to record; recording them is the
+them at the start of each run. A setting not recorded has its built-in value under `full` and is unset under `lite` (22 §1); one that is unreadable makes
+the job not ready (§6), naming the setting. The harness prints the values to record; recording them is the
 owner's act, and the only record that a bar passed.
 
 A minimum (`organizer_model_min`, `merge_model_min`) is read as a decimal number, with or without an exponent and
@@ -211,8 +211,9 @@ The candidate rule recorded in §5, computed by the harness's own code (`houseke
 4. The pairs are clustered and cut at `MAX_CLUSTER` and the clusters batched (07 §2.4, §2.5) as today. The cloud
    judge, its validation and the merge (07 §3, §4) are unchanged, and so is the run (07 §5) but for what §6 and
    §7 say. The judge's backend is the recorded lane's, and under a recorded lane the judge is counted: a cap
-   or a resting lane ends the pass at a batch (27 §2). With `merge_model` `propose` or `on` and no
-   `extractor_lane` recorded the judge is not built: `consolidate` and `consolidate_graph` fail with that error
+   or a resting lane ends the pass at a batch (27 §2). Under `full` with no `extractor_lane` recorded the
+   judge is built and makes no call: the pass stops at its first batch, which waits (27 §2). Under `lite`, with
+   `merge_model` `propose` or `on` and no `extractor_lane` recorded the judge is not built: `consolidate` and `consolidate_graph` fail with that error
    before the store is read, and the Librarian's step (§7.3) fails with it when it has a slice to check.
 
 A run with no live entity has nothing to compare and returns as today. The new path neither reads nor writes
@@ -334,7 +335,7 @@ fewer batches at its T wins; a tie goes to `first`. None passes → the merge jo
 
 ## 9. What ships
 
-Both jobs are wired in phase B (§7), each behind its switch, off by default, and each acting only with the
+Both jobs are wired in phase B (§7), each behind its switch (`propose` under `full`, `off` under `lite`), and each acting only with the
 settings of §5 recorded by the owner from the harness's lines (§10): the organizer's vote with the method of
 §7.1, the merge candidates with the rule of §7.2. The released 2.0 setup runs on the Google model only, with
 `note_lane` on and both switches set (§7.4); the old small model does no housekeeping work there. A job whose

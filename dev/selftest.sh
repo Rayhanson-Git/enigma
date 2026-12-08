@@ -159,6 +159,8 @@ SNAPSHOT_FILES=(.claude/settings.json .codex/config.toml .codex/auth.json .claud
 ALERT_CMD="$N/alert"
 NIGHT_LOCK="$N/lock"
 indexer_running() { false; }
+EMBED_NIGHT=off
+STAGES_NIGHT=off
 EOF
   export ENIGMA_NIGHT_CONF="$N/night.conf"
 }
@@ -404,9 +406,32 @@ STUB
   chmod +x "$N/embed"
   printf 'EMBED_NIGHT=on\nENIGMA_NIGHT_BIN="%s/embed"\n' "$N" >>"$N/night.conf"
 }
+# bare DROP...: night.conf without the lines that start with these names; derived: the state folder the servers
+# would use for this vault under HOME=$N/home, worked out apart from lib.sh
+bare() {
+  local a=()
+  for v in "$@"; do a+=(-e "^$v="); done
+  grep -v "${a[@]}" "$N/night.conf" >"$N/night.conf.new" && mv "$N/night.conf.new" "$N/night.conf"
+}
+derived() { python3 -I -c 'import hashlib, os, sys; print(os.path.join(sys.argv[2], ".enigma-mcp", hashlib.sha256(os.path.realpath(sys.argv[1]).encode()).hexdigest()[:12]))' "$N/vault" "$N/home"; }
 fresh
-run_night
-t NW-11 "switched off by default: the embedding program is never run" '[ $rc -eq 0 ] && ! grep -q "embedding step" "$N/night/nightly.log"'
+bare ENIGMA_STATE_DIR EMBED_NIGHT STAGES_NIGHT
+D="$(derived)"
+mkdir -p "$N/home/.enigma-mcp" && mv "$N/state" "$D"
+echo '{"hashes": {}, "failures": {"x": {"error": "e", "attempts": 1}}}' >"$D/manifest.json"
+# beside ENIGMA_BIN, answering as enigma-night does under mode lite
+printf '#!/bin/bash\necho "$*" >>"%s/embed.calls"\necho "lite: nothing to do"\n' "$N" >"$N/enigma-night"
+chmod +x "$N/enigma-night"
+out="$(HOME="$N/home" "$night/librarian-nightly.sh" 2>&1)"
+rc=$?
+t NW-11 "on by default: stages, embed and stop run from enigma-night beside ENIGMA_BIN; nothing to do is a quiet night" '[ $rc -eq 0 ] && [ ! -e "$N/alerts" ] && [ "$(cut -d" " -f1,3,4 "$N/embed.calls")" = "$(printf "stages --state-dir %s\nembed --state-dir %s\nstop --state-dir %s" "$D" "$D" "$D")" ] && grep -q "^lite: nothing to do" "$N/night/nightly.log"'
+t NW-30 "no ENIGMA_STATE_DIR: the night reads the state folder derived from the vault" '[ "$(stamp processed)" = 5 ] && [ "$(json "$N/night/failures.pre-run.json" "[\"x\"][\"attempts\"]")" = 1 ]'
+fresh
+bare ENIGMA_STATE_DIR
+rm -rf "$N/vault"
+out="$(HOME="$N/home" "$night/librarian-nightly.sh" 2>&1)"
+rc=$?
+t NW-30 "no ENIGMA_STATE_DIR and a vault that cannot be read: exit 2 with one alert, no state folder named, no sweep" '[ $rc -eq 2 ] && [ "$(cat "$N/alerts")" = "Enigma night: cannot read the vault" ] && [ ! -e "$N/home/.enigma-mcp" ] && [ ! -e "$N/stub.calls" ]'
 fresh
 printf 'EMBED_NIGHT=on\nENIGMA_NIGHT_BIN="%s/absent"\n' "$N" >>"$N/night.conf"
 run_night
@@ -466,7 +491,7 @@ t NW-14 "stages runs after the sweep's stamp and before embed, with the same dea
 fresh
 embed_stub 0
 run_night
-t NW-14 "STAGES_NIGHT unset never runs stages" '! grep -q "^stages" "$N/embed.calls"'
+t NW-14 "STAGES_NIGHT=off never runs stages" '! grep -q "^stages" "$N/embed.calls"'
 fresh
 stages_stub 2
 run_night
@@ -478,7 +503,7 @@ t NW-15 "another run working (3) is no alert" '[ $rc -eq 0 ] && [ ! -e "$N/alert
 
 # NW-16…NW-20: the settings check before the sweep (spec/17 §3.2 step 6)
 RESTORED="switches.json was damaged; the last good copy was put back"
-NO_COPY="switches.json is damaged and there is no good copy to put back; every new part is off"
+NO_COPY="switches.json is damaged and there is no good copy to put back; the defaults are in use"
 NOT_PUT_BACK="switches.json is damaged and could not be put back; the last good copy is in use"
 SAME="switches.json is not damaged; nothing was changed"
 fresh
@@ -501,7 +526,7 @@ t NW-16 "an embedding step that needs attention is named after the settings find
 fresh
 settings 1 "$NO_COPY"
 run_night
-t NW-17 "a damaged settings file without a good copy: the sweep still runs, then exit 6 with one alert" '[ $rc -eq 6 ] && [ "$(count "$N/stub.calls")" = 1 ] && [ "$(stamp exit)" = 0 ] && [ "$(cat "$N/alerts")" = "Enigma night: the settings file is damaged and there is no good copy to put back; every new part is off" ]'
+t NW-17 "a damaged settings file without a good copy: the sweep still runs, then exit 6 with one alert" '[ $rc -eq 6 ] && [ "$(count "$N/stub.calls")" = 1 ] && [ "$(stamp exit)" = 0 ] && [ "$(cat "$N/alerts")" = "Enigma night: the settings file is damaged and there is no good copy to put back; the defaults are in use" ]'
 
 fresh
 settings 1 "$NOT_PUT_BACK"
@@ -548,7 +573,7 @@ fresh
 settings 1 "$NO_COPY"
 absent STAGES_NIGHT
 run_night
-t NW-23 "a settings finding and a stages step switched on without a program: exit 6, one alert that names both" '[ $rc -eq 6 ] && [ "$(cat "$N/alerts")" = "Enigma night: the settings file is damaged and there is no good copy to put back; every new part is off$ALSO_STAGES" ] && grep -q "stages step: ENIGMA_NIGHT_BIN is not a program" "$N/night/nightly.log"'
+t NW-23 "a settings finding and a stages step switched on without a program: exit 6, one alert that names both" '[ $rc -eq 6 ] && [ "$(cat "$N/alerts")" = "Enigma night: the settings file is damaged and there is no good copy to put back; the defaults are in use$ALSO_STAGES" ] && grep -q "stages step: ENIGMA_NIGHT_BIN is not a program" "$N/night/nightly.log"'
 
 fresh
 settings 0 "$SAME" "settings not allowed: 2"

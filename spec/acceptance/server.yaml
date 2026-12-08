@@ -19,7 +19,7 @@ cases:
   - {id: SV-14, then: "context_bundle('ingestion pipeline') after indexing: hits[0].path Lighthouse Grid; entities include Orbital Freight; related_notes is a list. Without a cache: hits non-empty, entities [], related_notes []"}
   - {id: SV-15, given: "'02 - Orbit/Orbits.md' 'orbit orbits', root 'Loose.md' 'orbit loose note'; embedder [1,0] if 'orbit' else [0,1]", then: "organize_vault() dry run reports a move of Loose.md and moves nothing"}
   - {id: SV-16, then: "undo_move('02 - Orbit/Nope.md') -> 'No undoable move'"}
-  - {id: SV-17, then: "librarian_status before any sweep == {status: 'no sweep yet'}; after a saved state its last_sweep is returned"}
+  - {id: SV-17, then: "librarian_status before any sweep has status 'no sweep yet' and, the guards being on in both modes, a detail naming librarian_state.json; after a saved state its last_sweep is returned"}
   - {id: SV-18, then: "recall_bundle('digest').mode == digest; 'resume' without project -> 'requires project'; 'weekly' -> message mentioning 'digest'"}
   - {id: SV-19, then: "the server starts and lists its tools without the embedding model: no model is loaded before the first call that embeds (24 §3)"}
   - {id: SV-20, given: "sheet 'things' (name string required, when date, status enum [New]); body 'File one note per thing.'", then: "sheet_upsert(things, {name First, status New}, agent cowork) created; sheet_query(things, {when: {missing: true}})[0].name First; sheet_schema() has 'things'; row text has '(agent: cowork)' and '## Log'; the sheet_upsert input schema has an 'agent' property"}

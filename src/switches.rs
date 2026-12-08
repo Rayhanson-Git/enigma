@@ -1,4 +1,4 @@
-//! The switch file (22 §1): every part of release V2 is off until `switches.json` turns it on.
+//! The switch file (22 §1): a value the file holds wins; an unset key takes its default from the column `mode` selects.
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -15,28 +15,33 @@ enum Shape {
 }
 
 const ON_OFF: &[&str] = &["off", "on"];
-/// A housekeeping job on the Google model (34 §1, §7): off, or propose and on in the new space.
-const HOUSEKEEPING: &[&str] = &["off", "propose", "on"];
+/// A part of the released behaviour: on unless switched off.
+const ON_FIRST: &[&str] = &["on", "off"];
+/// A housekeeping job on the Google model (34 §1, §7): propose and on in the new space, or off.
+const HOUSEKEEPING: &[&str] = &["propose", "off", "on"];
 
-/// Every key, in the order of 22 §1; the first value of a mode is its default.
-const KEYS: [(&str, Shape); 68] = [
-    ("search_lane", Shape::Mode(&["off", "shadow", "on"])),
-    ("query_server", Shape::Mode(ON_OFF)),
+/// Every key, in the order of 22 §1; the first value of a mode is its default under `full`.
+const KEYS: [(&str, Shape); 71] = [
+    ("mode", Shape::Mode(&["full", "lite"])),
+    ("search_lane", Shape::Mode(&["on", "off", "shadow"])),
+    ("query_server", Shape::Mode(ON_FIRST)),
     ("pulse", Shape::Mode(ON_OFF)),
     ("personal", Shape::Mode(ON_OFF)),
     ("personal_entrypoints", Shape::List),
     ("personal_require", Shape::List),
     ("personal_deny", Shape::List),
     ("personal_deny_ancestors", Shape::List),
-    ("seal", Shape::Mode(ON_OFF)),
-    ("guards", Shape::Mode(ON_OFF)),
-    ("drawers", Shape::Mode(ON_OFF)),
+    ("seal", Shape::Mode(ON_FIRST)),
+    ("guards", Shape::Mode(ON_FIRST)),
+    ("drawers", Shape::Mode(ON_FIRST)),
     ("delegation", Shape::Mode(ON_OFF)),
     ("codex", Shape::Mode(ON_OFF)),
     ("canary", Shape::Mode(ON_OFF)),
     ("eg2_server", Shape::Path),
     ("eg2_model", Shape::Path),
     ("eg2_model_sha256", Shape::Path),
+    ("eg2_mmproj", Shape::Path),
+    ("eg2_mmproj_sha256", Shape::Path),
     ("claude_bin", Shape::Path),
     ("codex_bin", Shape::Path),
     ("codex_home", Shape::Path),
@@ -54,23 +59,23 @@ const KEYS: [(&str, Shape); 68] = [
     ("codex_models", Shape::List),
     ("ocr", Shape::Mode(ON_OFF)),
     ("media_files", Shape::Mode(ON_OFF)),
-    ("profile_refresh", Shape::Mode(ON_OFF)),
+    ("profile_refresh", Shape::Mode(ON_FIRST)),
     ("second_rating", Shape::Mode(ON_OFF)),
     ("timebound_sections", Shape::List),
     ("onboard_personal", Shape::Mode(ON_OFF)),
     ("onboard_agents", Shape::List),
     ("repo_briefs", Shape::Mode(ON_OFF)),
     ("repos", Shape::List),
-    ("router", Shape::Mode(&["off", "shadow", "on", "all"])),
+    ("router", Shape::Mode(&["on", "off", "shadow", "all"])),
     ("code_memory", Shape::Mode(ON_OFF)),
-    ("facts", Shape::Mode(ON_OFF)),
+    ("facts", Shape::Mode(ON_FIRST)),
     ("similar_on_write", Shape::Mode(ON_OFF)),
-    ("focus_edits", Shape::Mode(ON_OFF)),
-    ("self_test", Shape::Mode(ON_OFF)),
+    ("focus_edits", Shape::Mode(ON_FIRST)),
+    ("self_test", Shape::Mode(ON_FIRST)),
     ("night_home", Shape::Path),
     ("night_bin", Shape::Path),
-    ("search_cache", Shape::Mode(ON_OFF)),
-    ("documents", Shape::Mode(ON_OFF)),
+    ("search_cache", Shape::Mode(ON_FIRST)),
+    ("documents", Shape::Mode(ON_FIRST)),
     ("picture_text", Shape::Mode(ON_OFF)),
     ("picture_text_min", Shape::Path),
     ("picture_text_model", Shape::Path),
@@ -87,7 +92,33 @@ const KEYS: [(&str, Shape); 68] = [
     ("merge_model_k", Shape::Path),
     ("merge_model_mutual", Shape::Path),
     ("merge_model_id", Shape::Path),
-    ("note_lane", Shape::Mode(ON_OFF)),
+    ("note_lane", Shape::Mode(ON_FIRST)),
+];
+
+/// Keys the mode sets (22 §1 "Retired keys"): `switch` refuses them, and setting `mode` removes them from the file.
+const RETIRED: [&str; 7] = ["search_lane", "note_lane", "router", "seal", "guards", "drawers", "search_cache"];
+
+/// Keys whose default under `lite` differs from `full`'s (22 §1): the old engine's values.
+const LITE: [&str; 12] = [
+    "search_lane", "note_lane", "router", "seal", "query_server", "documents", "facts", "self_test", "profile_refresh", "focus_edits", "organizer_model", "merge_model",
+];
+
+/// Built-in values under `full` of keys read with `path` (22 §1): the daily cap (27 §2) and the housekeeping settings
+/// measured on the released model (34 §5).
+const MEASURED_ON: &str = "embeddinggemma-2-BF16:68bae29d62fb8c7d";
+const DEFAULTS: [(&str, &str); 12] = [
+    ("daily_calls", "60"),
+    ("organizer_model_min", "0.70"),
+    ("organizer_model_neighbours", "3"),
+    ("organizer_model_shape", "first"),
+    ("organizer_model_k", "5"),
+    ("organizer_model_centred", "yes"),
+    ("organizer_model_id", MEASURED_ON),
+    ("merge_model_min", "0.75"),
+    ("merge_model_shape", "mean"),
+    ("merge_model_k", "2"),
+    ("merge_model_mutual", "yes"),
+    ("merge_model_id", MEASURED_ON),
 ];
 
 fn shape(name: &str) -> Option<&'static Shape> {
@@ -119,8 +150,8 @@ fn read_file(state: &Path) -> std::result::Result<Map<String, Value>, String> {
     };
     match serde_json::from_slice::<Value>(&bytes) {
         Ok(Value::Object(m)) => Ok(m),
-        Ok(_) => Err(format!("{}: not a JSON object; every part is off", file.display())),
-        Err(e) => Err(format!("{}: {e}; every part is off", file.display())),
+        Ok(_) => Err(format!("{}: not a JSON object; the defaults are in use", file.display())),
+        Err(e) => Err(format!("{}: {e}; the defaults are in use", file.display())),
     }
 }
 
@@ -173,10 +204,15 @@ impl Switches {
         out
     }
 
-    /// A mode key's value; its default when unset.
+    fn lite(&self) -> bool {
+        self.values.get("mode").and_then(Value::as_str) == Some("lite")
+    }
+
+    /// A mode key's value; when unset, its default in the column `mode` selects.
     pub fn mode(&self, name: &str) -> &str {
         match (self.values.get(name).and_then(Value::as_str), shape(name)) {
             (Some(v), _) => v,
+            (None, _) if self.lite() && LITE.contains(&name) => "off",
             (None, Some(Shape::Mode(values))) => values[0],
             _ => "",
         }
@@ -190,8 +226,10 @@ impl Switches {
         self.values.get(name).and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default()
     }
 
+    /// A path, string or number key's value; when unset, its built-in default under `full`.
     pub fn path(&self, name: &str) -> Option<PathBuf> {
-        self.values.get(name).and_then(Value::as_str).map(PathBuf::from)
+        let built_in = || DEFAULTS.iter().find(|(k, _)| *k == name && !self.lite()).map(|(_, v)| *v);
+        self.values.get(name).and_then(Value::as_str).or_else(built_in).map(PathBuf::from)
     }
 
     /// The effective switches as one object (22 §1, `enigma-mcp switch`).
@@ -213,6 +251,9 @@ impl Switches {
 /// set(state, name, value) (22 §1): checks, then writes the file with every other key as it was.
 pub fn set(state: &Path, name: &str, value: &str) -> std::result::Result<(), String> {
     let s = shape(name).ok_or_else(|| format!("unknown switch {name}"))?;
+    if RETIRED.contains(&name) {
+        return Err(format!("switch {name} is set by the mode (enigma-mcp mode full|lite)"));
+    }
     let v = match s {
         Shape::List => Value::from(value.split(',').map(str::trim).filter(|x| !x.is_empty()).collect::<Vec<_>>()),
         Shape::Path | Shape::Number if value == "unset" => Value::Null,
@@ -233,6 +274,9 @@ pub fn set(state: &Path, name: &str, value: &str) -> std::result::Result<(), Str
         raw.remove(name);
     } else {
         raw.insert(name.into(), v);
+    }
+    if name == "mode" {
+        raw.retain(|k, _| !RETIRED.contains(&k.as_str()));
     }
     let text = crate::json::indented(&Value::Object(raw)) + "\n";
     put(state, FILE, text.as_bytes()).map_err(|e| format!("{}: {e}", state.join(FILE).display()))?;
@@ -257,7 +301,7 @@ impl Restore {
         match self {
             Restore::Restored => "switches.json was damaged; the last good copy was put back",
             Restore::NotDamaged => "switches.json is not damaged; nothing was changed",
-            Restore::NoGoodCopy => "switches.json is damaged and there is no good copy to put back; every new part is off",
+            Restore::NoGoodCopy => "switches.json is damaged and there is no good copy to put back; the defaults are in use",
         }
     }
 }

@@ -37,8 +37,8 @@ fn domain() -> String {
     "gui/0".into() // never used: schedule refuses before it reaches launchd
 }
 
-/// launchd exists only on macOS; Windows is told so at once (15 §9.2).
-const NOT_ON_WINDOWS: &str = "schedule manages macOS launchd jobs only; on Windows, schedule \"enigma-mcp librarian <vault>\" with Task Scheduler";
+/// launchd exists only on macOS; Windows is told so at once, and given its night script (15 §9.2, 17 §3.4).
+const NOT_ON_WINDOWS: &str = "schedule manages macOS launchd jobs only; on Windows, schedule \"dev\\night\\night-windows.cmd <vault>\" with Task Scheduler";
 
 fn shown(cmd: &[String]) -> String {
     cmd.iter().map(|w| quote_word(w)).collect::<Vec<_>>().join(" ")
@@ -96,6 +96,11 @@ pub fn install(job: &Job, vault: &Path) -> u8 {
     if job.name == "librarian" && !swept {
         eprintln!(
             "warning: no Librarian sweep has run on this vault yet; the scheduled sweep will refuse until you run \"enigma-mcp librarian {v} --dry-run\", review the report, then run \"enigma-mcp librarian {v} --confirm-first-run\""
+        );
+    }
+    if job.name == "librarian" {
+        eprintln!(
+            "warning: the librarian job runs the Librarian only, not the night's embedding and stages (enigma-night); under mode full, schedule dev/night/librarian-nightly.sh to run them"
         );
     }
     let other = if job.name == "index" { "librarian" } else { "index" };
@@ -178,4 +183,13 @@ pub fn uninstall(job: &Job) -> u8 {
     }
     println!("removed: {}", p.display());
     0
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn windows_refusal_names_the_night_script_wn_01() {
+        assert!(super::NOT_ON_WINDOWS.contains(r#"on Windows, schedule "dev\night\night-windows.cmd <vault>" with Task Scheduler"#));
+        assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("dev/night/night-windows.cmd").is_file());
+    }
 }

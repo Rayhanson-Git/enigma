@@ -1,7 +1,6 @@
 //! acceptance/helper.yaml
-#![cfg(unix)]
 mod common;
-use common::fake_server::{Rig, alive};
+use common::fake_server::{Rig, alive, eventually, gone};
 use enigma_mcp::helper::{self, Fault, Load, Settings};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant, SystemTime};
@@ -57,7 +56,8 @@ fn helper_eh_03() {
     let pid = h.pid;
     assert!(alive(pid));
     h.stop();
-    assert!(!alive(pid));
+    // on Windows the recorded pid is cmd.exe and the stand-in is its child Python: both end
+    assert!(gone(pid) && gone(rig.server_pid()));
     assert!(!rig.state.join("helper.lock").exists());
 }
 
@@ -70,7 +70,7 @@ fn helper_eh_04() {
     assert_eq!(rig.starts().len(), 1);
     let full = helper::start(&rig.state, &rig.settings, Load::Full, soon(30)).unwrap();
     assert_ne!(full.pid, first.pid);
-    assert!(!alive(first.pid));
+    assert!(gone(first.pid));
     let starts = rig.starts();
     assert_eq!(starts.len(), 2);
     assert!(starts[1].contains(&"--mmproj".to_string()) && !starts[0].contains(&"--mmproj".to_string()));
@@ -102,7 +102,7 @@ fn helper_eh_06() {
     let e = helper::start(&rig.state, &rig.settings, Load::Text, soon(2)).err().expect("must not become ready");
     assert_eq!(e.fault, Fault::Start);
     assert!(clock.elapsed() < Duration::from_secs(9), "{:?}", clock.elapsed());
-    assert!(!rig.server_running());
+    assert!(eventually(|| !rig.server_running()));
     assert!(!rig.state.join("helper.lock").exists());
 }
 
@@ -185,6 +185,8 @@ fn helper_eh_10() {
 fn helper_eh_12() {
     let rig = Rig::new();
     let h = helper::start(&rig.state, &rig.settings, Load::Text, soon(30)).unwrap();
+    // attached once more, so its command line is read (Windows: once per process) before the lock is changed
+    helper::start(&rig.state, &rig.settings, Load::Text, soon(30)).unwrap();
     let wrong = json!({"pid": h.pid, "port": h.port ^ 1, "load": "text", "model": helper::model_id(&rig.settings), "server": rig.settings.server.to_string_lossy()});
     std::fs::write(rig.state.join("helper.lock"), wrong.to_string()).unwrap();
     assert_eq!(helper::query_vector(&rig.state, "q", Duration::from_secs(2)), None);
@@ -205,8 +207,10 @@ fn helper_eh_14() {
 }
 
 /// A test's child that is killed with its process group, and reaped, when the test fails before its own cleanup.
+#[cfg(unix)]
 struct Reap(Option<std::process::Child>);
 
+#[cfg(unix)]
 impl Drop for Reap {
     fn drop(&mut self) {
         if let Some(c) = self.0.as_mut() {
@@ -217,6 +221,7 @@ impl Drop for Reap {
 }
 
 #[test]
+#[cfg(unix)] // A is a shell script that copies a lock in its SIGTERM trap; Windows ends a process at once (19 §3.4)
 fn helper_eh_15() {
     let rig = Rig::new();
     std::fs::create_dir_all(&rig.state).unwrap();
@@ -242,4 +247,60 @@ fn helper_eh_15() {
     // A has ended: the guard is disarmed before its pid can be reused
     let _ = a_run.0.take().unwrap().wait(); // most likely collected already by stop_leftover
     assert_eq!(lock(&rig), b, "the lock of the server recorded after A died stays");
+}
+
+#[test]
+fn helper_eh_17() {
+    // plan R4: how long a first query after a start takes, where Windows reads the command line through PowerShell
+    use std::io::Write;
+    let rig = Rig::new();
+    let h = helper::start(&rig.state, &rig.settings, Load::Text, soon(30)).unwrap();
+    let mut took = vec![];
+    for _ in 0..2 {
+        let clock = Instant::now();
+        assert_eq!(helper::query_vector(&rig.state, "q", Duration::from_secs(5)).map(|v| v.len()), Some(4), "after {took:?}");
+        took.push(clock.elapsed());
+    }
+    // straight to stderr: the test harness does not hold it back as it does eprintln!
+    let _ = writeln!(std::io::stderr(), "EH-17: first query after a start {:?}, second {:?}", took[0], took[1]);
+    h.stop();
+}
+
+#[test]
+fn helper_eh_19() {
+    // a client reads the MCP server's output to its end: a model server its search started must not hold it open
+    use std::io::{Read, Write};
+    let rig = Rig::new();
+    let vault = tempfile::tempdir().unwrap();
+    std::fs::write(vault.path().join("Note.md"), "# Note\n\nOne note about the garden.\n").unwrap();
+    let mut env = rig.env();
+    env.extend([("ENIGMA_VAULT_PATH", vault.path().to_string_lossy().into_owned()), ("ENIGMA_STATE_DIR", rig.state.to_string_lossy().into_owned())]);
+    let pairs: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let mut child = common::spawn(&pairs);
+    let mut input = child.stdin.take().unwrap();
+    for line in [
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "probe", "version": "0"}}}),
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "search_brain", "arguments": {"query": "garden"}}}),
+    ] {
+        writeln!(input, "{line}").unwrap();
+    }
+    drop(input);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let pipes: [Box<dyn Read + Send>; 2] = [Box::new(child.stdout.take().unwrap()), Box::new(child.stderr.take().unwrap())];
+    for mut pipe in pipes {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let mut text = String::new();
+            let _ = pipe.read_to_string(&mut text);
+            let _ = tx.send(text);
+        });
+    }
+    let status = child.wait().unwrap();
+    let started = eventually(|| rig.state.join("helper.lock").exists());
+    let ends: Vec<bool> = (0..2).map(|_| rx.recv_timeout(Duration::from_secs(10)).is_ok()).collect();
+    let running = rig.server_running();
+    helper::stop_leftover(&rig.state);
+    assert!(status.success() && started && running, "the search started no server that ran on");
+    assert_eq!(ends, [true, true], "the output stayed open while the model server ran");
 }

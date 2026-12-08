@@ -3,6 +3,13 @@
 This page explains how Enigma MCP is put together. The exact behaviour of every part is in [`spec/`](../spec/);
 this is the overview.
 
+<p align="center">
+  <img src="../assets/architecture.svg" alt="Agents call the MCP server over stdio, you run operator commands at a terminal, and a scheduler starts the night. Two programs share one library: enigma-mcp and enigma-night. The vault of Markdown notes is the source of truth; the state folder holds what is rebuilt from it. A local EmbeddingGemma 2 model embeds passages and queries on loopback; a claude or codex command reads new notes with its tools off." width="100%">
+</p>
+
+Enigma runs in one of two modes. Full is the default; Lite runs the earlier engine. The module-level picture below
+shows the engine Lite runs, which Full builds on. What Full adds is described [further down](#what-full-adds).
+
 ```mermaid
 %%{init: {"theme": "base", "flowchart": {"curve": "basis"}, "themeVariables": {"primaryColor": "#101A3E", "primaryTextColor": "#F2F5FF", "primaryBorderColor": "#6FA0FF", "lineColor": "#7C9BEA", "clusterBkg": "#070B22", "clusterBorder": "#3D6BE0", "titleColor": "#C9D6FF", "edgeLabelBackground": "#070B22", "tertiaryTextColor": "#E6ECFF"}}}%%
 flowchart TB
@@ -15,7 +22,7 @@ flowchart TB
 
   subgraph bin["enigma-mcp, one Rust binary"]
     server["MCP server<br/>25 tools over stdio"]
-    cli["21 commands"]
+    cli["22 commands"]
     lib["Librarian<br/>the nightly run"]
     subgraph core["Modules"]
       notes["Notes and tasks<br/>notes.rs"]
@@ -118,8 +125,7 @@ flowchart TB
   linkStyle default stroke:#7C9BEA,stroke-width:1.5px
 ```
 
-The diagrams on this page show an install with no switch set. What the 2.0 parts add, all off by default, is
-in [What 2.0 adds](#what-20-adds-behind-switches).
+The diagrams on this page show the engine Lite runs. What Full adds is in [What Full adds](#what-full-adds).
 
 ## One rule: the notes are the truth
 
@@ -139,10 +145,10 @@ a confirmed first run again. Nothing in the folder needs to be synced.
 | `organizer_suggestions.json` | Open and dismissed filing suggestions | the next organize run |
 | `eval_history.jsonl` | Past benchmark results | optional |
 | `caretaker.lock` | The lock that makes maintenance runs take turns | created on demand |
-| `switches.json` | Which 2.0 parts are on, and their settings | not rebuildable: it holds the owner's choices; without it every part is off |
-| `passages.db` | The passage store of the 2.0 parts: the night's passages and their EmbeddingGemma 2 vectors | `enigma-night embed`, over the next nights; search keys, when that stage is on, by the night's cloud stage again |
+| `switches.json` | The mode, `full` or `lite`, and the settings the owner chose | not rebuildable: it holds the owner's choices; without it Enigma runs Full with its built-in settings |
+| `passages.db` | The passage store of Full: the night's passages and their EmbeddingGemma 2 vectors | `enigma-night embed`, over the next nights; search keys, when that stage is on, by the night's cloud stage again |
 
-The 2.0 parts keep more files here once they are switched on. `spec/16-file-formats.md` §1 and the specification
+Full keeps more files here. `spec/16-file-formats.md` §1 and the specification
 of each part list them.
 
 ## Search
@@ -208,10 +214,10 @@ flowchart LR
 
 Notes are embedded whole and cut at 512 tokens, so a long note is represented by its beginning.
 
-That is search with no switch set. With the 2.0 switch `search_lane` on, a passage ranking is fused with the
-others: the night cuts each note into passages and embeds them with EmbeddingGemma 2, and a note is ranked by
-its best passage against the query, embedded by the same model. With `note_lane` on as well, the meaning
-ranking comes from those stored passages and `bge-micro-v2` is never asked.
+That is search in Lite. In Full, a passage ranking is fused with the others: the night cuts each note into
+passages and embeds them with EmbeddingGemma 2, and a note is ranked by its best passage against the query,
+embedded by the same model. The meaning ranking also comes from those stored passages, and `bge-micro-v2` is
+never asked.
 
 ## The graph
 
@@ -224,7 +230,8 @@ its aliases, a summary, the notes that mention it and its relations. `graph.db` 
 - The run processes 25 notes at a time and keeps a manifest of content hashes, so unchanged notes are skipped.
 - A note that fails (unreadable, model error, bad reply) is recorded and retried on later runs, up to 3 attempts.
   One bad note never stops a run.
-- The model runs with its tools switched off by default, because note text can contain text from the web.
+- The model runs with its tools switched off by default, because note text can contain text from the web. In
+  Full every call is sealed instead; see [What Full adds](#what-full-adds).
 
 ## Write rules
 
@@ -300,36 +307,42 @@ flowchart LR
 | Health | Stale vectors, manifest drift, orphans, cache consistency, pending proposals, invalid sheet rows |
 | Report | Appends a section to `Claude/Librarian.md` and saves the state |
 
-## What 2.0 adds, behind switches
+## What Full adds
 
-Everything above is what runs with no switch set. Each part 2.0 adds is off until `switches.json` in the state
-folder turns it on (`enigma-mcp switch NAME VALUE`). [`spec/22-day-path.md`](../spec/22-day-path.md) lists
-every switch in its first section, and the changelog's 2.0.0 section says what each part does.
+Everything above is the engine Lite runs. Full, the default mode, adds the parts below. The mode is kept in
+`switches.json` in the state folder and set with `enigma-mcp mode full|lite`. It picks the default of each
+setting, and a value written in the file still wins. [`spec/22-day-path.md`](../spec/22-day-path.md) lists every
+setting in its first section, and the changelog's 2.0.0 section says what each part does.
 
 - **A second program.** `enigma-night` is built beside `enigma-mcp`. `enigma-night embed` cuts the notes into
   passages, one per chat exchange and by section for other notes, and embeds them, with pictures, sound and
-  video, into `passages.db` in the state folder. `enigma-night stages` runs the night's cloud stages, each
-  behind its own switch.
+  video, into `passages.db` in the state folder. `enigma-night stages` runs the night stages. In Lite both
+  commands do nothing.
 - **A second embedding model.** The night embeds with EmbeddingGemma 2, run on this machine by a `llama-server`
   that Enigma starts and stops; the model files are pinned by SHA-256. The day's query is embedded by the same
-  model server. `bge-micro-v2` stays the model of a search with no switch set.
-- **A passage lane in search** (`search_lane`). Notes are ranked by their best stored passage, and that ranking
-  is fused with the others. A hit can carry anchors, and `read_note` opens one as a short excerpt.
+  model server. `bge-micro-v2` stays the model of Lite.
+- **A passage lane in search.** Notes are ranked by their best stored passage, and that ranking is fused with
+  the others. A hit can carry anchors, and `read_note` opens one as a short excerpt.
+- **Sealed, counted cloud calls.** Every call to `claude` or `codex` runs sealed: a clean environment, an empty
+  working folder and no tools. Calls count against a daily limit, 60 unless `daily_calls` says otherwise. Full has
+  no built-in lane: until `extractor_lane` is recorded, `index` sends nothing and its notes wait, and the merge
+  judge waits too. `ENIGMA_EXTRACTOR` is read only in Lite.
 - **Housekeeping on the same vectors** (`organizer_model`, `merge_model`). The organizer's vote and the choice
-  of merge candidates read the stored vectors. A job without its measured settings or a usable store is not
-  ready and acts on nothing.
+  of merge candidates read the stored vectors. In Full both only propose until you set them to `on`. A job
+  without its measured settings or a usable store is not ready and acts on nothing.
 - **The night script.** `dev/night/librarian-nightly.sh` takes a snapshot, runs the Librarian, and then runs
-  `enigma-night stages` and `enigma-night embed` when its settings turn them on. The launchd job that
-  `enigma-mcp schedule` installs runs only the Librarian or the indexing runner.
+  `enigma-night stages` and `enigma-night embed`. Both steps are on by default. Windows has a shorter script,
+  `dev/night/night-windows.cmd`, without the snapshot, the night lock or the alert codes. The launchd job that
+  `enigma-mcp schedule` installs runs only the Librarian or the indexing runner, and says so when installed.
 
 ## Module map
 
 All paths are under `src/`. The first table holds the modules 1.3.1 had; the second holds the modules added
-since, for the 2.0 parts.
+since, for Full.
 
 | Module | Role |
 |---|---|
-| `main.rs` | Command-line entry point for the server and the 21 commands |
+| `main.rs` | Command-line entry point for the server and the 22 commands |
 | `server.rs` | The MCP surface: tool table, profiles, argument handling, results |
 | `vault.rs` | Path resolution, the write rules, atomic writes, frontmatter |
 | `search.rs` | Note walk, BM25L, vectors, fusion, and the scan tools |
@@ -356,7 +369,7 @@ since, for the 2.0 parts.
 
 | Module | Role | Spec |
 |---|---|---|
-| `switches.rs` | The switch file: which parts are on, and their settings | 22 §1 |
+| `switches.rs` | The settings file: the mode and the settings, with each mode's defaults | 22 §1 |
 | `bin/enigma-night.rs` | The second program: the night's embedding, its cloud stages, the attachment sort | 20, 21, 27 |
 | `passages.rs` | File kinds, and notes cut into passages | 18 |
 | `store.rs` | The passage store `passages.db`: the rows of each file and one vector per window | 19 §1 |

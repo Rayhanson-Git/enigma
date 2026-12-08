@@ -1,5 +1,6 @@
 //! A stand-in for `llama-server` (acceptance/helper.yaml, FAKE): takes the real flags, answers on loopback.
 use enigma_mcp::helper::Settings;
+use enigma_mcp::nightly::windows_command;
 use enigma_mcp::store::sha256_hex;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -74,6 +75,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Server(HTTPServer):
+    allow_reuse_address = os.name != "nt"  # on Windows it lets a second server bind a port that is in use
+
     def server_bind(self):
         # HTTPServer looks up 127.0.0.1's name before it listens; on GitHub's macOS machines that can hang
         socketserver.TCPServer.server_bind(self)
@@ -94,13 +97,23 @@ pub struct Rig {
 impl Rig {
     pub fn new() -> Rig {
         let dir = tempfile::tempdir().unwrap();
-        // the real path: the helper finds its server again by the path in the process list
-        let root = dir.path().canonicalize().unwrap();
-        let server = root.join("fake-llama-server");
-        super::write_program(&server, SCRIPT);
+        // the real path: the helper finds its server again by the path in the process list. Not on Windows, where
+        // it begins with \\?\, which cmd.exe refuses
+        let root = if cfg!(windows) { dir.path().to_path_buf() } else { dir.path().canonicalize().unwrap() };
+        // a folder with a space: the server's path is quoted on its command line
+        let bin = root.join("llama server");
+        std::fs::create_dir_all(&bin).unwrap();
+        let server = if cfg!(windows) {
+            std::fs::write(bin.join("fake-llama-server.py"), SCRIPT).unwrap();
+            std::fs::write(bin.join("fake-llama-server.cmd"), "@python \"%~dp0fake-llama-server.py\" %*\r\n").unwrap();
+            bin.join("fake-llama-server.cmd")
+        } else {
+            super::write_program(&bin.join("fake-llama-server"), SCRIPT);
+            bin.join("fake-llama-server")
+        };
         let file = |name: &str, body: &str| {
-            std::fs::write(root.join(name), body).unwrap();
-            (root.join(name), sha256_hex(body.as_bytes()))
+            std::fs::write(bin.join(name), body).unwrap();
+            (bin.join(name), sha256_hex(body.as_bytes()))
         };
         let (model, model_sha256) = file("model.gguf", "text weights");
         let (mmproj, mmproj_sha256) = file("mmproj.gguf", "media weights");
@@ -130,12 +143,21 @@ impl Rig {
         self.inputs().len()
     }
 
-    /// Is any process running this rig's server right now?
+    /// Is any process running this rig's server right now? On Windows: cmd.exe running the .cmd, or Python
+    /// running the .py beside it.
     pub fn server_running(&self) -> bool {
+        if cfg!(windows) {
+            // the path is matched here, not in the query, or the query's own process would match
+            let all = "Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine }";
+            let out = std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", all]).output().unwrap();
+            let stem = self.settings.server.with_extension("");
+            return windows_command(&String::from_utf8_lossy(&out.stdout)).contains(&windows_command(&stem.to_string_lossy()));
+        }
         let out = std::process::Command::new("/bin/ps").args(["-Ao", "command="]).output().unwrap();
         String::from_utf8_lossy(&out.stdout).contains(self.settings.server.to_string_lossy().as_ref())
     }
 
+    /// The pid of the stand-in itself: on Windows the Python process, a child of the recorded cmd.exe.
     pub fn server_pid(&self) -> u32 {
         std::fs::read_to_string(self.file("pid")).unwrap().trim().parse().unwrap()
     }
@@ -154,8 +176,40 @@ impl Rig {
 }
 
 pub fn alive(pid: u32) -> bool {
+    if cfg!(windows) {
+        let filter = format!("PID eq {pid}");
+        let out = std::process::Command::new("tasklist").args(["/FI", &filter, "/FO", "CSV", "/NH"]).output().unwrap();
+        return String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\""));
+    }
     // a child that has exited but was not collected still answers signal 0, so ask for its state
     let out = std::process::Command::new("/bin/ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
     let stat = String::from_utf8_lossy(&out.stdout);
     !stat.trim().is_empty() && !stat.trim_start().starts_with('Z')
+}
+
+/// Does `what` hold within 10 seconds? A process ended with its tree on Windows can be listed a moment longer.
+pub fn eventually(what: impl Fn() -> bool) -> bool {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !what() {
+        if std::time::Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    true
+}
+
+/// Has the process ended (within 10 seconds)?
+pub fn gone(pid: u32) -> bool {
+    eventually(|| !alive(pid))
+}
+
+/// Kills a process at once, on Windows with every process it started.
+pub fn kill(pid: u32) {
+    let pid = pid.to_string();
+    let _ = if cfg!(windows) {
+        std::process::Command::new("taskkill").args(["/PID", &pid, "/T", "/F"]).output()
+    } else {
+        std::process::Command::new("/bin/kill").args(["-9", &pid]).output()
+    };
 }

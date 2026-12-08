@@ -1,8 +1,7 @@
 //! acceptance/night_embed.yaml
-#![cfg(unix)]
 mod common;
-use common::fake_server::{Rig, alive};
-use common::{stub_program, write_file};
+use common::fake_server::{Rig, gone};
+use common::{lite, write_file};
 use enigma_mcp::helper::Settings;
 use enigma_mcp::media::{self, Tools, Type, audio_windows, media_type, plain_wav, wav};
 use enigma_mcp::night_embed::{self, Health, Options, Report, conclude};
@@ -10,9 +9,8 @@ use enigma_mcp::store::Store;
 use enigma_mcp::vault::Vault;
 use serde_json::json;
 use std::cell::Cell;
-use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 use tempfile::TempDir;
 
 const CHAT: &str = "---\ncreated: 2026-01-02\n---\n# Title\n\nExport line.\n\n### 1. System - 2026-01-02 10:00:00\n\nsys\n\n### 2. User - 2026-01-02 10:00:05\n\nWhat is a heap?\n\n### 3. Tool (web.run) - 2026-01-02 10:00:06\n\nTOOL OUTPUT\n\n### 4. Assistant - 2026-01-02 10:00:09\n\nA heap is a tree.\n\n### 12. User - 2026-01-03 08:00:00 \n\nAnd a stack?\n\n### 13. Assistant (final) - 2026-01-03 08:00:04\n\nLast in, first out.\n";
@@ -94,7 +92,8 @@ fn night_embed_me_02() {
 }
 
 /// FFMPEG and FFPROBE of the acceptance file; `sound`, `probe` and `streams` are what the stubs do for the sound track, the length and the question for a sound track.
-fn stubs(dir: &Path, sound: &str, probe: &str, streams: &str) -> Tools {
+#[cfg(unix)] // sh scripts, so the cases that use them are POSIX only
+fn stubs(dir: &std::path::Path, sound: &str, probe: &str, streams: &str) -> Tools {
     let ffmpeg = format!(
         "#!/bin/sh\necho \"$*\" >> \"{log}\"\nfor last; do :; done\ncase \" $* \" in *' -f s16le '*) {sound} ;; *) printf VIDEO > \"$last\" ;; esac\n",
         log = dir.join("ffmpeg.log").display()
@@ -103,16 +102,19 @@ fn stubs(dir: &Path, sound: &str, probe: &str, streams: &str) -> Tools {
         "#!/bin/sh\necho \"$*\" >> \"{}\"\ncase \" $* \" in *' stream=index '*) {streams} ;; *) {probe} ;; esac\n",
         dir.join("ffprobe.log").display()
     );
-    Tools { ffmpeg: stub_program(dir, "ffmpeg", &ffmpeg, ""), ffprobe: stub_program(dir, "ffprobe", &ffprobe, ""), scratch: dir.to_path_buf() }
+    Tools { ffmpeg: common::stub_program(dir, "ffmpeg", &ffmpeg, ""), ffprobe: common::stub_program(dir, "ffprobe", &ffprobe, ""), scratch: dir.to_path_buf() }
 }
 
+#[cfg(unix)]
 const TWO_SECONDS: &str = "head -c 64000 /dev/zero";
 
-fn log(dir: &Path, name: &str) -> Vec<String> {
+#[cfg(unix)]
+fn log(dir: &std::path::Path, name: &str) -> Vec<String> {
     std::fs::read_to_string(dir.join(name)).map(|t| t.lines().map(String::from).collect()).unwrap_or_default()
 }
 
 #[test]
+#[cfg(unix)] // FFMPEG is a sh script
 fn night_embed_me_03() {
     let d = tempfile::tempdir().unwrap();
     let dir = d.path().canonicalize().unwrap();
@@ -140,6 +142,7 @@ fn night_embed_me_04() {
 }
 
 #[test]
+#[cfg(unix)] // FFMPEG and FFPROBE are sh scripts
 fn night_embed_me_05() {
     let d = tempfile::tempdir().unwrap();
     let dir = d.path().canonicalize().unwrap();
@@ -165,6 +168,7 @@ fn night_embed_me_05() {
 }
 
 #[test]
+#[cfg(unix)] // FFMPEG and FFPROBE are sh scripts
 fn night_embed_me_06() {
     let d = tempfile::tempdir().unwrap();
     let dir = d.path().canonicalize().unwrap();
@@ -207,7 +211,7 @@ fn night_embed_ne_01() {
     assert!(inputs[7].starts_with("\"title: 2026-03-04 Plan | text: # Plan"), "{}", inputs[7]);
     assert!(inputs[8].contains("input_audio") && inputs[9].contains("image_url") && !inputs[9].contains("title:"));
     assert!(!rig.state.join("helper.lock").exists());
-    assert!(!alive(rig.server_pid()));
+    assert!(gone(rig.server_pid()));
 }
 
 #[test]
@@ -247,6 +251,7 @@ fn night_embed_ne_04() {
 }
 
 #[test]
+#[cfg(unix)] // a note made unreadable by its permission bits
 fn night_embed_ne_05() {
     use std::os::unix::fs::PermissionsExt;
     let (rig, vault) = (Rig::new(), night_vault());
@@ -420,7 +425,8 @@ fn night_embed_ne_14() {
     let (code, said) = output(&mut night_bin(&rig, &["embed", nv, "--attended"]));
     assert_eq!(code, 0, "{said}");
     assert!(said.contains("embed: coverage text 4 of 4 windows (100.0%) in 2 notes"), "{said}");
-    let held = std::fs::OpenOptions::new().append(true).open(rig.state.join("embed.lock")).unwrap();
+    // read as well: Windows locks a file only through a handle that may read or write it
+    let held = std::fs::OpenOptions::new().read(true).append(true).open(rig.state.join("embed.lock")).unwrap();
     held.lock().unwrap();
     assert_eq!(output(&mut night_bin(&rig, &["embed", nv, "--attended"])).0, 3);
     drop(held);
@@ -433,9 +439,10 @@ fn night_embed_ne_14() {
     assert_eq!((code, said.trim()), (0, "no model server was left"));
 }
 
+#[cfg(unix)]
 fn wait_for(what: impl Fn() -> bool, within: Duration) -> bool {
-    let until = Instant::now() + within;
-    while Instant::now() < until {
+    let until = std::time::Instant::now() + within;
+    while std::time::Instant::now() < until {
         if what() {
             return true;
         }
@@ -445,10 +452,12 @@ fn wait_for(what: impl Fn() -> bool, within: Duration) -> bool {
 }
 
 #[test]
+#[cfg(unix)] // a shell stands in for the night; Windows has no parent check, so the step lives to its deadline (19 §3.5)
 fn night_embed_ne_15() {
+    use common::fake_server::alive;
     let (rig, vault) = (Rig::new(), night_vault());
     rig.behave(json!({"delay": 30}));
-    let pid_file: PathBuf = rig.dir.path().join("night.pid");
+    let pid_file = rig.dir.path().join("night.pid");
     // the shell stands in for the night script: it starts the step and waits for it
     let script = format!("\"$@\" & echo $! > '{}'; wait", pid_file.display());
     let mut shell = Command::new("sh");
@@ -466,6 +475,7 @@ fn night_embed_ne_15() {
 }
 
 #[test]
+#[cfg(unix)] // a note made unreadable by its permission bits
 fn night_embed_ne_16() {
     use std::os::unix::fs::PermissionsExt;
     let (rig, vault) = (Rig::new(), night_vault());
@@ -535,6 +545,7 @@ fn night_embed_ne_19() {
 }
 
 #[test]
+#[cfg(unix)] // a folder made unlistable by its permission bits
 fn night_embed_ne_20() {
     use std::os::unix::fs::PermissionsExt;
     if unsafe { libc::geteuid() } == 0 {
@@ -601,6 +612,7 @@ fn night_embed_ne_23() {
 }
 
 #[test]
+#[cfg(unix)] // a folder made unlistable by its permission bits
 fn night_embed_ne_24() {
     use std::os::unix::fs::PermissionsExt;
     if unsafe { libc::geteuid() } == 0 {
@@ -632,6 +644,7 @@ fn night_embed_ne_24() {
 }
 
 #[test]
+#[cfg(unix)] // a folder made unlistable by its permission bits
 fn night_embed_ne_25() {
     use std::os::unix::fs::PermissionsExt;
     if unsafe { libc::geteuid() } == 0 {
@@ -691,4 +704,81 @@ fn night_embed_ne_26() {
     assert!(run_b().health.is_none());
     assert_ne!(store().rows("B/b.md").unwrap()[0].hash, row_b[0].hash, "downloaded again, b.md is split for model B");
     assert_ne!(store().meta("stamp").unwrap(), stamp_a, "every note was read: the stamp is model B's");
+}
+
+#[test]
+fn night_embed_ne_27() {
+    // 20 §2 step 3: pictures and sound but no media file set; the text is embedded and the media wait
+    let (rig, vault) = (Rig::new(), night_vault());
+    let no_media = Settings { mmproj: None, mmproj_sha256: None, ..rig.settings.clone() };
+    for night in 0..4 {
+        let rep = run_with(&rig, &vault, &no_media, false, &|| false, SystemTime::now() + Duration::from_secs(60));
+        assert!(rep.health.is_none(), "night {night}: {:?}", rep.health);
+        assert_eq!((rep.text_done, rep.text_total, rep.embedded, rep.left), (4, 4, if night == 0 { 4 } else { 0 }, 0), "night {night}");
+        assert_eq!(line(&rep, "embed: coverage image"), "embed: coverage image 0 of 1 files (0.0%) (waiting for a media file: eg2_mmproj)");
+        assert_eq!(conclude(&rig.state, &rep).0, 0, "night {night}: media that wait never look stalled");
+    }
+    assert!(rig.starts().iter().all(|argv| !argv.contains(&"--mmproj".to_string())), "a text load every night");
+    assert!(anchors(&rig, "Media/pic.png").is_empty() && anchors(&rig, "Media/clip.wav").is_empty());
+    // the media file set, the next run embeds the media
+    let rep = run(&rig, &vault);
+    assert_eq!((rep.embedded, rep.left), (2, 0));
+    assert!(rig.starts().last().unwrap().contains(&"--mmproj".to_string()));
+}
+
+#[test]
+fn night_embed_ne_30() {
+    // 20 §2 steps 2 and 3: a run that stops at once counts media that wait as not work left, like any other run
+    let (rig, vault) = (Rig::new(), night_vault());
+    let no_media = Settings { mmproj: None, mmproj_sha256: None, ..rig.settings.clone() };
+    assert!(run_with(&rig, &vault, &no_media, false, &|| false, SystemTime::now() + Duration::from_secs(60)).health.is_none());
+    let past = SystemTime::now() - Duration::from_secs(1);
+    let later = SystemTime::now() + Duration::from_secs(60);
+    for (night, critical, deadline) in [(0, false, past), (1, false, past), (2, false, past), (3, true, later)] {
+        let rep = run_with(&rig, &vault, &no_media, false, &|| critical, deadline);
+        assert!(rep.stopped.is_some(), "night {night}");
+        assert_eq!(rep.left, 0, "night {night}");
+        assert_eq!(line(&rep, "embed: coverage image"), "embed: coverage image 0 of 1 files (0.0%) (waiting for a media file: eg2_mmproj)");
+        assert_eq!(conclude(&rig.state, &rep).0, 0, "night {night}: media that wait never look stalled");
+    }
+}
+
+#[test]
+fn night_embed_ne_28() {
+    // 20 §4 (D7): the model settings from the switch file alone; a value there wins over the variable
+    let (rig, vault) = (Rig::new(), night_vault());
+    let s = &rig.settings;
+    std::fs::create_dir_all(&rig.state).unwrap();
+    let sw = json!({"eg2_server": s.server, "eg2_model": s.model, "eg2_model_sha256": s.model_sha256, "eg2_mmproj": s.mmproj, "eg2_mmproj_sha256": s.mmproj_sha256});
+    std::fs::write(rig.state.join("switches.json"), sw.to_string()).unwrap();
+    let nv = vault.path().to_str().unwrap();
+    let night = || {
+        let mut cmd = night_bin(&rig, &["embed", nv, "--attended"]);
+        for (name, _) in rig.env() {
+            cmd.env_remove(name);
+        }
+        cmd
+    };
+    let (code, said) = output(&mut night());
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("embed: coverage text 4 of 4 windows (100.0%) in 2 notes"), "{said}");
+    assert!(rig.starts()[0].contains(&"--mmproj".to_string()), "the media file came from the switch file");
+    let (code, said) = output(night().env("ENIGMA_EG2_MODEL_SHA256", "0".repeat(64)));
+    assert_eq!(code, 0, "the switch's pin wins over the variable's: {said}");
+}
+
+#[test]
+fn night_embed_ne_29() {
+    // 20 §4: under lite the night's two steps start nothing and change nothing
+    let (rig, vault) = (Rig::new(), night_vault());
+    lite(&rig.state);
+    let nv = vault.path().to_str().unwrap();
+    for step in ["embed", "stages"] {
+        let (code, said) = output(&mut night_bin(&rig, &[step, nv, "--attended"]));
+        assert_eq!((code, said.trim()), (0, "lite: nothing to do"), "{step}");
+    }
+    assert!(rig.starts().is_empty(), "no model server was started");
+    for file in ["embed.lock", "stages.lock", "passages.db"] {
+        assert!(!rig.state.join(file).exists(), "{file}");
+    }
 }

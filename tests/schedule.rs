@@ -1,6 +1,6 @@
 #![cfg(unix)] // launchd is macOS only; tests/windows.rs covers the Windows refusal
-//! acceptance/sync.yaml SC-01..09: enigma-mcp schedule. HOME is a temp dir and ENIGMA_LAUNCHCTL a stub that
-//! only logs its arguments; the real launchctl is never run.
+//! acceptance/sync.yaml SC-01..09: enigma-mcp schedule; WN-02: the Windows night script's commands. HOME is a
+//! temp dir and ENIGMA_LAUNCHCTL a stub that only logs its arguments; the real launchctl is never run.
 mod common;
 use common::*;
 use enigma_mcp::nightly::{INDEX_PLIST, LIBRARIAN_PLIST, render};
@@ -197,6 +197,28 @@ fn schedule_sc_08() {
     fs::create_dir_all(&hex).unwrap();
     fs::write(enigma_mcp::librarian::state_path(&hex), "{}").unwrap();
     let o = s.go(&["install", "--job", "librarian", v.to_str().unwrap()]);
+    assert!(!err(&o).contains("no Librarian sweep"), "{}", err(&o));
+}
+
+const EMBEDS_NOTHING: &str = "warning: the librarian job runs the Librarian only, not the night's embedding and stages (enigma-night); under mode full, schedule dev/night/librarian-nightly.sh to run them\n";
+
+#[test]
+fn schedule_sc_10() {
+    let s = S::new();
+    let v = s.vault();
+    let vs = v.to_str().unwrap();
+    let o = s.go(&["print", "--job", "librarian", vs]);
+    assert!(err(&o).lines().next().unwrap_or_default().starts_with("warning: no Librarian sweep"), "{}", err(&o));
+    assert!(err(&o).ends_with(EMBEDS_NOTHING), "{}", err(&o));
+    // swept: the line stands alone, and the job is still installed
+    let st = derived(&s, &v);
+    fs::create_dir_all(&st).unwrap();
+    fs::write(enigma_mcp::librarian::state_path(&st), "{}").unwrap();
+    let o = s.go(&["install", "--job", "librarian", vs]);
+    assert_eq!((o.status.code(), err(&o)), (Some(0), EMBEDS_NOTHING.to_string()));
+    assert!(s.agents("librarian").is_file());
+    s.go(&["uninstall", "--job", "librarian"]);
+    let o = s.go(&["install", "--job", "index", vs]);
     assert!(err(&o).is_empty(), "{}", err(&o));
 }
 
@@ -223,4 +245,46 @@ fn schedule_sc_09() {
     assert_eq!(o.status.code(), Some(1));
     assert!(err(&o).starts_with("error: launchctl bootstrap failed (exit 5)"), "{}", err(&o));
     assert!(s.agents("index").is_file(), "P stays");
+}
+
+/// WN-02 (17 §3.4): each command of the Windows night script, run as the script runs it, on a lite state and a
+/// vault never swept: the two programs accept every word of it, in the script's order.
+#[test]
+fn night_windows_commands_wn_02() {
+    let script = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("dev/night/night-windows.cmd")).unwrap();
+    let (vault, state, home) = (mini_vault(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    lite(state.path());
+    let v = vault.path().to_str().unwrap();
+    let mut seen = vec![];
+    for line in script.lines().map(str::trim) {
+        let (program, rest) = match line.split_once(' ') {
+            Some((r#""%ENIGMA_BIN%""#, rest)) => (bin(), rest),
+            Some((r#""%ENIGMA_NIGHT_BIN%""#, rest)) => (env!("CARGO_BIN_EXE_enigma-night"), rest),
+            _ => continue,
+        };
+        // the words before the redirections; the vault is the only quoted word
+        let args: Vec<&str> = rest.split_whitespace().take_while(|w| !w.starts_with('<') && !w.contains('>')).map(|w| if w == r#""%VAULT%""# { v } else { w }).collect();
+        assert!(args.iter().all(|w| !w.contains('"') && !w.contains('%')), "{line}");
+        let mut c = Command::new(program);
+        for (k, _) in std::env::vars() {
+            if k.starts_with("ENIGMA_") {
+                c.env_remove(k);
+            }
+        }
+        let env = [("HOME", home.path().to_str().unwrap()), ("ENIGMA_STATE_DIR", state.path().to_str().unwrap()), ("ENIGMA_VAULT_PATH", v), ("ENIGMA_EXTRACTOR", "claude"), ("ENIGMA_EXTRACTOR_NO_TOOLS", "1")];
+        let o = c.args(&args).envs(env).stdin(std::process::Stdio::null()).output().unwrap();
+        seen.push((args[0].to_string(), o.status.code(), format!("{}{}", out(&o), err(&o))));
+    }
+    let want = [
+        ("switch", 0, "switches.json is not damaged; nothing was changed"),
+        ("librarian", 2, "no Librarian sweep has run on this vault yet"),
+        ("stages", 0, "lite: nothing to do"),
+        ("embed", 0, "lite: nothing to do"),
+        ("stop", 0, "no model server was left"),
+    ];
+    assert_eq!(seen.len(), want.len(), "{seen:?}");
+    for ((sub, code, text), (w_sub, w_code, w_text)) in seen.iter().zip(want) {
+        assert_eq!((sub.as_str(), *code), (w_sub, Some(w_code)), "{text}");
+        assert!(text.contains(w_text), "{sub}: {text}");
+    }
 }

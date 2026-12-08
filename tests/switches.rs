@@ -26,7 +26,7 @@ fn switch(state: &Path, args: &[&str]) -> (i32, Value, String) {
 const GOOD: &str = "switches.good.json";
 const RESTORED: &str = "switches.json was damaged; the last good copy was put back\n";
 const NOT_DAMAGED: &str = "switches.json is not damaged; nothing was changed\n";
-const NO_COPY: &str = "switches.json is damaged and there is no good copy to put back; every new part is off\n";
+const NO_COPY: &str = "switches.json is damaged and there is no good copy to put back; the defaults are in use\n";
 const NOT_PUT_BACK: &str = "switches.json is damaged and could not be put back; the last good copy is in use\n";
 
 /// Every name in the state folder with its bytes (a folder has none): what "nothing was changed" compares.
@@ -54,7 +54,7 @@ fn put_folder(state: &Path) {
 fn switches_sw_01() {
     let d = tempfile::tempdir().unwrap();
     let s = Switches::load(d.path());
-    assert_eq!(s.mode("search_lane"), "off");
+    assert_eq!(s.mode("search_lane"), "on");
     assert!(s.list("personal_entrypoints").is_empty());
     assert_eq!(s.path("night_home"), None);
     assert!(s.problems.is_empty());
@@ -66,7 +66,7 @@ fn switches_sw_02() {
     put(d.path(), r#"{"search_lane": "shadow", "pulse": "on", "personal_entrypoints": ["cli"], "night_home": "/n"}"#);
     let s = Switches::load(d.path());
     assert_eq!(s.mode("search_lane"), "shadow");
-    assert!(s.on("pulse") && !s.on("personal") && !s.on("seal"));
+    assert!(s.on("pulse") && !s.on("personal") && s.on("seal"));
     assert_eq!(s.list("personal_entrypoints"), ["cli"]);
     assert_eq!(s.path("night_home").as_deref(), Some(Path::new("/n")));
 }
@@ -77,7 +77,7 @@ fn switches_sw_03() {
     for bad in ["not json", "[1]"] {
         put(d.path(), bad);
         let s = Switches::load(d.path());
-        assert_eq!(s.mode("search_lane"), "off");
+        assert_eq!(s.mode("search_lane"), "on");
         assert!(!s.on("pulse"));
         assert_eq!(s.problems.len(), 1, "{bad}");
         assert!(s.problems[0].contains("switches.json"), "{:?}", s.problems);
@@ -89,7 +89,7 @@ fn switches_sw_04() {
     let d = tempfile::tempdir().unwrap();
     put(d.path(), r#"{"search_lane": "maybe", "pulse": "on", "personal_entrypoints": [1], "night_home": ""}"#);
     let s = Switches::load(d.path());
-    assert_eq!(s.mode("search_lane"), "off");
+    assert_eq!(s.mode("search_lane"), "on");
     assert!(s.list("personal_entrypoints").is_empty());
     assert_eq!(s.path("night_home"), None);
     assert!(s.on("pulse"));
@@ -100,11 +100,11 @@ fn switches_sw_04() {
 fn switches_sw_05() {
     let d = tempfile::tempdir().unwrap();
     put(d.path(), r#"{"pulse": "on", "future_part": "x"}"#);
-    let (code, out, err) = switch(d.path(), &["search_lane", "shadow"]);
+    let (code, out, err) = switch(d.path(), &["organizer_model", "propose"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(out["search_lane"], "shadow");
+    assert_eq!(out["organizer_model"], "propose");
     let file: Value = serde_json::from_str(&fs::read_to_string(d.path().join("switches.json")).unwrap()).unwrap();
-    assert_eq!(file, json!({"pulse": "on", "future_part": "x", "search_lane": "shadow"}));
+    assert_eq!(file, json!({"pulse": "on", "future_part": "x", "organizer_model": "propose"}));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -119,7 +119,7 @@ fn switches_sw_05() {
 #[test]
 fn switches_sw_06() {
     let d = tempfile::tempdir().unwrap();
-    for args in [["search_lane", "maybe"], ["no_such_part", "on"]] {
+    for args in [["pulse", "maybe"], ["no_such_part", "on"]] {
         let (code, _, err) = switch(d.path(), &args);
         assert_eq!(code, 2, "{args:?}");
         assert!(!err.is_empty());
@@ -149,25 +149,25 @@ fn switches_sw_08() {
 #[test]
 fn switches_sw_09() {
     let d = tempfile::tempdir().unwrap();
-    assert!(!Switches::load(d.path()).on("documents"));
-    assert_eq!(switch(d.path(), &[]).1["documents"], "off");
-    let (code, out, _) = switch(d.path(), &["documents", "on"]);
-    assert_eq!((code, &out["documents"]), (0, &json!("on")));
-    assert_eq!(switch(d.path(), &["documents", "maybe"]).0, 2);
     assert!(Switches::load(d.path()).on("documents"));
+    assert_eq!(switch(d.path(), &[]).1["documents"], "on");
+    let (code, out, _) = switch(d.path(), &["documents", "off"]);
+    assert_eq!((code, &out["documents"]), (0, &json!("off")));
+    assert_eq!(switch(d.path(), &["documents", "maybe"]).0, 2);
+    assert_eq!(Switches::load(d.path()).mode("documents"), "off");
 }
 
 #[test]
 fn switches_sw_10() {
     let d = tempfile::tempdir().unwrap();
-    for args in [["pulse", "on"], ["search_lane", "shadow"]] {
+    for args in [["pulse", "on"], ["organizer_model", "propose"]] {
         assert_eq!(run(d.path(), &args).0, 0, "{args:?}");
         let now = folder(d.path());
         assert_eq!(now.keys().collect::<Vec<_>>(), [GOOD, "switches.json"], "no temporary file is left");
         assert_eq!(now[GOOD], now["switches.json"], "{args:?}");
         assert_mode_600(&d.path().join(GOOD));
     }
-    assert_eq!(Switches::load(d.path()).mode("search_lane"), "shadow");
+    assert_eq!(Switches::load(d.path()).mode("organizer_model"), "propose");
 }
 
 #[test]
@@ -204,13 +204,13 @@ fn switches_sw_13() {
         let before = folder(d.path());
         let s = Switches::load(d.path());
         assert!(s.on("pulse"), "{bad}: {:?}", s.problems);
-        assert_eq!(s.mode("search_lane"), "off", "{bad}");
+        assert_eq!(s.mode("search_lane"), "on", "{bad}");
         assert_eq!(s.problems.len(), 2, "{bad}: {:?}", s.problems);
         assert_eq!(s.problems[0], line, "{bad}");
         assert!(s.problems[1].starts_with("switch search_lane:"), "{bad}: {:?}", s.problems);
         let (code, out, err) = switch(d.path(), &[]);
         assert_eq!(code, 0, "{err}");
-        assert_eq!((&out["pulse"], &out["search_lane"], &out["problems"][0]), (&json!("on"), &json!("off"), &json!(line)), "{bad}");
+        assert_eq!((&out["pulse"], &out["search_lane"], &out["problems"][0]), (&json!("on"), &json!("on"), &json!(line)), "{bad}");
         assert_eq!(folder(d.path()), before, "a read writes nothing: {bad}");
     }
 }
@@ -221,7 +221,7 @@ fn switches_sw_14() {
     put(d.path(), "not json");
     let alone = Switches::load(d.path()).problems;
     assert_eq!(alone.len(), 1, "{alone:?}");
-    assert!(alone[0].contains("switches.json") && alone[0].ends_with("; every part is off"), "{alone:?}");
+    assert!(alone[0].contains("switches.json") && alone[0].ends_with("; the defaults are in use"), "{alone:?}");
     for bad in ["x", "[1]"] {
         fs::write(d.path().join(GOOD), bad).unwrap();
         let s = Switches::load(d.path());
@@ -237,10 +237,10 @@ fn switches_sw_14() {
 fn switches_sw_15() {
     let d = tempfile::tempdir().unwrap();
     put(d.path(), r#"{"search_lane": "maybe", "pulse": "on"}"#);
-    fs::write(d.path().join(GOOD), r#"{"search_lane": "on"}"#).unwrap();
+    fs::write(d.path().join(GOOD), r#"{"search_lane": "shadow"}"#).unwrap();
     let before = folder(d.path());
     let s = Switches::load(d.path());
-    assert_eq!(s.mode("search_lane"), "off", "the good copy is never read for a value that is not allowed");
+    assert_eq!(s.mode("search_lane"), "on", "the good copy is never read for a value that is not allowed");
     assert!(s.on("pulse"));
     assert_eq!(s.problems.len(), 1, "{:?}", s.problems);
     assert!(s.problems[0].starts_with("switch search_lane:"), "{:?}", s.problems);
@@ -352,14 +352,15 @@ fn switches_sw_21() {
         assert!(err.contains(&format!("switch {name}: {bad} is not allowed")), "{err}");
         assert!(!d.path().join("switches.json").exists(), "a refused set writes nothing");
     }
-    let (code, v, _) = switch(d.path(), &["daily_calls", "60"]);
-    assert_eq!((code, &v["daily_calls"]), (0, &json!("60")));
+    let (code, v, _) = switch(d.path(), &["daily_calls", "45"]);
+    assert_eq!((code, &v["daily_calls"]), (0, &json!("45")));
+    // unset: the built-in 60 of full (27 §2)
     let (code, v, _) = switch(d.path(), &["daily_calls", "unset"]);
-    assert_eq!((code, &v["daily_calls"]), (0, &Value::Null));
+    assert_eq!((code, &v["daily_calls"]), (0, &json!("60")));
     // written by hand: the key has its default, the problem is named, and the night's check counts it
     put(d.path(), r#"{"daily_calls": "ten", "seal": "on"}"#);
     let s = Switches::load(d.path());
-    assert_eq!(s.path("daily_calls"), None);
+    assert_eq!(s.path("daily_calls"), Some("60".into()));
     assert!(s.on("seal"));
     assert_eq!(s.problems, [r#"switch daily_calls: "ten" is not allowed; it stays at its default"#]);
     let (code, out, _) = run(d.path(), &["--restore"]);
@@ -378,21 +379,246 @@ fn switches_sw_22() {
     for bad in ["1.5", "-3", "true"] {
         put(d.path(), &format!(r#"{{"daily_calls": {bad}}}"#));
         let s = Switches::load(d.path());
-        assert_eq!(s.path("daily_calls"), None, "{bad}");
+        assert_eq!(s.path("daily_calls"), Some("60".into()), "{bad}: full's built-in cap");
         assert_eq!(s.problems, [format!("switch daily_calls: {bad} is not allowed; it stays at its default")]);
     }
 }
 
 #[test]
 fn switches_sw_23() {
-    // 22 §1, SW-01: with no file every key, all of them, is off, empty or unset: no new part acts
+    // 22 §1: with no file every key has its built-in default, and the defaults are the released behaviour
     let d = tempfile::tempdir().unwrap();
     let r = Switches::load(d.path()).report();
     let m = r.as_object().unwrap();
-    assert_eq!(m.len(), 69, "68 keys and problems");
+    assert_eq!(m.len(), 72, "71 keys and problems");
+    let id = "embeddinggemma-2-BF16:68bae29d62fb8c7d";
+    let built_in = json!({
+        "mode": "full",
+        "query_server": "on", "documents": "on", "facts": "on", "self_test": "on", "profile_refresh": "on", "focus_edits": "on",
+        "search_lane": "on", "note_lane": "on", "router": "on", "seal": "on", "guards": "on", "drawers": "on", "search_cache": "on",
+        "organizer_model": "propose", "merge_model": "propose", "daily_calls": "60",
+        "organizer_model_min": "0.70", "organizer_model_neighbours": "3", "organizer_model_shape": "first", "organizer_model_k": "5",
+        "organizer_model_centred": "yes", "organizer_model_id": id,
+        "merge_model_min": "0.75", "merge_model_shape": "mean", "merge_model_k": "2", "merge_model_mutual": "yes", "merge_model_id": id,
+    });
     for (k, v) in m {
-        let off = v == &json!("off") || v == &json!([]) || v.is_null();
-        assert!(off, "{k} is {v} with no switch file");
+        match built_in.get(k) {
+            Some(want) => assert_eq!(v, want, "{k}"),
+            None => assert!(v == &json!("off") || v == &json!([]) || v.is_null(), "{k} is {v} with no switch file"),
+        }
     }
     assert!(!d.path().join("switches.json").exists() && !d.path().join("switches.good.json").exists(), "a read writes nothing");
+}
+
+#[test]
+fn switches_sw_26() {
+    // 22 §1: a value the file holds wins; an unset key takes its default from the column `mode` selects
+    let d = tempfile::tempdir().unwrap();
+    let seven = ["search_lane", "note_lane", "router", "seal", "guards", "drawers", "search_cache"];
+    let lite_off = ["search_lane", "note_lane", "router", "seal", "query_server", "documents", "facts", "self_test", "profile_refresh", "focus_edits", "organizer_model", "merge_model"];
+    let owner = r#"{"pulse": "on", "search_lane": "on", "note_lane": "on", "router": "on", "seal": "on", "guards": "on", "drawers": "on", "search_cache": "on""#;
+    // the owner's file: his seven equal full's values, so nothing changes
+    put(d.path(), &format!("{owner}}}"));
+    let mine = effective(d.path());
+    fs::remove_file(d.path().join("switches.json")).unwrap();
+    let mut none = effective(d.path());
+    assert_eq!(none["mode"], "full");
+    none["pulse"] = json!("on");
+    assert_eq!(mine, none, "the owner's file is full with pulse on");
+    // {"mode": "lite"}: lite's defaults; the three rails stay on, the measured settings are unset
+    put(d.path(), r#"{"mode": "lite"}"#);
+    let s = Switches::load(d.path());
+    assert!(s.problems.is_empty(), "{:?}", s.problems);
+    assert_eq!(s.mode("mode"), "lite");
+    for k in lite_off {
+        assert_eq!(s.mode(k), "off", "{k} under lite");
+    }
+    for k in ["guards", "drawers", "search_cache"] {
+        assert!(s.on(k), "{k} is on in both modes");
+    }
+    assert_eq!((s.path("organizer_model_min"), s.path("merge_model_id")), (None, None), "the measured settings are full's");
+    assert_eq!(s.path("daily_calls"), None, "the built-in cap is full's");
+    // the owner's file with mode lite: lite's defaults, his seven still read as on
+    put(d.path(), &format!(r#"{owner}, "mode": "lite"}}"#));
+    let s = Switches::load(d.path());
+    assert!(s.problems.is_empty(), "{:?}", s.problems);
+    for k in seven {
+        assert!(s.on(k), "{k} as written");
+    }
+    for k in ["query_server", "documents", "facts", "self_test", "profile_refresh", "focus_edits", "organizer_model", "merge_model"] {
+        assert_eq!(s.mode(k), "off", "{k} under lite");
+    }
+    assert_eq!(s.path("organizer_model_k"), None);
+}
+
+/// The effective values of one read, without its problems.
+fn effective(state: &Path) -> Value {
+    let mut r = Switches::load(state).report();
+    r.as_object_mut().unwrap().remove("problems");
+    r
+}
+
+#[test]
+fn switches_sw_24() {
+    // 22 §1: no file, a damaged file without a copy and a file of unknown keys are the same released behaviour
+    let d = tempfile::tempdir().unwrap();
+    let none = effective(d.path());
+    put(d.path(), "not json");
+    assert_eq!(effective(d.path()), none, "a damaged file without a good copy");
+    put(d.path(), r#"{"future_part": "x", "other": [1]}"#);
+    assert_eq!(effective(d.path()), none, "a file of unknown keys");
+}
+
+#[test]
+fn switches_sw_25() {
+    // 22 §1: a recorded measured setting wins; unset returns it to its built-in value
+    let d = tempfile::tempdir().unwrap();
+    let (code, out, err) = switch(d.path(), &["organizer_model_min", "0.8"]);
+    assert_eq!((code, &out["organizer_model_min"]), (0, &json!("0.8")), "{err}");
+    let (code, out, _) = switch(d.path(), &["organizer_model_min", "unset"]);
+    assert_eq!((code, &out["organizer_model_min"]), (0, &json!("0.70")));
+    let file: Value = serde_json::from_str(&fs::read_to_string(d.path().join("switches.json")).unwrap()).unwrap();
+    assert_eq!(file, json!({}));
+    assert_eq!(Switches::load(d.path()).path("organizer_model_min").as_deref(), Some(Path::new("0.70")));
+}
+
+/// The seven keys the mode sets (22 §1 "Retired keys").
+const RETIRED: [&str; 7] = ["search_lane", "note_lane", "router", "seal", "guards", "drawers", "search_cache"];
+
+#[test]
+fn switches_sw_27() {
+    // 22 §1: a key the mode sets is refused by `switch`, whatever the value, and nothing is written
+    let d = tempfile::tempdir().unwrap();
+    for name in RETIRED {
+        let (code, _, err) = run(d.path(), &[name, "on"]);
+        assert_eq!(code, 2, "{name}");
+        assert!(err.contains(&format!("switch {name} is set by the mode")), "{name}: {err}");
+        assert!(!d.path().join("switches.json").exists() && !d.path().join(GOOD).exists(), "{name}");
+    }
+}
+
+#[test]
+fn switches_sw_28() {
+    // 22 §1: setting mode removes the seven from the file and keeps every other key
+    let d = tempfile::tempdir().unwrap();
+    let mut file = json!({"pulse": "on", "future_part": "x"});
+    for name in RETIRED {
+        file[name] = json!("on");
+    }
+    put(d.path(), &file.to_string());
+    let (code, out, err) = switch(d.path(), &["mode", "lite"]);
+    assert_eq!((code, &out["mode"]), (0, &json!("lite")), "{err}");
+    // the printed report is lite's: the twelve off, the three rails and pulse on, every other key off, empty or unset
+    let lite_off = ["search_lane", "note_lane", "router", "seal", "query_server", "documents", "facts", "self_test", "profile_refresh", "focus_edits", "organizer_model", "merge_model"];
+    for (k, v) in out.as_object().unwrap() {
+        match k.as_str() {
+            "mode" | "problems" => {}
+            "pulse" | "guards" | "drawers" | "search_cache" => assert_eq!(v, "on", "{k}"),
+            _ if lite_off.contains(&k.as_str()) => assert_eq!(v, "off", "{k}"),
+            _ => assert!(v == &json!("off") || v == &json!([]) || v.is_null(), "{k} is {v} under lite"),
+        }
+    }
+    assert_eq!(out["problems"], json!([]));
+    let written: Value = serde_json::from_str(&fs::read_to_string(d.path().join("switches.json")).unwrap()).unwrap();
+    assert_eq!(written, json!({"pulse": "on", "future_part": "x", "mode": "lite"}));
+    assert_eq!(fs::read(d.path().join(GOOD)).unwrap(), fs::read(d.path().join("switches.json")).unwrap());
+    assert_eq!(switch(d.path(), &["mode", "maybe"]).0, 2);
+}
+
+#[test]
+fn switches_sw_29() {
+    // 22 §1: the seven written by hand are still read, beside mode, with no problem line
+    let d = tempfile::tempdir().unwrap();
+    let mut file = json!({"mode": "lite", "search_lane": "shadow", "router": "all"});
+    for name in ["note_lane", "seal", "guards", "drawers", "search_cache"] {
+        file[name] = json!("on");
+    }
+    put(d.path(), &file.to_string());
+    let s = Switches::load(d.path());
+    assert!(s.problems.is_empty(), "{:?}", s.problems);
+    assert_eq!((s.mode("mode"), s.mode("search_lane"), s.mode("router")), ("lite", "shadow", "all"));
+    assert!(["note_lane", "seal", "guards", "drawers", "search_cache"].iter().all(|k| s.on(k)));
+    assert_eq!(run(d.path(), &["--restore"]).1, NOT_DAMAGED);
+}
+
+/// `enigma-mcp mode ARGS`: exit code, stdout, stderr.
+fn mode(state: &Path, args: &[&str]) -> (i32, String, String) {
+    let o = Command::new(bin()).arg("mode").args(args).env_remove("ENIGMA_VAULT_PATH").env("ENIGMA_STATE_DIR", state).output().unwrap();
+    (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
+}
+
+/// What `enigma-mcp mode lite` prints (14 §2 mode), without and with its cloud lines.
+const LITE_HEAD: &str = "mode: lite (was full)
+search: words and the small model; the passage store is kept and not used
+night: enigma-night embed and stages do nothing in lite
+organizer and merge: the small model's vote and candidates; the Librarian's applying run moves notes, as before there were modes
+";
+const LITE_CLOUD: &str = "cloud: with no lane or cap, waiting notes go to codex (or ENIGMA_EXTRACTOR) unsealed with no daily limit;
+  enigma-mcp switch extractor_lane claude and daily_calls N limit it
+";
+const LITE_NEXT: &str = "next: the small model must be in the Hugging Face cache:
+  hf download TaylorAI/bge-micro-v2 config.json tokenizer.json model.safetensors
+";
+const FULL_HEAD: &str = "mode: full (was lite)
+search: words, passages and meaning from the store; until the store is built each search says why meaning was not used
+next: enigma-mcp switch eg2_model PATH; enigma-mcp switch eg2_model_sha256 HEX; then enigma-night embed VAULT --attended
+";
+const FULL_CLOUD: &str = "cloud: sealed; no lane is recorded: notes wait (enigma-mcp switch extractor_lane claude); at most 60 calls a day\n";
+
+#[test]
+fn switches_mo_01() {
+    // 14 §2 mode: with no value it prints the mode in effect and writes nothing
+    let d = tempfile::tempdir().unwrap();
+    let (code, out, err) = mode(d.path(), &[]);
+    assert_eq!((code, out.as_str()), (0, "full\n"), "{err}");
+    assert!(folder(d.path()).is_empty(), "a read writes nothing");
+    put(d.path(), r#"{"mode": "lite"}"#);
+    assert_eq!(mode(d.path(), &[]).1, "lite\n");
+}
+
+#[test]
+fn switches_mo_02() {
+    // 14 §2 mode: setting it clears the seven, keeps every other key and prints what changed
+    let d = tempfile::tempdir().unwrap();
+    let mut file = json!({"pulse": "on"});
+    for name in RETIRED {
+        file[name] = json!("on");
+    }
+    put(d.path(), &file.to_string());
+    let (code, out, err) = mode(d.path(), &["lite"]);
+    assert_eq!((code, out), (0, format!("{LITE_HEAD}{LITE_CLOUD}{LITE_NEXT}")), "{err}");
+    let written = |state: &Path| -> Value { serde_json::from_str(&fs::read_to_string(state.join("switches.json")).unwrap()).unwrap() };
+    assert_eq!(written(d.path()), json!({"pulse": "on", "mode": "lite"}));
+    assert_eq!(fs::read(d.path().join(GOOD)).unwrap(), fs::read(d.path().join("switches.json")).unwrap());
+    assert_eq!(mode(d.path(), &[]).1, "lite\n");
+    let (code, out, err) = mode(d.path(), &["full"]);
+    assert_eq!((code, out), (0, format!("{FULL_HEAD}{FULL_CLOUD}")), "{err}");
+    assert_eq!(written(d.path()), json!({"pulse": "on", "mode": "full"}));
+}
+
+#[test]
+fn switches_mo_03() {
+    // 14 §2 mode: a value other than full or lite is a usage error; a damaged file is refused as `switch` refuses it
+    let d = tempfile::tempdir().unwrap();
+    let (code, out, err) = mode(d.path(), &["maybe"]);
+    assert_eq!((code, out.as_str()), (2, ""));
+    assert!(err.trim_end().lines().last().unwrap().starts_with("enigma-mcp mode: error: "), "{err}");
+    assert!(folder(d.path()).is_empty(), "nothing is written");
+    put(d.path(), "not json");
+    let before = folder(d.path());
+    let (code, out, err) = mode(d.path(), &["lite"]);
+    assert_eq!((code, out.as_str()), (2, ""));
+    assert!(err.starts_with("enigma-mcp mode: ") && err.contains("nothing was set"), "{err}");
+    assert_eq!(folder(d.path()), before, "nothing is written");
+}
+
+#[test]
+fn switches_mo_04() {
+    // 14 §2 mode: with a lane recorded neither mode prints its cloud lines
+    let d = tempfile::tempdir().unwrap();
+    put(d.path(), r#"{"extractor_lane": "claude"}"#);
+    let (code, out, err) = mode(d.path(), &["lite"]);
+    assert_eq!((code, out), (0, format!("{LITE_HEAD}{LITE_NEXT}")), "{err}");
+    let (code, out, err) = mode(d.path(), &["full"]);
+    assert_eq!((code, out), (0, FULL_HEAD.to_string()), "{err}");
 }

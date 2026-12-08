@@ -69,7 +69,7 @@ Configuration is a shell file named by `ENIGMA_NIGHT_CONF` (default: `night.conf
 | Name | Meaning |
 |---|---|
 | `ENIGMA_BIN` | the installed `enigma-mcp` |
-| `ENIGMA_VAULT_PATH`, `ENIGMA_STATE_DIR` | as 01 |
+| `ENIGMA_VAULT_PATH`, `ENIGMA_STATE_DIR` | as 01. `ENIGMA_STATE_DIR` may be left unset: the scripts then derive it as the servers do (01 §4 steps 3–4), so both use one folder. A vault that cannot be resolved then → `Enigma night: cannot read the vault`, exit 2, before anything else runs |
 | `NIGHT_HOME` | folder for `nightly.log` and the stamps below |
 | `SNAPSHOT_ROOT` | snapshot folder: outside the vault and outside any synced folder |
 | `SNAPSHOT_KEEP` | how many dated days of snapshots to keep (default 14); anything but a whole number above 0 → exit 2. Leading zeros do not change the number: `00` is zero and is refused, `014` is 14 |
@@ -78,8 +78,9 @@ Configuration is a shell file named by `ENIGMA_NIGHT_CONF` (default: `night.conf
 | `ALERT_CMD` | optional command; run with the alert text as its one argument whenever a script exits non-zero |
 | `NIGHT_LOCK` | the night run's lock folder (default `/tmp/enigma-librarian.lock`) |
 | `LIBRARIAN_ARGS` | bash array of extra arguments for `enigma-mcp librarian` (default `--max-moves 0`) |
-| `EMBED_NIGHT` | `on` runs the embedding step (20 §5) at the end of the night run; default `off` |
-| `ENIGMA_NIGHT_BIN` | the `enigma-night` program. `EMBED_NIGHT=on` without an executable here → the snapshot and the sweep still run, and the night exits 6 (§3.2 step 9) |
+| `EMBED_NIGHT` | `on` runs the embedding step (20 §5) at the end of the night run; default `on` |
+| `STAGES_NIGHT` | `on` runs the stages step (20 §5) before it; default `on` |
+| `ENIGMA_NIGHT_BIN` | the `enigma-night` program; default `enigma-night` in the folder of `ENIGMA_BIN`. A step that is on without an executable here → the snapshot and the sweep still run, and the night exits 6 (§3.2 step 9) |
 | `EMBED_DEADLINE_MINUTES` | the step's deadline, minutes after the night run's start (default 55) |
 
 Delivery of an alert belongs to whatever schedules the scripts (an agent harness, cron, launchd): a non-zero
@@ -155,7 +156,7 @@ SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that 
 | stdout | Finding |
 |---|---|
 | `switches.json was damaged; the last good copy was put back` | `the settings file was damaged; the last good copy was put back` |
-| `switches.json is damaged and there is no good copy to put back; every new part is off` | `the settings file is damaged and there is no good copy to put back; every new part is off` |
+| `switches.json is damaged and there is no good copy to put back; the defaults are in use` | `the settings file is damaged and there is no good copy to put back; the defaults are in use` |
 | `switches.json is damaged and could not be put back; the last good copy is in use` | `the settings file is damaged and could not be put back; the last good copy is in use` |
 | `switches.json is not damaged; nothing was changed`, then the line `settings not allowed: {n}`, n a whole number above 0 | `{n} setting(s) in the settings file are not allowed and stay at their default` |
 
@@ -164,7 +165,7 @@ SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that 
    what it is without this check. So an installed binary that does not know `--restore` runs the night as
    before.
    Then `ENIGMA_BIN librarian VAULT LIBRARIAN_ARGS…` runs with `ENIGMA_EXTRACTOR` defaulting to `claude` and
-   `ENIGMA_EXTRACTOR_NO_TOOLS` to `1`. Its output goes to the log; its last JSON object is the result.
+   `ENIGMA_EXTRACTOR_NO_TOOLS` to `1`, which only `lite` reads (27 §2). Its output goes to the log; its last JSON object is the result.
 7. Outcome, from the result's `steps.index` counts and `errors`:
 
 | Case | Exit | Meaning |
@@ -219,6 +220,37 @@ The retry command printed is
 `ENIGMA_VAULT_PATH=… ENIGMA_STATE_DIR=… {ENIGMA_BIN} index {vault} --retry-failures`, each value shell-quoted.
 No reason → exit 0, no output. `ALERT_CMD` runs as in §3.2.
 
+### 3.4 Windows
+
+`dev/night/night-windows.cmd VAULT` is the night on Windows: a `cmd.exe` script that needs no PowerShell, started by
+Task Scheduler, for example with
+`schtasks /Create /TN "Enigma night" /SC DAILY /ST 03:30 /TR "\"C:\path\night-windows.cmd\" \"D:\Vault\""`.
+It is checked out with CRLF line ends. `ENIGMA_BIN` is the full path of `enigma-mcp.exe`, from the environment or
+from the `set` line at the script's top; `ENIGMA_NIGHT_BIN` defaults to `enigma-night.exe` in the same folder, and
+`NIGHT_HOME` to the script's folder. One trailing `\` of VAULT is dropped; a vault at the root of a drive is not
+supported. No VAULT, a VAULT that is not a folder, or no `ENIGMA_BIN` → one line in the log, exit 2, nothing run.
+Otherwise, with `ENIGMA_VAULT_PATH` set to VAULT and `ENIGMA_EXTRACTOR` and `ENIGMA_EXTRACTOR_NO_TOOLS` defaulting to
+`claude` and `1` as in §3.2 step 6, it runs these steps in order, each one whatever the earlier ones gave:
+
+1. `ENIGMA_BIN switch --restore`, with no input;
+2. `ENIGMA_BIN librarian VAULT --max-moves 0`;
+3. `ENIGMA_NIGHT_BIN stages VAULT --attended --minutes 20`;
+4. `ENIGMA_NIGHT_BIN embed VAULT --attended --minutes 45`;
+5. `ENIGMA_NIGHT_BIN stop VAULT`.
+
+The state folder is `ENIGMA_STATE_DIR` when set, else the one derived from the vault (01 §4); the model settings
+come from the settings file (19 §3.1). All output goes to `NIGHT_HOME\nightly.log`, after a line
+`[{date} {time}] night start` and before `[{date} {time}] night done rc={n}`, date and time as `cmd.exe` prints them.
+The script exits with the exit code of the first step that failed, 0 when none did, and Task Scheduler shows it as
+the task's last result. Steps 1 and 2 fail on any exit but 0; step 3 on any but 0 and 3 (another run holds the
+stages, §3.2); step 4 on 10 to 14 only (§3.2 step 9); step 5 never. A program that cannot be started fails its step
+with `cmd.exe`'s 9009, or 3 when its folder does not exist.
+
+It has none of the other parts of §3.1 and §3.2: no snapshot, no night lock and no indexer check, no failure
+records put back after an outage, no stamps or history, no finding of step 6 and no exit 6, no `ALERT_CMD`. Back the
+vault up some other way. The first `librarian` refuses (exit 2) until the Librarian has run once by hand with
+`--confirm-first-run` (14 §2). Under `lite` steps 3 and 4 print `lite: nothing to do` and exit 0 (20 §5).
+
 ## 4. Acceptance map
 
 | Cases | Section |
@@ -229,3 +261,4 @@ No reason → exit 0, no output. `ALERT_CMD` runs as in §3.2.
 | NW-16…NW-21 | §3.2 step 6 |
 | NW-22…NW-26 | §3.2 step 7, 20 §5 |
 | MC-01…MC-05 | §3.3 |
+| WN-01…WN-02 (in `sync.yaml`) | §3.4 |

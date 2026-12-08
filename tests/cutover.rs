@@ -191,6 +191,8 @@ fn cutover_co_08() {
         assert_eq!(mode(&format!("night/{s}")), mode(&format!("newnight/{s}")), "{s} keeps its mode");
     }
     assert_eq!(t.read("night/night.conf"), b"STAGES_NIGHT=off\n", "night.conf is the owner's: STAGES_NIGHT stays off");
+    assert!(out.contains("a step it does not name runs (EMBED_NIGHT and STAGES_NIGHT are on by default)"), "{out}");
+    assert!(out.contains("a setting it does not hold takes its mode's default"), "{out}");
     let left: Vec<String> = std::fs::read_dir(t.p("night")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with('.')).collect();
     assert!(left.is_empty(), "no half-copied script is left: {left:?}");
     let b = t.backup();

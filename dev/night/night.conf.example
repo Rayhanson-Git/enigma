@@ -2,16 +2,17 @@
 # copy in ENIGMA_NIGHT_CONF. This is a bash file; the real one names private paths and is never committed.
 ENIGMA_BIN="$HOME/tools/enigma-mcp/bin/enigma-mcp"
 ENIGMA_VAULT_PATH="$HOME/path/to/vault"
-ENIGMA_STATE_DIR="$HOME/.enigma-mcp/state"
 NIGHT_HOME="$HOME/.enigma-mcp"
 SNAPSHOT_ROOT="$HOME/.enigma-snapshots"   # hidden, owner-only, outside the vault and any synced folder
 SNAPSHOT_KEEP=14
 # Agent setting files worth restoring. Login and credential files are refused even if listed here.
 SNAPSHOT_FILES=(.claude/settings.json .claude/CLAUDE.md .codex/AGENTS.md .codex/hooks.json .codex/config.toml)
-# The embedding step (spec/20-night-embedding.md). Ships switched off; the model files are pinned by SHA-256.
-# EMBED_NIGHT=on
-# STAGES_NIGHT=on    # the cloud stages (each still off until its own switch)
-# ENIGMA_NIGHT_BIN="$HOME/tools/enigma-mcp/bin/enigma-night"
+# ENIGMA_STATE_DIR=/path/to/state   # unset: derived from the vault as the servers derive it; set it only as they do
+# The stages and embedding steps (spec/20-night-embedding.md) are on. Under mode lite they do nothing.
+# EMBED_NIGHT=off
+# STAGES_NIGHT=off    # the cloud stages (each still off until its own switch)
+# ENIGMA_NIGHT_BIN="$HOME/tools/enigma-mcp/bin/enigma-night"   # default: enigma-night beside ENIGMA_BIN
+# The model comes from the settings file (enigma-mcp switch eg2_model PATH); these are read only where it sets none.
 # export ENIGMA_EG2_SERVER=/opt/homebrew/bin/llama-server
 # export ENIGMA_EG2_MODEL="$HOME/models/embeddinggemma-2-BF16.gguf" ENIGMA_EG2_MODEL_SHA256=...
 # export ENIGMA_EG2_MMPROJ="$HOME/models/mmproj-embeddinggemma-2-BF16.gguf" ENIGMA_EG2_MMPROJ_SHA256=...

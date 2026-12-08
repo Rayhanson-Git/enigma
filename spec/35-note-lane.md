@@ -1,7 +1,7 @@
 # 35 — Search without the small model: the note lane from the passage store
 
 Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance: `acceptance/note_lane.yaml` (NL cases).
-Code: `src/lane.rs` (`note_lane`), `src/search.rs`. Switch: `note_lane` (`off`, `on`; default `off`, 22 §1).
+Code: `src/lane.rs` (`note_lane`), `src/search.rs`. Switch: `note_lane` (`on`, `off`; on under `full`, off under `lite`, 22 §1).
 
 The released 2.0 setup runs on the Google model (EmbeddingGemma 2) only: the old small model (`src/embed.rs`,
 04 §5) does no work there. The owner decided this on 19 Nov 2026, after he saw the toolshed check's store arms

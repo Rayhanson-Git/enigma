@@ -2,3 +2,5 @@
 * text=auto eol=lf
 *.gif binary
 *.png binary
+# except batch files: cmd.exe misreads labels and jumps in a file with LF line ends
+*.cmd text eol=crlf

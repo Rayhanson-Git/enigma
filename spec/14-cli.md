@@ -2,7 +2,7 @@
 
 Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance:
 `acceptance/sanity.yaml` (SN-01…SN-08) plus the CLI cases in indexer, librarian,
-sheets, recall, evals, locking and sync. Conventions and error kinds: 05 §0.
+sheets, recall, evals, locking, sync and switches (MO-01…MO-04). Conventions and error kinds: 05 §0.
 
 Enigma is one executable, `enigma-mcp`. Every maintenance command is a
 subcommand; without a subcommand it is the MCP server.
@@ -14,7 +14,7 @@ subcommand; without a subcommand it is the MCP server.
 | Topic | Rule |
 |---|---|
 | no subcommand | Run the stdio MCP server (01, 02). Closing stdin ends it with exit 0. |
-| `--version`, `-V` | Print `enigma-mcp {VERSION}` + LF to stdout, nothing to stderr, exit 0. VERSION is the Cargo.toml package version (today `enigma-mcp 2.0.2`). Never reads the environment, loads the model, opens a vault or creates a state dir. |
+| `--version`, `-V` | Print `enigma-mcp {VERSION}` + LF to stdout, nothing to stderr, exit 0. VERSION is the Cargo.toml package version (today `enigma-mcp 2.0.3`). Never reads the environment, loads the model, opens a vault or creates a state dir. |
 | `--help`, `-h` | Print usage to stdout naming the binary and every subcommand of §2; exit 0. Each subcommand also accepts `--help`. |
 | usage errors | Unknown subcommand or flag, missing or malformed argument (except the missing VAULT of `index-nightly` and `install-conventions`, which exit 1 as written in §2), or a rule below marked *usage error*: usage text on stderr ending with the line `enigma-mcp {subcommand}: error: {message}` (`enigma-mcp: error: …` at top level), nothing on stdout, exit 2. The usage text itself is not normative; the message is where this spec writes it. |
 | other failures | Unless a subcommand says otherwise, an error ends the command with stderr `error: {Kind}: {message}` + LF (kind display name of 00 §5) and exit 1. |
@@ -31,8 +31,8 @@ subcommand; without a subcommand it is the MCP server.
 Always under the caretaker lock. `--rebuild-only`: rebuild graph.db from the
 markdown (no LLM) and print compact File JSON `{"rebuilt": true, "db": "<db path>"}`
 + LF. Otherwise run one indexer batch (06 §4; batch default 25, embeddings
-precomputed) with the extraction extractor for `--backend` (else
-`ENIGMA_EXTRACTOR`) and print the counts as indented File JSON + LF. Exit 0.
+precomputed) with the extraction extractor for `--backend` (else, under `lite`,
+`ENIGMA_EXTRACTOR`; under `full` with neither a flag nor a lane, no call: 27 §2) and print the counts as indented File JSON + LF. Exit 0.
 `--backend` accepts any string when the arguments are parsed; the name is
 checked when the extractor is created, so an unknown backend is stderr
 `error: ExtractorError: Unknown backend: {name}` + LF, exit 1 (not a usage
@@ -192,9 +192,39 @@ file that is too long or not UTF-8, or publish without FILE.
 ### switch
 
 `enigma-mcp switch [--vault V] [NAME VALUE | --restore]` — 22 §1. Exit 0; 2 for an
-unknown switch, a value that is not allowed, a name without a value, a set on a
-damaged file, or `--restore` with a name (a usage error); 1 when `--restore`
-finds a damaged file and puts nothing back.
+unknown switch, a value that is not allowed, a key the mode sets (22 §1 "Retired keys"),
+a name without a value, a set on a damaged file, or `--restore` with a name (a usage error);
+1 when `--restore` finds a damaged file and puts nothing back.
+
+### mode
+
+`enigma-mcp mode [--vault V] [full|lite]` — 22 §1; acceptance `acceptance/switches.yaml` MO-01…MO-04.
+With no value it prints the mode in effect, `full` or `lite`, + LF, writes nothing and exits 0. With a value it
+sets the switch `mode` as `enigma-mcp switch mode VALUE` does (the seven retired keys leave the file, every other
+key stays, the good copy is written) and prints what changed, exit 0. Servers need no restart: the file is read on
+every call. A value other than `full` or `lite` is a usage error (exit 2). A set the switch file refuses (a
+damaged file) prints `enigma-mcp mode: {reason}` on stderr, nothing on stdout, and exits 2 with nothing written.
+
+`enigma-mcp mode lite` prints, where `{was}` is the mode before the command:
+```
+mode: lite (was {was})
+search: words and the small model; the passage store is kept and not used
+night: enigma-night embed and stages do nothing in lite
+organizer and merge: the small model's vote and candidates; the Librarian's applying run moves notes, as before there were modes
+cloud: with no lane or cap, waiting notes go to codex (or ENIGMA_EXTRACTOR) unsealed with no daily limit;
+  enigma-mcp switch extractor_lane claude and daily_calls N limit it
+next: the small model must be in the Hugging Face cache:
+  hf download TaylorAI/bge-micro-v2 config.json tokenizer.json model.safetensors
+```
+`enigma-mcp mode full` prints:
+```
+mode: full (was {was})
+search: words, passages and meaning from the store; until the store is built each search says why meaning was not used
+next: enigma-mcp switch eg2_model PATH; enigma-mcp switch eg2_model_sha256 HEX; then enigma-night embed VAULT --attended
+cloud: sealed; no lane is recorded: notes wait (enigma-mcp switch extractor_lane claude); at most {N} calls a day
+```
+`{N}` is the effective `daily_calls`: 60 unless one was set (27 §2). The `cloud` lines, two under `lite` and one
+under `full`, are printed only when the switch `extractor_lane` is unset.
 
 ## 3. Exit code summary
 
@@ -208,6 +238,6 @@ finds a damaged file and puts nothing back.
 ## 4. Sanity case
 
 `enigma-mcp --version` with no environment at all prints exactly
-`enigma-mcp 2.0.2` + LF and exits 0 (SN-01, SN-04). It is the first check of
+`enigma-mcp 2.0.3` + LF and exits 0 (SN-01, SN-04). It is the first check of
 every build and replaces the reference's import smoke test; the handshake and
 smoke call of SN-05/SN-06 replace its probe script.

@@ -186,13 +186,13 @@ fn bad_lane(mode: &str) -> Error {
     Error::new(Kind::ExtractorError, format!("extractor_lane must be claude, codex or both, got {mode}"))
 }
 
-/// The merge judge's backend under the switches (27 §2). None: no lane is recorded and `merge_model` is off,
-/// so 06 §5.4 decides as before.
+/// The merge judge's backend under the switches (27 §2). None: no lane is recorded and either the mode is full,
+/// where the judge then makes no call, or `merge_model` is off, so 06 §5.4 decides as before.
 pub fn judge_backend(state: &Path) -> Result<Option<&'static str>> {
     let sw = Switches::load(state);
     let refuse = |why: &str| Err(Error::new(Kind::ExtractorError, why));
     match sw.path("extractor_lane").map(|p| p.to_string_lossy().into_owned()).as_deref() {
-        None if sw.mode("merge_model") == "off" => Ok(None),
+        None if sw.mode("mode") == "full" || sw.mode("merge_model") == "off" => Ok(None),
         None => refuse("the merge judge needs a recorded lane while merge_model is not off: record extractor_lane first"),
         Some("claude" | "both") => Ok(Some("claude")),
         Some("codex") if codex_allowed(&sw, state) => Ok(Some("codex")),
@@ -201,18 +201,36 @@ pub fn judge_backend(state: &Path) -> Result<Option<&'static str>> {
     }
 }
 
-/// The extractor for indexing (27 §2): the lanes when a lane or a cap is set, else 06 §5.8 as today.
+/// The Claude command of a night stage that calls Claude itself (the profile's focus, the keys). Under `full` no
+/// lane is built in (27 §2): with none recorded the stage makes no call.
+pub fn stage_claude(state: &Path) -> Result<Cli> {
+    let sw = Switches::load(state);
+    if sw.mode("mode") == "full" && sw.path("extractor_lane").is_none() {
+        return Err(Error::new(Kind::Deferred, "no cloud lane is recorded; no call was made (enigma-mcp switch extractor_lane claude)".to_string()));
+    }
+    Cli::for_lane("claude", state)
+}
+
+/// The extractor for indexing (27 §2): the lanes when a lane or a cap is set, else 06 §5.8 as today. Under full the
+/// built-in cap always gives the lanes, and with neither a lane nor `--backend` no call is made.
 pub fn extractor(backend: Option<&str>, state: &Path) -> Result<Box<dyn Extract>> {
     let sw = Switches::load(state);
+    let full = sw.mode("mode") == "full";
     let mode = sw.path("extractor_lane").map(|p| p.to_string_lossy().into_owned());
-    // the name 06 §5.4 would use: the flag, else, with no lane recorded, the variable as given (an empty value is a value)
-    let named = backend.map(String::from).or_else(|| std::env::var("ENIGMA_EXTRACTOR").ok().filter(|_| mode.is_none()));
+    // the name 06 §5.4 would use: the flag, else, with no lane recorded, the variable as given (an empty value is a
+    // value); the variable is lite's and is never read under full
+    let named = backend.map(String::from).or_else(|| std::env::var("ENIGMA_EXTRACTOR").ok().filter(|_| mode.is_none() && !full));
     // an unknown name skips the lanes, so the next line refuses it by name as before (14 §2)
     let unknown = named.as_deref().is_some_and(|b| !["codex", "claude"].contains(&b));
     if unknown || (mode.is_none() && sw.path("daily_calls").is_none() && sw.path("codex_week_calls").is_none()) {
         return Ok(Box::new(Cli::extraction(backend, Some(state))?));
     }
-    let mode = mode.or(named).unwrap_or_else(|| "codex".into());
+    let mode = match mode.or(named) {
+        Some(m) => m,
+        // under full no lane is built in: nothing is sent and the notes wait as under a reached cap (27 §2)
+        None if full => return Ok(Box::new(Cli::no_lane())),
+        None => "codex".into(),
+    };
     if !matches!(mode.as_str(), "claude" | "codex" | "both") {
         return Err(bad_lane(&mode));
     }

@@ -42,13 +42,17 @@ impl Fix {
     }
     pub fn serve(&mut self) {
         self.rig.behave(json!({"fixed": Q}));
-        self.helper = Some(helper::start(&self.rig.state, &self.rig.settings, Load::Text, SystemTime::now() + Duration::from_secs(30)).unwrap());
+        let start = || helper::start(&self.rig.state, &self.rig.settings, Load::Text, SystemTime::now() + Duration::from_secs(30)).unwrap();
+        self.helper = Some(start());
+        // attached once more, which reads the server's command line until it is read: on Windows that is done once
+        // per process and takes about a second, which a search's own read may not get (helper.yaml EH-17 times it)
+        start();
     }
     pub fn model(&self) -> String {
         helper::model_id(&self.rig.settings)
     }
     pub fn switch(&self, mode: &str) {
-        std::fs::write(self.rig.state.join("switches.json"), json!({"search_lane": mode}).to_string()).unwrap();
+        std::fs::write(self.rig.state.join("switches.json"), json!({"search_lane": mode, "mode": "lite"}).to_string()).unwrap();
     }
     /// Rows for the note's present split; vectors by anchor, `AWAY` for the others.
     pub fn store(&self, rel: &str, model: &str, vectors: &[(&str, &[f32])]) {

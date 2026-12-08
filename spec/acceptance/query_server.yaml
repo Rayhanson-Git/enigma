@@ -1,5 +1,7 @@
 # Acceptance: the shared query server (spec/22-day-path.md §3). The fake model server of helper.yaml; its
-# settings are given to query_or_start as the day path would read them from the switches.
+# settings are given to query_or_start as the day path would read them from the switches. The budget is 3 seconds,
+# 10 on Windows, where a cold start also runs cmd.exe, Python and a PowerShell read of the command line. Every case
+# runs on every system.
 cases:
   - {id: QS-01, given: "no server, settings given, starting not allowed (query_server off)", then: "no vector, the reason says no model server is running, and nothing was started"}
   - {id: QS-02, given: "no server, starting allowed", then: "the first query starts one text-load server, waits for it and returns a vector; helper.lock names it with load text; one start"}

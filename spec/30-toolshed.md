@@ -8,7 +8,8 @@ result. Every part is off until `switches.json` (22 §1) turns it on.
 
 **Normative.** Written before anything below was measured. Harnesses: `examples/media_gate.rs`,
 `examples/toolshed_check.rs`. Question sets live outside every git worktree (`eval/` in the data folder); the
-harnesses print counts only.
+harnesses print counts only. The toolshed check's arms run as Lite ships: under `mode lite`, with the
+guards, the drawers and the search cache on.
 
 - **Baseline, reproduced at the branch tip** before anything new was measured: V2's known-item check and V3's
   scoped media check give their recorded results again. Measured numbers live in the results files of the data
@@ -39,7 +40,7 @@ harnesses print counts only.
 ## 2. The router
 
 **Normative.** Acceptance: `acceptance/toolshed.yaml` (TS cases). Code: `src/search.rs`. Switch: `router`
-(`off`, `shadow`, `on`, `all`).
+(`on`, `off`, `shadow`, `all`): `on` under `full`, `off` under `lite` (22 §1); `shadow` and `all` are measurement values, written into the file by hand.
 
 With no `scope`, search fuses lanes (04 §7, 22 §2). The lanes, by name:
 

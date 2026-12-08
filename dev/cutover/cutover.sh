@@ -70,6 +70,6 @@ for s in "${scripts[@]+"${scripts[@]}"}"; do
   cp -p "$NEW_NIGHT_SCRIPTS/$s" "$NIGHT_DIR/.$s.new"
   mv -f "$NIGHT_DIR/.$s.new" "$NIGHT_DIR/$s"
 done
-[ -z "$NIGHT_DIR" ] || say "night scripts: ${#scripts[@]} copied into $NIGHT_DIR; night.conf is unchanged, so STAGES_NIGHT stays as it was"
-say "every new part is off until switched on (enigma-mcp switch NAME on); rollback: $(dirname "${BASH_SOURCE[0]}")/rollback.sh $backup"
+[ -z "$NIGHT_DIR" ] || say "night scripts: ${#scripts[@]} copied into $NIGHT_DIR; night.conf is unchanged: a step it sets off stays off, a step it does not name runs (EMBED_NIGHT and STAGES_NIGHT are on by default)"
+say "switches.json is unchanged: a value it holds wins, a setting it does not hold takes its mode's default (enigma-mcp switch lists them); rollback: $(dirname "${BASH_SOURCE[0]}")/rollback.sh $backup"
 exec "$(dirname "${BASH_SOURCE[0]}")/stale-check.sh" "$1"

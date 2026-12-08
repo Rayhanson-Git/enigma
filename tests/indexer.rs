@@ -265,10 +265,12 @@ fn ix_15_child() {
 fn indexer_ix_16() {
     let d = mini_vault();
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     let emb = LenEmb::default();
     run(&open(&d), st.path(), &Fake::default(), Some(&emb), &Options::default(), &now()).unwrap();
     assert!(fallback_path(st.path()).exists());
     let st2 = tempfile::tempdir().unwrap();
+    lite(st2.path());
     run(&open(&d), st2.path(), &Fake::default(), None, &Options::default(), &now()).unwrap();
     assert!(!fallback_path(st2.path()).exists());
 }
@@ -320,6 +322,7 @@ fn indexer_ix_19() {
     // no codex on PATH: every note of the batch fails for the same outside reason, an outage (06 §4 step 10)
     let d = mini_vault();
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     let o = cli_without_extractors(&["index", d.path().to_str().unwrap(), "--batch", "2"], &[("ENIGMA_STATE_DIR", st.path().to_str().unwrap())]);
     assert_eq!(o.status.code(), Some(1));
     assert_eq!(
@@ -346,6 +349,8 @@ fn indexer_ix_20() {
         assert_eq!(o.status.code(), Some(1), "{args:?}");
         assert_eq!(String::from_utf8_lossy(&o.stderr), "error: ExtractorError: Unknown backend: bogus\n");
     }
+    // the variable is lite's: under full it is not read (27 §2)
+    lite(st.path());
     let o = cli_without_extractors(&["index", v], &[state, ("ENIGMA_EXTRACTOR", "")]);
     assert_eq!(o.status.code(), Some(1));
     assert_eq!(String::from_utf8_lossy(&o.stderr), "error: ExtractorError: Unknown backend: \n");
@@ -356,6 +361,7 @@ fn indexer_ix_21() {
     // an outage costs nothing: no CLI on the first run, CLI present on the next; the notes get indexed and their failures clear
     let d = mini_vault();
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     let (v, state) = (d.path().to_str().unwrap(), ("ENIGMA_STATE_DIR", st.path().to_str().unwrap()));
     let o = cli_without_extractors(&["index", v], &[state]);
     assert_eq!(o.status.code(), Some(1));
@@ -411,6 +417,7 @@ fn indexer_ix_22() {
 fn indexer_ix_22_cli() {
     let d = mini_vault();
     let st = tempfile::tempdir().unwrap();
+    lite(st.path());
     std::fs::write(d.path().join("Bad.md"), b"\xff\xfe broken").unwrap();
     let fake = fake_codex_dir();
     let path = sandbox_path(fake.path());

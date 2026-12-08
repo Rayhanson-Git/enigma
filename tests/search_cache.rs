@@ -45,7 +45,7 @@ fn fresh(root: &Path, rel: &str) -> bool {
 /// Writes the switch file with the cache on or off, and reads it for this call.
 fn set(state: &Path, mut sw: Value, cache: bool) {
     sw["search_cache"] = json!(if cache { "on" } else { "off" });
-    std::fs::write(state.join("switches.json"), sw.to_string()).unwrap();
+    std::fs::write(state.join("switches.json"), common::lite_with(sw).to_string()).unwrap();
     guards::refresh(state);
 }
 
@@ -498,7 +498,8 @@ fn search_cache_sc_15() {
         (ask(root, state, plain("zebra")), guards::skipped())
     };
     let (off, on) = (search(&guarded, false), [search(&guarded, true), search(&guarded, true)]);
-    let (plain_off, plain_on) = (search(&json!({}), false), search(&json!({}), true));
+    let unguarded = json!({"guards": "off"});
+    let (plain_off, plain_on) = (search(&unguarded, false), search(&unguarded, true));
     faults::reset();
     assert!(!answered, "a note whose bytes are not here is not answered from the cache");
     assert_eq!(off, ("[]".to_string(), 1), "with the guards it is skipped and counted");

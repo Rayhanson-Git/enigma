@@ -6,7 +6,7 @@ use enigma_mcp::store::Store;
 use serde_json::{Value, json};
 
 fn set(f: &Fix, sw: Value) {
-    std::fs::write(f.rig.state.join("switches.json"), sw.to_string()).unwrap();
+    std::fs::write(f.rig.state.join("switches.json"), common::lite_with(sw).to_string()).unwrap();
 }
 
 fn claims(f: &Fix, rel: &str, anchor: &str, texts: &[&str]) {
@@ -56,7 +56,7 @@ fn slow_brain_sb_01() {
 fn slow_brain_sb_02() {
     let f = fix();
     build(&f);
-    set(&f, json!({"search_lane": "on"}));
+    set(&f, json!({"search_lane": "on", "facts": "off"}));
     let off = f.search("harbour pilot", None);
     assert!(off.iter().all(|h| h.get("facts").is_none()));
     set(&f, json!({"search_lane": "on", "facts": "on"}));
@@ -149,7 +149,7 @@ fn slow_brain_sb_06() {
     let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
     set(&f, json!({"facts": "on"}));
     assert!(enigma_mcp::archive::propose(&v, &f.rig.state, false, "2026-11-19").unwrap().is_empty(), "restated: protected");
-    set(&f, json!({}));
+    set(&f, json!({"facts": "off"}));
     assert_eq!(enigma_mcp::archive::propose(&v, &f.rig.state, false, "2026-11-19").unwrap(), ["- [ ] [[Chats/Long#t3]] 2026-11-19"]);
 }
 
@@ -163,7 +163,8 @@ fn slow_brain_sb_07() {
         std::fs::write(&p, format!("#!/bin/sh\necho {name} >> '{}'\n", calls.display())).unwrap();
         std::fs::set_permissions(&p, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     }
-    set(&f, json!({"facts": "on"}));
+    // under full, since the night's stages do nothing under lite (20 §4); the stages full turns on are written off
+    std::fs::write(f.rig.state.join("switches.json"), json!({"facts": "on", "profile_refresh": "off", "self_test": "off"}).to_string()).unwrap();
     let path = format!("{}:{}", bin.path().display(), std::env::var("PATH").unwrap_or_default());
     let o = std::process::Command::new(env!("CARGO_BIN_EXE_enigma-night"))
         .args(["stages", f.vault.path().to_str().unwrap(), "--state-dir", f.rig.state.to_str().unwrap(), "--attended"])
@@ -636,7 +637,7 @@ fn slow_brain_sb_21() {
     let notes = enigma_mcp::focus::apply(&v, st.path(), &(common::now() + chrono::Duration::days(1))).unwrap();
     assert!(notes[0].starts_with("proposals held"), "{notes:?}");
     assert_eq!(enigma_mcp::profile::published(st.path()).unwrap(), profile);
-    std::fs::write(st.path().join("switches.json"), json!({"seal": "on"}).to_string()).unwrap();
+    std::fs::write(st.path().join("switches.json"), json!({"mode": "lite", "seal": "on", "focus_edits": "off"}).to_string()).unwrap();
     enigma_mcp::focus::owner_published(st.path(), &profile).unwrap();
     assert!(!st.path().join("profile/reference.md").exists(), "a publish with checked edits off drops the reference");
 }
@@ -713,6 +714,8 @@ fn slow_brain_sb_25() {
 fn slow_brain_sb_26() {
     // 31 §7: a stage that ran up to the stages' stop still leaves the self-test its model server
     let f = probe_notes();
+    // under full, since the night's stages do nothing under lite (20 §4); the stages full turns on are written off
+    std::fs::write(f.rig.state.join("switches.json"), json!({"self_test": "on", "profile_refresh": "off", "facts": "off"}).to_string()).unwrap();
     let bin = tempfile::tempdir().unwrap();
     let calls = bin.path().join("calls.log");
     for name in ["claude", "codex"] {
@@ -732,6 +735,39 @@ fn slow_brain_sb_26() {
     let out = String::from_utf8_lossy(&o.stdout);
     assert!(out.contains("self-test: 13 probe(s), 3 missed"), "{out} {}", String::from_utf8_lossy(&o.stderr));
     assert!(!calls.exists(), "no cloud call");
+}
+
+#[test]
+fn slow_brain_sb_33() {
+    // 27 §2: under full no lane is built in, so a stage that calls Claude itself makes no call until one is recorded
+    let f = fix();
+    let bin = tempfile::tempdir().unwrap();
+    let calls = bin.path().join("calls.log");
+    let claude = bin.path().join("claude");
+    std::fs::write(&claude, format!("#!/bin/sh\necho claude >> '{}'\n", calls.display())).unwrap();
+    std::fs::set_permissions(&claude, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::create_dir_all(f.rig.state.join("profile")).unwrap();
+    std::fs::write(enigma_mcp::profile::file(&f.rig.state), "# Me\n\n## Current focus\n- bread\n").unwrap();
+    let path = format!("{}:{}", bin.path().display(), std::env::var("PATH").unwrap_or_default());
+    let stages = |switches: Value| {
+        std::fs::write(f.rig.state.join("switches.json"), switches.to_string()).unwrap();
+        let o = std::process::Command::new(env!("CARGO_BIN_EXE_enigma-night"))
+            .args(["stages", f.vault.path().to_str().unwrap(), "--state-dir", f.rig.state.to_str().unwrap(), "--attended"])
+            .env("PATH", &path)
+            .env_remove("ENIGMA_VAULT_PATH")
+            .output()
+            .unwrap();
+        format!("{} {}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
+    };
+    // profile_refresh is on by default under full, and a profile is published
+    let off = json!({"self_test": "off", "facts": "off", "claude_bin": claude.to_str().unwrap()});
+    let out = stages(off.clone());
+    assert!(out.contains("focus: no cloud lane is recorded; no call was made (enigma-mcp switch extractor_lane claude)"), "{out}");
+    assert!(!calls.exists(), "no lane: no cloud call");
+    let mut on = off;
+    on["extractor_lane"] = json!("claude");
+    let out = stages(on);
+    assert!(calls.exists(), "a recorded lane: the focus call is made: {out}");
 }
 
 #[test]

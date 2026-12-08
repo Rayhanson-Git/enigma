@@ -21,14 +21,14 @@ fn text(bytes: &[u8]) -> String {
 
 #[test]
 fn schedule_refuses_on_windows() {
-    // 15 §9.2: launchd jobs are macOS only; nothing is written or run
+    // 15 §9.2, WN-01: launchd jobs are macOS only, the night script is named; nothing is written or run
     let d = mini_vault();
     let home = tempfile::tempdir().unwrap();
     let vault = d.path().to_str().unwrap();
     for args in [vec!["schedule", "install", "--job", "librarian", vault], vec!["schedule", "uninstall", "--job", "librarian"]] {
         let o = cli(&args, &[("HOME", home.path().to_str().unwrap())]);
         assert_eq!(o.status.code(), Some(2), "{args:?}");
-        assert!(text(&o.stderr).contains("Task Scheduler"), "{}", text(&o.stderr));
+        assert!(text(&o.stderr).contains(r#"schedule "dev\night\night-windows.cmd <vault>" with Task Scheduler"#), "{}", text(&o.stderr));
         assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 0, "nothing written under HOME");
     }
 }
@@ -125,4 +125,26 @@ fn search_cache_keeps_nothing_on_windows() {
     std::fs::write(&a, "# A\n\nzebra six and more\n").unwrap();
     std::fs::File::options().write(true).open(&a).unwrap().set_modified(before).unwrap();
     assert!(ask().contains("zebra six and more"), "the same length and the old modified time");
+}
+
+#[test]
+fn seal_sl_13_windows() {
+    // 24 §1 rule 4 on Windows: what a program needs to start, PATH joined with ';', and nothing else of the parent's
+    use enigma_mcp::extractor::{Cli, Extract};
+    let (dir, state) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let claude = dir.path().join("claude.cmd");
+    let reply = r#"@echo {"type":"result","is_error":false,"result":"{\"entities\": [], \"relations\": []}"}"#;
+    std::fs::write(&claude, format!("@set > \"%~dp0env.txt\"\r\n{reply}\r\n")).unwrap();
+    std::fs::write(state.path().join("switches.json"), serde_json::json!({"seal": "on", "claude_bin": claude}).to_string()).unwrap();
+    let x = Cli::extraction(Some("claude"), Some(state.path())).unwrap().extract("A.md", "# A").unwrap();
+    assert!(x.entities.is_empty());
+    let env = std::fs::read_to_string(dir.path().join("env.txt")).unwrap();
+    let var = |name: &str| env.lines().find_map(|l| l.split_once('=').filter(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.to_string()));
+    let root = std::env::var("SystemRoot").unwrap();
+    assert_eq!(var("SystemRoot").as_deref(), Some(root.as_str()), "{env}");
+    let root = std::path::PathBuf::from(root);
+    let path = std::env::join_paths([dir.path().to_path_buf(), root.join("System32"), root]).unwrap();
+    assert_eq!(var("PATH"), Some(path.to_string_lossy().into_owned()), "{env}");
+    assert_eq!(var("ENIGMA_CHILD").as_deref(), Some("1"), "{env}");
+    assert!(std::env::var("OS").is_ok() && var("OS").is_none(), "a variable of the parent's that is not kept: {env}");
 }

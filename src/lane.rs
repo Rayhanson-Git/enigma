@@ -388,13 +388,13 @@ fn log(state: &Path, mode: &str, used: bool, reason: Option<&str>, ms: u128, hit
     }
 }
 
-/// The model server the day path may start (22 §3): the switches, else the variables of 19 §3.1.
-pub fn day_settings(sw: &Switches) -> Option<helper::Settings> {
+/// The model server the day path and the night start (22 §3, 20 §4): the switches, else the variables of 19 §3.1.
+pub fn day_settings(sw: &Switches) -> helper::Res<helper::Settings> {
     let from_switches = |name: &str| {
         let key = name.trim_start_matches("ENIGMA_").to_ascii_lowercase();
         sw.path(&key).map(|p| p.to_string_lossy().into_owned()).or_else(|| crate::config::var(name))
     };
-    helper::Settings::from(from_switches).ok()
+    helper::Settings::from(from_switches)
 }
 
 /// run(...) (22 §2): None when the lane is off; otherwise the lane, or the reason it was not used.
@@ -421,7 +421,7 @@ pub fn run<'s>(
     }
     let documents = documents.filter(|_| mode == "on" && window.is_none());
     let pictures = pictures.filter(|_| mode == "on" && window.is_none());
-    let settings = if sw.on("query_server") { day_settings(sw) } else { None };
+    let settings = if sw.on("query_server") { day_settings(sw).ok() } else { None };
     let clock = Instant::now();
     let waited = std::cell::Cell::new(Duration::ZERO); // the small model's time is not the lane's own (22 §2 step 8)
     let asked: std::cell::RefCell<Option<(String, Vec<f32>)>> = Default::default();
@@ -537,7 +537,7 @@ pub fn media(
     if sw.mode("search_lane") != "on" {
         return Err(format!("the passage lane is {}", sw.mode("search_lane")));
     }
-    let settings = if sw.on("query_server") { day_settings(sw) } else { None };
+    let settings = if sw.on("query_server") { day_settings(sw).ok() } else { None };
     let clock = Instant::now();
     let result = (|| -> Result<Vec<serde_json::Value>, String> {
         let (model, q) = helper::query_or_start(state, settings.as_ref(), query, BUDGET)?;
