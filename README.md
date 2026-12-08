@@ -88,8 +88,8 @@ Built and tested on macOS (Apple silicon), Linux and Windows: every push to `mai
 tested and built on all three by
 [GitHub Actions](https://github.com/Rayhanson-Git/enigma/actions). Daily use so far has been on macOS only.
 
-- Full is the default. A new install, and a 2.0.2 install with no settings file, runs Full. To keep the earlier
-  engine, run `enigma-mcp mode --vault "/path/to/vault" lite` once.
+- Full is the default. A new install runs Full, and so does an earlier install with no settings file, which
+  includes every 1.3.1 install. To keep the earlier engine, run `enigma-mcp mode --vault "/path/to/vault" lite` once.
 - Full is built for Windows too: Enigma starts, checks and stops the model server there, and the sealed cloud
   command gets a Windows environment. Those parts pass the test suite in CI on Windows, with a stand-in model
   server. On every pull request I also run the release programs end to end on GitHub's Windows machine: the real
@@ -175,10 +175,10 @@ server. Lite is kept working, but new work goes into Full. The figures come from
 Switching modes deletes nothing. The passage store stays on disk while you run Lite, and the night fills in what
 changed when you go back to Full. Both modes share one graph.
 
-> **Upgrading from 2.0.2?** An install with no settings file becomes Full. Until you set up the model it searches by
-> words only, and cloud extraction waits until you name a lane. To keep the small model, run
-> `enigma-mcp mode --vault "/path/to/vault" lite`. A settings file you already have keeps its values. The seven
-> settings the mode now owns are still read from it until you set the mode.
+> **Upgrading from 1.3.1 or 2.0.2?** An install with no settings file becomes Full, and 1.3.1 never had one. Until
+> you set up the model it searches by words only, and cloud extraction waits until you name a lane. To keep the
+> small model, run `enigma-mcp mode --vault "/path/to/vault" lite`. A settings file you already have keeps its
+> values. The seven settings the mode now owns are still read from it until you set the mode.
 
 ## How it works
 
@@ -331,10 +331,21 @@ First install Enigma on your system. Then either [set up Full](#set-up-full), th
 
 You need:
 
-- Rust 1.89 or newer.
+- Rust 1.89 or newer. [rustup](https://rustup.rs) installs it.
 - An Obsidian vault.
 - The `claude` command, signed in, for reading new notes into the graph. Lite can use `codex` instead.
 - `uv`, if you register the two companion servers: `mcp-sync` starts them with `uvx`.
+
+There are two ways to get the programs. Build them from this repository, as the steps for each system below show.
+Or let Cargo build the latest release from [crates.io](https://crates.io/crates/enigma-mcp):
+
+```bash
+cargo install enigma-mcp
+```
+
+That puts `enigma-mcp` and `enigma-night` in Cargo's `bin` folder, and every later step works the same with them.
+The skills, the vault guides and the plugin list are inside the programs. The night scripts are not: they are in
+this repository's `dev/night/` folder, so you need a copy of that folder for the nightly run.
 
 #### macOS
 
@@ -377,7 +388,26 @@ Install the skills and the session hooks:
 
 #### Linux
 
-The same commands apply. The test suite passes on Ubuntu in CI.
+Rust needs a C compiler and linker, and SQLite is compiled into the program. On Debian and Ubuntu both come with
+the `build-essential` package.
+
+```bash
+git clone https://github.com/Rayhanson-Git/enigma
+cd enigma
+cargo build --release
+./target/release/enigma-mcp install-conventions "/path/to/vault"
+./target/release/enigma-mcp provision "/path/to/vault" --check
+ENIGMA_VAULT_PATH="/path/to/vault" ./target/release/enigma-mcp mcp-sync --check
+ENIGMA_VAULT_PATH="/path/to/vault" ./target/release/enigma-mcp mcp-sync
+./target/release/enigma-mcp skill-sync && ./target/release/enigma-mcp hook-sync --install
+```
+
+These are the macOS steps in one block. The two `--check` lines preview and change nothing; run `provision` again
+without `--check` if you want the plugins. For the nightly run, start `dev/night/librarian-nightly.sh` from cron or
+a systemd timer: see [The night on each system](#the-night-on-each-system).
+
+Every pull request is built, linted and tested on Ubuntu in CI. I do not use Enigma day to day on Linux, and the
+night script has not been run from start to end there: the tests cover its parts.
 
 #### Windows
 

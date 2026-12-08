@@ -8,13 +8,13 @@
     "url": "https://github.com/Rayhanson-Git/enigma",
     "source": "github"
   },
-  "version": "1.3.1",
+  "version": "2.0.3",
   "packages": [
     {
       "registryType": "cargo",
       "registryBaseUrl": "https://crates.io",
       "identifier": "enigma-mcp",
-      "version": "1.3.1",
+      "version": "2.0.3",
       "transport": { "type": "stdio" },
       "environmentVariables": [
         { "name": "ENIGMA_VAULT_PATH", "description": "Absolute path to the Obsidian vault", "isRequired": true },
