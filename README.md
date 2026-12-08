@@ -343,10 +343,10 @@ There are two ways to get the programs. Build them from this repository, as the 
 Or let Cargo build the latest release from [crates.io](https://crates.io/crates/enigma-mcp):
 
 ```bash
-cargo install enigma-mcp
+cargo install enigma-mcp --locked
 ```
 
-That puts `enigma-mcp` and `enigma-night` in Cargo's `bin` folder, which rustup adds to your `PATH`. Skip the
+`--locked` builds with the dependency versions the release was tested with. That puts `enigma-mcp` and `enigma-night` in Cargo's `bin` folder, which rustup adds to your `PATH`. Skip the
 `git clone` and `cargo build` lines below, and in the other steps type `enigma-mcp` where they show
 `./target/release/enigma-mcp` (on Windows, `enigma-mcp.exe`).
 The skills, the vault guides and the plugin list are inside the programs. The night scripts are not: they are in
