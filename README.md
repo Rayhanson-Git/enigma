@@ -94,11 +94,16 @@ tested and built on all three by
   command gets a Windows environment. Those parts pass the test suite in CI on Windows, with a stand-in model
   server. On every pull request I also run the release programs end to end on GitHub's Windows machine: the real
   llama.cpp server and model, the night script by hand and through Task Scheduler, and the sealed call with a
-  stand-in `claude.exe`: 38 of its 40 checks pass, and the 2 it cannot run there (another account's process, an
-  agent harness that ends its job object) are listed as not run. I have not tried Full on a Windows 11 desktop,
-  with a real `claude.exe` sign-in, or as an account that is not an administrator. Please open an issue for
-  anything that behaves differently there.
-  <!-- TODO(windows-proof): try Full on a Windows 11 desktop, with a real claude.exe sign-in and as an account that is not an administrator, then say what that showed. -->
+  stand-in `claude.exe`. 39 of its 41 checks pass there, and the 2 that machine cannot run (an elevated or another
+  account's process, an agent harness that ends its job object) are listed as not run.
+- I ran the same checks once on a Windows 11 Pro laptop, with the programs GitHub built: from an elevated
+  session, and from an ordinary desktop session that is not elevated. They passed in both, with the
+  elevated-process check run for real in the second. A night started by Task Scheduler ended with the code its
+  log shows. When the session that had started the model server ended, the server ended with it, and the next
+  search started a new one. The sealed call worked with a real, signed-in `claude.exe`, with the default model
+  and with `ENIGMA_EXTRACT_MODEL=opus`. Not tried: a standard account that is not in the Administrators group,
+  and a process of another account. Daily use is still macOS only, so please open an issue for anything that
+  behaves differently on Windows.
 - The bash night script needs `python3` too, so it runs on macOS and Linux. Windows gets a shorter script that
   skips a few steps (see [The night on each system](#the-night-on-each-system)).
 - Scheduling with `enigma-mcp schedule` uses launchd, so that command is macOS only.
