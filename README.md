@@ -102,7 +102,10 @@ tested and built on all three by
   log shows. When the session that had started the model server ended, the server ended with it, and the next
   search started a new one. The sealed call worked with a real, signed-in `claude.exe`, with the default model
   and with `ENIGMA_EXTRACT_MODEL=opus`. Not tried: a standard account that is not in the Administrators group,
-  and a process of another account. Daily use is still macOS only, so please open an issue for anything that
+  and a process of another account. The setup commands (`install-conventions`, `provision`, `mcp-sync`,
+  `skill-sync`) were not run on that laptop either, and Obsidian was not installed on it: the checks used test
+  vaults, which are plain folders of notes. On Windows those commands are covered by the test suite, with
+  stand-ins for `claude` and for the plugin downloads. Daily use is still macOS only, so please open an issue for anything that
   behaves differently on Windows.
 - The bash night script needs `python3` too, so it runs on macOS and Linux. Windows gets a shorter script that
   skips a few steps (see [The night on each system](#the-night-on-each-system)).
