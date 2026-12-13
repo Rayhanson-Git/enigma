@@ -27,3 +27,4 @@ cases:
   - {id: SV-23, given: "another maintenance run holds the lock", then: "undo_move fails with the lock-busy message; once the lock is free it answers normally"}
   - {id: SV-21, given: "ENIGMA_NO_TOOL_APPLY=1", then: "organize_vault(apply true), consolidate_graph(apply true), index_brain(force true) each fail with a message containing 'ENIGMA_NO_TOOL_APPLY'; consolidate_graph() dry run still works"}
   - {id: SV-24, given: "HF_HUB_CACHE pointing at an empty folder", then: "search_brain('ingestion pipeline') answers with Lighthouse Grid first and a notice 'meaning search with the small model was not used: …'; organize_vault fails with 'cannot load embedding model'"}
+  - {id: SV-25, then: "resources/list -> {resources: []}, resources/templates/list -> {resourceTemplates: []}, prompts/list -> {prompts: []}, each a result and not an error"}

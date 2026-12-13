@@ -26,6 +26,11 @@ parameters allow `null`), and whose `required` array lists exactly the
 parameters without a default. Each tool's `description` is the text given in
 its section, verbatim.
 
+The server advertises the `tools` capability and no other. A client that
+asks `resources/list`, `resources/templates/list` or `prompts/list` all the
+same gets an empty list (`resources`, `resourceTemplates`, `prompts`), not an
+error, so a client that asks without reading the capabilities keeps working.
+
 ## 2. Server instructions
 
 The `instructions` string sent in the MCP `initialize` result (and returned by

@@ -177,6 +177,16 @@ fn server_sv_19() {
 }
 
 #[test]
+fn server_sv_25() {
+    let (_d, _s, mut m) = mv_server(&[]);
+    for (method, key) in [("resources/list", "resources"), ("resources/templates/list", "resourceTemplates"), ("prompts/list", "prompts")] {
+        let r = m.request(method, json!({}));
+        assert_eq!(r["result"], json!({key: []}), "{method}: {r}");
+    }
+    m.close();
+}
+
+#[test]
 fn server_sv_24() {
     let empty = tempfile::tempdir().unwrap();
     let (_d, _s, mut m) = mv_server(&[("HF_HUB_CACHE", empty.path().to_str().unwrap())]);
