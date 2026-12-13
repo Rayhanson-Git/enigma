@@ -30,7 +30,7 @@ tokenizers = { version = "0.23.2", default-features = false, features = ["fancy-
 tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "io-std"] }
 unicode-general-category = "1.1.0"
 ureq = "3"
-walkdir = "2.5.0"
+walkdir = "3.1.1"
 yaml-rust2 = "0.13.2"
 
 [features]
