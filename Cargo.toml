@@ -21,7 +21,7 @@ fastrand = "2.5.0"
 indexmap = "2.14.2"
 libc = "0.2"
 regex = "1.13.1"
-rmcp = { version = "3.9.0", default-features = false, features = ["server", "transport-io"] }
+rmcp = { version = "3.13.0", default-features = false, features = ["server", "transport-io"] }
 rusqlite = { version = "0.42.0", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
