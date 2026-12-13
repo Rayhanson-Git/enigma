@@ -29,7 +29,7 @@ sha2 = "0.11.3"
 tokenizers = { version = "0.23.2", default-features = false, features = ["fancy-regex"] }
 tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "io-std"] }
 unicode-general-category = "1.1.0"
-ureq = "~3.5.2" # 3.6 moves TLS from ring to aws-lc-rs, a new C library: not taken without a decision
+ureq = "3.6.0"
 walkdir = "3.1.1"
 yaml-rust2 = "0.13.2"
 
