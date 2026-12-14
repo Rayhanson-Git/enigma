@@ -67,7 +67,7 @@ pub fn retract(v: &Vault, state: &Path, expect: &Path, apply: bool) -> Result<Va
     if !equal {
         return Err(Error::invalid(format!("the list of {} note(s) is not the expected list of {}; nothing was changed", list.len(), want.len())));
     }
-    let stamp = crate::text::now().format("%Y%m%d-%H%M%S").to_string();
+    let stamp = crate::text::now().strftime("%Y%m%d-%H%M%S").to_string();
     // made under a name `newest` skips, and given its stamp only once whole: a failed copy is never undone to
     let partial = state.join(UNDO).join(format!(".partial-{stamp}"));
     let undo = state.join(UNDO).join(&stamp);

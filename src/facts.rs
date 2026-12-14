@@ -48,7 +48,7 @@ fn normal(text: &str) -> String {
 /// A claim row `YYYY-MM-DD: {claim}` → (stated date, claim); None when empty or when it holds a secret.
 pub fn parse(raw: &str) -> Option<(Option<String>, String)> {
     let raw = raw.trim();
-    let dated = raw.get(..10).filter(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok()).zip(raw.get(10..).and_then(|r| r.strip_prefix(':')));
+    let dated = raw.get(..10).filter(|d| crate::text::parse_day(d).is_some()).zip(raw.get(10..).and_then(|r| r.strip_prefix(':')));
     let (stated, text) = match dated {
         Some((d, rest)) => (Some(d.to_string()), rest.trim()),
         None => (None, raw),

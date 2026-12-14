@@ -1169,9 +1169,9 @@ pub fn list_recent(v: &Vault, n: i64) -> Result<Vec<Value>> {
     Ok(slice(items, n)
         .into_iter()
         .map(|(secs, rel)| {
-            let t = chrono::DateTime::from_timestamp(secs.floor() as i64, 0)
-                .map(|d| d.with_timezone(&chrono::Local).naive_local())
-                .unwrap_or_default();
+            // chrono's default for a time it could not hold was 1970-01-01 00:00, not jiff's year 0
+            let t = jiff::Timestamp::from_second(secs.floor() as i64)
+                .map_or(jiff::civil::datetime(1970, 1, 1, 0, 0, 0, 0), |d| d.to_zoned_datetime(jiff::tz::TimeZone::system()).datetime());
             json!({"path": rel, "modified": minute_stamp(&t)})
         })
         .collect())

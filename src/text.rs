@@ -1,6 +1,6 @@
 //! Text conventions (00 §3): lines, whitespace, case, display/quoted, float text, stamps.
 use crate::yaml::Y;
-use chrono::{NaiveDate, NaiveDateTime, Timelike};
+use jiff::civil::{Date, DateTime, Time};
 use unicode_general_category::{GeneralCategory as G, get_general_category};
 
 /// Whitespace per 00 §3.3: Unicode White_Space plus U+001C..U+001F.
@@ -127,9 +127,9 @@ fn offset_text(off: i32) -> String {
     format!("{sign}{:02}:{:02}", a / 3600, (a % 3600) / 60)
 }
 
-pub fn datetime_display(dt: &NaiveDateTime, off: Option<i32>) -> String {
-    let mut s = dt.format("%Y-%m-%d %H:%M:%S").to_string();
-    let us = dt.nanosecond() / 1000;
+pub fn datetime_display(dt: &DateTime, off: Option<i32>) -> String {
+    let mut s = dt.strftime("%Y-%m-%d %H:%M:%S").to_string();
+    let us = dt.subsec_nanosecond() / 1000;
     if us != 0 {
         s.push_str(&format!(".{us:06}"));
     }
@@ -139,8 +139,8 @@ pub fn datetime_display(dt: &NaiveDateTime, off: Option<i32>) -> String {
     s
 }
 
-pub fn date_display(d: &NaiveDate) -> String {
-    d.format("%Y-%m-%d").to_string()
+pub fn date_display(d: &Date) -> String {
+    d.strftime("%Y-%m-%d").to_string()
 }
 
 /// display(v) of 00 §3.4.
@@ -171,13 +171,11 @@ pub fn quoted(v: &Y) -> String {
     match v {
         Y::Str(s) => quote_str(s),
         Y::Date(d) => {
-            use chrono::Datelike;
             format!("datetime.date({}, {}, {})", d.year(), d.month(), d.day())
         }
         Y::DateTime(dt, off) => {
-            use chrono::Datelike;
             let mut s = format!("datetime.datetime({}, {}, {}, {}, {}", dt.year(), dt.month(), dt.day(), dt.hour(), dt.minute());
-            let us = dt.nanosecond() / 1000;
+            let us = dt.subsec_nanosecond() / 1000;
             if dt.second() != 0 || us != 0 {
                 s.push_str(&format!(", {}", dt.second()));
             }
@@ -238,17 +236,58 @@ pub fn quote_str(s: &str) -> String {
     out
 }
 
-pub fn minute_stamp(t: &NaiveDateTime) -> String {
-    t.format("%Y-%m-%d %H:%M").to_string()
+pub fn minute_stamp(t: &DateTime) -> String {
+    t.strftime("%Y-%m-%d %H:%M").to_string()
 }
-pub fn day(t: &NaiveDateTime) -> String {
-    t.format("%Y-%m-%d").to_string()
+pub fn day(t: &DateTime) -> String {
+    t.strftime("%Y-%m-%d").to_string()
 }
-pub fn clock(t: &NaiveDateTime) -> String {
-    t.format("%H:%M").to_string()
+pub fn clock(t: &DateTime) -> String {
+    t.strftime("%H:%M").to_string()
 }
-pub fn now() -> NaiveDateTime {
-    chrono::Local::now().naive_local()
+pub fn now() -> DateTime {
+    jiff::ZonedDateTime::now().datetime()
+}
+
+/// One number as chrono's `%Y`, `%m`, `%d`, `%H`, `%M`, `%S` read it: whitespace first; a signed year of any length, else up to 4 digits (2 for the rest).
+fn lenient_number(s: &str, year: bool) -> Option<(i64, &str)> {
+    let s = s.trim_start();
+    let (sign, s, max) = match (year, s.strip_prefix('+'), s.strip_prefix('-')) {
+        (true, Some(r), _) => (1, r, usize::MAX),
+        (true, _, Some(r)) => (-1, r, usize::MAX),
+        _ => (1, s, if year { 4 } else { 2 }),
+    };
+    let n = s.bytes().take(max).take_while(u8::is_ascii_digit).count();
+    Some((sign * s[..n].parse::<i64>().ok()?, &s[n..]))
+}
+
+/// The numbers of `%Y-%m-%d`, and with `clock` of `%Y-%m-%d %H:%M:%S`, read as chrono read them (its space matches any whitespace, or none).
+fn lenient_fields(s: &str, clock: bool) -> Option<Vec<i64>> {
+    let seps: &[&str] = if clock { &["-", "-", "", ":", ":"] } else { &["-", "-"] };
+    let (year, mut rest) = lenient_number(s, true)?;
+    let mut out = vec![year];
+    for sep in seps {
+        let (n, r) = lenient_number(rest.strip_prefix(sep)?, false)?;
+        out.push(n);
+        rest = r;
+    }
+    rest.is_empty().then_some(out)
+}
+
+/// A stored or typed YYYY-MM-DD, read as chrono's `%Y-%m-%d` read it (years past 9999 excepted).
+pub fn parse_day(s: &str) -> Option<Date> {
+    let f = lenient_fields(s, false)?;
+    Date::new(f[0].try_into().ok()?, f[1].try_into().ok()?, f[2].try_into().ok()?).ok()
+}
+
+/// A stored YYYY-MM-DD HH:MM:SS, read as chrono's `%Y-%m-%d %H:%M:%S` read it.
+pub fn parse_stamp(s: &str) -> Option<DateTime> {
+    let f = lenient_fields(s, true)?;
+    // chrono read second 60 as a leap second, which counts as the second after :59
+    let leap = i64::from(f[5] == 60);
+    let date = Date::new(f[0].try_into().ok()?, f[1].try_into().ok()?, f[2].try_into().ok()?).ok()?;
+    let time = Time::new(f[3].try_into().ok()?, f[4].try_into().ok()?, (f[5] - leap).try_into().ok()?, 0).ok()?;
+    date.to_datetime(time).checked_add(jiff::SignedDuration::from_secs(leap)).ok()
 }
 
 #[cfg(test)]

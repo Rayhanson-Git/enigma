@@ -2,7 +2,7 @@
 //! event parser; typing, construction and emission follow the spec's rules.
 use crate::error::{Error, Result};
 use crate::text::float_text;
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use jiff::civil::{Date, DateTime, Time};
 use regex::Regex;
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -16,9 +16,9 @@ pub enum Y {
     Int(i64),
     Float(f64),
     Str(String),
-    Date(NaiveDate),
+    Date(Date),
     /// Local date-time plus an optional UTC offset in seconds.
-    DateTime(NaiveDateTime, Option<i32>),
+    DateTime(DateTime, Option<i32>),
     Seq(Vec<Y>),
     Map(Vec<(Y, Y)>),
     /// binary, set, omap, pairs: rendered text only.
@@ -146,7 +146,7 @@ fn to_timestamp(s: &str) -> Built {
     if !(1..=12).contains(&m) {
         return Err(cal("the month must be between 1 and 12"));
     }
-    let date = NaiveDate::from_ymd_opt(y as i32, m, d).ok_or_else(|| cal("that day does not exist in that month"))?;
+    let date = Date::new(y as i16, m as i8, d as i8).map_err(|_| cal("that day does not exist in that month"))?;
     let Some(h) = num(4) else { return Ok(Y::Date(date)) };
     let (mi, se) = (num(5).unwrap_or(0), num(6).unwrap_or(0));
     if h > 23 {
@@ -160,7 +160,7 @@ fn to_timestamp(s: &str) -> Built {
     }
     let frac = c.get(7).map(|m| m.as_str()).unwrap_or("");
     let us: u32 = format!("{:0<6}", &frac[..frac.len().min(6)]).parse().unwrap_or(0);
-    let time = NaiveTime::from_hms_micro_opt(h, mi, se, us).ok_or(Fail::Yaml)?;
+    let time = Time::new(h as i8, mi as i8, se as i8, us as i32 * 1000).map_err(|_| Fail::Yaml)?;
     let off = match c.get(8).map(|m| m.as_str()) {
         None => None,
         Some("Z") => Some(0),
@@ -169,7 +169,7 @@ fn to_timestamp(s: &str) -> Built {
             Some(if c.get(9).map(|m| m.as_str()) == Some("-") { -secs } else { secs })
         }
     };
-    Ok(Y::DateTime(NaiveDateTime::new(date, time), off))
+    Ok(Y::DateTime(date.to_datetime(time), off))
 }
 
 fn construct_plain(s: &str) -> Built {
@@ -968,7 +968,7 @@ m: {k: 1}
         assert_eq!(doc.get("d"), Some(&s("09")));
         assert_eq!(doc.get("e"), Some(&s("1e5")));
         assert_eq!(doc.get("f"), Some(&Y::Float(100000.0)));
-        assert_eq!(doc.get("g"), Some(&Y::Date(NaiveDate::from_ymd_opt(2026, 7, 5).unwrap())));
+        assert_eq!(doc.get("g"), Some(&Y::Date(Date::new(2026, 7, 5).unwrap())));
         assert_eq!(doc.get("h"), Some(&Y::Null));
         assert_eq!(doc.get("i"), Some(&Y::Float(f64::INFINITY)));
         assert_eq!(doc.get("j"), Some(&Y::Int(31)));

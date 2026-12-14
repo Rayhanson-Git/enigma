@@ -53,7 +53,7 @@ fn span(text: &str, b: &Block) -> Option<(usize, usize)> {
 }
 
 fn stamp() -> String {
-    crate::text::now().format("%Y%m%d-%H%M%S").to_string()
+    crate::text::now().strftime("%Y%m%d-%H%M%S").to_string()
 }
 
 /// Writes a harness file anew: a dated copy of the old bytes beside it, then a temporary file and a rename.

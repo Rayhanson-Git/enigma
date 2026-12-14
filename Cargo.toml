@@ -15,10 +15,10 @@ candle-core = "0.11.1"
 candle-nn = "0.11.1"
 candle-transformers = "0.11.1"
 caseless = "0.2.2"
-chrono = "0.4.46"
 clap = { version = "4.6.10", features = ["derive"] }
 fastrand = "2.5.0"
 indexmap = "2.15.0"
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 libc = "0.2"
 regex = "1.13.2"
 rmcp = { version = "3.13.0", default-features = false, features = ["server", "transport-io"] }

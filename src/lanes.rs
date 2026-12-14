@@ -3,7 +3,8 @@ use crate::error::{Error, Kind, Result};
 use crate::extractor::{Cli, Extract};
 use crate::graph::Extraction;
 use crate::switches::Switches;
-use chrono::{Datelike, Duration, Local, NaiveDate};
+use jiff::ToSpan;
+use jiff::civil::Date;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -11,12 +12,12 @@ use std::path::{Path, PathBuf};
 pub const FILE: &str = "allowance.json";
 const LOCK: &str = "allowance.lock";
 
-fn today() -> NaiveDate {
-    Local::now().date_naive()
+fn today() -> Date {
+    jiff::ZonedDateTime::now().date()
 }
 
-fn monday(d: NaiveDate) -> NaiveDate {
-    d - Duration::days(d.weekday().num_days_from_monday() as i64)
+fn monday(d: Date) -> Date {
+    d - i64::from(d.weekday().to_monday_zero_offset()).days()
 }
 
 fn number(sw: &Switches, key: &str) -> Option<u64> {
@@ -54,9 +55,9 @@ fn with_allowance<T>(state: &Path, f: impl FnOnce(&mut Map<String, Value>) -> Re
 }
 
 /// Until when a lane rests after a usage limit, when it does.
-pub fn resting(state: &Path, lane: &str) -> Option<NaiveDate> {
+pub fn resting(state: &Path, lane: &str) -> Option<Date> {
     let a: Map<String, Value> = std::fs::read(state.join(FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    a.get("halts").and_then(|h| h.get(lane)).and_then(Value::as_str).and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()).filter(|until| *until > today())
+    a.get("halts").and_then(|h| h.get(lane)).and_then(Value::as_str).and_then(crate::text::parse_day).filter(|until| *until > today())
 }
 
 /// Is a lane resting after a usage limit?
@@ -65,8 +66,8 @@ pub fn halted(state: &Path, lane: &str) -> bool {
 }
 
 /// Rests a lane after a usage limit: Codex until next Monday, Claude until tomorrow → the date.
-pub fn halt(state: &Path, lane: &str) -> Result<NaiveDate> {
-    let until = if lane == "codex" { monday(today()) + Duration::days(7) } else { today() + Duration::days(1) };
+pub fn halt(state: &Path, lane: &str) -> Result<Date> {
+    let until = if lane == "codex" { monday(today()) + 7.days() } else { today() + 1.days() };
     with_allowance(state, |a| {
         let halts = a.entry("halts").or_insert(json!({}));
         if !halts.is_object() {
@@ -89,7 +90,7 @@ pub fn reserve(state: &Path, lane: &str) -> Result<()> {
     let (cap, week_cap) = (number(&sw, "daily_calls"), number(&sw, "codex_week_calls"));
     with_allowance(state, |a| {
         // a resting lane gets no call, whoever asks (27 §2): looked at under the same lock as the count
-        let rest = a.get("halts").and_then(|h| h.get(lane)).and_then(Value::as_str).and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok());
+        let rest = a.get("halts").and_then(|h| h.get(lane)).and_then(Value::as_str).and_then(crate::text::parse_day);
         if let Some(until) = rest.filter(|until| *until > today()) {
             return Err(Error::new(Kind::Deferred, format!("the {lane} lane rests until {until} after a usage limit")));
         }

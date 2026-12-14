@@ -378,7 +378,7 @@ fn log(state: &Path, mode: &str, used: bool, reason: Option<&str>, ms: u128, hit
     use std::io::Write;
     let file = state.join(LOG);
     let fresh = !file.exists();
-    let at = crate::text::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let at = crate::text::now().strftime("%Y-%m-%d %H:%M:%S").to_string();
     let line = json!({"at": at, "mode": mode, "used": used, "reason": reason, "ms": ms as u64, "hits": hits});
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&file) {
         if fresh {

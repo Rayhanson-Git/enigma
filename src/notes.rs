@@ -3,7 +3,7 @@ use crate::error::{Error, Kind, Result};
 use crate::text::{casefold, clock, collapse_ws, day, minute_stamp, quote_str, split_lines, strip};
 use crate::vault::Vault;
 use crate::yaml::{Y, dump_block};
-use chrono::{NaiveDate, NaiveDateTime};
+use jiff::civil::{Date, DateTime};
 use regex::Regex;
 use serde_json::{Value, json};
 use std::sync::LazyLock;
@@ -15,7 +15,7 @@ pub fn safe_filename(title: &str) -> String {
 }
 
 /// Agent frontmatter block (03 §7.2), fences and blank line included.
-pub fn frontmatter(project: &str, tags: &[String], created: &NaiveDateTime, agent: &str) -> String {
+pub fn frontmatter(project: &str, tags: &[String], created: &DateTime, agent: &str) -> String {
     let s = |v: &str| Y::Str(v.to_string());
     let yaml = dump_block(&[
         (s("created"), s(&minute_stamp(created))),
@@ -26,7 +26,7 @@ pub fn frontmatter(project: &str, tags: &[String], created: &NaiveDateTime, agen
     format!("---\n{yaml}---\n\n")
 }
 
-pub fn log_session(v: &Vault, title: &str, content: &str, project: &str, tags: &[String], now: &NaiveDateTime, agent: &str) -> Result<String> {
+pub fn log_session(v: &Vault, title: &str, content: &str, project: &str, tags: &[String], now: &DateTime, agent: &str) -> Result<String> {
     let base = format!("{} {}", day(now), safe_filename(title));
     let text = format!("{}{content}\n", frontmatter(project, tags, now, agent));
     let (mut stem, mut n) = (base.clone(), 2);
@@ -45,7 +45,7 @@ pub fn log_session(v: &Vault, title: &str, content: &str, project: &str, tags: &
     Ok(rel)
 }
 
-pub fn capture(v: &Vault, content: &str, now: &NaiveDateTime) -> Result<String> {
+pub fn capture(v: &Vault, content: &str, now: &DateTime) -> Result<String> {
     let rel = format!("Claude/Inbox/{}.md", day(now));
     v.append(&rel, &format!("- {} {content}\n", clock(now)), false)?;
     Ok(rel)
@@ -62,7 +62,7 @@ fn concept_lookup(v: &Vault, filename: &str) -> Option<String> {
     names.into_iter().find(|n| casefold(n) == want).map(|n| format!("Claude/Concepts/{n}"))
 }
 
-pub fn upsert_concept(v: &Vault, name: &str, content: &str, now: &NaiveDateTime, agent: &str) -> Result<String> {
+pub fn upsert_concept(v: &Vault, name: &str, content: &str, now: &DateTime, agent: &str) -> Result<String> {
     let filename = format!("{}.md", safe_filename(name));
     let existing = match concept_lookup(v, &filename) {
         Some(e) => e,
@@ -105,7 +105,7 @@ pub fn validate_due(due: &str) -> Result<()> {
     if n(1) == 0 {
         return Err(Error::invalid("the year must be 1 or later"));
     }
-    NaiveDate::from_ymd_opt(n(1) as i32, n(2), n(3)).ok_or_else(|| Error::invalid("that day does not exist in that month"))?;
+    Date::new(n(1) as i16, n(2) as i8, n(3) as i8).map_err(|_| Error::invalid("that day does not exist in that month"))?;
     Ok(())
 }
 
