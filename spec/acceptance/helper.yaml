@@ -1,6 +1,6 @@
 # Acceptance: the embedding helper (spec/19-passage-store-contract.md §3). Every case runs on every system except
 # EH-13 and EH-15 (POSIX only: EH-13's test file uses POSIX stand-ins, EH-15's server A is a shell script that acts in
-# its SIGTERM trap). EH-16 and EH-20 are unit tests; EH-18, EH-22 and EH-23 are POSIX-only unit tests (their stand-ins
+# its SIGTERM trap). EH-16 and EH-20 are unit tests; EH-18 and EH-22 to EH-24 are POSIX-only unit tests (their stand-ins
 # are `sleep` and `sh`; EH-23's code runs on Windows only and is built for the test).
 # FAKE = a stand-in server written by the test in a folder whose name holds a space. On Windows it is a Python script
 # started through a .cmd file beside it (`@python "%~dp0fake-llama-server.py" %*`): the recorded process is the
@@ -34,3 +34,4 @@ cases:
   - {id: EH-21, given: "a started helper; then helper.lock without `started` (as an older build wrote it)", when: "start(text)", then: "attached: same pid. Then, where the system reports creation times, with `started` set to another time: a new server starts and the lock names it, and the first one was never signalled (it is still alive)"}
   - {id: EH-22, given: "helper.lock naming a live stand-in whose command line names the server and the port, and which becomes another program (same pid) when it gets SIGTERM", when: "stop_leftover", then: "after the 5 seconds the process is still alive: the second signal goes only to the recorded server"}
   - {id: EH-23, given: "a program that ends at once and leaves a process holding its output open for 5 seconds", when: "its output is read with a limit of 1 second", then: "nothing, within 3 seconds; a program that only prints gives its text"}
+  - {id: EH-24, given: "helper.lock naming a live stand-in whose command line names the server and the port and which ignores SIGTERM; the check says it is the server once and after that cannot be made", when: "stop_leftover", then: "after the 5 seconds the process is alive, it got no second signal, and helper.lock is still there"}

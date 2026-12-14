@@ -213,7 +213,8 @@ Media takes no prefix.
 
 The server's process group gets SIGTERM; if the server is still alive after 5 seconds, and the process at the
 pid is still the recorded server by the check of §3.2 step 2 (the pid may have gone to another program in
-those seconds), SIGKILL. Windows has no
+those seconds), SIGKILL. When that check cannot be made then (the process is unchecked, §3), there is no second
+signal and the lock stays, and a `start` launches nothing beside it: it fails as in §3.2 step 2. Windows has no
 SIGTERM: the server and every process it started are ended at once (`taskkill /T /F`). `stop` first checks, as
 §3.2 step 2 does, that the process at the pid is still the server this helper started or attached to: one that is
 not is never signalled. An unchecked recorded
