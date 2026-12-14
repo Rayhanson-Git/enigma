@@ -152,8 +152,8 @@ never starts the re-read or a backlog.
    the first markdown link to it (22 §5 step 3).
 2. **Scores.** With `scope=media`, a media file scores the best of its own vector's score and its parent
    exchange's passage score, so a picture or voice clip is found by what was said around it. Files that share an
-   exchange are ordered by their own vector's score. The exchange scores as in the passage lane: its key rows
-   only with `search_keys` on (§5). Parents are read from the whole chat, archived exchanges included, and a
+   exchange are ordered by their own vector's score. The exchange scores its best passage row and, with
+   `search_keys` on, its best key row too (§5): here, and nowhere else, a key row scores beside the passage rows. Parents are read from the whole chat, archived exchanges included, and a
    file whose parent is archived never scores (29 §1). Nor does a file whose parent's unit lies outside the date
    window (22 §5 step 2: a unit's date is that of its first turn heading), so every anchor lies in the window.
 3. **The file itself.** A hit gives the conversation, its anchor, `media` (the kind) and, unless the file is
@@ -178,8 +178,31 @@ never starts the re-read or a backlog.
   model server (text load), as documents titled `search key`. A key whose hash was made under another model id
   (the model file changed, 20 §2) first gets its hash under the night's model, so it is embedded again locally,
   with no new call.
-- **Search.** With the switch `search_keys` on, a key row scores like a passage row of its `(path, anchor)`; the
-  passage keeps its anchor and its raw excerpt (22 §2 step 6): a key never replaces what was said.
+- **Search.** With the switch `search_keys` on, in a search whose passage lane is used (22 §2) and that has no
+  date window:
+  1. **A lane of their own.** A key row never scores in the passage lane. That lane's notes, their places, which
+     of them are fresh, its documents (32 §6) and its pictures with their places (33 §5) are those of the same
+     search with the switch off.
+  2. **The keys lane.** Its notes are the fresh ones (22 §2 step 4) among the first 50 candidate notes of the
+     passage ranking, and no others: **a key adds to a note the passages found and never brings one in.** Such a
+     note scores its best key row, scored as in 22 §2 step 3; a key of an archived exchange never scores
+     (29 §1). The notes are ranked by that score, then by path. The lane is fused with the other lanes (22 §2
+     step 5) under the name `keys`, **at half weight**: a note at place i of it adds 0.5 / (60 + i) to its fused
+     score. A key is derived text, what a model wrote about an exchange and not what was said, so it counts
+     half, as the derived notes of 04 §7 do.
+  3. **Anchors.** A key row counts for its note's anchors as a further window of its unit does (22 §2 step 3),
+     so a note a key found points at the keyed exchange. The excerpt stays the raw passage (22 §2 step 6): a key
+     never replaces what was said.
+  4. **Named.** A hit's `why` (30 §2) names `keys` when its note stands in the keys lane, and the lanes line
+     (30 §6) names `keys` after `passages`.
+  - **Why not inside the passage lane, as 2.0 had it.** There a key row scored like a passage row of its
+    exchange. A key that is a question scores high against any query that is a question, so one such row
+    lifted its whole conversation above conversations the plain text had placed better: with every exchange
+    keyed, 28 of 1,130 questions left the top 10, nearly all of them picture questions, which no key describes.
+    As a lane of its own, over the notes the passages found, a key adds to what was said and never replaces it.
+- **Mark of 2.1, set before measuring:** with every exchange keyed, on the 1,130 questions first place and top 3
+  improve or stay, and the top 10 loses nothing, in total and for each kind of question (text, picture, voice
+  clip).
 - **Pass bar, set before measuring:** with keys on, first place and top 3 on the known-chat and drafted sets
   improve or stay, and the short-note and known-item top 10 lose nothing (exit test 6).
 

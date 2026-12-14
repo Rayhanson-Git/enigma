@@ -261,8 +261,8 @@ fn note_lane_nl_11() {
     let emb = NeverAsk::default();
     let hits = brain(&f, &emb, "freights", None, None, &Hints::default());
     let keyed = hits.iter().find(|h| h["path"] == "Chats/Keyed.md").expect("found by its key");
-    assert_eq!(keyed["anchors"][0], "t3", "the passage lane scores the key: {keyed}");
-    assert_eq!(keyed["why"], json!(["passages"]), "a key row gives no meaning place: {keyed}");
+    assert_eq!(keyed["anchors"][0], "t3", "the key points at its exchange: {keyed}");
+    assert_eq!(keyed["why"], json!(["passages", "keys"]), "a key row gives no meaning place: {keyed}");
     assert!(whys(&hits, "Projects/Freight.md").contains(&"meaning".to_string()), "{hits:?}");
     assert_eq!(emb.0.load(Ordering::SeqCst), 0);
 }

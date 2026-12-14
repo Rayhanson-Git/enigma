@@ -41,6 +41,81 @@ fn keys_ky_02() {
     assert_eq!(first("off")["path"], "Y.md");
 }
 
+#[test]
+fn keys_ky_09() {
+    let mut f = Fix::new(&[("A.md", &chat(&["zebra boats", "ships", "more", "less"])), ("B.md", &three_chat())]);
+    f.serve();
+    f.store("A.md", &f.model(), &[("t1", &NEAR)]);
+    f.store_or("B.md", &f.model(), &[], &AWAY);
+    let hash = window_hash(&f.model(), "key: harbour pilot boarding");
+    let mut s = Store::open(&f.rig.state).unwrap();
+    s.put_keys("B.md", "t3", &[("question".into(), "harbour pilot boarding".into(), hash.clone())]).unwrap();
+    s.put_vector(&hash, &f.model(), &Q).unwrap();
+    drop(s);
+    let root = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap().root;
+    let corpus: HashSet<&str> = ["A.md", "B.md"].into();
+    let set = |keys: &str| std::fs::write(f.rig.state.join("switches.json"), json!({"search_lane": "on", "router": "on", "search_keys": keys}).to_string()).unwrap();
+    let lane = |keys: &str| {
+        set(keys);
+        let sw = enigma_mcp::switches::Switches::load(&f.rig.state);
+        enigma_mcp::lane::run(&root, &f.rig.state, &sw, "zebra", &corpus, &|_, _| &[], None, &HashSet::new(), None, None).unwrap()
+    };
+    let (on, off) = (lane("on"), lane("off"));
+    assert_eq!(on.lane, Some(vec!["A.md".to_string(), "B.md".to_string()]), "a key never scores in the passage lane");
+    assert_eq!((&on.lane, &on.passage, &on.anchors["A.md"]), (&off.lane, &off.passage, &off.anchors["A.md"]));
+    assert_eq!((on.keys.clone(), off.keys.is_empty()), (vec!["B.md".to_string()], true));
+    assert_eq!(on.anchors["B.md"][0], "t3", "a key points at its exchange");
+    let why = |hits: &[Value], path: &str| hits.iter().find(|h| h["path"] == path).unwrap()["why"].clone();
+    set("on");
+    let hits = f.search("zebra", None);
+    let named = |lanes: Value| lanes.as_array().unwrap().contains(&json!("keys"));
+    assert_eq!((hits[0]["path"].as_str(), named(why(&hits, "A.md")), why(&hits, "B.md")), (Some("A.md"), false, json!(["passages", "keys"])), "{hits:?}");
+    set("off");
+    let hits = f.search("zebra", None);
+    assert!(hits.iter().all(|h| !h["why"].as_array().unwrap().contains(&json!("keys"))), "{hits:?}");
+}
+
+#[test]
+fn keys_ky_10() {
+    use enigma_mcp::search::{rrf_lanes, rrf_weighted};
+    let full: Vec<String> = (0..50).map(|i| format!("n{i:02}.md")).collect();
+    let (only, second) = (vec!["key.md".to_string()], vec!["n01.md".to_string()]);
+    let fused = rrf_lanes(&[(1.0, &full), (0.5, &only)], |_| 1.0);
+    assert_eq!((fused.len(), fused.last().map(String::as_str)), (51, Some("key.md")), "0.5/61 is less than 1/110");
+    assert_eq!(rrf_lanes(&[(1.0, &full), (0.5, &second)], |_| 1.0)[0], "n01.md", "second in a full lane and first in the half lane");
+    assert_eq!(rrf_lanes(&[(1.0, &full), (1.0, &only)], |_| 1.0), rrf_weighted(&[full.clone(), only.clone()], |_| 1.0));
+}
+
+#[test]
+fn keys_ky_11() {
+    // 27 §5 step 2: a key adds to a note the passage lane holds; it never brings one in
+    let names: Vec<String> = (0..51).map(|i| format!("N{i:02}.md")).collect();
+    let text = chat(&["boats", "ships"]);
+    let mut notes: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), text.as_str())).collect();
+    notes.push(("Z.md", &text));
+    let mut f = Fix::new(&notes);
+    f.serve();
+    for n in &names {
+        f.store(n, &f.model(), &[("t1", &NEAR)]);
+    }
+    f.store_or("Z.md", &f.model(), &[], &AWAY);
+    let mut s = Store::open(&f.rig.state).unwrap();
+    for (note, vector) in [("Z.md", &Q), ("N07.md", &NEAR)] {
+        let hash = window_hash(&f.model(), &format!("key: a key of {note}"));
+        s.put_keys(note, "t1", &[("question".into(), format!("a key of {note}"), hash.clone())]).unwrap();
+        s.put_vector(&hash, &f.model(), vector).unwrap();
+    }
+    drop(s);
+    std::fs::write(f.rig.state.join("switches.json"), json!({"search_lane": "on", "search_keys": "on"}).to_string()).unwrap();
+    let root = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap().root;
+    let corpus: HashSet<&str> = notes.iter().map(|(n, _)| *n).collect();
+    let sw = enigma_mcp::switches::Switches::load(&f.rig.state);
+    let out = enigma_mcp::lane::run(&root, &f.rig.state, &sw, "zebra", &corpus, &|_, _| &[], None, &HashSet::new(), None, None).unwrap();
+    assert!(!out.passage.contains(&"Z.md".to_string()) && out.passage.len() == 50, "Z's passages are the 52nd: {:?}", out.passage.len());
+    assert_eq!(out.keys, vec!["N07.md".to_string()], "Z's key scores best, and Z is no note of the passage lane");
+    assert!(!out.anchors.contains_key("Z.md"));
+}
+
 fn answer(prompt: &str) -> Value {
     let anchors: Vec<&str> = prompt.lines().filter_map(|l| l.strip_prefix("--- exchange ").and_then(|r| r.strip_suffix(" ---"))).collect();
     json!({"exchanges": anchors.iter().map(|a| json!({"anchor": a, "context": format!("context of {a}"), "questions": ["q1?", "q2?"], "value": 4})).collect::<Vec<_>>()})
@@ -104,7 +179,10 @@ fn keys_ky_04() {
     let n = enigma_mcp::keys::embed_missing(&f.rig.state, f.helper.as_ref().unwrap(), later).unwrap();
     assert!(n > 0);
     std::fs::write(f.rig.state.join("switches.json"), json!({"search_lane": "on", "search_keys": "on", "seal": "on"}).to_string()).unwrap();
-    assert_eq!(f.search("zebra", None)[0]["path"], "X.md", "the fake server embeds every key at the query: X's keys now win");
+    // the fake server embeds every key at the query: X, whose passages point away, stands in the keys lane
+    let hits = f.search("zebra", None);
+    let x = hits.iter().find(|h| h["path"] == "X.md").expect("found");
+    assert!(x["why"].as_array().unwrap().contains(&json!("keys")), "{hits:?}");
 }
 
 #[test]

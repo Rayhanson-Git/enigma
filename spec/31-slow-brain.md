@@ -126,7 +126,9 @@ deadline. A note keeps its place: the next night goes on from its next unprobed 
 as tested once its last exchange is probed. An error from the model server stops the night's probes; what was
 found so far is still written. A probe is the
 exchange's first key `question` when it has one, else the first 12 words the user said there. It is searched
-through the passage rows (22 §2 steps 1-3, the night's model server); the probe passes when its own note is among
+through the passage rows (22 §2 steps 1-3, the night's model server) and, with `search_keys` on, the key rows
+beside them, each scoring for its note: the self-test asks whether the store's rows find the note, not where a
+search's fusion places it (27 §5). The probe passes when its own note is among
 the first 10. A failed probe's exchange is queued in `selftest/queue.json` (`path#anchor`, date), at most once.
 Probes come only from the store, never from a question set, and are never written into the vault. With the
 switch on, the keys stage takes queued exchanges first and writes them new keys even when they have some; each

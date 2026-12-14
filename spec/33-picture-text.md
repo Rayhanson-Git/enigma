@@ -216,7 +216,8 @@ Then:
    so an exact word or number in a picture is found only as far as the model places it.
 
 The lanes line (30 §6) names picture text inside the passage lane while the switch is on and a threshold is
-recorded: `passages with picture text`, `passages with keys, documents and picture text`.
+recorded: `passages with picture text`, `passages with documents and picture text`. The key rows are a lane of
+their own (27 §5), so no key changes a picture's place.
 
 ## 6. Bars, and what ships
 

@@ -831,7 +831,7 @@ fn documents_dc_24() {
         enigma_mcp::guards::status(state.path()).unwrap()["lanes"].clone()
     };
     assert_eq!(lanes(json!({"search_lane": "on", "router": "on", "documents": "on"})), "words, meaning, passages with documents; router on; scopes chats, media, archive");
-    assert_eq!(lanes(json!({"search_lane": "on", "router": "on", "documents": "on", "search_keys": "on"})), "words, meaning, passages with keys and documents; router on; scopes chats, media, archive");
+    assert_eq!(lanes(json!({"search_lane": "on", "router": "on", "documents": "on", "search_keys": "on"})), "words, meaning, passages with documents, keys; router on; scopes chats, media, archive");
     assert_eq!(lanes(json!({"router": "on", "documents": "on"})), "words, meaning; router on; scopes chats, media, archive");
 }
 

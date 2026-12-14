@@ -516,6 +516,8 @@ pub fn rrf(lanes: &[Vec<String>]) -> Vec<String> {
 /// Entity notes are generated from other notes, so a hit on one counts half:
 /// the note someone wrote should come before the entity that was extracted from it.
 const DERIVED_WEIGHT: f64 = 0.5;
+/// The keys lane in the fusion (27 §5): a key is derived text and counts half.
+const KEYS_WEIGHT: f64 = 0.5;
 
 fn hit_weight(rel: &str) -> f64 {
     if crate::switches::call_on("drawers") {
@@ -528,14 +530,19 @@ fn hit_weight(rel: &str) -> f64 {
 
 /// RRF with each item's fused score multiplied by weight(item) before sorting.
 pub fn rrf_weighted(lanes: &[Vec<String>], weight: impl Fn(&str) -> f64) -> Vec<String> {
+    rrf_lanes(&lanes.iter().map(|l| (1.0, l)).collect::<Vec<_>>(), weight)
+}
+
+/// RRF over lanes that each have a weight of their own (27 §5: the keys lane counts half).
+pub fn rrf_lanes(lanes: &[(f64, &Vec<String>)], weight: impl Fn(&str) -> f64) -> Vec<String> {
     rrf_scored(lanes, weight).into_iter().map(|(item, _)| item).collect()
 }
 
-fn rrf_scored(lanes: &[Vec<String>], weight: impl Fn(&str) -> f64) -> Vec<(String, f64)> {
+fn rrf_scored(lanes: &[(f64, &Vec<String>)], weight: impl Fn(&str) -> f64) -> Vec<(String, f64)> {
     let mut scores: IndexMap<&str, f64> = IndexMap::new();
-    for lane in lanes {
+    for (lane_weight, lane) in lanes {
         for (i, item) in lane.iter().enumerate() {
-            *scores.entry(item.as_str()).or_insert(0.0) += 1.0 / (60.0 + (i + 1) as f64);
+            *scores.entry(item.as_str()).or_insert(0.0) += lane_weight / (60.0 + (i + 1) as f64);
         }
     }
     let mut items: Vec<(&str, f64)> = scores.into_iter().map(|(k, s)| (k, s * weight(k))).collect();
@@ -972,6 +979,9 @@ fn fused(
     }
     if let Some(lane) = passages {
         lanes.push(("passages", lane));
+        if let Some(keys) = used.map(|o| &o.keys).filter(|keys| !keys.is_empty()) {
+            lanes.push(("keys", keys.clone())); // 27 §5
+        }
     }
     // bar 2b: the phrase lane is in path order, so the router opens it only when it is short
     let lane = |depth: usize| if kept { substring_lane_kept(&v.root, corpus, query, depth) } else { substring_lane(corpus, query, depth) };
@@ -985,7 +995,7 @@ fn fused(
     if let Some(lane) = phrase {
         lanes.push(("phrase", lane));
     }
-    let fusion: Vec<Vec<String>> = lanes.iter().map(|(_, l)| l.clone()).collect();
+    let fusion: Vec<(f64, &Vec<String>)> = lanes.iter().map(|(name, l)| (if *name == "keys" { KEYS_WEIGHT } else { 1.0 }, l)).collect();
     let texts: HashMap<&str, &str> = corpus.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
     // the anchors were numbered on the notes whole (29 §1)
     let whole: HashMap<&str, &str> = raw.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
@@ -1062,13 +1072,16 @@ pub fn lanes_line(state: &Path) -> String {
     }
     if sw.mode("search_lane") == "on" {
         // 32 §6, 33 §5: documents and picture text are found inside the passage lane
-        let inside = [("keys", sw.on("search_keys")), ("documents", sw.on("documents")), ("picture text", crate::picture_text::threshold(&sw).is_some())];
+        let inside = [("documents", sw.on("documents")), ("picture text", crate::picture_text::threshold(&sw).is_some())];
         let inside: Vec<&str> = inside.into_iter().filter(|(_, on)| *on).map(|(name, _)| name).collect();
         on.push(match inside.split_last() {
             None => "passages".into(),
             Some((one, [])) => format!("passages with {one}"),
             Some((last, others)) => format!("passages with {} and {last}", others.join(", ")),
         });
+        if sw.on("search_keys") {
+            on.push("keys".into()); // 27 §5: a lane of their own
+        }
     }
     if sw.mode("router") == "all" {
         on.push("phrase".into());

@@ -713,6 +713,27 @@ fn picture_text_pt_18() {
 }
 
 #[test]
+fn picture_text_pt_36() {
+    let f = gallery();
+    write_file(f.vault.path(), "Chats/other.md", &chat(&["Tides today", "High at noon."]));
+    f.store_or("Chats/other.md", &f.model(), &[], &AWAY);
+    let key = window_hash(&f.model(), "key: when is the tide high");
+    let mut s = Store::open(&f.rig.state).unwrap();
+    s.put_keys("Chats/other.md", "t1", &[("question".into(), "when is the tide high".into(), key.clone())]).unwrap();
+    s.put_vector(&key, &f.model(), &[2.0, 0.0, 0.0, 0.0]).unwrap();
+    drop(s);
+    let first_two = |keys: &str| {
+        let mut sw = opened(&f, "0.5");
+        sw["search_keys"] = json!(keys);
+        switches(&f, sw);
+        plain(&f, "windlass")[..2].to_vec()
+    };
+    let (on, off) = (first_two("on"), first_two("off"));
+    assert_eq!((paths(&on), on.iter().all(has_media)), (vec![TRIP, NEW], true), "a key above the pictures moves neither: {on:?}");
+    assert_eq!(on, off);
+}
+
+#[test]
 fn picture_text_pt_19() {
     let f = gallery();
     let chats = Hints { scope: Some("chats".into()), ..Default::default() };
@@ -838,7 +859,7 @@ fn picture_text_pt_22() {
     assert_eq!(lanes(full.clone()), "words, meaning, passages with picture text; router on; scopes chats, media, archive");
     let mut all = full.clone();
     (all["search_keys"], all["documents"]) = (json!("on"), json!("on"));
-    assert_eq!(lanes(all), "words, meaning, passages with keys, documents and picture text; router on; scopes chats, media, archive");
+    assert_eq!(lanes(all), "words, meaning, passages with documents and picture text, keys; router on; scopes chats, media, archive");
     assert_eq!(lanes(json!({"search_lane": "on", "router": "on", "picture_text": "on"})), "words, meaning, passages; router on; scopes chats, media, archive", "no threshold: not opened, not named");
     let mut lane_off = full;
     lane_off["search_lane"] = json!("off");

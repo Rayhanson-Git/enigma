@@ -115,15 +115,16 @@ lane is computed beside today's keyword and note lanes, from the passage store t
 1. **Query vector.** The query is embedded by the model server (§3) within 4 seconds. No vector → the lane is
    not used, with the reason.
 2. **Rows.** Every row of `passages.db` in the state folder whose kind is not `image`, `audio` or `video`,
-   with its vector. A row of kind `document` scores only in a search that may return documents (32 §6). It never makes the lane used: that is decided by the other rows, as if the store held no document. A row of kind `picture_text` (33 §3) is no note's row: it never makes the lane used, and it scores only in a search that may use picture text (33 §5), where it gives its picture's conversation a place and takes none of the lane's. A row whose vector was made by another model than the one that embedded the query, or
+   with its vector. A key row (27 §5) never scores in this lane: the key rows are a lane of their own. A row of kind `document` scores only in a search that may return documents (32 §6). It never makes the lane used: that is decided by the other rows, as if the store held no document. A row of kind `picture_text` (33 §3) is no note's row: it never makes the lane used, and it scores only in a search that may use picture text (33 §5), where it gives its picture's conversation a place and takes none of the lane's. A row whose vector was made by another model than the one that embedded the query, or
    whose length differs from the query vector's, is refused: it never scores. No store, an unreadable store,
    or no usable row → the lane is not used, with the reason. The reason names the model only when the store
    holds no row of the query's model and length; when such rows exist but none may score in this search (the
    date window, the scope or archived exchanges leave none), the reason says that instead.
 3. **Scores.** A row scores the dot product of its vector and the query vector scaled to unit length. A note
    scores its best row; its **anchors** are the anchors of its best rows, at most 3, best first. A unit gives
-   one anchor, that of its best row: its other windows and its key rows name the same unit (§4) and are not
-   listed again. Notes are ranked by score, then by path.
+   one anchor, that of its best row: its other windows name the same unit (§4) and are not
+   listed again. With `search_keys` on, a unit's key rows count for the anchors as further windows of it do,
+   and for nothing else in this lane (27 §5). Notes are ranked by score, then by path.
 4. **Live check.** Only the notes among this search's candidates (04 §3: they exist now and pass the tag and
    folder filters) are kept: a note deleted since the night is never returned. A candidate is **fresh** when
    the SHA-256 of its bytes now equals its rows' `note_hash`. A candidate that is not fresh (changed since the
@@ -134,7 +135,8 @@ lane is computed beside today's keyword and note lanes, from the passage store t
    anchors and which of them are fresh are exactly what they are in a search that returns no document.
    With `note_lane` on, the note lane of 35 stands where the small-model lane stands here.
 5. **Fusion.** `on`: the lanes are fused as in 04 §7 (keyword, small model, passages, and the substring lane
-   when the keyword lane is empty), with the same weights. `shadow`: the lane is computed and logged, and the
+   when the keyword lane is empty), with the same weights; with `search_keys` on, the keys lane is fused with
+   them at half weight (27 §5). `shadow`: the lane is computed and logged, and the
    result is exactly today's. No document stands in a fused lane: the notes are fused alone and a document
    is put between them afterwards, by a place of its own (32 §6 step 3), so a note's fused score never
    depends on the documents that match.
