@@ -136,7 +136,7 @@ lane is computed beside today's keyword and note lanes, from the passage store t
    With `note_lane` on, the note lane of 35 stands where the small-model lane stands here.
 5. **Fusion.** `on`: the lanes are fused as in 04 §7 (keyword, small model, passages, and the substring lane
    when the keyword lane is empty), with the same weights; with `search_keys` on, the keys lane is fused with
-   them at half weight (27 §5). `shadow`: the lane is computed and logged, and the
+   them at its own, lower weight (27 §5). `shadow`: the lane is computed and logged, and the
    result is exactly today's. No document stands in a fused lane: the notes are fused alone and a document
    is put between them afterwards, by a place of its own (32 §6 step 3), so a note's fused score never
    depends on the documents that match.

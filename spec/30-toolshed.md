@@ -49,7 +49,7 @@ With no `scope`, search fuses lanes (04 §7, 22 §2). The lanes, by name:
 | `words` | the keyword lane (04 §4) |
 | `meaning` | the small model's note lane (04 §5); with `note_lane` on, the note lane from the passage store (35) |
 | `passages` | the passage lane (22 §2) |
-| `keys` | the keys lane (27 §5): the passage lane's notes by their keys, at half weight; only with `search_keys` on and `passages` used |
+| `keys` | the keys lane (27 §5): the passage lane's notes by their keys, at a lower weight; only with `search_keys` on and `passages` used |
 | `phrase` | the substring lane (04 §7) |
 
 - **`off`.** Today's lanes: `words`, `meaning`, `passages` when used, `keys` with it (27 §5), `phrase` only when `words` is empty.

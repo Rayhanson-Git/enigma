@@ -187,9 +187,12 @@ never starts the re-read or a backlog.
      passage ranking, and no others: **a key adds to a note the passages found and never brings one in.** Such a
      note scores its best key row, scored as in 22 §2 step 3; a key of an archived exchange never scores
      (29 §1). The notes are ranked by that score, then by path. The lane is fused with the other lanes (22 §2
-     step 5) under the name `keys`, **at half weight**: a note at place i of it adds 0.5 / (60 + i) to its fused
-     score. A key is derived text, what a model wrote about an exchange and not what was said, so it counts
-     half, as the derived notes of 04 §7 do.
+     step 5) under the name `keys`, **at a weight of 0.15**: a note at place i of it adds 0.15 / (60 + i) to its
+     fused score. A key is derived text, what a model wrote about an exchange and not what was said, so it
+     counts for less than a lane of what was said. The weight is measured, not reasoned: with every exchange
+     keyed, every weight from 0.1 to 0.25 meets the mark below, counted on the 1,130 questions as they stand and
+     with each distinct question counted once; from 0.3 up, top-3 places are lost (at 0.5 and above the count
+     as the questions stand hides that, because one question that stands 57 times moves into the top 3).
   3. **Anchors.** A key row counts for its note's anchors as a further window of its unit does (22 §2 step 3),
      so a note a key found points at the keyed exchange. The excerpt stays the raw passage (22 §2 step 6): a key
      never replaces what was said.
@@ -202,7 +205,8 @@ never starts the re-read or a backlog.
     As a lane of its own, over the notes the passages found, a key adds to what was said and never replaces it.
 - **Mark of 2.1, set before measuring:** with every exchange keyed, on the 1,130 questions first place and top 3
   improve or stay, and the top 10 loses nothing, in total and for each kind of question (text, picture, voice
-  clip).
+  clip). Added after the first measurement, and stricter: the same holds with each distinct question counted
+  once (the 1,130 hold 769 distinct pairs of query and right note).
 - **Pass bar, set before measuring:** with keys on, first place and top 3 on the known-chat and drafted sets
   improve or stay, and the short-note and known-item top 10 lose nothing (exit test 6).
 

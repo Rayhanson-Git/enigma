@@ -516,8 +516,9 @@ pub fn rrf(lanes: &[Vec<String>]) -> Vec<String> {
 /// Entity notes are generated from other notes, so a hit on one counts half:
 /// the note someone wrote should come before the entity that was extracted from it.
 const DERIVED_WEIGHT: f64 = 0.5;
-/// The keys lane in the fusion (27 §5): a key is derived text and counts half.
-const KEYS_WEIGHT: f64 = 0.5;
+/// The keys lane in the fusion (27 §5), measured: from 0.1 to 0.25 the 2.1 mark holds however the questions are
+/// counted; from 0.3 up top-3 places are lost.
+const KEYS_WEIGHT: f64 = 0.15;
 
 fn hit_weight(rel: &str) -> f64 {
     if crate::switches::call_on("drawers") {
