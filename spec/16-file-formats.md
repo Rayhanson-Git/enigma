@@ -20,7 +20,7 @@ The state dir is `~/.enigma-mcp/<digest>/` or `ENIGMA_STATE_DIR` (01 §4).
 | `organizer_suggestions.json` | indented File JSON | organizer (09 §3.1) | no (written in place) | §8.1 |
 | `eval_history.jsonl` | JSON Lines (compact) | evals (13) | append | §9 |
 | `passages.db` | SQLite 3 (plus its `-wal` and `-shm` files) | night embedding (20) | row by row, in transactions | 19 §1 |
-| `helper.lock` | compact JSON `{pid, port, load, model, server}` | embedding helper (19 §3) | no (written in place) | 19 §3.2 |
+| `helper.lock` | compact JSON `{pid, port, load, model, server, started}` (`started` only when the system reports it) | embedding helper (19 §3) | no (written in place) | 19 §3.2 |
 | `helper.log` | the model server's own output | embedding helper (19 §3) | replaced at each start | 19 §3.2 |
 | `helper.start.lock` | empty file, OS lock | embedding helper: every start (19 §3.2, 22 §3) | — | 22 §3 |
 | `attachment-sort/{run}/` | `journal.json` and `before/` copies | attachment sort (21 §5) | journal through a temp file and a rename | 21 §5 |

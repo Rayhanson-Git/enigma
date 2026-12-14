@@ -43,6 +43,7 @@ fn helper_eh_02() {
     assert_eq!((l["pid"].as_u64(), l["port"].as_u64(), l["load"].as_str()), (Some(u64::from(h.pid)), Some(u64::from(h.port)), Some("full")));
     assert_eq!(l["model"], json!(helper::model_id(&rig.settings)));
     assert_eq!(l["server"], json!(rig.settings.server.to_string_lossy()));
+    assert_eq!(l["started"].is_u64(), cfg!(any(windows, target_os = "macos", target_os = "linux")), "{l}");
     let (vectors, tokens) = h.embed(&[json!(helper::document("Note", "one")), json!(helper::document("Note", "two"))], soon(30)).unwrap();
     assert_eq!((vectors.len(), vectors[0].len(), tokens), (2, 4, 14));
     assert_ne!(vectors[0], vectors[1]);
@@ -194,6 +195,31 @@ fn helper_eh_12() {
     assert!(!rig.state.join("helper.lock").exists());
     assert!(alive(h.pid), "a process that is not the recorded server on its port is never signalled");
     h.stop();
+}
+
+#[test]
+fn helper_eh_21() {
+    let rig = Rig::new();
+    let first = helper::start(&rig.state, &rig.settings, Load::Text, soon(30)).unwrap();
+    let mut l = lock(&rig);
+    // as an older build wrote it: checked by the command line alone
+    let started = l.as_object_mut().unwrap().remove("started").and_then(|t| t.as_u64());
+    std::fs::write(rig.state.join("helper.lock"), l.to_string()).unwrap();
+    let again = helper::start(&rig.state, &rig.settings, Load::Text, soon(30)).unwrap();
+    assert_eq!((again.pid, rig.starts().len()), (first.pid, 1));
+    if cfg!(any(windows, target_os = "macos", target_os = "linux")) {
+        // another creation time: the pid went to another program, which is never signalled
+        l["started"] = json!(started.expect("this system reports creation times") + 1);
+        std::fs::write(rig.state.join("helper.lock"), l.to_string()).unwrap();
+        let new = helper::start(&rig.state, &rig.settings, Load::Text, soon(30)).unwrap();
+        assert_ne!(new.pid, first.pid);
+        assert_eq!(lock(&rig)["pid"].as_u64(), Some(u64::from(new.pid)));
+        assert!(alive(first.pid), "a process with another creation time was signalled");
+        common::fake_server::kill(first.pid);
+        new.stop();
+    } else {
+        again.stop();
+    }
 }
 
 #[test]
