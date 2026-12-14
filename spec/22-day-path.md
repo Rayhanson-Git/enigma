@@ -147,6 +147,9 @@ lane is computed beside today's keyword and note lanes, from the passage store t
    This holds for every notice a search can carry (this one, the media notice of §5 step 4, the small
    model's of 24 §3 rule 3, the note lane's of 35 §1 step 5 and the guards' of 24 §2 rule 1), joined with
    `; ` in the order they have on a first hit. A search with no hit and nothing to say stays the empty list.
+   So does a search with no note to look in (an empty vault, or a folder, scope, tag or date window that
+   leaves no candidate): no lane ran, so it has no lane notice; the guards' notice (24 §2 rule 1) still
+   applies to it.
 8. **Log.** Each search with the lane `shadow` or `on` appends one JSON line to `search_lane.jsonl` in the
    state folder: `{at, mode, used, reason, ms, hits}` (`hits`: how many notes the lane kept, documents not
    counted; `ms`: the lane's own time). The query text is never logged. This is the record of how many searches the lane answered.

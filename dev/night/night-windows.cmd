@@ -30,8 +30,9 @@ if not %errorlevel%==0 if not %errorlevel%==3 if %rc%==0 set "rc=%errorlevel%"
 "%ENIGMA_NIGHT_BIN%" embed "%VAULT%" --attended --minutes 45 >>"%LOG%" 2>&1
 set "erc=%errorlevel%"
 if %erc% geq 10 if %erc% leq 14 if %rc%==0 set "rc=%erc%"
-rem exit 3: another embedding run holds the lock and the model server is that run's, so it is not stopped
-if %erc%==3 goto done
+rem exit 3 from the program: another embedding run holds the lock and the model server is that run's, so it is
+rem not stopped. cmd.exe gives 3 too when the program's folder does not exist: then stop is tried as before.
+if %erc%==3 if exist "%ENIGMA_NIGHT_BIN%" goto done
 "%ENIGMA_NIGHT_BIN%" stop "%VAULT%" >>"%LOG%" 2>&1
 :done
 >>"%LOG%" echo [%date% %time%] night done rc=%rc%

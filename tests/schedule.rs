@@ -292,6 +292,6 @@ fn night_windows_commands_wn_02() {
     let at = |start: &str| lines.iter().position(|l| l.starts_with(start)).unwrap_or_else(|| panic!("no line starts with {start}"));
     let embed = at(r#""%ENIGMA_NIGHT_BIN%" embed"#);
     assert_eq!(lines[embed + 1], r#"set "erc=%errorlevel%""#);
-    let (skip, stop, done) = (at("if %erc%==3 goto done"), at(r#""%ENIGMA_NIGHT_BIN%" stop"#), at(":done"));
+    let (skip, stop, done) = (at(r#"if %erc%==3 if exist "%ENIGMA_NIGHT_BIN%" goto done"#), at(r#""%ENIGMA_NIGHT_BIN%" stop"#), at(":done"));
     assert!(embed < skip && skip < stop && stop < done, "{embed} {skip} {stop} {done}");
 }

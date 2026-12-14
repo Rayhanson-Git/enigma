@@ -603,7 +603,7 @@ cases:
   - id: WN-02 the Windows night's commands (17 §3.4)
     given: "a state holding only mode lite, a vault never swept, the script's environment (ENIGMA_VAULT_PATH, ENIGMA_EXTRACTOR claude, ENIGMA_EXTRACTOR_NO_TOOLS 1)"
     when: "each line of dev/night/night-windows.cmd that starts with \"%ENIGMA_BIN%\" or \"%ENIGMA_NIGHT_BIN%\" is run with its words before the redirections and the vault for \"%VAULT%\""
-    then: "five commands in this order: switch --restore exits 0 with 'switches.json is not damaged; nothing was changed'; librarian VAULT --max-moves 0 exits 2 with 'no Librarian sweep has run on this vault yet'; stages and embed VAULT --attended --minutes N exit 0 with 'lite: nothing to do'; between the embed line and the stop line the script keeps embed's exit code and jumps past stop when it is 3 (text check: no test runs the script itself outside Windows); stop VAULT exits 0 with 'no model server was left' (tests/schedule.rs, POSIX)"
+    then: "five commands in this order: switch --restore exits 0 with 'switches.json is not damaged; nothing was changed'; librarian VAULT --max-moves 0 exits 2 with 'no Librarian sweep has run on this vault yet'; stages and embed VAULT --attended --minutes N exit 0 with 'lite: nothing to do'; between the embed line and the stop line the script keeps embed's exit code and jumps past stop when it is 3 and the program exists (text check: no test runs the script itself outside Windows); stop VAULT exits 0 with 'no model server was left' (tests/schedule.rs, POSIX)"
 
   # ---------------------------------------------------------------- platform
   - id: PL-01 hard-link fallback classification (create-only writes, 03 §5.2)

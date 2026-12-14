@@ -237,8 +237,9 @@ Otherwise, with `ENIGMA_VAULT_PATH` set to VAULT and `ENIGMA_EXTRACTOR` and `ENI
 2. `ENIGMA_BIN librarian VAULT --max-moves 0`;
 3. `ENIGMA_NIGHT_BIN stages VAULT --attended --minutes 20`;
 4. `ENIGMA_NIGHT_BIN embed VAULT --attended --minutes 45`;
-5. `ENIGMA_NIGHT_BIN stop VAULT`, unless step 4 exited 3: another embedding run then holds the lock and the model
-   server is that run's.
+5. `ENIGMA_NIGHT_BIN stop VAULT`, unless step 4's program ran and exited 3: another embedding run then holds the
+   lock and the model server is that run's. (`cmd.exe` also gives 3 when the program's folder does not exist;
+   the script tells the two apart by whether the program is there, and tries `stop` as before when it is not.)
 
 The state folder is `ENIGMA_STATE_DIR` when set, else the one derived from the vault (01 §4); the model settings
 come from the settings file (19 §3.1). All output goes to `NIGHT_HOME\nightly.log`, after a line
