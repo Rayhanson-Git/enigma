@@ -200,8 +200,10 @@ never starts the re-read or a backlog.
   9. code memory (`code_memory`, 30 §5);
   10. the gate lists for captions (`captions`, §7).
 
-  Stages 1 to 3 are the cloud stages: each is resumable and stops at the deadline less the reserved EG2 slice
-  (the switch `embed_minutes`, default 10), at the daily allowance (§2) or when its queue is empty. Stages 4 and
+  Stages 1 to 3 are the cloud stages. Stage 1 is one counted call (28 §1), made first so that the re-read can
+  never starve it; the stop that follows is not applied to it. Stages 2 and 3 are resumable, and each stops at
+  the deadline less the reserved EG2 slice (the switch `embed_minutes`, default 10), at the daily allowance (§2)
+  or when its queue is empty. Stages 4 and
   5 use the model server; stages 6 to 10 call no model. A stage that fails prints its reason on its own line and
   the next stage still runs. The EG2
   embedding (20) stays the night script's own next step; the stage runner embeds only the new search keys, by the
