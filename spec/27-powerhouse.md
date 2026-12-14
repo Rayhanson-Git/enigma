@@ -187,12 +187,27 @@ never starts the re-read or a backlog.
 
 **Normative.** Acceptance: `acceptance/stages.yaml` (SG cases). Code: `src/stages.rs`, `src/bin/enigma-night.rs`.
 
-- **`enigma-night stages VAULT [--state-dir S] (--deadline T | --attended --minutes M)`** runs the cloud stages in
-  order (`reread`, `keys`, `captions`), each resumable, each stopping at the deadline less the reserved EG2 slice
-  (the switch `embed_minutes`, default 10), at the daily allowance (§2) or when its queue is empty. The EG2
+- **`enigma-night stages VAULT [--state-dir S] (--deadline T | --attended --minutes M)`** runs ten stages in this
+  order, each only when its switch is on:
+  1. the profile focus and the proposals that are due (`profile_refresh`, 28 §1);
+  2. the re-read (`reread`, below);
+  3. the keys (`keys_stage`, §5);
+  4. the vectors of the new keys, with the night's model server (`keys_stage`, §5);
+  5. the self-test (`self_test`, 31 §7);
+  6. the facts (`facts`, 31 §2);
+  7. the second ratings (`second_rating`, 28 §3), which so far only count what waits;
+  8. the repository briefs (`repo_briefs`, 29 §3);
+  9. code memory (`code_memory`, 30 §5);
+  10. the gate lists for captions (`captions`, §7).
+
+  Stages 1 to 3 are the cloud stages: each is resumable and stops at the deadline less the reserved EG2 slice
+  (the switch `embed_minutes`, default 10), at the daily allowance (§2) or when its queue is empty. Stages 4 and
+  5 use the model server; stages 6 to 10 call no model. A stage that fails prints its reason on its own line and
+  the next stage still runs. The EG2
   embedding (20) stays the night script's own next step; the stage runner embeds only the new search keys, by the
   stages' stop or, when that has passed (a stage ran up to it), within 2 minutes taken from the EG2 slice, never
-  past the deadline. It prints one progress line per stage: done, left, and nights needed at today's pace.
+  past the deadline. It prints at least one line per stage that ran; the cloud stages' lines say what was done
+  and what is left, and the re-read's also the nights needed at this pace.
   A manual run is the same command and shares the allowance; `enigma-night`'s night lock keeps two from running:
   the run that finds `stages.lock` held prints that another run is working and ends with code 3, having done
   nothing. Only a held lock is that; a lock that cannot be taken for any other reason is an error, so on every
