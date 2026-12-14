@@ -201,16 +201,21 @@ fn server_sv_24() {
 
 #[test]
 fn server_sv_26() {
-    // 22 §2 step 7: an item that holds only a notice is no note to look up in the graph
+    // 02 §5.2 step 3: an item that holds only a notice is no note to look up in the graph
     let empty = tempfile::tempdir().unwrap();
-    let (_d, _s, mut m) = mv_server(&[("HF_HUB_CACHE", empty.path().to_str().unwrap())]);
-    m.call("index_brain", json!({}));
+    let (d, s, mut m) = mv_server(&[("HF_HUB_CACHE", empty.path().to_str().unwrap())]);
+    // a mention whose target is empty is what a lookup of "no path" would find
+    write_file(d.path(), "Claude/Graph/Topics/T.md", "---\nentity: topic\n---\n# T\n\n## Mentions\n\n- [[ |x]] \u{2014} e\n- [[Daily|Daily]] \u{2014} e\n");
+    let db = s.path().join("graph.db");
+    enigma_mcp::graph::rebuild(&enigma_mcp::vault::Vault::open(d.path()).unwrap(), &db).unwrap();
+    assert_eq!(enigma_mcp::graph::Graph::load(&db).unwrap().note_entity_paths(""), ["Claude/Graph/Topics/T"]);
     let r = m.call("context_bundle", json!({"query": "quagga xylophone"}));
     assert!(!is_error(&r), "{}", text(&r));
     let bundle: Value = serde_json::from_str(&text(&r)).unwrap();
     let hits = bundle["hits"].as_array().unwrap();
-    assert!(hits.is_empty() || (hits.len() == 1 && hits[0].as_object().unwrap().keys().eq(["notice"])), "{bundle}");
+    assert!(hits.len() == 1 && hits[0].as_object().unwrap().keys().eq(["notice"]), "{bundle}");
     assert_eq!((&bundle["entities"], &bundle["related_notes"]), (&json!([]), &json!([])));
+    m.close();
 }
 
 #[test]

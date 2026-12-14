@@ -474,7 +474,8 @@ impl Server {
         let mut paths = std::collections::BTreeSet::new();
         let mut related: Vec<Value> = Vec::new();
         for h in &hits {
-            let path = h["path"].as_str().unwrap_or_default();
+            // an item that holds only a notice is no note: nothing is looked up for it
+            let Some(path) = h["path"].as_str() else { continue };
             paths.extend(g.note_entity_paths(path));
             for row in g.related(path, a.i("hops"), 20)? {
                 if !related.iter().any(|r| r["path"] == row["path"]) {

@@ -235,7 +235,8 @@ Behaviour:
 3. Otherwise, for each hit in rank order: add note_entity_paths(hit.path) to
    a set of entity paths; then for each row of related_notes(hit.path, hops,
    limit 20) (05) append it to the merged list unless a row with the same
-   `path` was already appended.
+   `path` was already appended. An item that holds only `notice` (5.1) is
+   no note: it stays in `hits` and nothing is looked up for it.
 4. Truncate the merged list to its first 20 rows.
 5. entities = entities_at(sorted entity paths) (05): the find_entity-shaped
    object for each path that exists in the cache, in sorted order.
