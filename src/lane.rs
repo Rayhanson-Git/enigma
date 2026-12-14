@@ -391,8 +391,7 @@ fn log(state: &Path, mode: &str, used: bool, reason: Option<&str>, ms: u128, hit
 /// The model server the day path and the night start (22 §3, 20 §4): the switches, else the variables of 19 §3.1.
 pub fn day_settings(sw: &Switches) -> helper::Res<helper::Settings> {
     let from_switches = |name: &str| {
-        let key = name.trim_start_matches("ENIGMA_").to_ascii_lowercase();
-        sw.path(&key).map(|p| p.to_string_lossy().into_owned()).or_else(|| crate::config::var(name))
+        sw.path(&helper::switch_of(name)).map(|p| p.to_string_lossy().into_owned()).or_else(|| crate::config::var(name))
     };
     helper::Settings::from(from_switches)
 }

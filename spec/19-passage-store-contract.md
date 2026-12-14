@@ -148,7 +148,8 @@ wall-clock time, handed down by whoever started the work (the night script, 20 �
 Each setting is read from its switch first (22 §1: `eg2_server`, `eg2_model`, `eg2_model_sha256`, `eg2_mmproj`,
 `eg2_mmproj_sha256`), when the switch file holds it, and from the variable otherwise; `ENIGMA_EG2_IDLE_SECONDS`
 has no switch. The night (20 §4) and the day path (22 §3) read them the same way.
-A required setting that is unset in both is a `pin` fault naming its variable. The **model id** is
+A required setting that is unset in both is a `pin` fault naming its switch and its variable:
+`eg2_model is not set (the switch eg2_model, or the variable ENIGMA_EG2_MODEL)`. The **model id** is
 `{file name of the text model without its extension}:{first 16 hex digits of its pin, lowercase}`.
 
 ### 3.2 start(state, settings, load, deadline)

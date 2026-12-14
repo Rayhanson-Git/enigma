@@ -179,7 +179,7 @@ fn helper_eh_10() {
     let s = Settings::from(vars).unwrap();
     assert_eq!((s.server.to_string_lossy().as_ref(), s.idle_seconds, s.mmproj.is_none()), ("llama-server", 30, true));
     let e = Settings::from(|name: &str| (name == "ENIGMA_EG2_MODEL").then(|| "/m/model.gguf".to_string())).err().unwrap();
-    assert!(e.fault == Fault::Pin && e.msg.contains("ENIGMA_EG2_MODEL_SHA256"), "{}", e.msg);
+    assert_eq!((e.fault, e.msg.as_str()), (Fault::Pin, "eg2_model_sha256 is not set (the switch eg2_model_sha256, or the variable ENIGMA_EG2_MODEL_SHA256)"));
 }
 
 #[test]

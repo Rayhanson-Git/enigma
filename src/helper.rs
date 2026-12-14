@@ -70,9 +70,16 @@ pub struct Settings {
     pub idle_seconds: u64,
 }
 
+/// The switch that holds a setting's value (22 §1): `ENIGMA_EG2_MODEL` → `eg2_model`.
+pub fn switch_of(variable: &str) -> String {
+    variable.trim_start_matches("ENIGMA_").to_ascii_lowercase()
+}
+
 impl Settings {
     pub fn from(var: impl Fn(&str) -> Option<String>) -> Res<Settings> {
-        let need = |name: &str| var(name).ok_or_else(|| Failure { fault: Fault::Pin, msg: format!("{name} is not set") });
+        // the switch first: it is where a setup records the value, and what the night's reader can act on
+        let unset = |name: &str| Failure { fault: Fault::Pin, msg: format!("{0} is not set (the switch {0}, or the variable {name})", switch_of(name)) };
+        let need = |name: &str| var(name).ok_or_else(|| unset(name));
         Ok(Settings {
             server: var("ENIGMA_EG2_SERVER").unwrap_or_else(|| "llama-server".into()).into(),
             model: need("ENIGMA_EG2_MODEL")?.into(),
