@@ -104,7 +104,7 @@ tested and built on all three by
   search started a new one. The sealed call worked with a real, signed-in `claude.exe`, with the default model
   and with `ENIGMA_EXTRACT_MODEL=opus`. Not tried: a standard account that is not in the Administrators group,
   and a process of another account. The setup commands (`install-conventions`, `provision`, `mcp-sync`,
-  `skill-sync`) were not run on that laptop either, and Obsidian was not installed on it: the checks used test
+  `skill-sync`, `hook-sync`) were not run on that laptop either, and Obsidian was not installed on it: the checks used test
   vaults, which are plain folders of notes. On Windows those commands are covered by the test suite, with
   stand-ins for `claude` and for the plugin downloads. Daily use is still macOS only, so please open an issue for anything that
   behaves differently on Windows.
@@ -439,13 +439,17 @@ git clone https://github.com/Rayhanson-Git/enigma
 cd enigma
 cargo build --release
 .\target\release\enigma-mcp.exe install-conventions "C:\path\to\vault"
+.\target\release\enigma-mcp.exe provision "C:\path\to\vault" --check
 $env:ENIGMA_VAULT_PATH = "C:\path\to\vault"
 .\target\release\enigma-mcp.exe mcp-sync --check
 .\target\release\enigma-mcp.exe mcp-sync
 .\target\release\enigma-mcp.exe skill-sync
+.\target\release\enigma-mcp.exe hook-sync --install
 ```
 
-`mcp-sync --check` previews; the line after it registers.
+The two `--check` lines preview and change nothing; run `provision` again without `--check` if you want the
+plugins. `hook-sync --install` writes the two session hooks into Claude Code's settings. The command it writes is
+tested through `cmd.exe` and through Git Bash; I have not yet run the hooks inside Claude Code on Windows.
 Note paths are written with `/` inside Enigma on every system, so a note is `Claude/Index.md` on Windows too.
 
 From here on, `enigma-mcp` and `enigma-night` stand for the programs you built or installed, wherever you keep

@@ -128,6 +128,23 @@ fn search_cache_keeps_nothing_on_windows() {
 }
 
 #[test]
+fn seal_under_a_non_ascii_path() {
+    // 24 §1 on Windows: a sealed call works when the program and the state folder stand under a name outside ASCII,
+    // as a home folder named after its owner often does (WN-03)
+    use enigma_mcp::extractor::{Cli, Extract};
+    let root = tempfile::tempdir().unwrap();
+    let (dir, state) = (root.path().join("Zoë Müller").join("outils é"), root.path().join("Zoë Müller").join("état"));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(&state).unwrap();
+    let claude = dir.join("claude.cmd");
+    let reply = r#"@echo {"type":"result","is_error":false,"result":"{\"entities\": [{\"name\": \"Thing\", \"type\": \"topic\"}], \"relations\": []}"}"#;
+    std::fs::write(&claude, format!("{reply}\r\n")).unwrap();
+    std::fs::write(state.join("switches.json"), serde_json::json!({"seal": "on", "claude_bin": claude}).to_string()).unwrap();
+    let x = Cli::extraction(Some("claude"), Some(&state)).unwrap().extract("A.md", "# A").unwrap();
+    assert_eq!(x.entities.len(), 1);
+}
+
+#[test]
 fn seal_sl_13_windows() {
     // 24 §1 rule 4 on Windows: what a program needs to start, PATH joined with ';', and nothing else of the parent's
     use enigma_mcp::extractor::{Cli, Extract};

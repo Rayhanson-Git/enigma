@@ -245,6 +245,11 @@ cases:
       - {argv: "hook-sync --check --install", then: "behaves as --check (nothing written)"}
     then: "the settings path comes only from CLAUDE_SETTINGS_PATH or the home default; tests always set CLAUDE_SETTINGS_PATH"
 
+  - id: HS-10 the written command runs in a shell
+    given: "the program copied into a folder whose name holds a space; hook-sync --install run from that copy; no ENIGMA_VAULT_PATH; stdin {\"cwd\": \"/tmp/t/gravel-bike\"}"
+    when: "the SessionStart command, exactly as written to the settings, is given to the system's shell: sh -c on POSIX; on Windows cmd.exe /S /C and, where Git for Windows is installed, its bash -c"
+    then: "each shell runs the program: exit 0 and stderr holds 'enigma session-start: ENIGMA_VAULT_PATH is not set' (15 §3). What this does not show: that Claude Code on Windows starts its hooks through one of these shells"
+
   # ---------------------------------------------------------------- skill-sync
   # Source = the nine bundled SKILLS. Destination D = --dest when given, else ~/.claude/skills.
   # A skill is identical when the set of relative file paths under both directories and every file's
@@ -592,6 +597,9 @@ cases:
     then: "a missing VAULT for install or print -> usage error, exit 2; a vault that does not exist -> 'error: VaultError: Vault root does not exist: <path>', exit 1; a bootstrap that exits 5 -> stderr starts 'error: launchctl bootstrap failed (exit 5)', exit 1, P stays"
   - id: WN-01 Windows is given the night script
     then: "on Windows every schedule action exits 2 with stderr 'error: schedule manages macOS launchd jobs only; on Windows, schedule \"dev\\night\\night-windows.cmd <vault>\" with Task Scheduler' and writes nothing (tests/windows.rs); the message names that text and the file exists in the repository (unit test of src/schedule.rs, every system)"
+  - id: WN-03 a sealed call under a path outside ASCII (Windows, tests/windows.rs)
+    given: "a claude.cmd stand-in and the state folder under folders named with letters outside ASCII"
+    then: "the sealed extraction call runs the stand-in and reads its reply"
   - id: WN-02 the Windows night's commands (17 §3.4)
     given: "a state holding only mode lite, a vault never swept, the script's environment (ENIGMA_VAULT_PATH, ENIGMA_EXTRACTOR claude, ENIGMA_EXTRACTOR_NO_TOOLS 1)"
     when: "each line of dev/night/night-windows.cmd that starts with \"%ENIGMA_BIN%\" or \"%ENIGMA_NIGHT_BIN%\" is run with its words before the redirections and the vault for \"%VAULT%\""
