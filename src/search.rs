@@ -558,11 +558,15 @@ fn with_documents(notes: Vec<(String, f64)>, placed: &[(usize, String)], weight:
     out
 }
 
-/// The hit a notice goes on: the first note, so a document above it changes no note's fields (32 §6 step 3), nor
-/// does a conversation a picture `placed` above it (33 §5 step 7); the first hit of a list that holds nothing else.
-pub fn notice_hit<'h>(hits: &'h mut [Value], placed: &HashSet<String>) -> Option<&'h mut Value> {
+/// The item a notice goes on: the first note, so a document above it changes no note's fields (32 §6 step 3), nor
+/// does a conversation a picture `placed` above it (33 §5 step 7); the first hit of a list that holds nothing else;
+/// and in a result with no hit an item of its own, or the notice would be lost (22 §2 step 7).
+pub fn notice_item<'h>(hits: &'h mut Vec<Value>, placed: &HashSet<String>) -> &'h mut Value {
+    if hits.is_empty() {
+        hits.push(json!({}));
+    }
     let at = hits.iter().position(|h| h["kind"] != crate::documents::KIND && !h["path"].as_str().is_some_and(|path| placed.contains(path))).unwrap_or(0);
-    hits.get_mut(at)
+    &mut hits[at]
 }
 
 /// A conversation found through a picture (33 §5 step 3): its picture place, its best picture's score, and the
@@ -868,11 +872,11 @@ fn searched(
             Err(reason) => reason,
         };
         let (mut hits, placed) = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, false, &archived, None, None, meaning)?;
-        if let Some(first) = hits.first_mut() {
-            // 35 §1 step 5: the note lane's notice stays beside this one
-            let meaning = first.get("notice").and_then(Value::as_str).filter(|_| sw.on("note_lane")).map(|n| format!("; {n}")).unwrap_or_default();
-            first["notice"] = json!(format!("media search was not used: {reason}{meaning}"));
-        }
+        // no document and no picture stands in this result: the item is its first hit, or one of its own
+        let first = notice_item(&mut hits, &placed);
+        // 35 §1 step 5: the note lane's notice stays beside this one
+        let meaning = first.get("notice").and_then(Value::as_str).filter(|_| sw.on("note_lane")).map(|n| format!("; {n}")).unwrap_or_default();
+        first["notice"] = json!(format!("media search was not used: {reason}{meaning}"));
         return Ok((hits, placed));
     }
     // 32 §6: a document has no kind for a scope, no date and no tags; a folder keeps the documents below it
@@ -1040,8 +1044,8 @@ fn fused(
     // 35 §1 step 5: with the note lane, one notice says meaning search was not used; the passage lane's has its reason
     let lane_notice = passage.filter(|o| o.mode == "on" && !(note_lane && small_notice.is_some())).and_then(|o| o.reason).map(|r| format!("meaning search over passages was not used: {r}"));
     let notices: Vec<String> = [small_notice, lane_notice].into_iter().flatten().collect();
-    if let (false, Some(first)) = (notices.is_empty(), notice_hit(&mut hits, &put)) {
-        first["notice"] = json!(notices.join("; "));
+    if !notices.is_empty() {
+        notice_item(&mut hits, &put)["notice"] = json!(notices.join("; "));
     }
     Ok((hits, put))
 }

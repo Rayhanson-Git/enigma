@@ -200,6 +200,20 @@ fn server_sv_24() {
 }
 
 #[test]
+fn server_sv_26() {
+    // 22 §2 step 7: an item that holds only a notice is no note to look up in the graph
+    let empty = tempfile::tempdir().unwrap();
+    let (_d, _s, mut m) = mv_server(&[("HF_HUB_CACHE", empty.path().to_str().unwrap())]);
+    m.call("index_brain", json!({}));
+    let r = m.call("context_bundle", json!({"query": "quagga xylophone"}));
+    assert!(!is_error(&r), "{}", text(&r));
+    let bundle: Value = serde_json::from_str(&text(&r)).unwrap();
+    let hits = bundle["hits"].as_array().unwrap();
+    assert!(hits.is_empty() || (hits.len() == 1 && hits[0].as_object().unwrap().keys().eq(["notice"])), "{bundle}");
+    assert_eq!((&bundle["entities"], &bundle["related_notes"]), (&json!([]), &json!([])));
+}
+
+#[test]
 fn server_sv_20() {
     let d = mini_vault();
     write_file(

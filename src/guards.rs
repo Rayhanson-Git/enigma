@@ -88,7 +88,8 @@ pub fn with_notice(hits: Vec<Value>) -> Vec<Value> {
 
 /// with_notice for a result in which a picture `placed` conversations (33 §5 step 7): the notice goes on none of them.
 pub fn with_notice_placed(mut hits: Vec<Value>, placed: &std::collections::HashSet<String>) -> Vec<Value> {
-    if let (Some(n), Some(first)) = (notice(), crate::search::notice_hit(&mut hits, placed)) {
+    if let Some(n) = notice() {
+        let first = crate::search::notice_item(&mut hits, placed);
         let joined = match first.get("notice").and_then(Value::as_str) {
             Some(old) => format!("{old}; {n}"),
             None => n,

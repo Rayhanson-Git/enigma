@@ -200,7 +200,8 @@ Description: `Find notes by exact words and by meaning at once: a keyword rankin
 
 Behaviour: hybrid(query, tags, folder, limit) (04 §7), with the passage lane (22 §2) and the hints (22 §5).
 Returns a list of `{"path": string, "excerpt": string}`; a hit may also have `anchors`, `media` and `notice`
-(22 §2, §5).
+(22 §2, §5). A search that finds nothing and has something to say returns one item that holds only `notice`
+(22 §2 step 7); otherwise a search that finds nothing returns the empty list.
 
 Example (mini vault): `search_brain(query="ingestion pipeline")` → first
 content block:

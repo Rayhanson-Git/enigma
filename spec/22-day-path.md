@@ -142,7 +142,11 @@ lane is computed beside today's keyword and note lanes, from the passage store t
    taken from its best anchor's passage (18 §4: what the user and the assistant said, nothing else): the first
    line of the passage that holds the query, ignoring case, else the passage's first 200 characters.
 7. **Fallback.** `on` and the lane was not used: the result is today's, and the first hit also has
-   `notice`: `meaning search over passages was not used: {reason}`.
+   `notice`: `meaning search over passages was not used: {reason}`. **A result with no hit** has no first
+   hit to carry a notice: it is then one item that holds `notice` and nothing else, `[{"notice": "…"}]`.
+   This holds for every notice a search can carry (this one, the media notice of §5 step 4, the small
+   model's of 24 §3 rule 3, the note lane's of 35 §1 step 5 and the guards' of 24 §2 rule 1), joined with
+   `; ` in the order they have on a first hit. A search with no hit and nothing to say stays the empty list.
 8. **Log.** Each search with the lane `shadow` or `on` appends one JSON line to `search_lane.jsonl` in the
    state folder: `{at, mode, used, reason, ms, hits}` (`hits`: how many notes the lane kept, documents not
    counted; `ms`: the lane's own time). The query text is never logged. This is the record of how many searches the lane answered.
