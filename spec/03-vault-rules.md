@@ -376,9 +376,13 @@ this vault is being written by another maintenance run (Librarian, indexer, orga
 ```
 
   where path is the lock file's absolute path.
-- Release: when the guarded work ends, successfully or not (explicit unlock on
-  Windows; closing the file on POSIX). The OS also releases it when the
-  process dies, so a killed caretaker never leaves a stale lock.
+- Release: when the guarded work ends, successfully or not, by an explicit
+  unlock on every system, and then the file is closed. Closing alone is not
+  enough: the lock belongs to the open file, and a child process that another
+  thread is starting at that moment holds a copy of every open file until its
+  own program begins. With no unlock the lock would stay held for that moment
+  and the next caretaker would be told the vault is busy. The OS also releases
+  the lock when the process dies, so a killed caretaker never leaves a stale lock.
 
 Who takes the lock:
 

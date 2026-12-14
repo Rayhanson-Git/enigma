@@ -442,10 +442,10 @@ pub fn start(state: &Path, s: &Settings, load: Load, deadline: SystemTime) -> Re
     let at = state.join(START_LOCK);
     let failed = |e: std::io::Error| Failure { fault: Fault::Start, msg: format!("{e}: {}", at.display()) };
     std::fs::create_dir_all(state).map_err(failed)?;
-    let turn = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&at).map_err(failed)?;
+    let turn = crate::lock::Held(std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&at).map_err(failed)?);
     // a query's start under way is never stopped by this one, nor run beside it (22 §3 step 3)
     loop {
-        match turn.try_lock() {
+        match turn.0.try_lock() {
             Ok(()) => break,
             Err(std::fs::TryLockError::WouldBlock) if SystemTime::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
             Err(std::fs::TryLockError::WouldBlock) => return fail(Fault::Start, format!("a query's start held {} until the deadline", at.display())),
@@ -684,8 +684,8 @@ fn recorded_alive(state: &Path, within: Duration) -> bool {
 
 /// Is the night's embedding run holding its lock (20 §2 step 1)?
 pub fn night_busy(state: &Path) -> bool {
-    let Ok(f) = std::fs::File::open(state.join(NIGHT_LOCK)) else { return false };
-    matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock))
+    let Ok(f) = std::fs::File::open(state.join(NIGHT_LOCK)).map(crate::lock::Held) else { return false };
+    matches!(f.0.try_lock(), Err(std::fs::TryLockError::WouldBlock))
 }
 
 /// One background start under helper.start.lock, never waited for (22 §3 step 3).
@@ -693,8 +693,8 @@ fn start_in_background(state: &Path, s: &Settings) {
     let (state, s) = (state.to_path_buf(), s.clone());
     std::thread::spawn(move || {
         let _ = std::fs::create_dir_all(&state);
-        let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(state.join(START_LOCK)) else { return };
-        if f.try_lock().is_err() || recorded_alive(&state, READ_WITHIN) || night_busy(&state) {
+        let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(state.join(START_LOCK)).map(crate::lock::Held) else { return };
+        if f.0.try_lock().is_err() || recorded_alive(&state, READ_WITHIN) || night_busy(&state) {
             return;
         }
         if let Err(e) = start_held(&state, &s, Load::Text, SystemTime::now() + READY_WITHIN) {
