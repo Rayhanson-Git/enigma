@@ -359,7 +359,7 @@ fn attachments_as_19() {
     std::fs::set_permissions(ex.vault.join(ALPHA), std::fs::Permissions::from_mode(0o600)).unwrap();
     let before = tree(&ex.vault);
     // the change: Alpha.md is a second name of the file the sort copies the catalog to, after its look at every note
-    let copy = ex.state.join("attachment-sort").join(now().format("%Y%m%d-%H%M%S").to_string()).join("before").join(CATALOG);
+    let copy = ex.state.join("attachment-sort").join(common::compact(&now())).join("before").join(CATALOG);
     std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
     std::fs::hard_link(ex.vault.join(ALPHA), &copy).unwrap();
     let e = ex.sort().expect_err("a note changed during the sort must stop it");

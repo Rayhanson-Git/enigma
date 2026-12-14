@@ -79,6 +79,49 @@ pub fn now() -> NaiveDateTime {
     NaiveDate::from_ymd_opt(2026, 7, 5).unwrap().and_hms_opt(14, 30, 0).unwrap()
 }
 
+// The date helpers: the only place a test names the date library.
+/// The code's local date-time.
+pub type At = NaiveDateTime;
+
+pub fn at(y: i32, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> At {
+    NaiveDate::from_ymd_opt(y, mo, d).unwrap().and_hms_opt(h, mi, s).unwrap()
+}
+
+pub fn plus_days(t: &At, n: i64) -> At {
+    *t + chrono::Duration::days(n)
+}
+
+pub fn plus_minutes(t: &At, n: i64) -> At {
+    *t + chrono::Duration::minutes(n)
+}
+
+pub fn local_now() -> At {
+    chrono::Local::now().naive_local()
+}
+
+/// Today's local date plus `n` days, as YYYY-MM-DD.
+pub fn today_plus(n: i64) -> String {
+    (chrono::Local::now().date_naive() + chrono::Duration::days(n)).format("%Y-%m-%d").to_string()
+}
+
+pub fn today() -> String {
+    today_plus(0)
+}
+
+/// The date part of `t`, as YYYY-MM-DD.
+pub fn day_of(t: &At) -> String {
+    t.format("%Y-%m-%d").to_string()
+}
+
+/// `t` as YYYYMMDD-HHMMSS, the form of the code's backup folder names.
+pub fn compact(t: &At) -> String {
+    t.format("%Y%m%d-%H%M%S").to_string()
+}
+
+pub fn is_monday(day: &str) -> bool {
+    chrono::Datelike::weekday(&NaiveDate::parse_from_str(day, "%Y-%m-%d").unwrap()) == chrono::Weekday::Mon
+}
+
 pub fn read(d: &TempDir, rel: &str) -> String {
     fs::read_to_string(d.path().join(rel)).unwrap()
 }

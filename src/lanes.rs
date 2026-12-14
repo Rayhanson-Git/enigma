@@ -239,3 +239,24 @@ pub fn extractor(backend: Option<&str>, state: &Path) -> Result<Box<dyn Extract>
     let codex_allowed = codex_allowed(&sw, state) && codex.sealed();
     Ok(Box::new(Lanes { mode, claude: Cli::for_lane("claude", state)?, codex, codex_allowed, state: state.to_path_buf() }))
 }
+
+#[cfg(test)]
+mod tests {
+    // text in and out, so this reads the same whatever date library the code uses
+    fn monday_of(day: &str) -> String {
+        super::monday(day.parse().unwrap()).to_string()
+    }
+
+    #[test]
+    fn the_week_starts_on_monday() {
+        for day in ["2026-07-06", "2026-07-07", "2026-07-08", "2026-07-09", "2026-07-10", "2026-07-11", "2026-07-12"] {
+            assert_eq!(monday_of(day), "2026-07-06", "{day}");
+        }
+        assert_eq!(monday_of("2026-07-13"), "2026-07-13");
+        for day in ["2026-12-28", "2026-12-31", "2027-01-01", "2027-01-03"] {
+            assert_eq!(monday_of(day), "2026-12-28", "{day}");
+        }
+        assert_eq!(monday_of("2027-01-04"), "2027-01-04");
+        assert_eq!(monday_of("2024-03-02"), "2024-02-26");
+    }
+}
