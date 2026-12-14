@@ -136,8 +136,8 @@ elif [ "$EMBED_NIGHT" = on ]; then
   "$ENIGMA_NIGHT_BIN" embed "$ENIGMA_VAULT_PATH" --state-dir "$ENIGMA_STATE_DIR" --deadline "$deadline" >>"$LOG" 2>&1
   erc=$?
   say "embedding step rc=$erc"
-  # a step that was killed cannot stop its own model server
-  "$ENIGMA_NIGHT_BIN" stop "$ENIGMA_VAULT_PATH" --state-dir "$ENIGMA_STATE_DIR" >>"$LOG" 2>&1 || true
+  # a step that was killed cannot stop its own model server; after exit 3 the server is the other run's (20 §5)
+  [ "$erc" -eq 3 ] || "$ENIGMA_NIGHT_BIN" stop "$ENIGMA_VAULT_PATH" --state-dir "$ENIGMA_STATE_DIR" >>"$LOG" 2>&1 || true
   if [ "$erc" -ge 10 ] && [ "$erc" -le 14 ]; then attention embedding; fi
 fi
 finish "$code" "$text"

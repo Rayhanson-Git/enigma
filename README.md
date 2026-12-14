@@ -576,7 +576,8 @@ schtasks /Create /TN "Enigma night" /SC DAILY /ST 03:30 /TR "\"C:\path\night-win
 
 The Windows script runs five steps in order: `switch --restore`, the Librarian with `--max-moves 0`, the night
 stages for up to 20 minutes, the embedding for up to 45 minutes, and `stop` for the model server. Every step runs
-even when one before it failed. The script exits with the code of the first step that failed; the stages' code 3
+even when one before it failed, except that `stop` is left out when the embedding exits 3: another run is then
+using the model server. The script exits with the code of the first step that failed; the stages' code 3
 and an embedding code outside 10 to 14 do not count as failures. Until you have run the Librarian once by hand with
 `--confirm-first-run`, it exits 2 every night. Its output goes to `nightly.log` in `NIGHT_HOME`, which is the
 script's own folder unless you set it. A vault at the root of a drive, such as `D:\`, is not supported: keep the
