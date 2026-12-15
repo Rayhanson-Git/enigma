@@ -218,7 +218,10 @@ signal and the lock stays, and a `start` launches nothing beside it: it fails as
 SIGTERM: the server and every process it started are ended at once (`taskkill /T /F`). `stop` first checks, as
 §3.2 step 2 does, that the process at the pid is still the server this helper started or attached to: one that is
 not is never signalled. An unchecked recorded
-process (§3) is not signalled and its lock stays. The lock is
+process (§3) is not signalled and its lock stays. **A check for a stop that cannot be made is made again**, at
+most 5 times in all, a fifth of a second apart, before the stop treats the process as unchecked: one slow read
+of a command line (Windows, 2 seconds each) must not leave a server loaded that the next read would have
+known. This holds for the check before the first signal and for the one before the second. The lock is
 removed when it still names this server: once this one died, a query may have started and recorded its own
 (22 §3), which is left running and recorded. `stop_leftover` does the same from the lock file alone and
 reports whether there was one. In this release the night is the only owner, so stopping an attached helper

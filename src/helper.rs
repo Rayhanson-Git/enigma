@@ -16,6 +16,8 @@ const READY_WITHIN: Duration = Duration::from_secs(120);
 const HEALTH_WITHIN: Duration = Duration::from_secs(2);
 const REQUEST_CAP: Duration = Duration::from_secs(600);
 const TERM_GRACE: Duration = Duration::from_secs(5);
+/// How often a stop makes a check that cannot be made (19 §3.4).
+const STOP_READS: usize = 5;
 const GUARD_GRACE: Duration = Duration::from_secs(15);
 const DEFAULT_IDLE_SECONDS: u64 = 30;
 const REPLY_LIMIT: u64 = 64 << 20;
@@ -383,13 +385,27 @@ fn wait_gone(pid: u32, within: Duration) -> bool {
 
 /// SIGTERM to the server's group, SIGKILL when it is still there, and still that server, after the grace (19 §3.4).
 /// false: it is still there and could not be checked, so it got no second signal and keeps its lock.
+/// A stop's check (19 §3.4): made again while it cannot be made, STOP_READS times in all. One slow read of a
+/// command line must not leave a server loaded that the next read would have known.
+fn check_again(lock: &Lock, check: &dyn Fn(&Lock) -> Option<bool>) -> Option<bool> {
+    for read in 0..STOP_READS {
+        if read > 0 {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        if let Some(answer) = check(lock) {
+            return Some(answer);
+        }
+    }
+    None
+}
+
 fn stop_group(lock: &Lock, check: &dyn Fn(&Lock) -> Option<bool>) -> bool {
     os::signal_group(lock.pid, false);
     if wait_gone(lock.pid, TERM_GRACE) {
         return true;
     }
     // the pid may have gone to another process in those seconds: that one is never signalled
-    match check(lock) {
+    match check_again(lock, check) {
         Some(true) => {
             os::signal_group(lock.pid, true);
             wait_gone(lock.pid, TERM_GRACE);
@@ -424,7 +440,7 @@ fn leftover(state: &Path, check: &dyn Fn(&Lock) -> Option<bool>) -> Leftover {
     }
     // only the recorded server is ever signalled: the pid may belong to something else by now
     let read = read_lock(state);
-    match read.as_ref().map(|lock| (lock, check(lock))) {
+    match read.as_ref().map(|lock| (lock, check_again(lock, check))) {
         Some((lock, Some(true))) if stop_group(lock, check) => {}
         // a live process that could not be checked keeps its lock: never signalled again, never forgotten
         Some((_, Some(true) | None)) => return Leftover::Kept,
@@ -594,7 +610,7 @@ impl Helper {
     pub fn stop(self) {
         // the pid may belong to something else by now: only this helper's own server is signalled
         let ours = Lock { pid: self.pid, port: self.port, load: String::new(), model: String::new(), server: self.server, started: self.started };
-        match check_server(&ours, READ_WITHIN) {
+        match check_again(&ours, &checked) {
             Some(true) if stop_group(&ours, &checked) => {}
             // unchecked, at first or after the grace: never signalled again, its lock kept
             Some(true) | None => return,
@@ -858,9 +874,36 @@ mod tests {
         });
         let survived = os::alive(lock.pid);
         os::signal_group(lock.pid, true);
-        assert_eq!((found, asked.get()), (Leftover::Kept, 2));
+        assert_eq!((found, asked.get()), (Leftover::Kept, 1 + STOP_READS));
         assert!(survived, "a process that could not be checked got the second signal");
         assert!(state.path().join(LOCK).exists(), "the lock of a live server was removed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn eh_25_a_stop_checks_again_when_the_check_cannot_be_made() {
+        // a slow machine: the first two checks cannot be made, the third can
+        let (state, lock) = stand_in(":");
+        let asked = std::cell::Cell::new(0);
+        let found = leftover(state.path(), &|_| {
+            asked.set(asked.get() + 1);
+            (asked.get() > 2).then_some(true)
+        });
+        let survived = os::alive(lock.pid);
+        os::signal_group(lock.pid, true);
+        assert_eq!((found, survived), (Leftover::Cleared, false), "one check that could not be made left the server running");
+        assert!(!state.path().join(LOCK).exists());
+        // a check that can never be made: asked 5 times, never signalled, the lock kept
+        let (state, lock) = stand_in(":");
+        let asked = std::cell::Cell::new(0);
+        let found = leftover(state.path(), &|_| {
+            asked.set(asked.get() + 1);
+            None
+        });
+        let survived = os::alive(lock.pid);
+        os::signal_group(lock.pid, true);
+        assert_eq!((found, asked.get(), survived), (Leftover::Kept, STOP_READS, true));
+        assert!(state.path().join(LOCK).exists());
     }
 
     #[cfg(unix)]
