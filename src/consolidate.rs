@@ -7,7 +7,7 @@ use crate::search::{Cache, Entry, cosine, load_cache, save_cache};
 use crate::text::{casefold, display, minute_stamp, strip};
 use crate::vault::{Vault, get, parse, read_lenient, str_list};
 use crate::yaml::{Y, dump_block};
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -372,7 +372,7 @@ fn dup_note(v: &Vault, ty: &str, d: &str) -> Result<Option<String>> {
 }
 
 /// Applying a merge (07 §4).
-pub fn apply_merge(v: &Vault, m: &Merge, now: &NaiveDateTime) -> Result<()> {
+pub fn apply_merge(v: &Vault, m: &Merge, now: &DateTime) -> Result<()> {
     let canon = find_entity_note(v, &m.ty, &m.canonical)?;
     for d in &m.duplicates {
         let dup = dup_note(v, &m.ty, d)?;
@@ -408,7 +408,7 @@ pub fn apply_merge(v: &Vault, m: &Merge, now: &NaiveDateTime) -> Result<()> {
 }
 
 /// run (07 §5).
-pub fn run(v: &Vault, state_dir: &Path, backend: &dyn Complete, apply: bool, emb: &dyn Embedder, now: &NaiveDateTime) -> Result<Value> {
+pub fn run(v: &Vault, state_dir: &Path, backend: &dyn Complete, apply: bool, emb: &dyn Embedder, now: &DateTime) -> Result<Value> {
     let ents = gather(v)?;
     let mut result = json!({"entities": ents.len(), "proposed": [], "applied": false, "merged_entities": 0, "skipped_batches": 0});
     if ents.is_empty() {

@@ -351,7 +351,7 @@ impl Cli {
             Ok((_, used)) => (used.clone(), "ok".to_string()),
             Err(e) => (None, format!("{:?}", e.kind)),
         };
-        let line = serde_json::json!({"at": crate::text::now().format("%Y-%m-%d %H:%M:%S").to_string(), "backend": b, "asked": self.model, "used": used, "ms": clock.elapsed().as_millis() as u64, "outcome": outcome});
+        let line = serde_json::json!({"at": crate::text::now().strftime("%Y-%m-%d %H:%M:%S").to_string(), "backend": b, "asked": self.model, "used": used, "ms": clock.elapsed().as_millis() as u64, "outcome": outcome});
         let log = seal.state.join("calls.jsonl");
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log) {
             let _ = writeln!(f, "{line}");

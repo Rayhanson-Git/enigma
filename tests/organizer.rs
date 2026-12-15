@@ -279,8 +279,8 @@ fn organizer_or_16() {
 
 const FUSION: &str = "Fusion Orbit Kitchen.md";
 
-fn day_at(d: u32) -> chrono::NaiveDateTime {
-    chrono::NaiveDate::from_ymd_opt(2026, 7, d).unwrap().and_hms_opt(12, 0, 0).unwrap()
+fn day_at(d: u32) -> At {
+    at(2026, 7, d, 12, 0, 0)
 }
 
 fn sweep_on(d: &tempfile::TempDir, st: &Path, apply: bool, day: u32) -> Value {

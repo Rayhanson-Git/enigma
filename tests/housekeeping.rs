@@ -864,6 +864,12 @@ fn housekeeping_hm_16() {
     assert_eq!(merge_settings(&loaded(&json!({}))), Ok(MergeSettings { min: 0.75, shape: Shape::Mean, k: 2, mutual: true, id }));
     let unreadable = json!({"organizer_model_min": "x", "organizer_model_k": "x"});
     assert_eq!(organizer_settings(&loaded(&unreadable)), Err(missing("organizer_model_min")), "the first in the order of 34 §5");
+    // 34 §5: a value the switch file does not allow (here a JSON number) is not read: the built-in value, with a problem line
+    let mut typed = organizer_set();
+    typed["organizer_model_min"] = json!(0.9);
+    let number = loaded(&typed);
+    assert_eq!(organizer_settings(&number).unwrap().min, 0.7);
+    assert_eq!(number.problems, ["switch organizer_model_min: 0.9 is not allowed; it stays at its default"]);
     for (key, bad) in [
         ("organizer_model_min", "0"),
         ("organizer_model_min", "1.5"),
@@ -1094,7 +1100,7 @@ fn housekeeping_hm_28() {
     let (d, st) = phase_b_vault();
     organizer_switches(st.path(), "on", json!({"note_lane": "on", "organizer_model_min": "0.75"}));
     let emb = NeverAsk::default();
-    let day = |n: u32| chrono::NaiveDate::from_ymd_opt(2026, 7, n).unwrap().and_hms_opt(12, 0, 0).unwrap();
+    let day = |n: u32| common::at(2026, 7, n, 12, 0, 0);
     // a cap of 0: the stray filed note stays, so the filed notes stay covered 6 of 6 and every run is ready
     let sweep = |n: u32| run(&open(&d), st.path(), &emb, true, Some(0), &day(n)).unwrap();
     let state = || std::fs::read(st.path().join(SUGGESTIONS_FILE)).unwrap();

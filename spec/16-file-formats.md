@@ -20,13 +20,14 @@ The state dir is `~/.enigma-mcp/<digest>/` or `ENIGMA_STATE_DIR` (01 §4).
 | `organizer_suggestions.json` | indented File JSON | organizer (09 §3.1) | no (written in place) | §8.1 |
 | `eval_history.jsonl` | JSON Lines (compact) | evals (13) | append | §9 |
 | `passages.db` | SQLite 3 (plus its `-wal` and `-shm` files) | night embedding (20) | row by row, in transactions | 19 §1 |
-| `helper.lock` | compact JSON `{pid, port, load, model, server}` | embedding helper (19 §3) | no (written in place) | 19 §3.2 |
+| `helper.lock` | compact JSON `{pid, port, load, model, server, started}` (`started` only when the system reports it) | embedding helper (19 §3) | no (written in place) | 19 §3.2 |
 | `helper.log` | the model server's own output | embedding helper (19 §3) | replaced at each start | 19 §3.2 |
 | `helper.start.lock` | empty file, OS lock | embedding helper: every start (19 §3.2, 22 §3) | — | 22 §3 |
 | `attachment-sort/{run}/` | `journal.json` and `before/` copies | attachment sort (21 §5) | journal through a temp file and a rename | 21 §5 |
 | `embed_night.json` | compact JSON `{alerted, stalled}` | night embedding (20 §4) | yes (temp + rename) | 20 §4 |
 | `embed.lock` | empty file, OS lock | night embedding (20 §2) | — | 20 §2 |
 | `caretaker.lock` | empty file, OS lock | caretakers (03 §10) | — | §10 |
+| `tasks.lock` | empty file, OS lock | add_task and finish_task through the server (03 §8) | — | §10 |
 | `switches.good.json` | the bytes of the last `switches.json` that `enigma-mcp switch NAME VALUE` wrote | `enigma-mcp switch NAME VALUE` only (22 §1) | yes (temp + rename) | 22 §1 |
 | `switches.damaged-{YYYYMMDD-HHMMSS}.json` | the bytes of a damaged `switches.json`, as they were | `enigma-mcp switch --restore` (22 §1) | yes (temp + rename) | 22 §1 |
 
@@ -458,6 +459,8 @@ order: `ts` (ISO second stamp), `git` (short commit id or null), `vault`,
 **caretaker.lock** — an empty file in the state dir used only as an OS lock
 target (03 §10). Created on first use; never written, truncated or deleted.
 
+**tasks.lock** — the same for the tasks file's one writer at a time (03 §8). It is waited for, never refused.
+
 **enigma-index.lock** — a directory `$TMPDIR/enigma-index.lock` (`/tmp` when
 `TMPDIR` is unset) used by `enigma-mcp index-nightly` (14). Created with an
 atomic directory create; it holds one file `pid` containing the owner's
@@ -493,7 +496,8 @@ Enigma never writes them. Parsing rules: 04 §6.
 | `Claude/Index.md` | log_session (append) | 03 §7.3 |
 | `Claude/Inbox/<day>.md` | capture (append) | 03 §7.4 |
 | `Claude/Concepts/<name>.md` | upsert_concept | 03 §7.5 |
-| `Claude/Tasks.md` | add_task | 03 §8 |
+| `Claude/Tasks.md` | add_task, finish_task | 03 §8 |
+| `Claude/Decisions.md` | add_decision (append); its seed by add_decision or the conventions install | 03 §8, 15 |
 | `Claude/Graph/<Folder>/<name>.md` | indexer, consolidation, cleanup | 05, 07, 12 |
 | `Claude/Organizer.md` | organizer (move log, suggestions block), undo | 09 |
 | `Claude/Librarian.md` | Librarian sweep reports | 08 |

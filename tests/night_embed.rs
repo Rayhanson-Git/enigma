@@ -768,6 +768,19 @@ fn night_embed_ne_28() {
 }
 
 #[test]
+fn night_embed_ne_31() {
+    // 19 §3.1: a night without a model says which setting to record
+    let (rig, vault) = (Rig::new(), night_vault());
+    let mut cmd = night_bin(&rig, &["embed", vault.path().to_str().unwrap(), "--attended"]);
+    for (name, _) in rig.env() {
+        cmd.env_remove(name);
+    }
+    let (_, said) = output(&mut cmd);
+    assert!(said.contains("eg2_model is not set (the switch eg2_model, or the variable ENIGMA_EG2_MODEL)"), "{said}");
+    assert!(rig.starts().is_empty());
+}
+
+#[test]
 fn night_embed_ne_29() {
     // 20 §4: under lite the night's two steps start nothing and change nothing
     let (rig, vault) = (Rig::new(), night_vault());

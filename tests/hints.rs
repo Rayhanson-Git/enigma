@@ -71,6 +71,17 @@ fn hints_hn_05() {
 }
 
 #[test]
+fn hints_hn_08() {
+    // 22 §2 step 7: a media search that falls back and finds no chat still says so
+    let f = media_fix();
+    f.switch("off");
+    let hits = f.search_with("quagga", &hints(Some("media"), None, None)).unwrap();
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    let item = hits[0].as_object().unwrap();
+    assert!(item.len() == 1 && item["notice"].as_str().unwrap().starts_with("media search was not used: "), "{hits:?}");
+}
+
+#[test]
 fn hints_hn_06() {
     let f = Fix::new(&[("Plain.md", "# Plain\n\nzebra\n")]);
     let e = f.search_with("zebra", &hints(Some("pictures"), None, None)).unwrap_err();

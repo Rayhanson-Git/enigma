@@ -11,7 +11,7 @@ pub fn file(state: &Path) -> PathBuf {
 }
 
 fn stamp() -> String {
-    crate::text::now().format("%Y%m%d-%H%M%S").to_string()
+    crate::text::now().strftime("%Y%m%d-%H%M%S").to_string()
 }
 
 /// Moves the published profile into `profile/{folder}/` (nothing is deleted) → where it went.

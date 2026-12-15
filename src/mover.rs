@@ -4,7 +4,7 @@ use crate::graph::strip_md;
 use crate::indexer::Manifest;
 use crate::text::casefold;
 use crate::vault::{Vault, retry};
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::Write;
@@ -147,8 +147,8 @@ pub fn reverse_rewrites(v: &Vault, old: &str, new: &str, paths: &[String]) -> Re
     Ok(())
 }
 
-pub fn second_stamp(now: &NaiveDateTime) -> String {
-    now.format("%Y-%m-%d %H:%M:%S").to_string()
+pub fn second_stamp(now: &DateTime) -> String {
+    now.strftime("%Y-%m-%d %H:%M:%S").to_string()
 }
 
 /// Makes sure the move log note exists (create-only seed when unreadable).
@@ -173,7 +173,7 @@ pub fn journal_ready(state_dir: &Path) -> Result<()> {
 }
 
 /// record_move(record, share, neighbours) (09 §5).
-pub fn record_move(v: &Vault, state_dir: &Path, rec: &Value, share: f64, neighbours: &[String], now: &NaiveDateTime) -> Result<()> {
+pub fn record_move(v: &Vault, state_dir: &Path, rec: &Value, share: f64, neighbours: &[String], now: &DateTime) -> Result<()> {
     let ts = second_stamp(now);
     let line = json!({
         "ts": ts, "from": rec["from"], "to": rec["to"], "share": share,
@@ -207,7 +207,7 @@ fn read_journal(state_dir: &Path) -> Result<Vec<Value>> {
 }
 
 /// undo_move(path) (09 §5).
-pub fn undo_move(v: &Vault, state_dir: &Path, path: &str, now: &NaiveDateTime) -> Result<Value> {
+pub fn undo_move(v: &Vault, state_dir: &Path, path: &str, now: &DateTime) -> Result<Value> {
     let mut entries = read_journal(state_dir)?;
     let Some(i) = entries.iter().rposition(|e| e["to"].as_str() == Some(path) && e["undone"] != json!(true)) else {
         return Err(Error::vault(format!("No undoable move found for: {path}")));

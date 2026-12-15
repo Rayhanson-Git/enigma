@@ -5,7 +5,7 @@ use crate::indexer::{Manifest, scan_notes};
 use crate::text::{display, minute_stamp, split_keep_ends, strip};
 use crate::vault::{Vault, get, parse, read_lenient};
 use crate::yaml::{Y, dump_flow_leaf};
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
@@ -176,7 +176,7 @@ pub fn repair_relations(v: &Vault, limit: i64, dry: bool) -> Result<(i64, i64)> 
 }
 
 /// retire_note(rel, now, reason) (12 §5).
-pub fn retire_note(v: &Vault, rel: &str, now: &NaiveDateTime, reason: &str) -> Result<()> {
+pub fn retire_note(v: &Vault, rel: &str, now: &DateTime, reason: &str) -> Result<()> {
     let text = v.read(rel)?;
     let mut meta = parse(&text)?;
     graph::set_key(&mut meta, "retired", Y::Str(minute_stamp(now)));
@@ -191,7 +191,7 @@ pub fn retire_note(v: &Vault, rel: &str, now: &NaiveDateTime, reason: &str) -> R
 }
 
 /// flatten_stubs(now, dry) (12 §4.2) → (flattened, retired_stubs).
-pub fn flatten_stubs(v: &Vault, now: &NaiveDateTime, dry: bool) -> Result<(i64, i64)> {
+pub fn flatten_stubs(v: &Vault, now: &DateTime, dry: bool) -> Result<(i64, i64)> {
     let (mut flattened, mut retired) = (0, 0);
     for (abs, rel) in graph_notes(v)? {
         let text = read_lenient(&abs)?;
@@ -272,7 +272,7 @@ pub fn update_retirement_proposals(block: &mut Map<String, Value>, orphans: &[Va
 }
 
 /// apply_retirements(paths, now) (12 §6).
-pub fn apply_retirements(v: &Vault, state_dir: &Path, paths: Option<&[String]>, now: &NaiveDateTime) -> Result<Value> {
+pub fn apply_retirements(v: &Vault, state_dir: &Path, paths: Option<&[String]>, now: &DateTime) -> Result<Value> {
     let mut retired: Vec<String> = Vec::new();
     for o in find_orphans(v)? {
         let p = o["path"].as_str().unwrap_or_default().to_string();
@@ -290,7 +290,7 @@ pub fn apply_retirements(v: &Vault, state_dir: &Path, paths: Option<&[String]>, 
 }
 
 /// apply_repairs(now, force) (12 §7).
-pub fn apply_repairs(v: &Vault, state_dir: &Path, now: &NaiveDateTime, force: bool) -> Result<Value> {
+pub fn apply_repairs(v: &Vault, state_dir: &Path, now: &DateTime, force: bool) -> Result<Value> {
     let ret = retract_deleted(v, state_dir, MAX_RETRACTIONS, force)?;
     let (fixed, removed) = repair_relations(v, MAX_RELATION_FIXES, false)?;
     let (flattened, retired_stubs) = flatten_stubs(v, now, false)?;

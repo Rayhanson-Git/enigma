@@ -48,11 +48,12 @@ With no `scope`, search fuses lanes (04 §7, 22 §2). The lanes, by name:
 |---|---|
 | `words` | the keyword lane (04 §4) |
 | `meaning` | the small model's note lane (04 §5); with `note_lane` on, the note lane from the passage store (35) |
-| `passages` | the passage lane (22 §2), keys included (27 §5) |
+| `passages` | the passage lane (22 §2) |
+| `keys` | the keys lane (27 §5): the passage lane's notes by their keys, at a lower weight; only with `search_keys` on and `passages` used |
 | `phrase` | the substring lane (04 §7) |
 
-- **`off`.** Today's lanes: `words`, `meaning`, `passages` when used, `phrase` only when `words` is empty.
-- **`on`.** The router opens a lane only where it applies: `words` always; `passages` when used; `meaning` only
+- **`off`.** Today's lanes: `words`, `meaning`, `passages` when used, `keys` with it (27 §5), `phrase` only when `words` is empty.
+- **`on`.** The router opens a lane only where it applies: `words` always; `passages` when used, and `keys` with it (27 §5); `meaning` only
   when `passages` was not used (the passage lane already holds a note's small-model place when the night has
   not read it, 22 §2 step 4); `phrase` when `words` is empty or the phrase lane holds at most 5 notes (bar 2b;
   the first rule opened it only when `words` was empty). Archive, media and code open only with
@@ -146,10 +147,10 @@ Memory about code lives in Enigma's state, never in the vault or a repository.
 **Normative.** Acceptance: `acceptance/toolshed.yaml`. Code: `src/guards.rs`, `src/search.rs`.
 
 While the router is not `off`, `librarian_status` gains `lanes`: one line naming the search lanes that are on
-(names of §2's table; keys count inside `passages`, shown as `passages with keys`, and so do documents, shown
-as `passages with documents` or `passages with keys and documents` (32 §6), and picture text once its
-threshold is recorded, shown as `passages with picture text` or after the others, `passages with keys, documents
-and picture text` (33 §5); `phrase` is named under `all`,
+(names of §2's table; documents count inside `passages`, shown as `passages with documents` (32 §6), and so
+does picture text once its threshold is recorded, shown as `passages with picture text` or after the documents,
+`passages with documents and picture text` (33 §5); `keys` is named after `passages` while `search_keys` is on
+(27 §5); `phrase` is named under `all`,
 where it is always open), the router's mode and the scopes, for example `words, meaning, passages; router on; scopes chats, media,
 archive, code`. With `note_lane` on, the meaning lane is named as 35 §4 says. Nothing is added to the session-start hook.
 

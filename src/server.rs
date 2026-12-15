@@ -8,8 +8,9 @@ use crate::extractor::Cli;
 use crate::graph::{self, Graph};
 use crate::{consolidate, indexer, lock, mover, notes, organizer, reader, recall, search, sheets, text};
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, ListToolsResult,
-    PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, ListPromptsResult,
+    ListResourceTemplatesResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams, ServerCapabilities,
+    ServerConfig, Tool,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
@@ -113,6 +114,8 @@ fn tool_defs() -> Vec<ToolDef> {
         t("graph_stats", "How many entities, edges and mentions the graph holds.", vec![], Obj, true),
         t("consolidate_graph", "Ask a model which graph entities are the same thing under different names. The default is a preview that returns the suggested merges. Review them, then call with apply=true to fold each group into one canonical entity.",
           vec![def("apply", Bool, json!(false))], Obj, false),
+        t("finish_task", "Tick one open task in Claude/Tasks.md as done and add today's date to it. content names the task by its text: the whole text, or a part that only one open task holds. Nothing else in the file changes; a task that matches none, or more than one, is an error.", vec![req("content", Str)], Text, false),
+        t("add_decision", "Add one dated line to the end of Claude/Decisions.md, the decision log that is only ever added to. content is the decision with its reason, in one line. Earlier lines are never changed, so read the log first when a decision might replace an earlier one, and say which.", vec![req("content", Str)], Text, false),
     ]
 }
 
@@ -133,14 +136,15 @@ pub fn instructions(p: Profile) -> String {
     s
 }
 
-const CHEAT_SHEET: [&str; 15] = [
+const CHEAT_SHEET: [&str; 16] = [
     "search_brain(query, tags?, folder?, limit?, scope?, after?, before?) \u{2014} find notes by words and by meaning",
     "query_notes(project?, tags?, folder?) \u{2014} select notes by frontmatter",
     "read_note(path, anchor?, offset?) / write_note(path, content) \u{2014} anchors open one part; writes stay inside Claude/ unless confirmed",
     "log_session(title, content, project, tags) \u{2014} file a work log when work ends",
     "capture(content) \u{2014} one line into today's Inbox note",
     "upsert_concept(name, content) \u{2014} lasting topic notes; search before calling",
-    "add_task(content, due?) / list_tasks(include_done?, folder?) \u{2014} checkbox tasks",
+    "add_task(content, due?) / finish_task(content) / list_tasks(include_done?, folder?) \u{2014} checkbox tasks",
+    "add_decision(content) \u{2014} one dated line at the end of the decision log",
     "get_backlinks(path) / list_recent(n) \u{2014} who links here; what changed lately",
     "index_brain(force?) \u{2014} add new and changed notes to the graph",
     "find_entity(query, type?) / related_notes(path, hops?) / graph_stats() \u{2014} read the graph",
@@ -371,7 +375,15 @@ impl Server {
                 v.write(a.s("path"), a.s("content"), a.b("overwrite"), a.b("confirm_outside_claude"))?;
                 Ret::Str(a.s("path").to_string())
             }
-            "add_task" => Ret::Str(notes::add_task(&v, a.s("content"), a.os("due"))?),
+            "add_task" => {
+                let _one_writer = notes::tasks_lock(state().ok().as_deref())?;
+                Ret::Str(notes::add_task(&v, a.s("content"), a.os("due"))?)
+            }
+            "finish_task" => {
+                let _one_writer = notes::tasks_lock(state().ok().as_deref())?;
+                Ret::Str(notes::finish_task(&v, a.s("content"), &now)?)
+            }
+            "add_decision" => Ret::Str(notes::add_decision(&v, a.s("content"), &now)?),
             "list_tasks" => Ret::List(crate::guards::with_notice_item(notes::list_tasks(&v, a.b("include_done"), a.os("folder"))?)),
             "query_notes" => {
                 let tags = a.list("tags");
@@ -473,7 +485,8 @@ impl Server {
         let mut paths = std::collections::BTreeSet::new();
         let mut related: Vec<Value> = Vec::new();
         for h in &hits {
-            let path = h["path"].as_str().unwrap_or_default();
+            // an item that holds only a notice is no note: nothing is looked up for it
+            let Some(path) = h["path"].as_str() else { continue };
             paths.extend(g.note_entity_paths(path));
             for row in g.related(path, a.i("hops"), 20)? {
                 if !related.iter().any(|r| r["path"] == row["path"]) {
@@ -559,6 +572,32 @@ impl ServerHandler for Server {
         _context: RequestContext<RoleServer>,
     ) -> std::result::Result<ListToolsResult, ErrorData> {
         Ok(ListToolsResult::with_all_items(self.tools()))
+    }
+
+    // rmcp 3.10 and later answer these three with "method not found" unless the capability is advertised;
+    // 2.0 answered with an empty list, and a client that asks without reading the capabilities relies on it (02 §1)
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> std::result::Result<ListResourcesResult, ErrorData> {
+        Ok(ListResourcesResult::default())
+    }
+
+    async fn list_resource_templates(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> std::result::Result<ListResourceTemplatesResult, ErrorData> {
+        Ok(ListResourceTemplatesResult::default())
+    }
+
+    async fn list_prompts(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> std::result::Result<ListPromptsResult, ErrorData> {
+        Ok(ListPromptsResult::default())
     }
 
     async fn call_tool(

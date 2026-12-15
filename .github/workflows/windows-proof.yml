@@ -15,8 +15,8 @@ jobs:
     timeout-minutes: 45
     env:
       HF_HUB_OFFLINE: "1"
-      LLAMA_TAG: b13043
-      LLAMA_SHA256: cda6bd83045242f4d1490bc7ff7bf44720db61e71175d23a67c7a86cc5d57886
+      LLAMA_TAG: b13171
+      LLAMA_SHA256: 5d91f747a77f5418ba825ec7f6b7a51c31fdbada720a51ad6ba3c3982525fbef
       MODEL_SHA256: 68bae29d62fb8c7d23e98d21fd4662753ddd636e6b62b8a70dfe059a9844f216
     steps:
       - uses: actions/checkout@v4

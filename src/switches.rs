@@ -322,7 +322,7 @@ pub fn restore(state: &Path) -> std::result::Result<Restore, String> {
     // read before anything is written: what cannot be kept is never replaced
     let damaged = std::fs::read(&file).map_err(|e| format!("{}: {e}; it cannot be kept, so nothing was changed", file.display()))?;
     // shortcut: two restores in one second share a name and the later copy wins, upgrade if restores ever run in a loop
-    let kept = format!("switches.damaged-{}.json", crate::text::now().format("%Y%m%d-%H%M%S"));
+    let kept = format!("switches.damaged-{}.json", crate::text::now().strftime("%Y%m%d-%H%M%S"));
     put(state, &kept, &damaged).and_then(|_| put(state, FILE, &good)).map_err(|e| format!("{}: {e}", file.display()))?;
     Ok(Restore::Restored)
 }

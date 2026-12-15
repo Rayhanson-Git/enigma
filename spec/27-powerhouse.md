@@ -152,8 +152,8 @@ never starts the re-read or a backlog.
    the first markdown link to it (22 §5 step 3).
 2. **Scores.** With `scope=media`, a media file scores the best of its own vector's score and its parent
    exchange's passage score, so a picture or voice clip is found by what was said around it. Files that share an
-   exchange are ordered by their own vector's score. The exchange scores as in the passage lane: its key rows
-   only with `search_keys` on (§5). Parents are read from the whole chat, archived exchanges included, and a
+   exchange are ordered by their own vector's score. The exchange scores its best passage row and, with
+   `search_keys` on, its best key row too (§5): here, and nowhere else, a key row scores beside the passage rows. Parents are read from the whole chat, archived exchanges included, and a
    file whose parent is archived never scores (29 §1). Nor does a file whose parent's unit lies outside the date
    window (22 §5 step 2: a unit's date is that of its first turn heading), so every anchor lies in the window.
 3. **The file itself.** A hit gives the conversation, its anchor, `media` (the kind) and, unless the file is
@@ -178,8 +178,35 @@ never starts the re-read or a backlog.
   model server (text load), as documents titled `search key`. A key whose hash was made under another model id
   (the model file changed, 20 §2) first gets its hash under the night's model, so it is embedded again locally,
   with no new call.
-- **Search.** With the switch `search_keys` on, a key row scores like a passage row of its `(path, anchor)`; the
-  passage keeps its anchor and its raw excerpt (22 §2 step 6): a key never replaces what was said.
+- **Search.** With the switch `search_keys` on, in a search whose passage lane is used (22 §2) and that has no
+  date window:
+  1. **A lane of their own.** A key row never scores in the passage lane. That lane's notes, their places, which
+     of them are fresh, its documents (32 §6) and its pictures with their places (33 §5) are those of the same
+     search with the switch off.
+  2. **The keys lane.** Its notes are the fresh ones (22 §2 step 4) among the first 50 candidate notes of the
+     passage ranking, and no others: **a key adds to a note the passages found and never brings one in.** Such a
+     note scores its best key row, scored as in 22 §2 step 3; a key of an archived exchange never scores
+     (29 §1). The notes are ranked by that score, then by path. The lane is fused with the other lanes (22 §2
+     step 5) under the name `keys`, **at a weight of 0.15**: a note at place i of it adds 0.15 / (60 + i) to its
+     fused score. A key is derived text, what a model wrote about an exchange and not what was said, so it
+     counts for less than a lane of what was said. The weight is measured, not reasoned: with every exchange
+     keyed, every weight from 0.1 to 0.25 meets the mark below, counted on the 1,130 questions as they stand and
+     with each distinct question counted once; from 0.3 up, top-3 places are lost (at 0.5 and above the count
+     as the questions stand hides that, because one question that stands 57 times moves into the top 3).
+  3. **Anchors.** A key row counts for its note's anchors as a further window of its unit does (22 §2 step 3),
+     so a note a key found points at the keyed exchange. The excerpt stays the raw passage (22 §2 step 6): a key
+     never replaces what was said.
+  4. **Named.** A hit's `why` (30 §2) names `keys` when its note stands in the keys lane, and the lanes line
+     (30 §6) names `keys` after `passages`.
+  - **Why not inside the passage lane, as 2.0 had it.** There a key row scored like a passage row of its
+    exchange. A key that is a question scores high against any query that is a question, so one such row
+    lifted its whole conversation above conversations the plain text had placed better: with every exchange
+    keyed, 28 of 1,130 questions left the top 10, nearly all of them picture questions, which no key describes.
+    As a lane of its own, over the notes the passages found, a key adds to what was said and never replaces it.
+- **Mark of 2.1, set before measuring:** with every exchange keyed, on the 1,130 questions first place and top 3
+  improve or stay, and the top 10 loses nothing, in total and for each kind of question (text, picture, voice
+  clip). Added after the first measurement, and stricter: the same holds with each distinct question counted
+  once (the 1,130 hold 769 distinct pairs of query and right note).
 - **Pass bar, set before measuring:** with keys on, first place and top 3 on the known-chat and drafted sets
   improve or stay, and the short-note and known-item top 10 lose nothing (exit test 6).
 
@@ -187,12 +214,29 @@ never starts the re-read or a backlog.
 
 **Normative.** Acceptance: `acceptance/stages.yaml` (SG cases). Code: `src/stages.rs`, `src/bin/enigma-night.rs`.
 
-- **`enigma-night stages VAULT [--state-dir S] (--deadline T | --attended --minutes M)`** runs the cloud stages in
-  order (`reread`, `keys`, `captions`), each resumable, each stopping at the deadline less the reserved EG2 slice
-  (the switch `embed_minutes`, default 10), at the daily allowance (§2) or when its queue is empty. The EG2
+- **`enigma-night stages VAULT [--state-dir S] (--deadline T | --attended --minutes M)`** runs ten stages in this
+  order, each only when its switch is on:
+  1. the profile focus and the proposals that are due (`profile_refresh`, 28 §1);
+  2. the re-read (`reread`, below);
+  3. the keys (`keys_stage`, §5);
+  4. the vectors of the new keys, with the night's model server (`keys_stage`, §5);
+  5. the self-test (`self_test`, 31 §7);
+  6. the facts (`facts`, 31 §2);
+  7. the second ratings (`second_rating`, 28 §3), which so far only count what waits;
+  8. the repository briefs (`repo_briefs`, 29 §3);
+  9. code memory (`code_memory`, 30 §5);
+  10. the gate lists for captions (`captions`, §7).
+
+  Stages 1 to 3 are the cloud stages. Stage 1 is one counted call (28 §1), made first so that the re-read can
+  never starve it; the stop that follows is not applied to it. Stages 2 and 3 are resumable, and each stops at
+  the deadline less the reserved EG2 slice (the switch `embed_minutes`, default 10), at the daily allowance (§2)
+  or when its queue is empty. Stages 4 and
+  5 use the model server; stages 6 to 10 call no model. A stage that fails prints its reason on its own line and
+  the next stage still runs. The EG2
   embedding (20) stays the night script's own next step; the stage runner embeds only the new search keys, by the
   stages' stop or, when that has passed (a stage ran up to it), within 2 minutes taken from the EG2 slice, never
-  past the deadline. It prints one progress line per stage: done, left, and nights needed at today's pace.
+  past the deadline. It prints at least one line per stage that ran; the cloud stages' lines say what was done
+  and what is left, and the re-read's also the nights needed at this pace.
   A manual run is the same command and shares the allowance; `enigma-night`'s night lock keeps two from running:
   the run that finds `stages.lock` held prints that another run is working and ends with code 3, having done
   nothing. Only a held lock is that; a lock that cannot be taken for any other reason is an error, so on every

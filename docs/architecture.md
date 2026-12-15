@@ -21,7 +21,7 @@ flowchart TB
   end
 
   subgraph bin["enigma-mcp, one Rust binary"]
-    server["MCP server<br/>25 tools over stdio"]
+    server["MCP server<br/>27 tools over stdio"]
     cli["22 commands"]
     lib["Librarian<br/>the nightly run"]
     subgraph core["Modules"]
@@ -145,6 +145,7 @@ a confirmed first run again. Nothing in the folder needs to be synced.
 | `organizer_suggestions.json` | Open and dismissed filing suggestions | the next organize run |
 | `eval_history.jsonl` | Past benchmark results | optional |
 | `caretaker.lock` | The lock that makes maintenance runs take turns | created on demand |
+| `tasks.lock` | The lock that lets one server at a time add or finish a task | created on demand |
 | `switches.json` | The mode, `full` or `lite`, and the settings the owner chose | not rebuildable: it holds the owner's choices; without it Enigma runs Full with its built-in settings |
 | `passages.db` | The passage store of Full: the night's passages and their EmbeddingGemma 2 vectors | `enigma-night embed`, over the next nights; search keys, when that stage is on, by the night's cloud stage again |
 

@@ -128,8 +128,7 @@ fn lanes_ln_04() {
     assert_eq!(r.runs("codex"), 1);
     assert_eq!(r.failures(), json!({}));
     let until = r.allowance()["halts"]["codex"].as_str().unwrap().to_string();
-    let monday = chrono::NaiveDate::parse_from_str(&until, "%Y-%m-%d").unwrap();
-    assert_eq!(chrono::Datelike::weekday(&monday), chrono::Weekday::Mon);
+    assert!(common::is_monday(&until), "{until}");
 }
 
 #[test]
@@ -139,7 +138,7 @@ fn lanes_ln_05() {
     r.mode("claude", "limit");
     let ex = lanes::extractor(None, r.state.path()).unwrap();
     assert_eq!(ex.extract("A.md", "# A").unwrap_err().kind, Kind::UsageLimit);
-    let tomorrow = (chrono::Local::now().date_naive() + chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+    let tomorrow = common::today_plus(1);
     assert_eq!(r.allowance()["halts"]["claude"], json!(tomorrow));
 }
 
@@ -207,7 +206,7 @@ fn lanes_ln_10() {
     r.mode("claude", "jsonlimit");
     let ex = lanes::extractor(None, r.state.path()).unwrap();
     assert_eq!(ex.extract("A.md", "# A").unwrap_err().kind, Kind::UsageLimit);
-    let tomorrow = (chrono::Local::now().date_naive() + chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+    let tomorrow = common::today_plus(1);
     assert_eq!(r.allowance()["halts"]["claude"], json!(tomorrow));
 }
 
@@ -287,7 +286,7 @@ fn lanes_ln_33() {
     let st = tempfile::tempdir().unwrap();
     std::fs::write(st.path().join("switches.json"), json!({"daily_calls": "5"}).to_string()).unwrap();
     let file = st.path().join(lanes::FILE);
-    let cut = format!("{{\"day\": \"{}\", \"used\": 5", chrono::Local::now().date_naive());
+    let cut = format!("{{\"day\": \"{}\", \"used\": 5", common::today());
     std::fs::write(&file, &cut).unwrap();
     let e = lanes::reserve(st.path(), "claude").unwrap_err();
     assert_eq!(e.kind, Kind::RunFailure, "{}", e.msg);
@@ -324,7 +323,7 @@ fn lanes_ln_37() {
     // 22 §1, 27 §2: under full an unset daily_calls is 60; under lite it is no cap
     let r = Rig::new();
     r.switches(json!({"extractor_lane": "claude"}));
-    let today = chrono::Local::now().date_naive().to_string();
+    let today = common::today();
     std::fs::write(r.state.path().join(lanes::FILE), json!({"day": today, "used": 60}).to_string()).unwrap();
     let (code, out) = r.index(&[]);
     assert_eq!(code, 0, "{out}");

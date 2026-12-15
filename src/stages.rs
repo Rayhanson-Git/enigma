@@ -4,7 +4,7 @@ use crate::extractor::Extract;
 use crate::passages::Kind as NoteKind;
 use crate::switches::Switches;
 use crate::vault::Vault;
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
@@ -76,7 +76,7 @@ fn save(file: &Path, st: &Value) -> Result<()> {
 }
 
 /// reread(v, state, extractor, deadline, now) (27 §6) → its progress line.
-pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, now: &NaiveDateTime) -> Result<String> {
+pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, now: &DateTime) -> Result<String> {
     let sw = Switches::load(state);
     // the extractor's own seal, fixed when it was built: the switch may have changed since (24 §1)
     if !sw.on("seal") || !ex.sealed() || sw.path("extractor_lane").is_none() {

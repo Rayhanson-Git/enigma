@@ -39,7 +39,7 @@ fn server_sv_01() {
             "search_brain", "context_bundle", "organize_vault", "librarian_status", "recall_bundle", "sheet_upsert",
             "sheet_query", "sheet_schema", "undo_move", "read_note", "log_session", "capture", "upsert_concept",
             "write_note", "add_task", "list_tasks", "query_notes", "get_backlinks", "list_recent", "onboard",
-            "index_brain", "find_entity", "related_notes", "graph_stats", "consolidate_graph"
+            "index_brain", "find_entity", "related_notes", "graph_stats", "consolidate_graph", "finish_task", "add_decision"
         ]
     );
     m.close();
@@ -61,7 +61,7 @@ fn server_sv_02() {
 fn server_sv_03() {
     // ENIGMA_TOOL_PROFILE is ignored: no restricted profile, no start-up error
     for value in ["restricted", "weird", "full"] {
-        assert_eq!(names(&[("ENIGMA_TOOL_PROFILE", value)]).len(), 25, "{value}");
+        assert_eq!(names(&[("ENIGMA_TOOL_PROFILE", value)]).len(), 27, "{value}");
     }
     assert_eq!(names(&[("ENIGMA_TOOL_PROFILE", "restricted"), ("ENIGMA_READONLY", "1")]), names(&[("ENIGMA_READONLY", "1")]));
     let (_d, _s, mut m) = mv_server(&[("ENIGMA_TOOL_PROFILE", " Restricted ")]);
@@ -129,6 +129,11 @@ fn server_sv_08() {
     assert_eq!(text(&m.call("add_task", json!({"content": "torture the tests", "due": "2026-07-09"}))), "Claude/Tasks.md");
     let tasks = objects(&m.call("list_tasks", json!({})));
     assert!(tasks.iter().any(|t| t["text"].as_str().unwrap().starts_with("torture the tests")));
+    // 02 §5.26, 5.27: the two tools of 2.1, through the server
+    assert!(is_error(&m.call("finish_task", json!({"content": "no such task"}))));
+    assert!(text(&m.call("finish_task", json!({"content": "torture the tests"}))).starts_with("- [x] torture the tests \u{1F4C5} 2026-07-09 \u{2705} "));
+    assert!(!objects(&m.call("list_tasks", json!({}))).iter().any(|t| t["text"].as_str().unwrap().starts_with("torture the tests")));
+    assert!(text(&m.call("add_decision", json!({"content": "tests are tortured"}))).ends_with(" \u{2014} tests are tortured"));
     let notes = objects(&m.call("query_notes", json!({"tags": ["grid"]})));
     assert!(notes.iter().any(|n| n["path"] == "Projects/Lighthouse Grid.md"));
     m.call("capture", json!({"content": "see [[Postgres]] note"}));
@@ -177,6 +182,16 @@ fn server_sv_19() {
 }
 
 #[test]
+fn server_sv_25() {
+    let (_d, _s, mut m) = mv_server(&[]);
+    for (method, key) in [("resources/list", "resources"), ("resources/templates/list", "resourceTemplates"), ("prompts/list", "prompts")] {
+        let r = m.request(method, json!({}));
+        assert_eq!(r["result"], json!({key: []}), "{method}: {r}");
+    }
+    m.close();
+}
+
+#[test]
 fn server_sv_24() {
     let empty = tempfile::tempdir().unwrap();
     let (_d, _s, mut m) = mv_server(&[("HF_HUB_CACHE", empty.path().to_str().unwrap())]);
@@ -186,6 +201,25 @@ fn server_sv_24() {
     assert!(first["notice"].as_str().unwrap().starts_with("meaning search with the small model was not used: "), "{first}");
     let r = m.call("organize_vault", json!({}));
     assert!(is_error(&r) && text(&r).contains("cannot load embedding model"), "{}", text(&r));
+    m.close();
+}
+
+#[test]
+fn server_sv_26() {
+    // 02 §5.2 step 3: an item that holds only a notice is no note to look up in the graph
+    let empty = tempfile::tempdir().unwrap();
+    let (d, s, mut m) = mv_server(&[("HF_HUB_CACHE", empty.path().to_str().unwrap())]);
+    // a mention whose target is empty is what a lookup of "no path" would find
+    write_file(d.path(), "Claude/Graph/Topics/T.md", "---\nentity: topic\n---\n# T\n\n## Mentions\n\n- [[ |x]] \u{2014} e\n- [[Daily|Daily]] \u{2014} e\n");
+    let db = s.path().join("graph.db");
+    enigma_mcp::graph::rebuild(&enigma_mcp::vault::Vault::open(d.path()).unwrap(), &db).unwrap();
+    assert_eq!(enigma_mcp::graph::Graph::load(&db).unwrap().note_entity_paths(""), ["Claude/Graph/Topics/T"]);
+    let r = m.call("context_bundle", json!({"query": "quagga xylophone"}));
+    assert!(!is_error(&r), "{}", text(&r));
+    let bundle: Value = serde_json::from_str(&text(&r)).unwrap();
+    let hits = bundle["hits"].as_array().unwrap();
+    assert!(hits.len() == 1 && hits[0].as_object().unwrap().keys().eq(["notice"]), "{bundle}");
+    assert_eq!((&bundle["entities"], &bundle["related_notes"]), (&json!([]), &json!([])));
     m.close();
 }
 
@@ -251,7 +285,7 @@ fn spec_descriptions() -> HashMap<String, String> {
 #[test]
 fn server_descriptions_and_schemas_match_spec() {
     let want = spec_descriptions();
-    assert_eq!(want.len(), 25);
+    assert_eq!(want.len(), 27);
     let (_d, _s, mut m) = mv_server(&[]);
     let r = m.request("tools/list", json!({}));
     for t in r["result"]["tools"].as_array().unwrap() {

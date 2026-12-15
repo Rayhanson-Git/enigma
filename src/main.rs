@@ -722,7 +722,7 @@ fn main() -> ExitCode {
             let run = || -> Result<Vec<String>> {
                 let v = Vault::open(&vault)?;
                 let st = guarded_state(&v)?;
-                enigma_mcp::archive::propose(&v, &st, apply, &text::now().format("%Y-%m-%d").to_string())
+                enigma_mcp::archive::propose(&v, &st, apply, &text::now().strftime("%Y-%m-%d").to_string())
             };
             match run() {
                 Ok(lines) => {

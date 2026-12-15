@@ -516,6 +516,9 @@ pub fn rrf(lanes: &[Vec<String>]) -> Vec<String> {
 /// Entity notes are generated from other notes, so a hit on one counts half:
 /// the note someone wrote should come before the entity that was extracted from it.
 const DERIVED_WEIGHT: f64 = 0.5;
+/// The keys lane in the fusion (27 §5), measured: from 0.1 to 0.25 the 2.1 mark holds however the questions are
+/// counted; from 0.3 up top-3 places are lost.
+const KEYS_WEIGHT: f64 = 0.15;
 
 fn hit_weight(rel: &str) -> f64 {
     if crate::switches::call_on("drawers") {
@@ -528,14 +531,19 @@ fn hit_weight(rel: &str) -> f64 {
 
 /// RRF with each item's fused score multiplied by weight(item) before sorting.
 pub fn rrf_weighted(lanes: &[Vec<String>], weight: impl Fn(&str) -> f64) -> Vec<String> {
+    rrf_lanes(&lanes.iter().map(|l| (1.0, l)).collect::<Vec<_>>(), weight)
+}
+
+/// RRF over lanes that each have a weight of their own (27 §5: the keys lane counts half).
+pub fn rrf_lanes(lanes: &[(f64, &Vec<String>)], weight: impl Fn(&str) -> f64) -> Vec<String> {
     rrf_scored(lanes, weight).into_iter().map(|(item, _)| item).collect()
 }
 
-fn rrf_scored(lanes: &[Vec<String>], weight: impl Fn(&str) -> f64) -> Vec<(String, f64)> {
+fn rrf_scored(lanes: &[(f64, &Vec<String>)], weight: impl Fn(&str) -> f64) -> Vec<(String, f64)> {
     let mut scores: IndexMap<&str, f64> = IndexMap::new();
-    for lane in lanes {
+    for (lane_weight, lane) in lanes {
         for (i, item) in lane.iter().enumerate() {
-            *scores.entry(item.as_str()).or_insert(0.0) += 1.0 / (60.0 + (i + 1) as f64);
+            *scores.entry(item.as_str()).or_insert(0.0) += lane_weight / (60.0 + (i + 1) as f64);
         }
     }
     let mut items: Vec<(&str, f64)> = scores.into_iter().map(|(k, s)| (k, s * weight(k))).collect();
@@ -558,11 +566,15 @@ fn with_documents(notes: Vec<(String, f64)>, placed: &[(usize, String)], weight:
     out
 }
 
-/// The hit a notice goes on: the first note, so a document above it changes no note's fields (32 §6 step 3), nor
-/// does a conversation a picture `placed` above it (33 §5 step 7); the first hit of a list that holds nothing else.
-pub fn notice_hit<'h>(hits: &'h mut [Value], placed: &HashSet<String>) -> Option<&'h mut Value> {
+/// The item a notice goes on: the first note, so a document above it changes no note's fields (32 §6 step 3), nor
+/// does a conversation a picture `placed` above it (33 §5 step 7); the first hit of a list that holds nothing else;
+/// and in a result with no hit an item of its own, or the notice would be lost (22 §2 step 7).
+pub fn notice_item<'h>(hits: &'h mut Vec<Value>, placed: &HashSet<String>) -> &'h mut Value {
+    if hits.is_empty() {
+        hits.push(json!({}));
+    }
     let at = hits.iter().position(|h| h["kind"] != crate::documents::KIND && !h["path"].as_str().is_some_and(|path| placed.contains(path))).unwrap_or(0);
-    hits.get_mut(at)
+    &mut hits[at]
 }
 
 /// A conversation found through a picture (33 §5 step 3): its picture place, its best picture's score, and the
@@ -868,11 +880,11 @@ fn searched(
             Err(reason) => reason,
         };
         let (mut hits, placed) = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, false, &archived, None, None, meaning)?;
-        if let Some(first) = hits.first_mut() {
-            // 35 §1 step 5: the note lane's notice stays beside this one
-            let meaning = first.get("notice").and_then(Value::as_str).filter(|_| sw.on("note_lane")).map(|n| format!("; {n}")).unwrap_or_default();
-            first["notice"] = json!(format!("media search was not used: {reason}{meaning}"));
-        }
+        // no document and no picture stands in this result: the item is its first hit, or one of its own
+        let first = notice_item(&mut hits, &placed);
+        // 35 §1 step 5: the note lane's notice stays beside this one
+        let meaning = first.get("notice").and_then(Value::as_str).filter(|_| sw.on("note_lane")).map(|n| format!("; {n}")).unwrap_or_default();
+        first["notice"] = json!(format!("media search was not used: {reason}{meaning}"));
         return Ok((hits, placed));
     }
     // 32 §6: a document has no kind for a scope, no date and no tags; a folder keeps the documents below it
@@ -968,6 +980,9 @@ fn fused(
     }
     if let Some(lane) = passages {
         lanes.push(("passages", lane));
+        if let Some(keys) = used.map(|o| &o.keys).filter(|keys| !keys.is_empty()) {
+            lanes.push(("keys", keys.clone())); // 27 §5
+        }
     }
     // bar 2b: the phrase lane is in path order, so the router opens it only when it is short
     let lane = |depth: usize| if kept { substring_lane_kept(&v.root, corpus, query, depth) } else { substring_lane(corpus, query, depth) };
@@ -981,7 +996,7 @@ fn fused(
     if let Some(lane) = phrase {
         lanes.push(("phrase", lane));
     }
-    let fusion: Vec<Vec<String>> = lanes.iter().map(|(_, l)| l.clone()).collect();
+    let fusion: Vec<(f64, &Vec<String>)> = lanes.iter().map(|(name, l)| (if *name == "keys" { KEYS_WEIGHT } else { 1.0 }, l)).collect();
     let texts: HashMap<&str, &str> = corpus.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
     // the anchors were numbered on the notes whole (29 §1)
     let whole: HashMap<&str, &str> = raw.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
@@ -1040,8 +1055,8 @@ fn fused(
     // 35 §1 step 5: with the note lane, one notice says meaning search was not used; the passage lane's has its reason
     let lane_notice = passage.filter(|o| o.mode == "on" && !(note_lane && small_notice.is_some())).and_then(|o| o.reason).map(|r| format!("meaning search over passages was not used: {r}"));
     let notices: Vec<String> = [small_notice, lane_notice].into_iter().flatten().collect();
-    if let (false, Some(first)) = (notices.is_empty(), notice_hit(&mut hits, &put)) {
-        first["notice"] = json!(notices.join("; "));
+    if !notices.is_empty() {
+        notice_item(&mut hits, &put)["notice"] = json!(notices.join("; "));
     }
     Ok((hits, put))
 }
@@ -1058,13 +1073,16 @@ pub fn lanes_line(state: &Path) -> String {
     }
     if sw.mode("search_lane") == "on" {
         // 32 §6, 33 §5: documents and picture text are found inside the passage lane
-        let inside = [("keys", sw.on("search_keys")), ("documents", sw.on("documents")), ("picture text", crate::picture_text::threshold(&sw).is_some())];
+        let inside = [("documents", sw.on("documents")), ("picture text", crate::picture_text::threshold(&sw).is_some())];
         let inside: Vec<&str> = inside.into_iter().filter(|(_, on)| *on).map(|(name, _)| name).collect();
         on.push(match inside.split_last() {
             None => "passages".into(),
             Some((one, [])) => format!("passages with {one}"),
             Some((last, others)) => format!("passages with {} and {last}", others.join(", ")),
         });
+        if sw.on("search_keys") {
+            on.push("keys".into()); // 27 §5: a lane of their own
+        }
     }
     if sw.mode("router") == "all" {
         on.push("phrase".into());
@@ -1165,9 +1183,9 @@ pub fn list_recent(v: &Vault, n: i64) -> Result<Vec<Value>> {
     Ok(slice(items, n)
         .into_iter()
         .map(|(secs, rel)| {
-            let t = chrono::DateTime::from_timestamp(secs.floor() as i64, 0)
-                .map(|d| d.with_timezone(&chrono::Local).naive_local())
-                .unwrap_or_default();
+            // chrono's default for a time it could not hold was 1970-01-01 00:00, not jiff's year 0
+            let t = jiff::Timestamp::from_second(secs.floor() as i64)
+                .map_or(jiff::civil::datetime(1970, 1, 1, 0, 0, 0, 0), |d| d.to_zoned_datetime(jiff::tz::TimeZone::system()).datetime());
             json!({"path": rel, "modified": minute_stamp(&t)})
         })
         .collect())

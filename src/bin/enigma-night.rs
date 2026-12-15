@@ -212,7 +212,9 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
         lines.push(enigma_mcp::focus::second_ratings(&state).unwrap_or_else(|e| format!("second ratings: {}", e.msg)));
     }
     if sw.on("repo_briefs") {
-        lines.push(format!("briefs: {} written", enigma_mcp::briefs::build(&state)));
+        let (written, failed) = enigma_mcp::briefs::build(&state);
+        lines.push(format!("briefs: {written} written"));
+        lines.extend(failed.into_iter().map(|why| format!("briefs: not written: {why}")));
     }
     if sw.on("code_memory") {
         lines.push(match enigma_mcp::code::build(&v, &state) {

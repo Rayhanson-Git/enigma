@@ -1,6 +1,5 @@
 //! acceptance/librarian.yaml (NOW = 2026-07-09 12:00:00)
 mod common;
-use chrono::{Duration, NaiveDate, NaiveDateTime};
 use common::*;
 use enigma_mcp::consolidate::{MAX_ENTITIES_PER_CALL, SLICE_SIZE};
 use enigma_mcp::error::{Kind, Result};
@@ -16,8 +15,8 @@ use std::process::{Command, Output};
 use std::sync::Mutex;
 use tempfile::TempDir;
 
-fn now9() -> NaiveDateTime {
-    NaiveDate::from_ymd_opt(2026, 7, 9).unwrap().and_hms_opt(12, 0, 0).unwrap()
+fn now9() -> At {
+    at(2026, 7, 9, 12, 0, 0)
 }
 
 /// Extracts no entities and records every path it is asked about.
@@ -85,7 +84,7 @@ impl Rig {
         self.st.path()
     }
 
-    fn sweep_at(&self, apply: bool, now: &NaiveDateTime, auto: bool) -> Value {
+    fn sweep_at(&self, apply: bool, now: &At, auto: bool) -> Value {
         let deps = Deps { extractor: Some(&self.ex), consolidator: Some(&self.con), emb: &self.emb };
         run_sweep(&open(&self.d), self.st(), &deps, apply, None, now, auto).unwrap()
     }
@@ -169,8 +168,8 @@ fn librarian_lb_02() {
     let n = now9();
     let marker = json!("2026-07-09 12:00:00");
     assert!(!backstop_due(None, &n).unwrap());
-    assert!(!backstop_due(Some(&marker), &(n + Duration::days(13))).unwrap());
-    assert!(backstop_due(Some(&marker), &(n + Duration::days(14))).unwrap());
+    assert!(!backstop_due(Some(&marker), &plus_days(&n, 13)).unwrap());
+    assert!(backstop_due(Some(&marker), &plus_days(&n, 14)).unwrap());
 }
 
 #[test]
@@ -345,7 +344,7 @@ fn librarian_lb_15() {
     r.acme_pair();
     r.sweep(true);
     assert_eq!(r.con.n(), 1);
-    let res = r.sweep_at(true, &(now9() + Duration::days(1)), false);
+    let res = r.sweep_at(true, &plus_days(&now9(), 1), false);
     assert_eq!(r.con.n(), 1);
     assert_eq!(res["steps"]["consolidate"]["reason"], "nothing to check");
 }
@@ -359,9 +358,9 @@ fn librarian_lb_16() {
     let text = std::fs::read_to_string(&p).unwrap();
     assert!(text.contains("First."));
     std::fs::write(&p, text.replace("First.", "Changed.")).unwrap();
-    r.sweep_at(true, &(now9() + Duration::days(1)), false);
+    r.sweep_at(true, &plus_days(&now9(), 1), false);
     assert_eq!(r.con.n(), 2);
-    r.sweep_at(true, &(now9() + Duration::days(2)), false);
+    r.sweep_at(true, &plus_days(&now9(), 2), false);
     assert_eq!(r.con.n(), 2);
 }
 
@@ -382,7 +381,7 @@ fn librarian_lb_18() {
     r.acme_pair();
     r.sweep(true);
     let (vault, state) = (snapshot(r.d.path()), snapshot(r.st()));
-    let res = r.sweep_at(false, &(now9() + Duration::days(1)), false);
+    let res = r.sweep_at(false, &plus_days(&now9(), 1), false);
     assert_eq!(res["applied"], false);
     assert_eq!(res["steps"]["index"], json!({"pending": 0}));
     assert_eq!(snapshot(r.d.path()), vault);
@@ -404,7 +403,7 @@ fn librarian_lb_19() {
 fn librarian_lb_20() {
     let r = Rig::mv();
     r.sweep(true);
-    r.sweep_at(true, &(now9() + Duration::minutes(5)), false);
+    r.sweep_at(true, &plus_minutes(&now9(), 5), false);
     assert_eq!(r.sweep(false)["steps"]["index"], json!({"pending": 0}));
 }
 
@@ -412,7 +411,7 @@ fn librarian_lb_20() {
 fn librarian_lb_21() {
     let r = Rig::mv();
     r.sweep(true);
-    r.sweep_at(true, &(now9() + Duration::minutes(5)), false);
+    r.sweep_at(true, &plus_minutes(&now9(), 5), false);
     assert!(r.d.path().join("Claude/Organizer.md").is_file());
     let raw = std::fs::read_to_string(r.st().join("manifest.json")).unwrap();
     assert!(!raw.contains("Claude/Librarian.md") && !raw.contains("Claude/Organizer.md"), "{raw}");
@@ -432,7 +431,7 @@ fn librarian_lb_23() {
     enigma_mcp::mover::undo_move(&open(&r.d), r.st(), "Projects/Daily.md", &now9()).unwrap();
     assert!(read(&r.d, "Claude/Organizer.md").contains("UNDID"));
     r.ex.calls.lock().unwrap().clear();
-    r.sweep_at(true, &(now9() + Duration::minutes(5)), false);
+    r.sweep_at(true, &plus_minutes(&now9(), 5), false);
     assert!(!r.ex.calls.lock().unwrap().iter().any(|c| c == "Claude/Organizer.md"));
 }
 
@@ -596,16 +595,16 @@ fn librarian_lb_32() {
     r.sweep(true);
     assert_eq!(r.state()["consolidation"]["backstop_last_advance"], "2026-07-09 12:00:00");
     assert_eq!(r.con.n(), 1);
-    r.sweep_at(true, &(now9() + Duration::days(13)), false);
+    r.sweep_at(true, &plus_days(&now9(), 13), false);
     assert_eq!(r.con.n(), 1);
-    let res = r.sweep_at(true, &(now9() + Duration::days(14)), false);
+    let res = r.sweep_at(true, &plus_days(&now9(), 14), false);
     assert!(r.con.n() > 1);
     assert!(res["steps"]["consolidate"]["reason"].as_str().unwrap().starts_with("backstop ("));
     // a carried-over state without the marker gets stamped on an empty-slice sweep
     let mut st = load_state(r.st()).unwrap();
     st["consolidation"].as_object_mut().unwrap().remove("backstop_last_advance");
     save_state(r.st(), &st).unwrap();
-    let res = r.sweep_at(true, &(now9() + Duration::days(15)), false);
+    let res = r.sweep_at(true, &plus_days(&now9(), 15), false);
     assert_eq!(res["steps"]["consolidate"]["reason"], "nothing to check");
     assert_eq!(r.state()["consolidation"]["backstop_last_advance"], "2026-07-24 12:00:00");
 }
@@ -641,7 +640,7 @@ fn librarian_lb_35() {
     r.sweep(true);
     assert_eq!(r.state()["consolidation"]["checked_hash"].as_object().unwrap().len(), 1);
     std::fs::remove_file(r.d.path().join(format!("{ACME}.md"))).unwrap();
-    let res = r.sweep_at(true, &(now9() + Duration::days(1)), false);
+    let res = r.sweep_at(true, &plus_days(&now9(), 1), false);
     assert_eq!(res["steps"]["cleanup"]["pruned_cache_keys"], 2);
     assert_eq!(r.state()["consolidation"]["checked_hash"], json!({}));
 }
@@ -690,7 +689,7 @@ fn librarian_lb_39() {
     write_file(r.d.path(), "Areas/Garden.md", "---\norganize: false\n---\n\ntomatoes and beans\n");
     write_file(r.d.path(), "Projects/Lighthouse Grid.md", "---\norganize: false\n---\n\nGrid outage ingestion pipeline.\n");
     for minutes in [0, 5] {
-        let res = r.sweep_at(true, &(now9() + Duration::minutes(minutes)), false);
+        let res = r.sweep_at(true, &plus_minutes(&now9(), minutes), false);
         assert!(!res["steps"]["organize"]["proposals"].as_array().unwrap().is_empty());
         assert!(res["steps"]["organize"]["moved"].as_array().unwrap().is_empty());
         assert_eq!(res["health"]["stale_embeddings"], json!(0), "sweep at +{minutes} min");

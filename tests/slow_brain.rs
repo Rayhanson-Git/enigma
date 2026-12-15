@@ -247,7 +247,7 @@ fn edit_setup(focus: &[&str]) -> (tempfile::TempDir, tempfile::TempDir) {
 
 fn night(d: &tempfile::TempDir, st: &tempfile::TempDir, reply: Value, day: i64) -> String {
     let v = enigma_mcp::vault::Vault::open(d.path()).unwrap();
-    let now = common::now() + chrono::Duration::days(day);
+    let now = common::plus_days(&common::now(), day);
     enigma_mcp::focus::refresh(&v, st.path(), &Night(std::sync::Mutex::new(vec![reply])), &now).unwrap()
 }
 
@@ -634,7 +634,7 @@ fn slow_brain_sb_21() {
     let v = enigma_mcp::vault::Vault::open(d.path()).unwrap();
     let ticked = enigma_mcp::focus::proposals(st.path())[0]["id"].as_str().unwrap().to_string();
     enigma_mcp::focus::mark(st.path(), &ticked, true).unwrap();
-    let notes = enigma_mcp::focus::apply(&v, st.path(), &(common::now() + chrono::Duration::days(1))).unwrap();
+    let notes = enigma_mcp::focus::apply(&v, st.path(), &common::plus_days(&common::now(), 1)).unwrap();
     assert!(notes[0].starts_with("proposals held"), "{notes:?}");
     assert_eq!(enigma_mcp::profile::published(st.path()).unwrap(), profile);
     std::fs::write(st.path().join("switches.json"), json!({"mode": "lite", "seal": "on", "focus_edits": "off"}).to_string()).unwrap();

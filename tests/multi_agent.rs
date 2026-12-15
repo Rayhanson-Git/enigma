@@ -3,7 +3,7 @@ mod common;
 use common::*;
 use enigma_mcp::error::Kind;
 use enigma_mcp::faults::{self, Fault};
-use enigma_mcp::notes::{SEED, add_task, log_session, upsert_concept};
+use enigma_mcp::notes::{SEED, add_decision, add_task, finish_task, log_session, tasks_lock, upsert_concept};
 use enigma_mcp::vault::Vault;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -134,6 +134,61 @@ fn multi_agent_ma_09() {
     for i in 0..8 {
         assert!(t.contains(&format!("- [ ] task {i}\n")));
     }
+}
+
+#[test]
+fn multi_agent_ma_13() {
+    let d = mini_vault();
+    std::fs::remove_file(d.path().join("Claude/Decisions.md")).ok();
+    race(d.path(), 8, |v, i| drop(add_decision(v, &format!("decision {i}"), &now()).unwrap()));
+    let t = read(&d, "Claude/Decisions.md");
+    assert!(t.starts_with(enigma_mcp::conventions::DECISIONS_SEED) && t.matches("# Decisions").count() == 1, "{t}");
+    for i in 0..8 {
+        assert_eq!(t.lines().filter(|l| *l == format!("- 2026-07-05 \u{2014} decision {i}")).count(), 1, "{t}");
+    }
+}
+
+#[test]
+fn multi_agent_ma_14() {
+    let d = mini_vault();
+    let state = tempfile::tempdir().unwrap();
+    let v = open(&d);
+    for i in 0..8 {
+        add_task(&v, &format!("old {i}"), None).unwrap();
+    }
+    // while one caller holds the lock, another writes nothing
+    let held = tasks_lock(Some(state.path())).unwrap();
+    let before = read(&d, "Claude/Tasks.md");
+    let (root, st) = (d.path().to_path_buf(), state.path().to_path_buf());
+    let waiting = std::thread::spawn(move || {
+        let _lock = tasks_lock(Some(&st)).unwrap();
+        add_task(&Vault::open(&root).unwrap(), "waited", None).unwrap()
+    });
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    assert_eq!(read(&d, "Claude/Tasks.md"), before, "the lock is held: nothing was added");
+    drop(held);
+    waiting.join().unwrap();
+    assert!(read(&d, "Claude/Tasks.md").ends_with("- [ ] waited\n"));
+    // 8 adds against 8 finishes
+    let gate = Arc::new(Barrier::new(16));
+    let handles: Vec<_> = (0..16)
+        .map(|i| {
+            let (root, st, gate) = (d.path().to_path_buf(), state.path().to_path_buf(), gate.clone());
+            std::thread::spawn(move || {
+                let v = Vault::open(&root).unwrap();
+                gate.wait();
+                let _lock = tasks_lock(Some(&st)).unwrap();
+                if i < 8 { drop(add_task(&v, &format!("new {i}"), None).unwrap()) } else { drop(finish_task(&v, &format!("old {}", i - 8), &now()).unwrap()) }
+            })
+        })
+        .collect();
+    handles.into_iter().for_each(|h| h.join().unwrap());
+    let t = read(&d, "Claude/Tasks.md");
+    for i in 0..8 {
+        assert_eq!(t.lines().filter(|l| *l == format!("- [ ] new {i}")).count(), 1, "{t}");
+        assert_eq!(t.lines().filter(|l| *l == format!("- [x] old {i} \u{2705} 2026-07-05")).count(), 1, "{t}");
+    }
+    assert_eq!(t.lines().filter(|l| l.starts_with("- [")).count(), 17, "{t}");
 }
 
 const THINGS: &str = "---\nsheet: things\nfilename: \"{name}\"\nkey: [name]\ncolumns:\n  name: {type: string, required: true}\n---\nOne note per thing.\n";

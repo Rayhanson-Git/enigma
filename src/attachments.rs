@@ -3,7 +3,7 @@ use crate::error::{Error, Kind, Result};
 use crate::indexer::Manifest;
 use crate::store::{file_sha256, sha256_hex};
 use crate::vault::Vault;
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -758,7 +758,7 @@ fn locks(states: &[PathBuf]) -> Result<Vec<crate::lock::CaretakerLock>> {
 }
 
 /// The sort (21 §5) → the lines of its summary.
-pub fn sort(v: &Vault, export: &str, catalogs: &[String], states: &[PathBuf], now: &NaiveDateTime) -> Result<Vec<String>> {
+pub fn sort(v: &Vault, export: &str, catalogs: &[String], states: &[PathBuf], now: &DateTime) -> Result<Vec<String>> {
     let Some(first) = states.first() else { return refuse("no state folder") };
     let _held = locks(states)?;
     if let Some((run, journal)) = open_run(first)?
@@ -776,7 +776,7 @@ pub fn sort(v: &Vault, export: &str, catalogs: &[String], states: &[PathBuf], no
     let source = format!("{}/{SOURCE}", export.trim_matches('/'));
     let abs = |rel: &str| v.resolve(rel);
     // the journal and the copies exist before anything moves
-    let run = first.join(JOURNALS).join(now.format("%Y%m%d-%H%M%S").to_string());
+    let run = first.join(JOURNALS).join(now.strftime("%Y%m%d-%H%M%S").to_string());
     if run.join("journal.json").exists() {
         return refuse(format!("a sort already ran this second ({}); try again", run.display()));
     }

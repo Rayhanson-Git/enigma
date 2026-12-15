@@ -138,30 +138,42 @@ pub struct PictureHit {
 }
 
 /// The lane's notes, the anchors of its fresh ones, which of them are documents, the candidate notes in the order
-/// of the passage ranking, and the pictures whose text counts.
-type Ranked = (Vec<String>, HashMap<String, Vec<String>>, HashSet<String>, Vec<String>, Vec<PictureHit>);
+/// of the passage ranking, the pictures whose text counts, and the keys lane.
+type Ranked = (Vec<String>, HashMap<String, Vec<String>>, HashSet<String>, Vec<String>, Vec<PictureHit>, Vec<String>);
 
 /// rank(rows, model, query, keep) (22 §2 steps 2-3); `keep` picks the rows that may score.
 pub fn rank(rows: &[Vec32], model: &str, q: &[f32], keep: impl Fn(&Vec32) -> bool) -> Result<Vec<NoteHit>, String> {
+    Ok(notes(scored(rows, model, q, keep)?.into_iter()))
+}
+
+/// The rows that may score, each with its score (22 §2 steps 2-3), or why none does.
+fn scored<'r>(rows: &'r [Vec32], model: &str, q: &[f32], keep: impl Fn(&Vec32) -> bool) -> Result<Vec<(f32, &'r Vec32)>, String> {
     let q = unit(q);
-    let mut by_note: Scored = HashMap::new();
+    let mut out = Vec::new();
     let mut usable = false;
     for r in rows {
         if r.model != model || r.vector.len() != q.len() {
             continue; // refused: another model or another length never scores
         }
         usable = true;
-        if !keep(r) {
-            continue;
+        if keep(r) {
+            out.push((r.vector.iter().zip(&q).map(|(a, b)| a * b).sum(), r));
         }
-        let score: f32 = r.vector.iter().zip(&q).map(|(a, b)| a * b).sum();
-        by_note.entry(&r.path).or_insert_with(|| (Vec::new(), &r.note_hash)).0.push((score, &r.anchor));
     }
-    if by_note.is_empty() && usable {
+    if out.is_empty() && usable {
         return Err(NONE_MAY.into());
     }
-    if by_note.is_empty() {
+    if out.is_empty() {
         return Err(format!("the passage store holds no vectors of model {model} with {} values", q.len()));
+    }
+    Ok(out)
+}
+
+/// Scored rows as notes (22 §2 step 3): a note scores its best row; best first, then by path.
+fn notes<'r>(scored: impl Iterator<Item = (f32, &'r Vec32)>) -> Vec<NoteHit> {
+    let mut by_note: Scored = HashMap::new();
+    for (score, r) in scored {
+        by_note.entry(&r.path).or_insert_with(|| (Vec::new(), &r.note_hash)).0.push((score, &r.anchor));
     }
     let mut out: Vec<NoteHit> = by_note
         .into_iter()
@@ -178,7 +190,7 @@ pub fn rank(rows: &[Vec32], model: &str, q: &[f32], keep: impl Fn(&Vec32) -> boo
         })
         .collect();
     out.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.path.cmp(&b.path)));
-    Ok(out)
+    out
 }
 
 /// merge(passage, small, fresh) (22 §2 step 4): fresh notes by their passage place, the others by their small-model place.
@@ -354,6 +366,8 @@ pub struct Outcome {
     pub passage: Vec<String>,
     /// the pictures whose text counts in this search, best first (33 §5)
     pub pictures: Vec<PictureHit>,
+    /// the keys lane (27 §5): the fresh notes of `passage` by their best key row
+    pub keys: Vec<String>,
     pub reason: Option<String>,
     /// the query's model and vector from the model server, when it gave them (the note lane of 35 and the toolshed check)
     pub query: Option<(String, Vec<f32>)>,
@@ -378,7 +392,7 @@ fn log(state: &Path, mode: &str, used: bool, reason: Option<&str>, ms: u128, hit
     use std::io::Write;
     let file = state.join(LOG);
     let fresh = !file.exists();
-    let at = crate::text::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let at = crate::text::now().strftime("%Y-%m-%d %H:%M:%S").to_string();
     let line = json!({"at": at, "mode": mode, "used": used, "reason": reason, "ms": ms as u64, "hits": hits});
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&file) {
         if fresh {
@@ -391,8 +405,7 @@ fn log(state: &Path, mode: &str, used: bool, reason: Option<&str>, ms: u128, hit
 /// The model server the day path and the night start (22 §3, 20 §4): the switches, else the variables of 19 §3.1.
 pub fn day_settings(sw: &Switches) -> helper::Res<helper::Settings> {
     let from_switches = |name: &str| {
-        let key = name.trim_start_matches("ENIGMA_").to_ascii_lowercase();
-        sw.path(&key).map(|p| p.to_string_lossy().into_owned()).or_else(|| crate::config::var(name))
+        sw.path(&helper::switch_of(name)).map(|p| p.to_string_lossy().into_owned()).or_else(|| crate::config::var(name))
     };
     helper::Settings::from(from_switches)
 }
@@ -429,10 +442,10 @@ pub fn run<'s>(
         let (model, q) = helper::query_or_start(state, settings.as_ref(), query, BUDGET)?;
         *asked.borrow_mut() = Some((model.clone(), q.clone()));
         let rows = snapshot(state)?;
-        let keys = sw.on("search_keys");
+        let keys = sw.on("search_keys") && window.is_none();
         // 33 §6: a threshold holds for the model it was measured on, and for no other
         let min = pictures.filter(|(_, measured)| *measured == model).map(|(min, _)| *min);
-        let hits = rank(&rows, &model, &q, |r| {
+        let scored = scored(&rows, &model, &q, |r| {
             if r.kind == crate::documents::KIND {
                 return documents.is_some(); // 32 §6: a document row scores only where a document may be returned
             }
@@ -444,10 +457,14 @@ pub fn run<'s>(
                 return false;
             }
             if r.kind == KEY {
-                return keys && window.is_none();
+                return keys;
             }
             !is_media(&r.kind) && crate::search::in_window(r.date.as_deref(), window)
         })?;
+        // 27 §5: the key rows are a lane of their own, so this lane is that of a search without them
+        let hits = notes(scored.iter().copied().filter(|(_, r)| r.kind != KEY));
+        // 27 §5 step 3: with keys on, a note's anchors are those of its passage rows and key rows together
+        let pointed: HashMap<String, Vec<String>> = if keys { notes(scored.iter().copied()).into_iter().map(|h| (h.path, h.anchors)).collect() } else { HashMap::new() };
         let stored: HashSet<&str> = if documents.is_some() { rows.iter().filter(|r| r.kind == crate::documents::KIND).map(|r| r.path.as_str()).collect() } else { HashSet::new() };
         let pictured: HashSet<&str> = if min.is_some() { rows.iter().filter(|r| r.kind == crate::picture_text::KIND).map(|r| r.path.as_str()).collect() } else { HashSet::new() };
         // 32 §6 step 3, 33 §5 step 1: the notes' rows alone decide whether the lane is used, as in a search without documents or pictures
@@ -485,10 +502,12 @@ pub fn run<'s>(
             }
             if file_hash(&root.join(&h.path)).as_deref() == Some(h.note_hash.as_str()) {
                 fresh.insert(h.path.clone());
-                anchors.insert(h.path.clone(), h.anchors);
+                anchors.insert(h.path.clone(), pointed.get(&h.path).cloned().unwrap_or(h.anchors));
             }
             passage.push(h.path);
         }
+        // 27 §5 step 2: the fresh notes of the passage ranking by their best key row; a key brings no note in
+        let key_lane: Vec<String> = notes(scored.iter().copied().filter(|(_, r)| r.kind == KEY)).into_iter().map(|h| h.path).filter(|path| fresh.contains(path)).collect();
         // 30 §2: with every candidate fresh no place of the small-model lane is taken, so it is not asked for
         let small = if corpus.iter().all(|c| fresh.contains(*c)) {
             &[][..]
@@ -498,17 +517,17 @@ pub fn run<'s>(
             waited.set(asked.elapsed());
             lane
         };
-        Ok((merge_with(&passage, small, |p| fresh.contains(p), &found), anchors, found.into_iter().map(|(_, path)| path).collect(), passage, seen))
+        Ok((merge_with(&passage, small, |p| fresh.contains(p), &found), anchors, found.into_iter().map(|(_, path)| path).collect(), passage, seen, key_lane))
     })();
     let ms = clock.elapsed().saturating_sub(waited.get()).as_millis();
     Some(match result {
-        Ok((lane, anchors, documents, passage, pictures)) => {
+        Ok((lane, anchors, documents, passage, pictures, keys)) => {
             log(state, &mode, true, None, ms, lane.iter().filter(|p| !documents.contains(*p)).count()); // 22 §2 step 8: the notes
-            Outcome { mode, lane: Some(lane), anchors, documents, passage, pictures, reason: None, query: asked.into_inner() }
+            Outcome { mode, lane: Some(lane), anchors, documents, passage, pictures, keys, reason: None, query: asked.into_inner() }
         }
         Err(reason) => {
             log(state, &mode, false, Some(&reason), ms, 0);
-            Outcome { mode, lane: None, anchors: HashMap::new(), documents: HashSet::new(), passage: vec![], pictures: vec![], reason: Some(reason), query: asked.into_inner() }
+            Outcome { mode, lane: None, anchors: HashMap::new(), documents: HashSet::new(), passage: vec![], pictures: vec![], keys: vec![], reason: Some(reason), query: asked.into_inner() }
         }
     })
 }

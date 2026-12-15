@@ -1,6 +1,7 @@
 //! Shared fixtures: the mini vault (MV), fake embedders, a stdio MCP client.
 #![allow(dead_code)]
-use chrono::{NaiveDate, NaiveDateTime};
+use jiff::ToSpan;
+use jiff::civil::DateTime;
 use enigma_mcp::embed::Embedder;
 use enigma_mcp::error::Result;
 use enigma_mcp::vault::Vault;
@@ -75,8 +76,51 @@ pub fn open(d: &TempDir) -> Vault {
 }
 
 /// NOW = 2026-07-05 14:30 local.
-pub fn now() -> NaiveDateTime {
-    NaiveDate::from_ymd_opt(2026, 7, 5).unwrap().and_hms_opt(14, 30, 0).unwrap()
+pub fn now() -> DateTime {
+    jiff::civil::datetime(2026, 7, 5, 14, 30, 0, 0)
+}
+
+// The date helpers: the only place a test names the date library.
+/// The code's local date-time.
+pub type At = DateTime;
+
+pub fn at(y: i32, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> At {
+    DateTime::new(y as i16, mo as i8, d as i8, h as i8, mi as i8, s as i8, 0).unwrap()
+}
+
+pub fn plus_days(t: &At, n: i64) -> At {
+    *t + n.days()
+}
+
+pub fn plus_minutes(t: &At, n: i64) -> At {
+    *t + n.minutes()
+}
+
+pub fn local_now() -> At {
+    jiff::ZonedDateTime::now().datetime()
+}
+
+/// Today's local date plus `n` days, as YYYY-MM-DD.
+pub fn today_plus(n: i64) -> String {
+    (jiff::ZonedDateTime::now().date() + n.days()).strftime("%Y-%m-%d").to_string()
+}
+
+pub fn today() -> String {
+    today_plus(0)
+}
+
+/// The date part of `t`, as YYYY-MM-DD.
+pub fn day_of(t: &At) -> String {
+    t.strftime("%Y-%m-%d").to_string()
+}
+
+/// `t` as YYYYMMDD-HHMMSS, the form of the code's backup folder names.
+pub fn compact(t: &At) -> String {
+    t.strftime("%Y%m%d-%H%M%S").to_string()
+}
+
+pub fn is_monday(day: &str) -> bool {
+    jiff::civil::Date::strptime("%Y-%m-%d", day).unwrap().weekday() == jiff::civil::Weekday::Monday
 }
 
 pub fn read(d: &TempDir, rel: &str) -> String {

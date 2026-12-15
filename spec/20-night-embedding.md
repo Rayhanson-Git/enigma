@@ -192,7 +192,9 @@ was one.
 written, unless `night.conf` sets `EMBED_NIGHT=off` (default `on`). `ENIGMA_NIGHT_BIN` names the `enigma-night`
 binary (default: beside `ENIGMA_BIN`); the deadline handed down is the script's start plus
 `EMBED_DEADLINE_MINUTES` (default 55). The step's output goes to `nightly.log`. Right after the step the
-script runs `enigma-night stop` (§4): a step that was killed cannot stop its own model server.
+script runs `enigma-night stop` (§4): a step that was killed cannot stop its own model server. It does not run
+it after exit 3: the step then started nothing, and the server that is running belongs to the run that holds
+the lock. The Windows script (17 §3.4) follows the same rule.
 
 - The sweep's own result is never changed by this step: the finished stamp, the history line and the sweep's
   result line are written before it starts.

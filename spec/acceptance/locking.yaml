@@ -5,3 +5,4 @@ cases:
   - {id: LK-03, then: "LockBusy is a vault error kind"}
   - {id: LK-04, then: "librarian apply run while another caretaker holds the lock -> LockBusy, sweep never starts"}
   - {id: LK-05, then: "librarian --dry-run runs while the lock is held"}
+  - {id: LK-06, given: "a held lock and a copy of its open file kept elsewhere, as a child process being started keeps one for a moment", when: "the lock is released", then: "it can be taken again at once (unit test in src/lock.rs)"}
