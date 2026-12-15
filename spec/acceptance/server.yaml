@@ -5,7 +5,7 @@ cases:
   - id: SV-02 read-only profile (ENIGMA_READONLY=1 at start)
     then: exactly {search_brain, read_note, list_tasks, query_notes, get_backlinks, list_recent, find_entity, related_notes, graph_stats, onboard, context_bundle, librarian_status, recall_bundle, sheet_query, sheet_schema}
   - id: SV-03 ENIGMA_TOOL_PROFILE is ignored
-    then: "with ENIGMA_TOOL_PROFILE=restricted, =weird or =full the server starts normally and lists the full 25 tools; with ENIGMA_TOOL_PROFILE=restricted and ENIGMA_READONLY=1 it lists exactly the SV-02 set; there is no restricted profile and no start-up error for any value"
+    then: "with ENIGMA_TOOL_PROFILE=restricted, =weird or =full the server starts normally and lists the full 27 tools; with ENIGMA_TOOL_PROFILE=restricted and ENIGMA_READONLY=1 it lists exactly the SV-02 set; there is no restricted profile and no start-up error for any value"
   - {id: SV-04, given: "ENIGMA_VAULT_PATH unset", then: "any vault tool fails with a message containing 'ENIGMA_VAULT_PATH'"}
   - {id: SV-05, then: "search_brain('ingestion pipeline')[0] == {path: 'Projects/Lighthouse Grid.md', excerpt: 'Grid outage ingestion pipeline with a queue-free architecture.'}; search_brain('e', limit 1) has 1 item; query and limit are passed through to hybrid search unchanged"}
   - {id: SV-06, then: "read_note('Daily.md') contains 'Remember to check'; log_session/capture/upsert_concept round-trip through read_note"}

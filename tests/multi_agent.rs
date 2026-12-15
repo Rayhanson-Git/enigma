@@ -3,7 +3,7 @@ mod common;
 use common::*;
 use enigma_mcp::error::Kind;
 use enigma_mcp::faults::{self, Fault};
-use enigma_mcp::notes::{SEED, add_task, log_session, upsert_concept};
+use enigma_mcp::notes::{SEED, add_decision, add_task, log_session, upsert_concept};
 use enigma_mcp::vault::Vault;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -133,6 +133,18 @@ fn multi_agent_ma_09() {
     assert_eq!(t.matches("# Tasks").count(), 1);
     for i in 0..8 {
         assert!(t.contains(&format!("- [ ] task {i}\n")));
+    }
+}
+
+#[test]
+fn multi_agent_ma_13() {
+    let d = mini_vault();
+    std::fs::remove_file(d.path().join("Claude/Decisions.md")).ok();
+    race(d.path(), 8, |v, i| drop(add_decision(v, &format!("decision {i}"), &now()).unwrap()));
+    let t = read(&d, "Claude/Decisions.md");
+    assert!(t.starts_with(enigma_mcp::conventions::DECISIONS_SEED) && t.matches("# Decisions").count() == 1, "{t}");
+    for i in 0..8 {
+        assert_eq!(t.lines().filter(|l| *l == format!("- 2026-07-05 \u{2014} decision {i}")).count(), 1, "{t}");
     }
 }
 

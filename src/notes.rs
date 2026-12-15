@@ -127,6 +127,69 @@ pub fn add_task(v: &Vault, content: &str, due: Option<&str>) -> Result<String> {
 
 static TASK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\s\x1c-\x1f]*[-*] \[([ xX])\] (.+)$").expect("static regex"));
 
+pub const DECISIONS: &str = "Claude/Decisions.md";
+
+/// finish_task(content) (03 §8): the one open task `content` names gets its tick and today's date; nothing is removed.
+pub fn finish_task(v: &Vault, content: &str, now: &DateTime) -> Result<String> {
+    let want = collapse_ws(content);
+    if want.is_empty() {
+        return Err(Error::invalid("a task's text is needed to finish it"));
+    }
+    let file = v.resolve(TASKS)?;
+    // the bytes as they are: the vault's own read would turn every CRLF into LF, and the write would keep that
+    let read = || if file.is_file() { std::fs::read_to_string(&file).map_err(|e| Error::io(&e, &file)) } else { Ok(String::new()) };
+    for _ in 0..3 {
+        let old = read()?;
+        let lines: Vec<&str> = old.split_inclusive('\n').collect();
+        // each open task: its line, where its box stands in that line, its text
+        let open: Vec<(usize, usize, String)> = lines
+            .iter()
+            .enumerate()
+            .filter_map(|(i, line)| {
+                let c = TASK.captures(line.trim_end_matches(['\r', '\n']))?;
+                (&c[1] == " ").then(|| (i, c.get(1).map_or(0, |m| m.start()), collapse_ws(&c[2])))
+            })
+            .collect();
+        let name = |text: &str| text.split_once(" \u{1F4C5} ").map_or(text, |(name, _)| name) == want;
+        let exact: Vec<_> = open.iter().filter(|(_, _, text)| *text == want || name(text)).collect();
+        let found = if exact.is_empty() { open.iter().filter(|(_, _, text)| text.contains(&want)).collect() } else { exact };
+        let (at, tick) = match found.as_slice() {
+            [(at, tick, _)] => (*at, *tick),
+            [] => return Err(Error::new(Kind::NotFound, format!("no open task in {TASKS} matches {}", quote_str(content)))),
+            many => return Err(Error::invalid(format!("{} open tasks match {}: give more of the task's text", many.len(), quote_str(content)))),
+        };
+        let body = lines[at].trim_end_matches(['\r', '\n']);
+        let done = format!("{}x{} \u{2705} {}", &body[..tick], &body[tick + 1..], day(now));
+        let new: String = lines.iter().enumerate().map(|(i, line)| if i == at { format!("{done}{}", &line[body.len()..]) } else { line.to_string() }).collect();
+        // shortcut: read again and compare, not a lock (an appender of 2.0 takes none); a task appended between this read and the rename is lost. Upgrade if a second tool ever rewrites this file.
+        if read()? == old {
+            v.write(TASKS, &new, true, false)?;
+            return Ok(done);
+        }
+    }
+    Err(Error::vault(format!("{TASKS} kept changing; nothing was written")))
+}
+
+/// add_decision(content) (03 §8): one dated line at the end of the decision log; the file is only ever added to.
+pub fn add_decision(v: &Vault, content: &str, now: &DateTime) -> Result<String> {
+    let text = collapse_ws(content);
+    if text.is_empty() {
+        return Err(Error::invalid("a decision's text is needed to record it"));
+    }
+    let file = v.resolve(DECISIONS)?;
+    if !file.exists() {
+        match v.write(DECISIONS, crate::conventions::DECISIONS_SEED, false, false) {
+            Err(e) if e.kind != Kind::NoteExists => return Err(e),
+            _ => {}
+        }
+    }
+    let line = format!("- {} \u{2014} {text}", day(now));
+    // a file that does not end with a line break gets one first, so the new line never joins an old one
+    let open = std::fs::read(&file).is_ok_and(|bytes| bytes.last().is_some_and(|last| *last != b'\n'));
+    v.append(DECISIONS, &format!("{}{line}\n", if open { "\n" } else { "" }), false)?;
+    Ok(line)
+}
+
 pub fn list_tasks(v: &Vault, include_done: bool, folder: Option<&str>) -> Result<Vec<Value>> {
     let mut out = Vec::new();
     for (abs, rel) in crate::search::walk(v, folder)? {

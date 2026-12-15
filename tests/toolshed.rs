@@ -166,7 +166,7 @@ fn toolshed_ts_06() {
             "search_brain", "context_bundle", "organize_vault", "librarian_status", "recall_bundle", "sheet_upsert",
             "sheet_query", "sheet_schema", "undo_move", "read_note", "log_session", "capture", "upsert_concept",
             "write_note", "add_task", "list_tasks", "query_notes", "get_backlinks", "list_recent", "onboard",
-            "index_brain", "find_entity", "related_notes", "graph_stats", "consolidate_graph"
+            "index_brain", "find_entity", "related_notes", "graph_stats", "consolidate_graph", "finish_task", "add_decision"
         ]
     );
     m.close();

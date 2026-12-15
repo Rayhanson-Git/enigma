@@ -1,6 +1,6 @@
 # 02 — MCP tools
 
-Enigma's MCP server exposes 25 tools. This file fixes, for each tool, its
+Enigma's MCP server exposes 27 tools. This file fixes, for each tool, its
 parameters, types and defaults, return shape (with an example), errors, side
 effects and profile membership. Algorithms live in the files referenced; this
 file is the surface contract. Tools 5.13 onward are in
@@ -18,7 +18,8 @@ Acceptance: `server.yaml` and the cases referenced per tool.
 12. `capture` 13. `upsert_concept` 14. `write_note` 15. `add_task`
 16. `list_tasks` 17. `query_notes` 18. `get_backlinks` 19. `list_recent`
 20. `onboard` 21. `index_brain` 22. `find_entity` 23. `related_notes`
-24. `graph_stats` 25. `consolidate_graph`
+24. `graph_stats` 25. `consolidate_graph` 26. `finish_task`
+27. `add_decision`
 
 Each tool's `inputSchema` is a JSON Schema object whose `properties` are
 exactly the parameters listed for it, with types as listed (nullable
@@ -76,7 +77,7 @@ Structured output is normative:
 
 - **String- and list-returning tools** (`search_brain`, `sheet_query`,
   `read_note`, `log_session`, `capture`, `upsert_concept`, `write_note`,
-  `add_task`, `list_tasks`, `query_notes`, `get_backlinks`, `list_recent`,
+  `add_task`, `finish_task`, `add_decision`, `list_tasks`, `query_notes`, `get_backlinks`, `list_recent`,
   `find_entity`, `related_notes`): the `tools/list` entry carries an
   `outputSchema` that is a JSON Schema object with exactly one property
   `result`, listed in `required` (type `string`, an array of strings, or an
@@ -167,8 +168,10 @@ is truthy (01 §7).
 | 23 | related_notes | ✓ | ✓ | — | — | — |
 | 24 | graph_stats | ✓ | ✓ | — | — | — |
 | 25 | consolidate_graph | ✓ | — | vault + state when apply; `allowance.json` whenever the judge is counted (27 §2) | apply | apply=true |
+| 26 | finish_task | ✓ | — | vault | — | — |
+| 27 | add_decision | ✓ | — | vault | — | — |
 
-Totals: full 25, read-only 15.
+Totals: full 27, read-only 15.
 
 Shared errors: every tool needs the vault, so every tool can fail with the
 vault configuration errors of 01 §3 (`ENIGMA_VAULT_PATH is not set;

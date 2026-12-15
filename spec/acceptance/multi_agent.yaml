@@ -12,3 +12,4 @@ cases:
   - {id: MA-10, given: "sheet 'things' (key name)", then: "rows created with ENIGMA_AGENT_NAME=scout carry 'agent: scout'; explicit agent 'cowork' wins"}
   - {id: MA-11, when: "8 concurrent upserts of the same key", then: "1 created, 7 updated; folder holds only Same.md and _schema.md"}
   - {id: MA-12, given: "Same.md exists for a different key and the filename renders to 'Same'", then: "new row is 'Things/Same 2.md'; other row untouched"}
+  - {id: MA-13, when: "8 concurrent add_decision", then: "all 8 lines present, each on a line of its own, after the seed"}

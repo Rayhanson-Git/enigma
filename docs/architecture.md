@@ -21,7 +21,7 @@ flowchart TB
   end
 
   subgraph bin["enigma-mcp, one Rust binary"]
-    server["MCP server<br/>25 tools over stdio"]
+    server["MCP server<br/>27 tools over stdio"]
     cli["22 commands"]
     lib["Librarian<br/>the nightly run"]
     subgraph core["Modules"]

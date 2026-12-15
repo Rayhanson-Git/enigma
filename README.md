@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/version-2.0.3-6FA0FF" alt="Version 2.0.3">
   <img src="https://img.shields.io/badge/license-MIT-6FA0FF" alt="MIT licence">
   <img src="https://img.shields.io/badge/rust-2024%20edition-101A3E" alt="Rust 2024 edition">
-  <img src="https://img.shields.io/badge/MCP%20tools-25-3D6BE0" alt="25 MCP tools">
+  <img src="https://img.shields.io/badge/MCP%20tools-27-3D6BE0" alt="27 MCP tools">
   <img src="https://img.shields.io/badge/tests-1129-3D6BE0" alt="1129 tests">
   <img src="https://img.shields.io/badge/right%20note%20in%20top%2010-94%25-3D6BE0" alt="The right note in the top 10 for 94% of 1,130 questions on a real vault">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-101A3E" alt="macOS, Linux and Windows">
@@ -48,8 +48,8 @@ unknown to Claude Code itself tomorrow. Enigma gives all of them one place to re
 you already open in Obsidian.
 
 `enigma-mcp` is a single Rust binary that sits in front of that folder and speaks the Model Context Protocol. Every agent
-that connects gets the same 25 tools: search the vault, read and write notes, follow the knowledge graph, log a session,
-add a task. The notes stay yours. You can read, edit, move and back them up like any other files.
+that connects gets the same 27 tools: search the vault, read and write notes, follow the knowledge graph, log a session,
+add a task and tick it off, record a decision. The notes stay yours. You can read, edit, move and back them up like any other files.
 
 <p align="center">
   <img src="assets/hero.svg" alt="Claude Code, Codex, OpenClaw, Hermes and any other MCP client connect through enigma-mcp to one shared memory: notes in Markdown, a knowledge graph, tasks and decisions, session logs and a passage store. Below, the parts of Full, the default mode, are shown running: word search, passage search, night embedding, documents, the graph, the Librarian and guards. Word search, the graph, the Librarian and guards also run in Lite." width="100%">
@@ -277,7 +277,7 @@ The code is one flat `src/` folder with one module per area. Read by responsibil
 
 | Layer | What it holds | Start reading at |
 |---|---|---|
-| **Entry points and the tool surface** | The two programs, the stdio server with its 25 tools, configuration, and the setup commands | `src/main.rs`, `src/server.rs`, `src/bin/enigma-night.rs` |
+| **Entry points and the tool surface** | The two programs, the stdio server with its 27 tools, configuration, and the setup commands | `src/main.rs`, `src/server.rs`, `src/bin/enigma-night.rs` |
 | **Vault access and write rules** | Path checks, atomic writes, frontmatter, agent notes, sheets, bounded reads | `src/vault.rs`, `src/notes.rs`, `src/reader.rs` |
 | **Day-path search** | The word and meaning rankings, the passage lane, the per-note cache, the evaluation harness | `src/search.rs`, `src/lane.rs` |
 | **Entity graph and extraction** | The graph, the incremental indexer, the sealed extractor and its prompts, consolidation, facts | `src/graph.rs`, `src/indexer.rs`, `src/extractor.rs` |
@@ -741,7 +741,7 @@ HF_HUB_OFFLINE = "1"
 
 ## Tool reference
 
-25 tools. In the read-only profile (`ENIGMA_READONLY=1`) only the 15 that change nothing are offered.
+27 tools. In the read-only profile (`ENIGMA_READONLY=1`) only the 15 that change nothing are offered.
 
 | Group | Tool | Purpose | Read-only |
 |---|---|---|---|
@@ -759,6 +759,8 @@ HF_HUB_OFFLINE = "1"
 | | `upsert_concept` | Create a concept note in `Claude/Concepts/`, or append to the one that exists | |
 | | `write_note` | Write any note; outside `Claude/` only with `confirm_outside_claude=true` | |
 | | `add_task` | A checkbox task in `Claude/Tasks.md`, with an optional due date | |
+| | `finish_task` | Tick one open task in `Claude/Tasks.md` and add today's date; nothing is removed | |
+| | `add_decision` | One dated line at the end of `Claude/Decisions.md`; earlier lines never change | |
 | **Sheets** | `sheet_upsert` | Create or update one row, checked against the sheet's schema | |
 | | `sheet_query` | Filter and sort a sheet's rows | yes |
 | | `sheet_schema` | List sheets, or describe one | yes |
@@ -980,7 +982,9 @@ The first two are on by default. The others are off until you set them.
 Point every agent at the same vault, each through its own server process with its own `ENIGMA_AGENT_NAME`. There is
 no coordinator to run.
 
-- **Adding is safe at the same time.** `capture` and `add_task` append. `log_session`, `upsert_concept`,
+- **Adding is safe at the same time.** `capture`, `add_task` and `add_decision` append. `finish_task` is the one
+  exception: it rewrites one line of the tasks file, checks that the file did not change while it worked, and
+  can still lose a task another agent adds in the same instant. `log_session`, `upsert_concept`,
   `write_note` and `sheet_upsert` create notes with a create-only write, so exactly one writer wins. Two agents
   logging the same title get two notes (`Title` and `Title 2`). Two agents creating the same concept end up
   extending one note.

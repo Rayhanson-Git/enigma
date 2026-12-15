@@ -39,7 +39,7 @@ fn server_sv_01() {
             "search_brain", "context_bundle", "organize_vault", "librarian_status", "recall_bundle", "sheet_upsert",
             "sheet_query", "sheet_schema", "undo_move", "read_note", "log_session", "capture", "upsert_concept",
             "write_note", "add_task", "list_tasks", "query_notes", "get_backlinks", "list_recent", "onboard",
-            "index_brain", "find_entity", "related_notes", "graph_stats", "consolidate_graph"
+            "index_brain", "find_entity", "related_notes", "graph_stats", "consolidate_graph", "finish_task", "add_decision"
         ]
     );
     m.close();
@@ -61,7 +61,7 @@ fn server_sv_02() {
 fn server_sv_03() {
     // ENIGMA_TOOL_PROFILE is ignored: no restricted profile, no start-up error
     for value in ["restricted", "weird", "full"] {
-        assert_eq!(names(&[("ENIGMA_TOOL_PROFILE", value)]).len(), 25, "{value}");
+        assert_eq!(names(&[("ENIGMA_TOOL_PROFILE", value)]).len(), 27, "{value}");
     }
     assert_eq!(names(&[("ENIGMA_TOOL_PROFILE", "restricted"), ("ENIGMA_READONLY", "1")]), names(&[("ENIGMA_READONLY", "1")]));
     let (_d, _s, mut m) = mv_server(&[("ENIGMA_TOOL_PROFILE", " Restricted ")]);
@@ -129,6 +129,11 @@ fn server_sv_08() {
     assert_eq!(text(&m.call("add_task", json!({"content": "torture the tests", "due": "2026-07-09"}))), "Claude/Tasks.md");
     let tasks = objects(&m.call("list_tasks", json!({})));
     assert!(tasks.iter().any(|t| t["text"].as_str().unwrap().starts_with("torture the tests")));
+    // 02 §5.26, 5.27: the two tools of 2.1, through the server
+    assert!(is_error(&m.call("finish_task", json!({"content": "no such task"}))));
+    assert!(text(&m.call("finish_task", json!({"content": "torture the tests"}))).starts_with("- [x] torture the tests \u{1F4C5} 2026-07-09 \u{2705} "));
+    assert!(!objects(&m.call("list_tasks", json!({}))).iter().any(|t| t["text"].as_str().unwrap().starts_with("torture the tests")));
+    assert!(text(&m.call("add_decision", json!({"content": "tests are tortured"}))).ends_with(" \u{2014} tests are tortured"));
     let notes = objects(&m.call("query_notes", json!({"tags": ["grid"]})));
     assert!(notes.iter().any(|n| n["path"] == "Projects/Lighthouse Grid.md"));
     m.call("capture", json!({"content": "see [[Postgres]] note"}));
@@ -280,7 +285,7 @@ fn spec_descriptions() -> HashMap<String, String> {
 #[test]
 fn server_descriptions_and_schemas_match_spec() {
     let want = spec_descriptions();
-    assert_eq!(want.len(), 25);
+    assert_eq!(want.len(), 27);
     let (_d, _s, mut m) = mv_server(&[]);
     let r = m.request("tools/list", json!({}));
     for t in r["result"]["tools"].as_array().unwrap() {

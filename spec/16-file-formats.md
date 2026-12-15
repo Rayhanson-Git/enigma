@@ -493,7 +493,8 @@ Enigma never writes them. Parsing rules: 04 §6.
 | `Claude/Index.md` | log_session (append) | 03 §7.3 |
 | `Claude/Inbox/<day>.md` | capture (append) | 03 §7.4 |
 | `Claude/Concepts/<name>.md` | upsert_concept | 03 §7.5 |
-| `Claude/Tasks.md` | add_task | 03 §8 |
+| `Claude/Tasks.md` | add_task, finish_task | 03 §8 |
+| `Claude/Decisions.md` | add_decision (append); its seed by add_decision or the conventions install | 03 §8, 15 |
 | `Claude/Graph/<Folder>/<name>.md` | indexer, consolidation, cleanup | 05, 07, 12 |
 | `Claude/Organizer.md` | organizer (move log, suggestions block), undo | 09 |
 | `Claude/Librarian.md` | Librarian sweep reports | 08 |

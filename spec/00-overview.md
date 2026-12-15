@@ -15,7 +15,7 @@ purpose. "See 00 §X" in another file means a section of this file.
 |---|---|
 | 00-overview.md | This file: glossary, conventions, error kinds, intended edge cases |
 | 01-config.md | Environment variables, tool profiles, state directory, embedding model |
-| 02-tools.md | The 25 MCP tools: parameters, return shapes, errors, profile membership |
+| 02-tools.md | The 27 MCP tools: parameters, return shapes, errors, profile membership |
 | 03-vault-rules.md | Vault access rules, frontmatter, agent notes, tasks, locking |
 | 04-search.md | Note scanning, BM25, vectors, Smart Connections reader, hybrid fusion |
 | 05-graph.md | Graph store, SQLite cache, entity queries, related notes |
