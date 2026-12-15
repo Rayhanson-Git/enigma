@@ -361,8 +361,12 @@ tasks unless include_done is true. Order: walk order, then line order.
    with VaultError `Claude/Tasks.md kept changing; nothing was written`. Return the task's new line without
    its line break.
 
-Known limit: unlike add_task this is not an append. A task that another process appends in the instant between
-the second read and the write can be lost; nothing else in Enigma rewrites this file.
+**One writer of the tasks file at a time.** finish_task is not an append: it replaces the file. So the server
+takes the **tasks lock** around add_task and around finish_task: an exclusive OS lock on `tasks.lock` in the
+state folder, waited for, given up when the call ends. Between servers of this version no added task is ever
+lost to a finish. Known limit: a writer that takes no lock (a server older than 2.1, or the owner's editor) can
+still write in the instant between finish_task's second read and its write, and that write is then lost; step
+5's second read is what keeps this to an instant. Without a state folder the lock is skipped.
 
 **add_decision(content)**: one line at the end of `Claude/Decisions.md`, a file that is only ever added to.
 
@@ -387,6 +391,8 @@ rules above:
 - 8 concurrent first `add_task` calls: the seed appears once; all 8 lines
   present.
 - 8 concurrent `add_decision` calls: all 8 lines present, each whole.
+- 8 `add_task` calls and 8 `finish_task` calls at once, each under the tasks lock (§8): all 8 new tasks
+  present, all 8 named tasks ticked once, no other line changed.
 - Each note records its writer in `agent:` (01 §5).
 
 ## 10. Caretaker lock

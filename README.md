@@ -983,8 +983,9 @@ Point every agent at the same vault, each through its own server process with it
 no coordinator to run.
 
 - **Adding is safe at the same time.** `capture`, `add_task` and `add_decision` append. `finish_task` is the one
-  exception: it rewrites one line of the tasks file, checks that the file did not change while it worked, and
-  can still lose a task another agent adds in the same instant. `log_session`, `upsert_concept`,
+  exception: it rewrites one line of the tasks file. Enigma servers take a short lock around it and around
+  `add_task`, so they never lose each other's tasks; an edit from outside Enigma in the same instant (an older
+  server, or your own editor) can still be lost. `log_session`, `upsert_concept`,
   `write_note` and `sheet_upsert` create notes with a create-only write, so exactly one writer wins. Two agents
   logging the same title get two notes (`Title` and `Title 2`). Two agents creating the same concept end up
   extending one note.

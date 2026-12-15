@@ -27,6 +27,7 @@ The state dir is `~/.enigma-mcp/<digest>/` or `ENIGMA_STATE_DIR` (01 §4).
 | `embed_night.json` | compact JSON `{alerted, stalled}` | night embedding (20 §4) | yes (temp + rename) | 20 §4 |
 | `embed.lock` | empty file, OS lock | night embedding (20 §2) | — | 20 §2 |
 | `caretaker.lock` | empty file, OS lock | caretakers (03 §10) | — | §10 |
+| `tasks.lock` | empty file, OS lock | add_task and finish_task through the server (03 §8) | — | §10 |
 | `switches.good.json` | the bytes of the last `switches.json` that `enigma-mcp switch NAME VALUE` wrote | `enigma-mcp switch NAME VALUE` only (22 §1) | yes (temp + rename) | 22 §1 |
 | `switches.damaged-{YYYYMMDD-HHMMSS}.json` | the bytes of a damaged `switches.json`, as they were | `enigma-mcp switch --restore` (22 §1) | yes (temp + rename) | 22 §1 |
 
@@ -457,6 +458,8 @@ order: `ts` (ISO second stamp), `git` (short commit id or null), `vault`,
 
 **caretaker.lock** — an empty file in the state dir used only as an OS lock
 target (03 §10). Created on first use; never written, truncated or deleted.
+
+**tasks.lock** — the same for the tasks file's one writer at a time (03 §8). It is waited for, never refused.
 
 **enigma-index.lock** — a directory `$TMPDIR/enigma-index.lock` (`/tmp` when
 `TMPDIR` is unset) used by `enigma-mcp index-nightly` (14). Created with an

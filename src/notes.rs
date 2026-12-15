@@ -129,6 +129,17 @@ static TASK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\s\x1c-\x1f]*[-*]
 
 pub const DECISIONS: &str = "Claude/Decisions.md";
 
+/// The tasks lock (03 §8): one writer of the tasks file at a time among this version's servers, waited for and
+/// given up on drop. None without a state folder.
+pub fn tasks_lock(state: Option<&std::path::Path>) -> Result<Option<crate::lock::Held>> {
+    let Some(state) = state else { return Ok(None) };
+    let path = state.join("tasks.lock");
+    let file = std::fs::OpenOptions::new().read(true).append(true).create(true).open(&path).map_err(|e| Error::io(&e, &path))?;
+    let held = crate::lock::Held(file);
+    held.0.lock().map_err(|e| Error::io(&e, &path))?;
+    Ok(Some(held))
+}
+
 /// finish_task(content) (03 §8): the one open task `content` names gets its tick and today's date; nothing is removed.
 pub fn finish_task(v: &Vault, content: &str, now: &DateTime) -> Result<String> {
     let want = collapse_ws(content);
@@ -161,7 +172,7 @@ pub fn finish_task(v: &Vault, content: &str, now: &DateTime) -> Result<String> {
         let body = lines[at].trim_end_matches(['\r', '\n']);
         let done = format!("{}x{} \u{2705} {}", &body[..tick], &body[tick + 1..], day(now));
         let new: String = lines.iter().enumerate().map(|(i, line)| if i == at { format!("{done}{}", &line[body.len()..]) } else { line.to_string() }).collect();
-        // shortcut: read again and compare, not a lock (an appender of 2.0 takes none); a task appended between this read and the rename is lost. Upgrade if a second tool ever rewrites this file.
+        // the server holds the tasks lock; this second read is for a writer that takes none (a 2.0 server, an editor)
         if read()? == old {
             v.write(TASKS, &new, true, false)?;
             return Ok(done);

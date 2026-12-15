@@ -375,8 +375,14 @@ impl Server {
                 v.write(a.s("path"), a.s("content"), a.b("overwrite"), a.b("confirm_outside_claude"))?;
                 Ret::Str(a.s("path").to_string())
             }
-            "add_task" => Ret::Str(notes::add_task(&v, a.s("content"), a.os("due"))?),
-            "finish_task" => Ret::Str(notes::finish_task(&v, a.s("content"), &now)?),
+            "add_task" => {
+                let _one_writer = notes::tasks_lock(state().ok().as_deref())?;
+                Ret::Str(notes::add_task(&v, a.s("content"), a.os("due"))?)
+            }
+            "finish_task" => {
+                let _one_writer = notes::tasks_lock(state().ok().as_deref())?;
+                Ret::Str(notes::finish_task(&v, a.s("content"), &now)?)
+            }
             "add_decision" => Ret::Str(notes::add_decision(&v, a.s("content"), &now)?),
             "list_tasks" => Ret::List(crate::guards::with_notice_item(notes::list_tasks(&v, a.b("include_done"), a.os("folder"))?)),
             "query_notes" => {
