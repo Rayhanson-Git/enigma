@@ -3,14 +3,14 @@
 cases:
   - {id: EX-01, then: "the extraction prompt (lower-cased) mentions file path/file name/filename, 'canonical' and 'alias'"}
   - {id: EX-02, then: "coercion keeps GOOD as is"}
-  - {id: EX-03, then: "unknown entity type 'spaceship' -> topic; unknown rel 'zaps' -> related_to; unknown endpoint types -> topic; aliases null -> []"}
+  - {id: EX-03, then: "an entity of unknown type 'spaceship' is left out, one of type 'tool' is kept with aliases null -> []; unknown rel 'zaps' -> related_to; a relation with an unknown endpoint type is left out"}
   - {id: EX-04, then: "blank names / blank endpoints are dropped"}
   - {id: EX-05, then: "backend codex runs ['codex','exec',...]; claude runs ['claude','-p',...]"}
   - {id: EX-06, given: "ENIGMA_EXTRACTOR_NO_TOOLS = 0 vs unset, 1 or an unrecognised value", then: "0: no isolation flags; otherwise: claude gets '--tools' '' and '--strict-mcp-config' (never '--mcp-config'); codex gets '--sandbox' 'read-only'"}
   - {id: EX-07, then: "JSON surrounded by prose parses; a bad first reply triggers exactly one retry which succeeds; two bad replies -> ExtractorError"}
   - {id: EX-08, then: "exit 1 with stderr 'boom' -> ExtractorError containing 'boom'"}
   - {id: EX-09, then: "backend 'gpt9000' -> 'Unknown backend' when the extractor is created; ENIGMA_EXTRACTOR=claude selects claude"}
-  - {id: EX-10, then: "entity types contain organization; relations contain related_to"}
+  - {id: EX-10, then: "entity types contain organization and tool (seven in all, each with its folder: tool in Claude/Graph/Tools); relations contain related_to"}
   - {id: EX-11, then: "note content goes through stdin, never argv; 100 KB content works"}
   - {id: EX-12, then: "timeout -> 'timed out'; spawn failure -> 'failed to run'; not on PATH -> creating the extractor succeeds and each invocation fails with ExtractorError '<backend> CLI not found on PATH' without running or retrying anything"}
   - {id: EX-13, then: "two JSON objects in output: no crash; a fenced block tagged json is preferred over stray braces elsewhere in the output"}

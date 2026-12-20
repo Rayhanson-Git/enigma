@@ -11,7 +11,7 @@ use std::process::{Command, Stdio};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
-pub const ENTITY_TYPES: [&str; 6] = ["person", "organization", "domain", "topic", "project", "source"];
+pub const ENTITY_TYPES: [&str; 7] = ["person", "organization", "domain", "topic", "project", "source", "tool"];
 pub const RELATIONS: [&str; 6] = ["mentions", "works_at", "part_of", "operates_in", "about", "related_to"];
 const TIMEOUT_SECS: u64 = 120;
 /// Why nothing is sent under full with no lane recorded (27 §2).
@@ -114,9 +114,14 @@ pub fn coerce(reply: &Value) -> Extraction {
             Some(Value::Array(a)) => a.iter().map(|v| strip(&display(&json_to_y(v))).to_string()).collect(),
             _ => vec![],
         };
+        // 06 §5.2: a type nobody listed is no topic; the entity is not kept
+        let ty = field(o, "type").to_lowercase();
+        if !ENTITY_TYPES.contains(&ty.as_str()) {
+            continue;
+        }
         x.entities.push(Entity {
             name,
-            ty: known(field(o, "type"), &ENTITY_TYPES, "topic"),
+            ty,
             aliases: aliases.into_iter().map(|a| strip(&a).to_string()).filter(|a| !a.is_empty()).collect(),
             summary: field(o, "summary"),
         });
@@ -126,12 +131,17 @@ pub fn coerce(reply: &Value) -> Extraction {
         if from.is_empty() || to.is_empty() {
             continue;
         }
+        // a relation makes the entity at each end when it is missing: none under a type nobody gave it
+        let (from_type, to_type) = (field(o, "from_type").to_lowercase(), field(o, "to_type").to_lowercase());
+        if !ENTITY_TYPES.contains(&from_type.as_str()) || !ENTITY_TYPES.contains(&to_type.as_str()) {
+            continue;
+        }
         x.relations.push(Relation {
             from,
-            from_type: known(field(o, "from_type"), &ENTITY_TYPES, "topic"),
+            from_type,
             rel: known(field(o, "rel"), &RELATIONS, "related_to"),
             to,
-            to_type: known(field(o, "to_type"), &ENTITY_TYPES, "topic"),
+            to_type,
             evidence: field(o, "evidence"),
         });
     }

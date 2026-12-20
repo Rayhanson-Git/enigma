@@ -226,7 +226,7 @@ never asked.
 reads back JSON: entities and relations. Each entity becomes a Markdown note under `Claude/Graph/<Type>/`, with
 its aliases, a summary, the notes that mention it and its relations. `graph.db` mirrors those notes.
 
-- Entity types: person, organization, domain, topic, project, source.
+- Entity types: person, organization, domain, topic, project, source, tool.
 - Relation types: mentions, works_at, part_of, operates_in, about, related_to.
 - The run processes 25 notes at a time and keeps a manifest of content hashes, so unchanged notes are skipped.
 - A note that fails (unreadable, model error, bad reply) is recorded and retried on later runs, up to 3 attempts.

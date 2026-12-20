@@ -137,7 +137,7 @@ do not drain it, that step fails with kind Internal and the message
 
 ### 5.1 Vocabularies
 
-- Entity types: `person`, `organization`, `domain`, `topic`, `project`, `source`.
+- Entity types: `person`, `organization`, `domain`, `topic`, `project`, `source`, `tool` (`tool` since 2.1: a product, app, service, device, operating system, programming language or software tool; 05 §2.7).
 - Relations: `mentions`, `works_at`, `part_of`, `operates_in`, `about`, `related_to`.
 
 ### 5.2 Coercion of a reply object
@@ -147,7 +147,9 @@ An *extraction* is `{entities: [...], relations: [...]}`.
 Entities (from the reply's `entities`; null/absent/false → none; items that are
 not objects are skipped):
 - name = display() of `name` (null/false/0/empty → empty), trimmed; empty → drop.
-- type = display() of `type`, trimmed, lower-cased; not a known type → `topic`.
+- type = display() of `type`, trimmed, lower-cased; not a known type → drop. Until 2.1 such an entity became a
+  `topic`, so a type the model made up was filed under a type it never had; the instructions call it invalid
+  (§5.3), and an invalid entity is not kept.
 - aliases = each element of `aliases` (null/absent → none) as display(), trimmed,
   empties dropped. A string value is iterated character by character (edge case).
 - summary = display() of `summary` (falsy → empty), trimmed.
@@ -156,7 +158,8 @@ Result order: `{name, type, aliases, summary}`.
 Relations (from `relations`, same container rules):
 - from / to = display(), trimmed; either empty → drop.
 - rel = display(), trimmed, lower-cased; unknown → `related_to`.
-- from_type / to_type = display(), trimmed, lower-cased; unknown → `topic`.
+- from_type / to_type = display(), trimmed, lower-cased; either unknown → drop: a relation makes the entity at
+  each end when it is missing (05 §2.9), and none is made under a type nobody gave it.
 - evidence = display(), trimmed.
 Result order: `{from, from_type, rel, to, to_type, evidence}`.
 
@@ -177,12 +180,16 @@ text); it adds no further requirement.
 1. The task: turn one note into knowledge-graph data (entities and how they
    are connected).
 2. The entity types and relation types of §5.1, each listed in full, with
-   any other value declared invalid.
+   any other value declared invalid and its entity thrown away (§5.2).
 3. The reply format: one JSON object of the shown shape and nothing else.
-4. Guidance: keep specific named things; never a file path, file name, note
-   title or web address; one entity per real thing under its canonical name
-   with variants as aliases; what each type means; one-sentence summaries;
-   short evidence; relations only between listed entities.
+4. Guidance: keep only lasting named things, and say that an empty list is a
+   right answer; nothing named only in passing; never a file path, file name, note title or web address, nor
+   a command, flag, setting, version, one-off rule or event, or everyday word;
+   one entity per real thing and per theme under its canonical name with
+   variants as aliases; what each type means, a tool never filed as an
+   organization; a name found in the note as written; one-sentence summaries
+   the note states, never a guessed role or tie of a person; short evidence; relations only between listed entities,
+   with the types given there.
 5. The literal block: `Note path: {path}` LF `Note content:` LF `---` LF
    `{content}` LF `---`.
 
@@ -190,22 +197,22 @@ Normative text:
 
 ```text
 Task: turn one note from a personal notes vault into knowledge-graph data.
-List the things the note is really about and how those things are connected.
+List the lasting things the note is really about and how those things are connected.
 
-Allowed entity types: person, organization, domain, topic, project, source.
+Allowed entity types: person, organization, domain, topic, project, source, tool.
 Allowed relation types: mentions, works_at, part_of, operates_in, about, related_to.
-A type outside these two lists is invalid.
+A type outside these two lists is invalid, and an entity with an invalid type is thrown away.
 
 Output a single JSON object and nothing else (no explanation, no code fence), in this shape:
 {"entities": [{"name": "...", "type": "...", "aliases": ["..."], "summary": "..."}],
  "relations": [{"from": "...", "from_type": "...", "rel": "...", "to": "...", "to_type": "...", "evidence": "..."}]}
 
 Guidance:
-1. Keep named, specific things that matter to this note. Leave out everyday words and things mentioned only in passing.
-2. A file path, file name, note title or web address is never an entity, even when the note discusses that file.
-3. One entity per real thing. Give it its canonical name, meaning the fullest standard form, and put every other spelling, abbreviation or longer variant in its aliases instead of adding a second entity.
-4. Typing: person for a named human; organization for a company, team, product, service or software tool; domain for a field or industry; project for a named piece of work; topic for an idea or theme; source for a cited work such as a paper, book, talk, interview or dataset — the work itself, never the file that holds it.
-5. summary is one sentence. evidence is a few words quoted or paraphrased from the note. Both ends of every relation must be entities from your own list.
+1. An entity is a lasting thing with a name of its own: something that would still deserve its own page a year from now and that other notes could mention. Most notes hold between none and four. An empty list is a correct answer when the note names nothing lasting. Leave out anything named only in passing: a person, tool or organization the note mentions without saying something about it.
+2. These are never entities, even when the note is about them: a file path, file name, note title or web address; a command, flag, setting, function or error message; a version number; a rule, instruction, decision, step, preference or event that belongs to this one note; an everyday word or a general idea with no name of its own, such as privacy, memory or testing.
+3. One entity per real thing, and one per theme. Give it its canonical name, meaning the fullest standard form, and put every other spelling, abbreviation or longer variant in its aliases instead of adding a second entity. Do not split one theme into several entities for its facets.
+4. Typing: person for a named human; organization for a company, institution, team or community of people; tool for a product, app, service, device, operating system, programming language or software tool; domain for a field or industry; project for a named piece of work with a goal; topic for a named idea or theme that outlasts this note; source for a cited work such as a paper, book, talk, interview or dataset — the work itself, never the file that holds it. A tool is never an organization, even when it carries its maker's name.
+5. The name, or one of its aliases, must appear in the note as written. summary is one sentence that the note states; never guess a person's role, job, title or tie to someone else when the note does not say it. evidence is a few words quoted or paraphrased from the note. Both ends of every relation must be entities from your own list, with the types you gave them there.
 
 Note path: {path}
 Note content:

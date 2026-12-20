@@ -237,7 +237,7 @@ is not valid UTF-8, is counted in `failed`, not raised. Side effects: entity not
 
 ### 5.22 find_entity
 
-Description: `Search the graph's entities by part of a name or alias, ignoring case. type optionally limits the result to person, organization, domain, topic, project or source.`
+Description: `Search the graph's entities by part of a name or alias, ignoring case. type optionally limits the result to person, organization, domain, topic, project, source or tool.`
 
 | Parameter | Type | Default |
 |---|---|---|

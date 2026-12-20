@@ -107,7 +107,7 @@ fn tool_defs() -> Vec<ToolDef> {
           vec![], Obj, true),
         t("index_brain", "Read notes that are new or have changed and add their entities and relations to the graph, using the configured model CLI. The result includes a remaining count; repeat the call until it is 0. force=true processes every note again.",
           vec![def("force", Bool, json!(false))], Obj, false),
-        t("find_entity", "Search the graph's entities by part of a name or alias, ignoring case. type optionally limits the result to person, organization, domain, topic, project or source.",
+        t("find_entity", "Search the graph's entities by part of a name or alias, ignoring case. type optionally limits the result to person, organization, domain, topic, project, source or tool.",
           vec![req("query", Str), opt("type", Str)], ObjList, true),
         t("related_notes", "Notes that share graph entities with the given note, directly or through up to hops steps. Strongest connections come first, at most limit results, and each one shows the chain of entities that links it.",
           vec![req("path", Str), def("hops", Int, json!(2)), def("limit", Int, json!(20))], ObjList, true),

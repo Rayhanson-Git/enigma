@@ -57,6 +57,7 @@ truth; graph.db (§3) is a disposable cache.
 | topic | `Claude/Graph/Topics` |
 | project | `Claude/Graph/Projects` |
 | source | `Claude/Graph/Sources` |
+| tool | `Claude/Graph/Tools` |
 
 - *entity rel path* for (type, name) = `Claude/Graph/{Folder}/{safe_filename(name)}.md`
   (`safe_filename` from 03-vault-rules). `Bad:Name?` as person →
@@ -169,7 +170,11 @@ closing fence's four characters (LF `---`). Return true.
 Entity = `{name, type, aliases, summary}`.
 
 1. `find_entity_note(type, name)` is none → write the §2.2 template at the
-   entity rel path (create-only) → (rel, true).
+   entity rel path (create-only) → (rel, true). **One exception, for the type `tool`, new in 2.1:** the
+   instructions of 2.0 filed a product, an app or a software tool as an `organization`. So a `tool` with no
+   note of its own is looked for once more as `find_entity_note(organization, name)`; when that finds a note,
+   the steps below go on with it and no second note is made for the same thing. The note keeps its place and
+   its type; nothing is moved.
 2. Found note is a tombstone → *revive*: aliases = entity aliases followed by
    the tombstone's aliases whose casefold is neither an entity alias casefold
    nor the entity name casefold; overwrite the note with a fresh §2.2 template

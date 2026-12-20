@@ -12,13 +12,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::LazyLock;
 
-pub const TYPES: [(&str, &str); 6] = [
+pub const TYPES: [(&str, &str); 7] = [
     ("person", "People"),
     ("organization", "Organizations"),
     ("domain", "Domains"),
     ("topic", "Topics"),
     ("project", "Projects"),
     ("source", "Sources"),
+    ("tool", "Tools"),
 ];
 const REDIRECT_MAX_DEPTH: usize = 5;
 pub const MENTIONS: &str = "## Mentions";
@@ -220,7 +221,12 @@ pub fn merge_aliases(v: &Vault, rel: &str, candidates: &[String]) -> Result<bool
 
 /// upsert_entity(entity) (05 §2.7) → (rel, created).
 pub fn upsert_entity(v: &Vault, e: &Entity, now: &DateTime) -> Result<(String, bool)> {
-    let Some(found) = find_entity_note(v, &e.ty, &e.name)? else {
+    // 05 §2.7: 2.0 filed a tool as an organization; a tool with no note of its own uses that one
+    let found = match find_entity_note(v, &e.ty, &e.name)? {
+        None if e.ty == "tool" => find_entity_note(v, "organization", &e.name)?,
+        found => found,
+    };
+    let Some(found) = found else {
         let rel = entity_rel(&e.ty, &e.name).ok_or_else(|| Error::invalid(format!("unknown entity type: {}", e.ty)))?;
         v.write(&rel, &template(e, &e.aliases, now), false, false)?;
         return Ok((rel, true));
