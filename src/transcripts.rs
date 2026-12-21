@@ -45,7 +45,7 @@ pub const STATE: &str = "transcripts.json";
 /// Version of the hearing rules; a change hears every clip again.
 pub const RULES: &str = "2";
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 struct Clip {
     hash: String,
     seconds: u64,
@@ -260,6 +260,12 @@ pub fn run(v: &Vault, state: &Path, load: Loader, o: &Options) -> Result<Report>
         }
         // other bytes than those that were heard: their words are no longer this clip's
         dirty |= kept.clips.remove(*file).is_some();
+        // the same bytes under another path (a clip that was moved, or a copy) were heard already
+        if let Some(heard) = kept.clips.values().find(|clip| clip.hash == hash).cloned() {
+            kept.clips.insert(file.to_string(), heard);
+            dirty = true;
+            continue;
+        }
         if let Some(failed) = kept.failed.get(*file).filter(|failed| failed.hash == hash) {
             *rep.failed.entry(failed.why.clone()).or_default() += 1;
             continue;

@@ -133,7 +133,8 @@ no speech model is in memory. Its lines hold counts and never a word that was he
 3. **What is kept.** `transcripts.json` in the state folder holds, for each clip that was heard, the SHA-256 of
    its bytes, its length in whole seconds (at least 1) and what it said; and for each clip that has no sound
    or whose hearing failed, that hash and the reason. A clip is heard again only when its bytes, the rules' number (`2`) or the
-   model changed. The file is written after every clip, so a run that is cut off loses one clip at most. It
+   model changed: a file whose bytes were heard under another path (a clip that was moved, or a copy) takes
+   what was kept for them and is not heard. The file is written after every clip, so a run that is cut off loses one clip at most. It
    holds everything that was said, so it is the owner's alone (mode 0600 where the system has modes).
 4. **Order and stopping.** Clips are heard conversation by conversation in path order, and inside one in the
    order of their place in the chat. The step stops taking clips when the deadline has passed or the machine's

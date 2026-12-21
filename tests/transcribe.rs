@@ -200,6 +200,13 @@ fn transcribe_tr_22_and_23() {
     let third = run(&v, st.path());
     assert_eq!((third.report.heard, third.asked, third.report.written), (1, 1, 1), "{:?}", third.report);
     assert_eq!(std::fs::read_to_string(v.path().join(path_of(CHAT))).unwrap(), NOTE.replace("file_bbbbbbbb.wav), 2 s", "file_bbbbbbbb.wav), 3 s").replace("words 2", "words 1"));
+    // a clip that is moved keeps what was heard: its bytes are the same, only the note's link changes
+    std::fs::create_dir_all(v.path().join("Sorted/Talk")).unwrap();
+    std::fs::rename(v.path().join("Media/file_cccccccc.wav"), v.path().join("Sorted/Talk/file_cccccccc.wav")).unwrap();
+    let moved = run(&v, st.path());
+    assert_eq!((moved.report.heard, moved.asked, moved.loaded, moved.report.written), (0, 0, 0, 1), "{:?}", moved.report);
+    assert!(std::fs::read_to_string(v.path().join(path_of(CHAT))).unwrap().contains("([clip](../../../Sorted/Talk/file_cccccccc.wav), 2 s) - 2026-01-02 09:00:07\n\nwords 3\n"));
+    assert_eq!(kept(st.path())["clips"]["Sorted/Talk/file_cccccccc.wav"]["said"], "words 3");
     // another model hears every clip again
     let tools = Tools { ffmpeg: "/nonexistent/ffmpeg".into(), ffprobe: "/nonexistent/ffprobe".into(), scratch: st.path().to_path_buf() };
     let o = Options { deadline: SystemTime::now() + Duration::from_secs(600), critical: &|| false, tools, model: "another" };
