@@ -249,10 +249,16 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &DateTime)
     let Some(profile) = crate::profile::published(state) else { return Ok("focus: no profile is published".into()) };
     // a ledger that cannot be read stops the night here, before a call is counted or made
     load(state)?;
-    crate::lanes::reserve(state, "claude")?;
     let edits_on = sw.on("focus_edits");
     let prompt = if edits_on { EDITS_PROMPT } else { PROMPT };
-    let reply = complete.complete_json(&format!("{prompt}\n--- the profile ---\n{profile}\n{}", sources(v, now.date())))?;
+    let text = format!("{prompt}\n--- the profile ---\n{profile}\n{}", sources(v, now.date()));
+    // 27 §9 step 7: an agent that gets no sensitive note gets no sensitive profile either
+    let lane = complete.lane();
+    if crate::agents::get(lane).is_some_and(|a| a.redacted) && crate::redact::sensitive(&text) {
+        return Ok(format!("focus: not sent to {lane}: the text is sensitive"));
+    }
+    crate::lanes::reserve(state, lane)?;
+    let reply = complete.complete_json(&text)?;
     // the owner may have withdrawn the profile, or published another, while the model answered: his act stands,
     // and nothing of this reply is kept: no proposal, no pinned reference, no profile (28 §1)
     if crate::profile::published(state).as_deref() != Some(profile.as_str()) {

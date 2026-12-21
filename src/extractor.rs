@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 pub const ENTITY_TYPES: [&str; 7] = ["person", "organization", "domain", "topic", "project", "source", "tool"];
 pub const RELATIONS: [&str; 6] = ["mentions", "works_at", "part_of", "operates_in", "about", "related_to"];
 const TIMEOUT_SECS: u64 = 120;
+/// How long a program may take to say its version (27 §9 step 3).
+const VERSION_SECS: u64 = 10;
 /// Why nothing is sent under full with no lane recorded (27 §2).
 pub const NO_LANE: &str = "no cloud lane is recorded";
 
@@ -24,6 +26,10 @@ pub trait Extract: Send + Sync {
     fn sealed(&self) -> bool {
         false
     }
+    /// The lines about agents that this run found it may not use (27 §9 step 5).
+    fn alerts(&self) -> Vec<String> {
+        vec![]
+    }
 }
 
 /// Sends a prompt and returns the reply's JSON object; tests substitute fakes.
@@ -32,6 +38,10 @@ pub trait Complete: Send + Sync {
     /// Is each call of this backend reserved against the allowance (27 §2)? Only the counted merge judge says yes.
     fn counted(&self) -> bool {
         false
+    }
+    /// The agent whose allowance a stage books its call under (27 §2, §9 step 7).
+    fn lane(&self) -> &str {
+        crate::agents::AGENTS[0].name
     }
     /// As Extract::sealed.
     fn sealed(&self) -> bool {
@@ -195,22 +205,26 @@ pub struct Cli {
 #[derive(Debug, Clone)]
 pub struct Seal {
     state: PathBuf,
-    claude_bin: Option<PathBuf>,
-    codex_bin: Option<PathBuf>,
-    codex_home: Option<PathBuf>,
+    /// The agents' program and home switches that are set (24 §1 rules 1 and 4), by switch name.
+    paths: Vec<(&'static str, PathBuf)>,
     timeout: u64,
+    /// `agent_check` is on: the agents' checked lines are used (27 §9 step 6).
+    checked: bool,
 }
 
 impl Seal {
+    fn path(&self, switch: &str) -> Option<&PathBuf> {
+        self.paths.iter().find(|(k, _)| *k == switch).map(|(_, p)| p)
+    }
+
     /// None when the switch `seal` is off.
     pub fn from_switches(state: &std::path::Path) -> Option<Seal> {
         let sw = crate::switches::Switches::load(state);
         sw.on("seal").then(|| Seal {
             state: state.to_path_buf(),
-            claude_bin: sw.path("claude_bin"),
-            codex_bin: sw.path("codex_bin"),
-            codex_home: sw.path("codex_home"),
+            paths: crate::agents::AGENTS.iter().flat_map(|a| [Some(a.bin_switch), a.home.map(|h| h.0)]).flatten().filter_map(|k| Some((k, sw.path(k)?))).collect(),
             timeout: sw.path("call_timeout").and_then(|p| p.to_string_lossy().trim().parse().ok()).filter(|t| *t > 0).unwrap_or(TIMEOUT_SECS),
+            checked: sw.on("agent_check"),
         })
     }
 }
@@ -261,11 +275,20 @@ static INLINE_MEDIA: LazyLock<Regex> =
 impl Cli {
     /// Only the backend name is checked here; the executable is looked up at each invocation.
     pub fn new(backend: Option<&str>, model: &str, which: Which, runner: Runner) -> Result<Cli> {
-        let backend = backend.map(String::from).or_else(|| raw_var("ENIGMA_EXTRACTOR")).unwrap_or_else(|| "codex".into());
-        if !["codex", "claude"].contains(&backend.as_str()) {
+        let backend = backend.map(String::from).or_else(|| raw_var("ENIGMA_EXTRACTOR")).unwrap_or_else(|| crate::agents::DEFAULT.into());
+        if crate::agents::get(&backend).is_none() {
             return Err(err(format!("Unknown backend: {backend}")));
         }
         Ok(Cli { backend, model: model.into(), which, runner, seal: None, allowance: None, counted: false })
+    }
+
+    /// Its row of the agents table; an extractor with no lane (27 §2) has none.
+    fn agent(&self) -> Result<&'static crate::agents::Agent> {
+        crate::agents::get(&self.backend).ok_or_else(|| err(format!("Unknown backend: {}", self.backend)))
+    }
+
+    fn reads_json(&self) -> bool {
+        self.agent().is_ok_and(|a| a.reply == crate::agents::Reply::Json)
     }
 
     /// The same extractor, sealed when the switch `seal` is on in this state folder (24 §1).
@@ -277,8 +300,7 @@ impl Cli {
     /// The sealed program (24 §1 rule 1).
     fn sealed_program(&self, seal: &Seal) -> Result<PathBuf> {
         let b = self.backend.as_str();
-        let set = if b == "claude" { seal.claude_bin.clone() } else { seal.codex_bin.clone() };
-        let exe = set.or_else(|| (self.which)(b)).ok_or_else(|| run_failure(format!("{b} CLI not found")))?;
+        let exe = seal.path(self.agent()?.bin_switch).cloned().or_else(|| (self.which)(b)).ok_or_else(|| run_failure(format!("{b} CLI not found")))?;
         if !exe.is_absolute() {
             return Err(run_failure(format!("the sealed command needs an absolute path to {b}, got {}", exe.display())));
         }
@@ -288,12 +310,7 @@ impl Cli {
     /// The sealed command line (24 §1 rule 2); `folder` is the call's empty working folder.
     pub fn sealed_argv(&self, seal: &Seal, folder: &std::path::Path) -> Result<Vec<String>> {
         let mut argv = vec![self.sealed_program(seal)?.to_string_lossy().into_owned()];
-        if self.backend == "claude" {
-            argv.extend(["-p", "--model", &self.model, "--safe-mode", "--restricted", "--strict-mcp-config", "--tools", "", "--no-session-persistence", "--output-format", "json"].map(String::from));
-        } else {
-            argv.extend(["exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--cd"].map(String::from));
-            argv.push(folder.to_string_lossy().into_owned());
-        }
+        argv.extend(self.agent()?.sealed_args(&self.model, &folder.to_string_lossy(), seal.checked));
         Ok(argv)
     }
 
@@ -322,9 +339,10 @@ impl Cli {
             env.push(("PATH".into(), path.to_string_lossy().into_owned()));
         }
         env.extend([("ENIGMA_CHILD", "1"), ("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1"), ("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")].map(|(k, v)| (k.to_string(), v.to_string())));
-        if self.backend == "codex" {
-            let home = seal.codex_home.as_ref().ok_or_else(|| run_failure("sealed codex calls need the switch codex_home: only a home of its own keeps AGENTS.md out"))?;
-            env.push(("CODEX_HOME".into(), home.to_string_lossy().into_owned()));
+        let agent = self.agent()?;
+        if let Some((switch, var)) = agent.home {
+            let home = seal.path(switch).ok_or_else(|| run_failure(format!("sealed {} calls need the switch {switch}: only a home of its own keeps AGENTS.md out", agent.name)))?;
+            env.push((var.into(), home.to_string_lossy().into_owned()));
         }
         Ok(env)
     }
@@ -334,44 +352,102 @@ impl Cli {
         // rule 8: a picture, sound or film written into a note as a data: URI stays home
         let prompt = INLINE_MEDIA.replace_all(prompt, "${1}[inline media removed]");
         let prompt = prompt.as_ref();
-        let b = self.backend.clone();
         let clock = Instant::now();
-        let folder = std::env::temp_dir().join(format!("enigma-seal-{}-{}", std::process::id(), clock.elapsed().as_nanos() ^ fastrand::u64(..) as u128));
-        std::fs::create_dir_all(&folder).map_err(|e| Error::io(&e, &folder))?;
+        let result = self.sealed_run(seal, prompt, &[]).and_then(|(code, stdout, stderr, _)| match code {
+            0 => self.read_sealed(&stdout),
+            _ => Err(self.exit_error(code, &stdout, &stderr)),
+        });
+        let used = result.as_ref().ok().and_then(|(_, used)| used.clone());
+        self.log_call(seal, &clock, used, result.as_ref().err());
+        result.map(|(text, _)| text)
+    }
+
+    /// One sealed run (24 §1 rules 1 to 5 and 7): the folder with `files` in it (none but for the safety check,
+    /// 27 §9), the line, the environment, the clock → what the program wrote: (standard output, standard error,
+    /// the last-message file when it wrote one), after its exit code.
+    fn sealed_run(&self, seal: &Seal, prompt: &str, files: &[(&str, String)]) -> Result<(i32, String, String, String)> {
+        let b = &self.backend;
+        let folder = std::env::temp_dir().join(format!("enigma-seal-{}-{}", std::process::id(), fastrand::u64(..)));
+        // the folder must be new: one that is already there is not ours
+        std::fs::create_dir(&folder).map_err(|e| Error::io(&e, &folder))?;
         let result = (|| {
-            let argv = self.sealed_argv(seal, &folder)?;
+            let mut argv = self.sealed_argv(seal, &folder)?;
+            for (name, text) in files {
+                std::fs::write(folder.join(name), text).map_err(|e| Error::io(&e, &folder))?;
+            }
+            if !files.is_empty() {
+                argv.extend(self.agent()?.check_args(&folder.to_string_lossy()));
+            }
             let env = self.sealed_env(seal, std::path::Path::new(&argv[0]))?;
             let mut cmd = Command::new(&argv[0]);
             cmd.args(&argv[1..]).env_clear().envs(env).current_dir(&folder);
             match run_command(cmd, prompt, seal.timeout, true) {
                 RunOutcome::Timeout => Err(err(format!("{b} timed out after {}s", seal.timeout))),
                 RunOutcome::SpawnError(e) => Err(run_failure(format!("failed to run {b}: {e}"))),
-                RunOutcome::Exit { code: 0, stdout, .. } => self.read_sealed(&stdout),
-                RunOutcome::Exit { code, stdout, stderr } => {
-                    let msg = format!("{b} exited {code}: {}", stderr_summary(&format!("{stderr}\n{stdout}")));
-                    // the CLI's own last stderr line and claude's own is_error reply only: a note or a reply may mention a login (24 §1 rule 7)
-                    let last = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("");
-                    let said = self.claude_error(&stdout).unwrap_or_default();
-                    Err(classify(&format!("{said}\n{last}"), msg))
-                }
+                RunOutcome::Exit { code, stdout, stderr } => Ok((code, stdout, stderr, std::fs::read_to_string(folder.join("last.txt")).unwrap_or_default())),
             }
         })();
         let _ = std::fs::remove_dir_all(&folder);
-        let (used, outcome) = match &result {
-            Ok((_, used)) => (used.clone(), "ok".to_string()),
-            Err(e) => (None, format!("{:?}", e.kind)),
-        };
-        let line = serde_json::json!({"at": crate::text::now().strftime("%Y-%m-%d %H:%M:%S").to_string(), "backend": b, "asked": self.model, "used": used, "ms": clock.elapsed().as_millis() as u64, "outcome": outcome});
+        result
+    }
+
+    /// The error of a sealed call that exited with a failing code (24 §1 rule 7).
+    pub(crate) fn exit_error(&self, code: i32, stdout: &str, stderr: &str) -> Error {
+        let msg = format!("{} exited {code}: {}", self.backend, stderr_summary(&format!("{stderr}\n{stdout}")));
+        // the CLI's own last stderr line and claude's own is_error reply only: a note or a reply may mention a login (24 §1 rule 7)
+        let last = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("");
+        let said = self.claude_error(stdout).unwrap_or_default();
+        classify(&format!("{said}\n{last}"), msg)
+    }
+
+    /// One line of `calls.jsonl` (24 §1 rule 6): no prompt or reply text.
+    fn log_call(&self, seal: &Seal, clock: &Instant, used: Option<String>, failed: Option<&Error>) {
+        let outcome = failed.map_or("ok".to_string(), |e| format!("{:?}", e.kind));
+        let line = serde_json::json!({"at": crate::text::now().strftime("%Y-%m-%d %H:%M:%S").to_string(), "backend": self.backend, "asked": self.model, "used": used, "ms": clock.elapsed().as_millis() as u64, "outcome": outcome});
         let log = seal.state.join("calls.jsonl");
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log) {
             let _ = writeln!(f, "{line}");
         }
-        result.map(|(text, _)| text)
+    }
+
+    /// The safety check's call (27 §9 step 1): the sealed call as the night makes it, in a folder that holds
+    /// `files`, with the agent's own record asked for → (exit code, standard output, standard error, last message).
+    pub fn check_call(&self, prompt: &str, files: &[(&str, String)]) -> Result<(i32, String, String, String)> {
+        let seal = self.seal.as_ref().ok_or_else(|| err("the agent check needs the seal on"))?;
+        let clock = Instant::now();
+        let result = self.sealed_run(seal, prompt, files);
+        self.log_call(seal, &clock, None, result.as_ref().err());
+        result
+    }
+
+    /// What a passed check covers (27 §9 step 3): the program, its version, and the sealed line with the names of
+    /// the environment passed on, as a hash.
+    pub fn covered(&self) -> Result<(String, String, String)> {
+        let seal = self.seal.as_ref().ok_or_else(|| err("the agent check needs the seal on"))?;
+        let (b, agent) = (&self.backend, self.agent()?);
+        let exe = self.sealed_program(seal)?;
+        let env = self.sealed_env(seal, &exe)?;
+        let mut cmd = Command::new(&exe);
+        cmd.arg("--version").env_clear().envs(env).current_dir(std::env::temp_dir());
+        let version = match run_command(cmd, "", VERSION_SECS, true) {
+            RunOutcome::Exit { code: 0, stdout, .. } => stdout.lines().map(str::trim).find(|l| !l.is_empty()).map(String::from),
+            _ => None,
+        }
+        .ok_or_else(|| run_failure(format!("the version of {b} cannot be read")))?;
+        // the line, the names that may pass into its environment (not which of them this caller has set), and the
+        // agent's home with the instruction and settings files the program reads there
+        let mut parts = agent.sealed_args("{model}", "{folder}", seal.checked);
+        parts.extend(SEAL_KEEP.map(String::from));
+        if let Some(home) = agent.home.and_then(|(switch, _)| seal.path(switch)) {
+            parts.push(home.to_string_lossy().into_owned());
+            parts.extend(["AGENTS.md", "config.toml"].map(|f| std::fs::read(home.join(f)).map_or("-".into(), |b| crate::store::sha256_hex(&b))));
+        }
+        Ok((exe.to_string_lossy().into_owned(), version, crate::store::sha256_hex(parts.join("\n").as_bytes())))
     }
 
     /// The `result` of claude's JSON reply when it says `is_error`; any other output is never read (24 §1 rule 7).
     fn claude_error(&self, stdout: &str) -> Option<String> {
-        if self.backend != "claude" {
+        if !self.reads_json() {
             return None;
         }
         let v: Value = serde_json::from_str(stdout.trim()).ok()?;
@@ -379,14 +455,15 @@ impl Cli {
     }
 
     /// The reply of a sealed call (24 §1 rule 6) → (text, the model that answered).
-    fn read_sealed(&self, stdout: &str) -> Result<(String, Option<String>)> {
-        if self.backend != "claude" {
+    pub(crate) fn read_sealed(&self, stdout: &str) -> Result<(String, Option<String>)> {
+        if !self.reads_json() {
             return Ok((stdout.to_string(), None));
         }
-        let Ok(v) = serde_json::from_str::<Value>(stdout.trim()) else { return Err(err(format!("claude reply is not JSON: {}", stderr_summary(stdout)))) };
+        let b = &self.backend;
+        let Ok(v) = serde_json::from_str::<Value>(stdout.trim()) else { return Err(err(format!("{b} reply is not JSON: {}", stderr_summary(stdout)))) };
         let text = v.get("result").and_then(Value::as_str).unwrap_or_default().to_string();
         if v.get("is_error").and_then(Value::as_bool).unwrap_or(false) {
-            let msg = format!("claude reported an error: {}", stderr_summary(&text));
+            let msg = format!("{b} reported an error: {}", stderr_summary(&text));
             return Err(classify(&text, msg));
         }
         let used = v.get("modelUsage").and_then(Value::as_object).and_then(|m| m.keys().next().cloned());
@@ -407,17 +484,8 @@ impl Cli {
             "ps1" => ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"].iter().map(|s| s.to_string()).chain([path]).collect(),
             _ => vec![path],
         };
-        argv.push(if backend == "claude" { "-p" } else { "exec" }.into());
-        if backend == "claude" && !self.model.is_empty() {
-            argv.extend(["--model".into(), self.model.clone()]);
-        }
         // note text is untrusted, so the extractor gets no tools unless the owner opts out
-        if !crate::config::falsy("ENIGMA_EXTRACTOR_NO_TOOLS") {
-            match backend {
-                "claude" => argv.extend(["--tools".into(), String::new(), "--strict-mcp-config".into()]),
-                _ => argv.extend(["--sandbox".into(), "read-only".into()]),
-            }
-        }
+        argv.extend(self.agent()?.unsealed_args(&self.model, !crate::config::falsy("ENIGMA_EXTRACTOR_NO_TOOLS")));
         Ok(argv)
     }
 
@@ -429,7 +497,10 @@ impl Cli {
 
     /// One lane's extractor (27 §2): claude with the extraction model, codex with its own default; sealed when switched.
     pub fn for_lane(lane: &str, state: &std::path::Path) -> Result<Cli> {
-        let model = if lane == "claude" { raw_var("ENIGMA_EXTRACT_MODEL").unwrap_or_else(|| "haiku".into()) } else { String::new() };
+        let model = match crate::agents::get(lane).and_then(|a| a.extract_model) {
+            Some(default) => raw_var("ENIGMA_EXTRACT_MODEL").unwrap_or_else(|| default.into()),
+            None => String::new(),
+        };
         let cli = Cli::new(Some(lane), &model, which_box(), Box::new(run_process))?.sealed_by(Some(state));
         Ok(Cli { allowance: Some(state.to_path_buf()), ..cli })
     }
@@ -444,7 +515,7 @@ impl Cli {
     pub fn consolidation(backend: Option<&str>, state: Option<&std::path::Path>) -> Result<Cli> {
         let model = raw_var("ENIGMA_CONSOLIDATE_MODEL").unwrap_or_else(|| "sonnet".into());
         // a flag with an unknown name skips the lane, so Cli::new refuses it by name as before
-        let state_known = state.filter(|_| backend.is_none_or(|b| ["codex", "claude"].contains(&b)));
+        let state_known = state.filter(|_| backend.is_none_or(|b| crate::agents::get(b).is_some()));
         let lane = match state_known {
             Some(st) => crate::lanes::judge_backend(st)?,
             None => None,
@@ -454,9 +525,14 @@ impl Cli {
             return Ok(Cli::no_lane());
         }
         let cli = Cli::new(lane.or(backend), &model, which_box(), Box::new(run_process))?.sealed_by(state);
+        // 27 §9 step 5: a judge no lane names is checked here; one a lane names was checked when the lane was read
+        if let Some(st) = state.filter(|st| lane.is_none() && crate::switches::Switches::load(st).on("agent_check")) {
+            let agent = cli.agent()?;
+            crate::agents::usable(st, agent, &cli).map_err(|line| err(format!("the merge judge cannot use {}: {line}", agent.title)))?;
+        }
         let counted = state.filter(|st| {
             let sw = crate::switches::Switches::load(st);
-            lane.is_some() || sw.path("daily_calls").is_some() || (cli.backend == "codex" && sw.path("codex_week_calls").is_some())
+            lane.is_some() || sw.path("daily_calls").is_some() || cli.agent().ok().and_then(|a| a.week_cap).is_some_and(|cap| sw.path(cap).is_some())
         });
         Ok(Cli { counted: counted.is_some(), allowance: counted.map(PathBuf::from), ..cli })
     }
@@ -464,7 +540,7 @@ impl Cli {
     fn invoke(&self, prompt: &str) -> Result<String> {
         // 27 §1: text for Codex is always redacted, whoever calls
         let redacted;
-        let prompt = if self.backend == "codex" {
+        let prompt = if self.agent().is_ok_and(|a| a.redacted) {
             redacted = crate::redact::redact(prompt).0;
             redacted.as_str()
         } else {
@@ -505,6 +581,10 @@ impl Complete for Cli {
 
     fn counted(&self) -> bool {
         self.counted
+    }
+
+    fn lane(&self) -> &str {
+        &self.backend
     }
 
     fn sealed(&self) -> bool {

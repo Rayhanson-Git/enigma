@@ -149,11 +149,14 @@ pub fn status(state: &Path) -> Result<Value> {
     {
         m.insert("lanes".into(), json!(crate::search::lanes_line(state))); // 30 §6
     }
+    if let (Value::Object(m), Some(line)) = (&mut full, crate::agents::status_line(state)) {
+        m.insert("agents".into(), json!(line)); // 27 §9 step 9
+    }
     if !active() {
         return Ok(full);
     }
     let mut out = Map::new();
-    for key in ["status", "last_sweep", "steps", "lanes"] {
+    for key in ["status", "last_sweep", "steps", "lanes", "agents"] {
         if let Some(v) = full.get(key) {
             out.insert(key.into(), v.clone());
         }

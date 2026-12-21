@@ -863,8 +863,9 @@ folder makes the second one stop instead of writing at the same time.
   `provision` writes Obsidian plugins and settings, `install-conventions` writes guides at the vault root, and the
   organizer moves notes. Read their `--check` or `--dry-run` output before running them on a vault you care about.
 - Text that arrives through `fetch` and `arxiv` is untrusted. It ends up in notes, and the extractor reads whole
-  notes. For that reason every cloud call in Full is sealed, the extractor's model in Lite runs with its tools
-  switched off by default, and the skills tell agents to treat clipped text as data, never as instructions.
+  notes. For that reason every cloud call in Full is sealed, the extractor's model in Lite is started with
+  its tools limited by default (`claude` gets none; `codex` keeps some, see `ENIGMA_EXTRACTOR_NO_TOOLS` below), and
+  the skills tell agents to treat clipped text as data, never as instructions.
 - Enigma does not sync or back up your vault. Use whatever you already trust for that.
 
 ## Retrieval quality
@@ -970,7 +971,7 @@ The first two are on by default. The others are off until you set them.
 
 | Setting | Effect |
 |---|---|
-| `ENIGMA_EXTRACTOR_NO_TOOLS` (on) | Lite only. The model that reads your notes runs with no tools (`claude --tools "" --strict-mcp-config`, `codex exec --sandbox read-only`), so instructions hidden in a note cannot make it act. Set it to `0` only if you trust every note. In Full every cloud call is sealed and this variable is not read. |
+| `ENIGMA_EXTRACTOR_NO_TOOLS` (on) | Lite only. The model that reads your notes is started with its tools limited. `claude --tools "" --strict-mcp-config` has no tools, so instructions hidden in a note cannot make it act. `codex exec --sandbox read-only` only limits its commands to reading: in a test of Codex 0.173.0 with a stricter line than this one, it ran a command to read a file, and its connected apps were among the tools on offer. Use `claude` for notes you do not fully trust. Set it to `0` only if you trust every note. In Full every cloud call is sealed and this variable is not read. |
 | `ENIGMA_MAX_MOVES` (0) | The most notes one `organize_vault(apply=true)` call from an agent may move. At 0 the call refreshes suggestions and moves nothing. |
 | `ENIGMA_NO_TOOL_APPLY=1` | Agents keep the note-writing tools but cannot run `organize_vault(apply=true)`, `consolidate_graph(apply=true)` or `index_brain(force=true)`. Only you, at the terminal, or the nightly run can. |
 | `ENIGMA_READONLY=1` | The server offers only the 15 read-only tools. |

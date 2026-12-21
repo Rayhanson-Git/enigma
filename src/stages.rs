@@ -157,7 +157,9 @@ pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, n
     // the pace is the packs this run finished, not its calls: a bad or unapplied reply finishes none (27 §6)
     let finished = done.len() - done_before;
     let pace = if finished == 0 { String::from("unknown") } else { left.div_ceil(finished).to_string() };
-    Ok(format!("re-read: {calls} packs this run, {left} of {} left, nights needed at this pace: {pace}{}", all.len(), stop.or(unapplied).map_or(String::new(), |s| format!(" ({s})"))))
+    // 27 §9 step 5: an agent that was not used while another read the packs is named; one that stopped the run stands in the stop
+    let barred: String = ex.alerts().into_iter().filter(|a| stop.as_deref() != Some(a.as_str())).map(|a| format!("; {a}")).collect();
+    Ok(format!("re-read: {calls} packs this run, {left} of {} left, nights needed at this pace: {pace}{}{barred}", all.len(), stop.or(unapplied).map_or(String::new(), |s| format!(" ({s})"))))
 }
 
 /// The caption gate's lists (27 §7): with no text reader nothing is cleared; every picture is held.

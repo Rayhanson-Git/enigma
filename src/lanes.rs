@@ -43,15 +43,23 @@ fn with_allowance<T>(state: &Path, f: impl FnOnce(&mut Map<String, Value>) -> Re
     if a.get("day").and_then(Value::as_str) != Some(&day) {
         a.insert("day".into(), json!(day));
         a.insert("used".into(), json!(0));
+        a.remove("by");
     }
     if a.get("week").and_then(Value::as_str) != Some(&week) {
         a.insert("week".into(), json!(week));
-        a.insert("codex_week_used".into(), json!(0));
+        for agent in crate::agents::AGENTS.iter().filter(|g| g.week_cap.is_some()) {
+            a.insert(week_key(agent.name), json!(0));
+        }
     }
     let out = f(&mut a)?;
     let tmp = state.join(format!("{FILE}.{}.tmp", std::process::id()));
     std::fs::write(&tmp, crate::json::indented(&Value::Object(a))).and_then(|_| std::fs::rename(&tmp, &file)).map_err(|e| Error::io(&e, &file))?;
     Ok(out)
+}
+
+/// The allowance's key of an agent's calls this week.
+fn week_key(agent: &str) -> String {
+    format!("{agent}_week_used")
 }
 
 /// Until when a lane rests after a usage limit, when it does.
@@ -65,9 +73,10 @@ pub fn halted(state: &Path, lane: &str) -> bool {
     resting(state, lane).is_some()
 }
 
-/// Rests a lane after a usage limit: Codex until next Monday, Claude until tomorrow → the date.
+/// Rests a lane after a usage limit: an agent with a weekly budget until next Monday, any other until tomorrow → the date.
 pub fn halt(state: &Path, lane: &str) -> Result<Date> {
-    let until = if lane == "codex" { monday(today()) + 7.days() } else { today() + 1.days() };
+    let weekly = crate::agents::get(lane).is_some_and(|a| a.week_cap.is_some());
+    let until = if weekly { monday(today()) + 7.days() } else { today() + 1.days() };
     with_allowance(state, |a| {
         let halts = a.entry("halts").or_insert(json!({}));
         if !halts.is_object() {
@@ -87,7 +96,9 @@ pub fn used_today(state: &Path) -> Result<(u64, Option<u64>)> {
 
 pub fn reserve(state: &Path, lane: &str) -> Result<()> {
     let sw = Switches::load(state);
-    let (cap, week_cap) = (number(&sw, "daily_calls"), number(&sw, "codex_week_calls"));
+    // the agent's weekly budget, when it has one: (its title, the cap if one is set)
+    let weekly = crate::agents::get(lane).and_then(|a| Some((a.title, number(&sw, a.week_cap?))));
+    let cap = number(&sw, "daily_calls");
     with_allowance(state, |a| {
         // a resting lane gets no call, whoever asks (27 §2): looked at under the same lock as the count
         let rest = a.get("halts").and_then(|h| h.get(lane)).and_then(Value::as_str).and_then(crate::text::parse_day);
@@ -98,14 +109,19 @@ pub fn reserve(state: &Path, lane: &str) -> Result<()> {
         if let Some(cap) = cap.filter(|c| used >= *c) {
             return Err(Error::new(Kind::CapReached, format!("cap reached: {used} of {cap} calls today")));
         }
-        let week_used = a.get("codex_week_used").and_then(Value::as_u64).unwrap_or(0);
-        if lane == "codex" {
+        if let Some((title, week_cap)) = weekly {
+            let week_used = a.get(&week_key(lane)).and_then(Value::as_u64).unwrap_or(0);
             if let Some(w) = week_cap.filter(|w| week_used >= *w) {
-                return Err(Error::new(Kind::CapReached, format!("cap reached: {week_used} of {w} Codex calls this week")));
+                return Err(Error::new(Kind::CapReached, format!("cap reached: {week_used} of {w} {title} calls this week")));
             }
-            a.insert("codex_week_used".into(), json!(week_used + 1));
+            a.insert(week_key(lane), json!(week_used + 1));
         }
         a.insert("used".into(), json!(used + 1));
+        // 27 §9 step 8: the day's calls by agent
+        if sw.on("agent_check") {
+            let by = a.entry("by").or_insert(json!({}));
+            by[lane] = json!(by[lane].as_u64().unwrap_or(0) + 1);
+        }
         Ok(())
     })
 }
@@ -113,10 +129,19 @@ pub fn reserve(state: &Path, lane: &str) -> Result<()> {
 /// The lanes of 27 §2 as one extractor.
 pub struct Lanes {
     mode: String,
-    claude: Cli,
-    codex: Cli,
-    codex_allowed: bool,
+    /// Every agent of the table with its extractor and whether it may be used at all, in the table's order. Under
+    /// `agent_check` that is found out at the agent's first note (27 §9): Err holds the line that says why not.
+    agents: Vec<(&'static crate::agents::Agent, Cli, Known)>,
     state: PathBuf,
+}
+
+/// Whether an agent may be used, once it is known; Err is the line that says why not.
+type Known = std::sync::OnceLock<std::result::Result<(), String>>;
+
+impl Lanes {
+    fn may(&self, agent: &'static crate::agents::Agent, cli: &Cli, known: &Known) -> bool {
+        known.get_or_init(|| crate::agents::usable(&self.state, agent, cli)).is_ok()
+    }
 }
 
 fn key(name: &str, ty: &str) -> (String, String) {
@@ -133,20 +158,27 @@ fn union(into: &mut Extraction, more: Extraction) {
 
 impl Extract for Lanes {
     fn extract(&self, path: &str, content: &str) -> Result<Extraction> {
-        let codex_ok = self.codex_allowed && !crate::redact::sensitive(content) && !halted(&self.state, "codex");
-        let claude_ok = !halted(&self.state, "claude");
-        let plan: Vec<&str> = match self.mode.as_str() {
-            "codex" => [codex_ok.then_some("codex")].into_iter().flatten().collect(),
-            "both" => [claude_ok.then_some("claude"), codex_ok.then_some("codex")].into_iter().flatten().collect(),
-            _ => [claude_ok.then_some("claude")].into_iter().flatten().collect(),
-        };
+        // `both` asks every agent; a named lane asks that one; an agent whose text is redacted never gets a sensitive note
+        let in_mode: Vec<_> = self.agents.iter().filter(|(a, _, _)| self.mode == "both" || self.mode == a.name).collect();
+        // resting comes first: a resting agent gets no call, so it is not checked either (27 §9)
+        let plan: Vec<_> = in_mode
+            .iter()
+            .filter(|(a, cli, known)| !halted(&self.state, a.name) && self.may(a, cli, known) && !(a.redacted && crate::redact::sensitive(content)))
+            .collect();
+        // 27 §9 step 5: the run stops, as at a reached cap, only when no agent of the lane may be used at all; a
+        // note that one agent may not read waits as before
+        let barred: Vec<String> = in_mode.iter().filter_map(|(_, _, known)| known.get()?.clone().err()).filter(|line| !line.is_empty()).collect();
+        if plan.is_empty() && !barred.is_empty() && barred.len() == in_mode.len() {
+            return Err(Error::new(Kind::CapReached, barred[0].clone()));
+        }
         if plan.is_empty() {
             return Err(Error::new(Kind::Deferred, format!("no lane may read {path} now; it waits")));
         }
         let mut out = Extraction::default();
-        for lane in plan {
+        for (agent, cli, _) in plan {
+            let lane = agent.name;
             reserve(&self.state, lane)?;
-            let res = if lane == "codex" { self.codex.extract(path, &crate::redact::redact(content).0) } else { self.claude.extract(path, content) };
+            let res = if agent.redacted { cli.extract(path, &crate::redact::redact(content).0) } else { cli.extract(path, content) };
             match res {
                 Err(e) if e.kind == Kind::UsageLimit => {
                     let until = halt(&self.state, lane)?;
@@ -154,9 +186,9 @@ impl Extract for Lanes {
                 }
                 Err(e) => return Err(e),
                 Ok(x) => {
-                    // a Codex reply that holds a secret is not kept (27 §2)
-                    if lane == "codex" && x.entities.iter().any(|e| crate::redact::sensitive(&format!("{} {}", e.name, e.summary))) {
-                        return Err(Error::new(Kind::ExtractorError, "codex reply held: it holds a secret"));
+                    // a redacted agent's reply that holds a secret is not kept (27 §2)
+                    if agent.redacted && x.entities.iter().any(|e| crate::redact::sensitive(&format!("{} {}", e.name, e.summary))) {
+                        return Err(Error::new(Kind::ExtractorError, format!("{lane} reply held: it holds a secret")));
                     }
                     union(&mut out, x);
                 }
@@ -166,7 +198,12 @@ impl Extract for Lanes {
     }
 
     fn sealed(&self) -> bool {
-        self.claude.sealed() && self.codex.sealed()
+        self.agents.iter().all(|(_, cli, _)| cli.sealed())
+    }
+
+    fn alerts(&self) -> Vec<String> {
+        // only what was found out: the 2.0 rules leave an empty line, and say nothing
+        self.agents.iter().filter_map(|(_, _, known)| known.get()?.clone().err()).filter(|line| !line.is_empty()).collect()
     }
 }
 
@@ -177,14 +214,15 @@ pub fn preflight_passed(state: &Path) -> bool {
     std::fs::read(state.join(PREFLIGHT)).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).is_some_and(|v| v["passed"] == json!(true))
 }
 
-/// May Codex be used at all (27 §2)? One test for the notes and the merge judge.
-fn codex_allowed(sw: &Switches, state: &Path) -> bool {
-    // the preflight itself is not built yet, so Codex stays off
-    sw.on("seal") && sw.path("codex_home").is_some() && preflight_passed(state)
+/// May an agent be used at all under the 2.0 rules (27 §2)? One test for the notes and the merge judge. An agent
+/// with a preflight needs the seal, its home and a recorded pass; the preflight itself was never built, so such an
+/// agent stays off. With `agent_check` on, 27 §9 decides instead.
+fn allowed(agent: &crate::agents::Agent, sw: &Switches, state: &Path) -> bool {
+    agent.preflight.is_none() || (sw.on("seal") && agent.home.is_none_or(|(home, _)| sw.path(home).is_some()) && preflight_passed(state))
 }
 
 fn bad_lane(mode: &str) -> Error {
-    Error::new(Kind::ExtractorError, format!("extractor_lane must be claude, codex or both, got {mode}"))
+    Error::new(Kind::ExtractorError, format!("extractor_lane must be {} or both, got {mode}", crate::agents::names()))
 }
 
 /// The merge judge's backend under the switches (27 §2). None: no lane is recorded and either the mode is full,
@@ -195,21 +233,42 @@ pub fn judge_backend(state: &Path) -> Result<Option<&'static str>> {
     match sw.path("extractor_lane").map(|p| p.to_string_lossy().into_owned()).as_deref() {
         None if sw.mode("mode") == "full" || sw.mode("merge_model") == "off" => Ok(None),
         None => refuse("the merge judge needs a recorded lane while merge_model is not off: record extractor_lane first"),
-        Some("claude" | "both") => Ok(Some("claude")),
-        Some("codex") if codex_allowed(&sw, state) => Ok(Some("codex")),
-        Some("codex") => refuse("the merge judge cannot use Codex: extractor_lane is codex, and Codex needs seal on, codex_home set and a passed preflight"),
-        Some(mode) => Err(bad_lane(mode)),
+        // `both`: the judge is the first agent of the table
+        Some(mode) => match if mode == "both" { crate::agents::AGENTS.first() } else { crate::agents::get(mode) } {
+            None => Err(bad_lane(mode)),
+            // 27 §9 step 5: under the check the judge is built only for an agent that passed
+            Some(agent) if sw.on("agent_check") => match crate::agents::usable(state, agent, &Cli::for_lane(agent.name, state)?) {
+                Ok(()) => Ok(Some(agent.name)),
+                Err(line) => refuse(&format!("the merge judge cannot use {}: {line}", agent.title)),
+            },
+            Some(agent) if mode == "both" || allowed(agent, &sw, state) => Ok(Some(agent.name)),
+            Some(agent) => refuse(&format!(
+                "the merge judge cannot use {title}: extractor_lane is {name}, and {title} needs seal on, {home} set and a passed preflight",
+                title = agent.title,
+                name = agent.name,
+                home = agent.home.map_or("its home", |h| h.0)
+            )),
+        },
     }
 }
 
-/// The Claude command of a night stage that calls Claude itself (the profile's focus, the keys). Under `full` no
-/// lane is built in (27 §2): with none recorded the stage makes no call.
-pub fn stage_claude(state: &Path) -> Result<Cli> {
+/// The command of a night stage that makes its own call (the profile's focus, the keys). Under `full` no lane is
+/// built in (27 §2): with none recorded the stage makes no call. The call goes to the first agent of the table;
+/// under `agent_check` to the recorded lane's agent, and only when it passed its check (27 §9 steps 5 and 7).
+pub fn stage_agent(state: &Path) -> Result<Cli> {
     let sw = Switches::load(state);
-    if sw.mode("mode") == "full" && sw.path("extractor_lane").is_none() {
+    let lane = sw.path("extractor_lane").map(|p| p.to_string_lossy().into_owned());
+    if sw.mode("mode") == "full" && lane.is_none() {
         return Err(Error::new(Kind::Deferred, "no cloud lane is recorded; no call was made (enigma-mcp switch extractor_lane claude)".to_string()));
     }
-    Cli::for_lane("claude", state)
+    let first = &crate::agents::AGENTS[0];
+    if !sw.on("agent_check") {
+        return Cli::for_lane(first.name, state);
+    }
+    let agent = lane.as_deref().and_then(crate::agents::get).unwrap_or(first);
+    let cli = Cli::for_lane(agent.name, state)?;
+    crate::agents::usable(state, agent, &cli).map_err(|line| Error::new(Kind::Deferred, line))?;
+    Ok(cli)
 }
 
 /// The extractor for indexing (27 §2): the lanes when a lane or a cap is set, else 06 §5.8 as today. Under full the
@@ -222,23 +281,32 @@ pub fn extractor(backend: Option<&str>, state: &Path) -> Result<Box<dyn Extract>
     // value); the variable is lite's and is never read under full
     let named = backend.map(String::from).or_else(|| std::env::var("ENIGMA_EXTRACTOR").ok().filter(|_| mode.is_none() && !full));
     // an unknown name skips the lanes, so the next line refuses it by name as before (14 §2)
-    let unknown = named.as_deref().is_some_and(|b| !["codex", "claude"].contains(&b));
-    if unknown || (mode.is_none() && sw.path("daily_calls").is_none() && sw.path("codex_week_calls").is_none()) {
+    let unknown = named.as_deref().is_some_and(|b| crate::agents::get(b).is_none());
+    // 27 §9: under the check every call goes through the lanes, where the check is, so this door is closed
+    if unknown || (!sw.on("agent_check") && mode.is_none() && sw.path("daily_calls").is_none() && sw.path("codex_week_calls").is_none()) {
         return Ok(Box::new(Cli::extraction(backend, Some(state))?));
     }
     let mode = match mode.or(named) {
         Some(m) => m,
         // under full no lane is built in: nothing is sent and the notes wait as under a reached cap (27 §2)
         None if full => return Ok(Box::new(Cli::no_lane())),
-        None => "codex".into(),
+        None => crate::agents::DEFAULT.into(),
     };
-    if !matches!(mode.as_str(), "claude" | "codex" | "both") {
+    if mode != "both" && crate::agents::get(&mode).is_none() {
         return Err(bad_lane(&mode));
     }
-    let codex = Cli::for_lane("codex", state)?;
-    // the CLI reads the switch file again: Codex only when the one it will call was itself built sealed (24 §1)
-    let codex_allowed = codex_allowed(&sw, state) && codex.sealed();
-    Ok(Box::new(Lanes { mode, claude: Cli::for_lane("claude", state)?, codex, codex_allowed, state: state.to_path_buf() }))
+    let mut agents = vec![];
+    for agent in &crate::agents::AGENTS {
+        let cli = Cli::for_lane(agent.name, state)?;
+        let known = Known::new();
+        if !sw.on("agent_check") {
+            // the CLI reads the switch file again: an agent with a preflight only when the one it will call was itself built sealed (24 §1)
+            let may = allowed(agent, &sw, state) && (agent.preflight.is_none() || cli.sealed());
+            let _ = known.set(if may { Ok(()) } else { Err(String::new()) });
+        }
+        agents.push((agent, cli, known));
+    }
+    Ok(Box::new(Lanes { mode, agents, state: state.to_path_buf() }))
 }
 
 #[cfg(test)]

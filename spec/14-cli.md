@@ -241,3 +241,11 @@ under `full`, are printed only when the switch `extractor_lane` is unset.
 `enigma-mcp 2.0.3` + LF and exits 0 (SN-01, SN-04). It is the first check of
 every build and replaces the reference's import smoke test; the handshake and
 smoke call of SN-05/SN-06 replace its probe script.
+
+### agent-check
+
+`enigma-mcp agent-check [--vault V] [NAME]` — 27 §9; acceptance `acceptance/agents.yaml`. It runs the safety check
+of the named night agent, or without a name of every agent of the recorded `extractor_lane`, and prints one line
+per agent: `agents: {name} passed its safety check`, or the line of a fail or of a check that could not be made
+(27 §9 steps 4 and 5). Exit 0 when every one passed, else 1; 2 with no name and no recorded lane. Each check is
+one counted cloud call.

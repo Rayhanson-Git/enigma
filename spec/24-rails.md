@@ -18,7 +18,9 @@ CLIs' own help and documents; it is **unproven against a real login** until the 
 2. **Arguments.** claude: `-p --model {model} --safe-mode --restricted --strict-mcp-config --tools ""
    --no-session-persistence --output-format json`. codex: `exec --sandbox read-only --skip-git-repo-check
    --ephemeral --ignore-user-config --ignore-rules --cd {folder}`. `ENIGMA_EXTRACTOR_NO_TOOLS` is not read
-   under the seal: the tools are always off.
+   under the seal: the tools are always off. For codex that holds only for the line `agent_check` adds to
+   (27 §9 step 6): the line above leaves its command tool and its connected apps in reach (probe of 21 Dec
+   2026), which is why Codex was never used without a recorded pass.
 3. **An empty working folder**, made for the call in the system's temporary folder and removed after it.
 4. **A clean environment.** Only these are passed on, when set: `HOME`, `USER`, `LOGNAME`, `LANG`, `TMPDIR`,
    `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`,

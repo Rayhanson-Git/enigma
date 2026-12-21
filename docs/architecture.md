@@ -22,7 +22,7 @@ flowchart TB
 
   subgraph bin["enigma-mcp, one Rust binary"]
     server["MCP server<br/>27 tools over stdio"]
-    cli["22 commands"]
+    cli["23 commands"]
     lib["Librarian<br/>the nightly run"]
     subgraph core["Modules"]
       notes["Notes and tasks<br/>notes.rs"]
@@ -343,7 +343,7 @@ since, for Full.
 
 | Module | Role |
 |---|---|
-| `main.rs` | Command-line entry point for the server and the 22 commands |
+| `main.rs` | Command-line entry point for the server and the 23 commands |
 | `server.rs` | The MCP surface: tool table, profiles, argument handling, results |
 | `vault.rs` | Path resolution, the write rules, atomic writes, frontmatter |
 | `search.rs` | Note walk, BM25L, vectors, fusion, and the scan tools |

@@ -159,6 +159,9 @@ pub struct Counts {
     /// Why the batch ended early: a spent allowance or a resting lane (27 §2).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stopped: Option<String>,
+    /// Agents this run found it may not use, while another read the notes (27 §9 step 5).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub alerts: Vec<String>,
 }
 
 fn is_zero(n: &i64) -> bool {
@@ -297,5 +300,7 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
         let msg = format!("index outage: all {} notes tried failed ({first}); no attempt was counted", c.failed);
         return Err(Error::new(Kind::ExtractorError, msg));
     }
+    // an agent that may not be used while another read the notes; the line that stopped the run stands in `stopped`
+    c.alerts = ex.alerts().into_iter().filter(|a| !c.stopped.as_deref().is_some_and(|s| s.starts_with(a.as_str()))).collect();
     Ok(c)
 }

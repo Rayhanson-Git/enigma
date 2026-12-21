@@ -21,7 +21,7 @@ const ON_FIRST: &[&str] = &["on", "off"];
 const HOUSEKEEPING: &[&str] = &["propose", "off", "on"];
 
 /// Every key, in the order of 22 §1; the first value of a mode is its default under `full`.
-const KEYS: [(&str, Shape); 71] = [
+const KEYS: [(&str, Shape); 72] = [
     ("mode", Shape::Mode(&["full", "lite"])),
     ("search_lane", Shape::Mode(&["on", "off", "shadow"])),
     ("query_server", Shape::Mode(ON_FIRST)),
@@ -37,6 +37,7 @@ const KEYS: [(&str, Shape); 71] = [
     ("delegation", Shape::Mode(ON_OFF)),
     ("codex", Shape::Mode(ON_OFF)),
     ("canary", Shape::Mode(ON_OFF)),
+    ("agent_check", Shape::Mode(ON_OFF)),
     ("eg2_server", Shape::Path),
     ("eg2_model", Shape::Path),
     ("eg2_model_sha256", Shape::Path),

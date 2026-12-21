@@ -216,12 +216,18 @@ enum Cmd {
         #[arg(value_parser = ["full", "lite"])]
         value: Option<String>,
     },
+    /// Run the safety check of a night agent, or of every agent of the recorded lane (27 §9)
+    AgentCheck {
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        name: Option<String>,
+    },
 }
 
-const SUBCOMMANDS: [&str; 22] = [
+const SUBCOMMANDS: [&str; 23] = [
     "index", "consolidate", "organize", "librarian", "cleanup", "sheets", "recall", "evals", "index-nightly",
     "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "schedule", "provision", "switch", "profile", "shed", "reach", "archive",
-    "mode",
+    "mode", "agent-check",
 ];
 
 fn usage_error(e: clap::Error) -> ExitCode {
@@ -463,6 +469,36 @@ fn profile(action: &str, file: Option<PathBuf>) -> ExitCode {
             }
         }
     }
+}
+
+/// enigma-mcp agent-check (27 §9): one line per agent; exit 1 unless every one passed.
+fn agent_check(vault: Option<PathBuf>, name: Option<String>) -> ExitCode {
+    use enigma_mcp::agents;
+    let state = match config::state_dir(vault.as_deref()) {
+        Ok(s) => s,
+        Err(e) => return fail(e, 1),
+    };
+    let lane = name.or_else(|| switches::Switches::load(&state).path("extractor_lane").map(|p| p.to_string_lossy().into_owned()));
+    let chosen: Vec<&agents::Agent> = match lane.as_deref() {
+        Some("both") => agents::AGENTS.iter().collect(),
+        Some(n) => agents::get(n).into_iter().collect(),
+        None => vec![],
+    };
+    if chosen.is_empty() {
+        eprintln!("enigma-mcp agent-check: name an agent ({}), or record extractor_lane", agents::names());
+        return ExitCode::from(2);
+    }
+    let mut all_passed = true;
+    for agent in chosen {
+        let line = match enigma_mcp::extractor::Cli::for_lane(agent.name, &state).and_then(|cli| agents::check(&state, agent, &cli)) {
+            Ok(Ok(())) => format!("agents: {} passed its safety check", agent.name),
+            Ok(Err(why)) => agents::failed_line(agent.name, why),
+            Err(e) => agents::unchecked_line(agent.name, &e),
+        };
+        all_passed &= line.ends_with("passed its safety check");
+        println!("{line}");
+    }
+    ExitCode::from(u8::from(!all_passed))
 }
 
 /// enigma-mcp switch (22 §1).
@@ -717,6 +753,7 @@ fn main() -> ExitCode {
         }
         Some(Cmd::Switch { vault, restore, name, value }) => switch(vault, restore, name, value),
         Some(Cmd::Mode { vault, value }) => mode(vault, value),
+        Some(Cmd::AgentCheck { vault, name }) => agent_check(vault, name),
         Some(Cmd::Profile { action, file }) => profile(&action, file),
         Some(Cmd::Archive { vault, apply }) => {
             let run = || -> Result<Vec<String>> {
