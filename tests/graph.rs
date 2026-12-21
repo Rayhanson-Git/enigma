@@ -367,3 +367,15 @@ fn graph_gs_16() {
     // the other way round nothing is looked for: an organization named like a tool gets its own note
     assert_eq!(upsert_entity(&v, &ent("Sextant", "organization", &[], "A firm."), &now()).unwrap(), ("Claude/Graph/Organizations/Sextant.md".to_string(), true));
 }
+
+#[test]
+fn graph_gs_17() {
+    // 05 §2.7: a retired organization is not brought back as a tool
+    let d = mini_vault();
+    let v = open(&d);
+    const OLD: &str = "Claude/Graph/Organizations/Orbital Freight.md";
+    let retired = "---\nentity: organization\nretired: true\naliases: [ORBF]\n---\n\n# Orbital Freight\n\nOld.\n";
+    write_file(d.path(), OLD, retired);
+    assert_eq!(upsert_entity(&v, &ent("Orbital Freight", "tool", &[], "A product."), &now()).unwrap(), ("Claude/Graph/Tools/Orbital Freight.md".to_string(), true));
+    assert_eq!(read(&d, OLD), retired, "the retired note is left as it is");
+}

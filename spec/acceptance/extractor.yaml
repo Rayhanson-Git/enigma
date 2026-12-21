@@ -3,7 +3,7 @@
 cases:
   - {id: EX-01, then: "the extraction prompt (lower-cased) mentions file path/file name/filename, 'canonical' and 'alias'"}
   - {id: EX-02, then: "coercion keeps GOOD as is"}
-  - {id: EX-03, then: "an entity of unknown type 'spaceship' is left out, one of type 'tool' is kept with aliases null -> []; unknown rel 'zaps' -> related_to; a relation with an unknown endpoint type is left out"}
+  - {id: EX-03, then: "an entity of unknown type 'spaceship' is left out, one of type 'tool' is kept with aliases null -> []; unknown rel 'zaps' -> related_to; a relation with an unknown or missing type at either end is left out, and so is an entity with no type"}
   - {id: EX-04, then: "blank names / blank endpoints are dropped"}
   - {id: EX-05, then: "backend codex runs ['codex','exec',...]; claude runs ['claude','-p',...]"}
   - {id: EX-06, given: "ENIGMA_EXTRACTOR_NO_TOOLS = 0 vs unset, 1 or an unrecognised value", then: "0: no isolation flags; otherwise: claude gets '--tools' '' and '--strict-mcp-config' (never '--mcp-config'); codex gets '--sandbox' 'read-only'"}

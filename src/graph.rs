@@ -223,7 +223,11 @@ pub fn merge_aliases(v: &Vault, rel: &str, candidates: &[String]) -> Result<bool
 pub fn upsert_entity(v: &Vault, e: &Entity, now: &DateTime) -> Result<(String, bool)> {
     // 05 §2.7: 2.0 filed a tool as an organization; a tool with no note of its own uses that one
     let found = match find_entity_note(v, &e.ty, &e.name)? {
-        None if e.ty == "tool" => find_entity_note(v, "organization", &e.name)?,
+        None if e.ty == "tool" => match find_entity_note(v, "organization", &e.name)? {
+            // a retired organization is not brought back as a tool: the tool gets a note of its own
+            Some(org) if truthy(get(&parse(&v.read(&org)?)?, "retired")) => None,
+            org => org,
+        },
         found => found,
     };
     let Some(found) = found else {

@@ -86,7 +86,8 @@ fn hints_hn_06() {
     let f = Fix::new(&[("Plain.md", "# Plain\n\nzebra\n")]);
     for bad in ["photos", "chats,", "archive,chats"] {
         let e = f.search_with("zebra", &hints(Some(bad), None, None)).unwrap_err();
-        assert!(e.msg.contains("scope"), "{bad}: {}", e.msg);
+        assert!(e.msg.contains("scope") && e.msg.contains("'videos'") && e.msg.contains("'archive' alone"), "{bad}: {}", e.msg);
+        assert!(!e.msg.contains("'code'"), "code memory is off: {}", e.msg);
     }
     let e = f.search_with("zebra", &hints(None, Some("yesterday"), None)).unwrap_err();
     assert!(e.msg.contains("after"), "{}", e.msg);
@@ -115,6 +116,8 @@ fn hints_hn_09() {
         ("Plain.md", "# Plain\n\nzebra\n"),
         ("Claude/Sessions/S.md", "# S\n\nzebra\n"),
         ("Claude/Graph/Topics/Zebra.md", "# Zebra\n\nzebra\n"),
+        ("AGENTS.md", "# Agents\n\nzebra\n"),
+        ("dreaming/D.md", "# D\n\nzebra\n"),
     ]);
     let found = |scope: &str| {
         let mut p: Vec<String> = paths(&f.search_with("zebra", &hints(Some(scope), None, None)).unwrap()).into_iter().map(String::from).collect();
@@ -148,6 +151,8 @@ fn hints_hn_10() {
     let videos = f.search_with("a boat at sea", &hints(Some("videos"), None, None)).unwrap();
     assert!(videos.iter().all(|h| h.get("media").is_none()), "{videos:?}");
     assert!(videos[0]["notice"].as_str().unwrap().starts_with("media search was not used: "), "no video row may score: {videos:?}");
+    std::fs::write(f.rig.state.join("switches.json"), serde_json::json!({"search_lane": "on", "media_files": "on"}).to_string()).unwrap();
+    assert!(f.search_with("a boat at sea", &hints(Some("videos"), None, None)).unwrap().is_empty(), "media_files on: the lane ran and found no video");
     assert_eq!(found("media"), [("Chats/A.md".to_string(), "audio".to_string()), ("Chats/P.md".to_string(), "image".to_string())]);
 }
 
@@ -209,4 +214,49 @@ fn hints_hn_14() {
     let hits = f.search_with("photo", &hints(Some("chats,media"), None, None)).unwrap();
     assert_eq!(paths(&hits), ["Chats/C.md"]);
     assert!(hits[0]["notice"].as_str().unwrap().contains("media search was not used: "), "{hits:?}");
+}
+
+#[test]
+fn hints_hn_15() {
+    // 22 §5 step 9: a notice whose hit the limit cut is still given, once
+    let f = mixed_fix("# Plain\n\nphoto\n");
+    f.switch("off");
+    let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
+    let hits = enigma_mcp::search::hybrid_with(&v, &f.rig.state, &common::FnEmb(common::keyword_vec), "photo", None, None, 1, &hints(Some("notes,media"), None, None)).unwrap();
+    assert_eq!(hits.len(), 2, "{hits:?}");
+    assert_eq!(hits[0]["path"], "Plain.md");
+    let item = hits[1].as_object().unwrap();
+    assert!(item.len() == 1 && item["notice"].as_str().unwrap().starts_with("media search was not used: "), "{hits:?}");
+    // the same notice from both families is said once
+    let both = f.search_with("photo", &hints(Some("chats,media"), None, None)).unwrap();
+    let said = both[0]["notice"].as_str().unwrap();
+    for part in said.split("; ") {
+        assert_eq!(said.matches(part).count(), 1, "{said}");
+    }
+}
+
+#[test]
+fn hints_hn_16() {
+    let linked = |words: &str, pic: &str| chat(&[words, "hi", &format!("see ![pic](../files/{pic})"), "nice", "bye", "bye"]);
+    let mut f = Fix::new(&[
+        ("N1.md", "# N1\n\na boat at sea\n"),
+        ("N2.md", "# N2\n\na boat at sea, again\n"),
+        ("Chats/C1.md", &linked("a boat at sea", "one.png")),
+        ("Chats/C2.md", &linked("hello", "two.png")),
+        ("files/one.png", "png"),
+        ("files/two.png", "png"),
+    ]);
+    f.media_row("files/one.png", "image", &Q);
+    f.media_row("files/two.png", "image", &Q);
+    f.serve();
+    f.switch("on");
+    let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
+    let found = |scope: &str, limit: i64| enigma_mcp::search::hybrid_with(&v, &f.rig.state, &common::FnEmb(common::keyword_vec), "a boat at sea", None, None, limit, &hints(Some(scope), None, None)).unwrap();
+    let mixed = found("notes,pictures", 20);
+    let is_chat: Vec<bool> = paths(&mixed).iter().map(|p| p.starts_with("Chats/")).collect();
+    assert_eq!(is_chat, [false, true, false, true], "by place, the first value's family first: {mixed:?}");
+    let once = |hits: &[Value]| hits.iter().filter(|h| h["path"] == "Chats/C1.md").map(|h| h.get("media").cloned()).collect::<Vec<_>>();
+    assert_eq!(once(&found("chats,pictures", 20)), [None], "the copy found first, as it stands");
+    assert_eq!(once(&found("pictures,chats", 20)), [Some(serde_json::json!("image"))]);
+    assert_eq!(found("notes,pictures", -1).len(), 3, "the limit is taken once, on the merged list");
 }

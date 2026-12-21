@@ -174,7 +174,8 @@ Entity = `{name, type, aliases, summary}`.
    instructions of 2.0 filed a product, an app or a software tool as an `organization`. So a `tool` with no
    note of its own is looked for once more as `find_entity_note(organization, name)`; when that finds a note,
    the steps below go on with it and no second note is made for the same thing. The note keeps its place and
-   its type; nothing is moved.
+   its type; nothing is moved. A tombstone found this way is not used: the tool gets its own note, and the
+   retired organization stays as it is.
 2. Found note is a tombstone → *revive*: aliases = entity aliases followed by
    the tombstone's aliases whose casefold is neither an entity alias casefold
    nor the entity name casefold; overwrite the note with a fresh §2.2 template

@@ -785,9 +785,16 @@ fn documents_dc_35() {
     let notice = |hits: &[Value]| hits.len() == 1 && hits[0].as_object().unwrap().len() == 1 && hits[0]["notice"].as_str().unwrap().starts_with("documents were not searched: ");
     let dated = scoped("documents", Some("2026-01-01"));
     assert!(notice(&dated), "{dated:?}");
-    switches(&f, json!({"search_lane": "on"}));
-    let off = scoped("documents", None);
-    assert!(notice(&off), "{off:?}");
+    let with_date = scoped("documents,notes", Some("2026-01-01"));
+    assert!(paths(&with_date).contains(&"Notes/boat.md") && documents_in(&with_date).is_empty(), "{with_date:?}");
+    assert!(with_date.iter().all(|h| !h["notice"].as_str().is_some_and(|n| n.starts_with("documents were not searched"))), "{with_date:?}");
+    let tagged = brain(&f, "windlass", Some(&["boat".to_string()]), None, &Hints { scope: Some("documents".into()), ..Default::default() });
+    assert!(notice(&tagged), "{tagged:?}");
+    for sw in [json!({"search_lane": "on"}), json!({"documents": "on"})] {
+        switches(&f, sw.clone());
+        let off = scoped("documents", None);
+        assert!(notice(&off), "{sw}: {off:?}");
+    }
 }
 
 #[test]

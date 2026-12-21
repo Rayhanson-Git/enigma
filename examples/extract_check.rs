@@ -40,6 +40,9 @@ fn main() -> Res<()> {
         return Ok(());
     }
     let replay = a[0] == "replay";
+    if a.len() < if replay { 4 } else { 5 } {
+        return Err("usage: extract_check list VAULT | run VAULT STATE INSTRUCTIONS OUT PACK... | replay VAULT SAVED OUT PACK...".into());
+    }
     let (out, first) = if replay { (Path::new(&a[3]), 4) } else { (Path::new(&a[4]), 5) };
     // a replay builds no lane, so it cannot make a call
     let template = if replay { String::new() } else { std::fs::read_to_string(&a[3])? };
@@ -72,8 +75,8 @@ fn main() -> Res<()> {
                 }
             },
         };
-        // the types as the model wrote them: one outside the list is turned into `topic` in silence (06 §5.2)
-        let raw_types: Vec<String> = reply["entities"].as_array().into_iter().flatten().map(|e| e["type"].as_str().unwrap_or("").to_lowercase()).collect();
+        // the types as the model wrote them: one outside the list is left out (06 §5.2)
+        let raw_types: Vec<String> = reply["entities"].as_array().into_iter().flatten().map(|e| e["type"].as_str().unwrap_or("").trim().to_lowercase()).collect();
         let x = coerce(&reply);
         let before = graph(&v.root);
         enigma_mcp::graph::apply(&v, note, &x, &enigma_mcp::text::now())?;

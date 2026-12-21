@@ -212,9 +212,10 @@ query vector and a night vector are comparable. Its settings for the day path, a
 
 **Normative.** Acceptance: `acceptance/hints.yaml` (HN cases). Code: `src/search.rs`, `src/lane.rs`.
 
-`search_brain` gains three optional arguments: `scope` (`chats` or `media`), `after` and `before` (dates
-`YYYY-MM-DD`, both ends included). No tool is added. Without them, search is §2 and 04 §7 unchanged. A
-`scope` that is not one of the two, or a date of another shape, is an error naming the argument.
+`search_brain` gains three optional arguments: `scope` (`chats` or `media`; since 2.1 the kinds of step 5),
+`after` and `before` (dates `YYYY-MM-DD`, both ends included). No tool is added. Without them, search is §2 and
+04 §7 unchanged. A `scope` that step 5 does not allow, or a date of another shape, is an error naming the
+argument.
 
 1. **`scope=chats`.** The candidates (04 §3) are the notes of kind `chat` (18 §1).
 2. **Date window.** A candidate is kept when one of its dates lies in the window. A chat's dates are those of
@@ -257,8 +258,8 @@ query vector and a night vector are comparable. Its settings for the day path, a
    | `videos` | chats that link a video, as step 3 |
    | `media` | `pictures`, `clips` and `videos` together (step 3) |
 
-   `archive` and `code` are views, not kinds (29 §1, 30 §5): each stands alone, and naming one with another value
-   is an error that says so. Notes of kind `instruction` or `derived`, and the store's `key` and `picture_text`
+   `archive` and `code` are views, not kinds (29 §1, 30 §5): each stands alone and is written exactly, with no
+   space around it, and naming one with another value is the error below, which says they stand alone. Notes of kind `instruction` or `derived`, and the store's `key` and `picture_text`
    rows, have no value; a search without `scope` still finds them as before. An unknown value is the error naming
    `scope`, listing the values (`code` among them only while code memory is on).
 6. **One value of the four kept scopes** (`chats`, `media`, `archive`, `code`) is answered exactly as in steps 1
@@ -273,7 +274,9 @@ query vector and a night vector are comparable. Its settings for the day path, a
    its own vector or by its exchange); a hit's `media` is one of them. Without the passage lane, as step 4.
 9. **Both families at once.** A list with a note kind or `documents` and a media kind is searched as two searches
    (step 7 and step 8), and the two lists are merged by place: the first hit of the family of the first value, the
-   first of the other, the second of the first, and so on; a note already in the list keeps its first place; then
-   the limit. A `notice` from step 8 stays on its hit, also when the hit kept is the other family's copy (two
-   notices are joined by `; `); an item holding only a notice is not a hit: it comes after
+   first of the other, the second of the first, and so on; a note already in the list keeps its first place and
+   is the copy found first, as it stands (so `chats,pictures` gives a chat both found without `media`, and
+   `pictures,chats` gives it with `media`); then the limit, taken once on the merged list (a negative limit too). A `notice` from step 8 stays on its hit, also when the hit kept is the other family's copy (two
+   notices are joined by `; `, a part both hold said once), and when the limit cuts its hit (it is then an item
+   of its own); an item holding only a notice is not a hit: it comes after
    the merged hits.

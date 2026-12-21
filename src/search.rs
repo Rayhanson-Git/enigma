@@ -737,14 +737,17 @@ fn merged(first: Vec<Value>, second: Vec<Value>, limit: i64) -> Vec<Value> {
             if seen.insert(p.to_string()) {
                 out.push(item);
             } else if let Some(n) = item["notice"].as_str() {
-                // the hit both families found keeps the other family's notice
+                // the hit both families found keeps the other family's notice, each part said once
                 let kept: &mut Value = out.iter_mut().find(|h| h["path"] == p).expect("seen");
-                let joined = kept["notice"].as_str().map_or(n.to_string(), |k| format!("{k}; {n}"));
-                kept["notice"] = json!(joined);
+                let mut parts: Vec<&str> = kept["notice"].as_str().map(|k| k.split("; ").collect()).unwrap_or_default();
+                parts.extend(n.split("; ").filter(|part| !parts.contains(part)).collect::<Vec<_>>());
+                kept["notice"] = json!(parts.join("; "));
             }
         }
     }
-    let mut out = slice(out, limit);
+    // a notice whose hit the limit cuts is still given, as an item of its own
+    let kept = slice((0..out.len()).collect::<Vec<_>>(), limit).len();
+    notices.extend(out.drain(kept..).filter_map(|h| h.get("notice").cloned()).map(|n| json!({"notice": n})));
     out.extend(notices);
     out
 }
@@ -908,8 +911,10 @@ fn searched(
     if let Some((notes, media)) = kinds.as_deref().map(families).filter(|(n, m)| !n.is_empty() && !m.is_empty()) {
         let one = |family: &[&str]| Hints { scope: Some(family.join(",")), ..hints.clone() };
         let first_is_notes = kinds.as_deref().and_then(|k| k.first()).is_some_and(|k| notes.contains(k));
-        let (n, n_placed) = searched(v, state_dir, emb, query, tags, folder, limit, &one(&notes), documents, meaning)?;
-        let (m, m_placed) = searched(v, state_dir, emb, query, tags, folder, limit, &one(&media), documents, meaning)?;
+        // a negative limit leaves out the last hits of the merged list, so each family gives all it has
+        let each = if limit < 0 { i64::MAX } else { limit };
+        let (n, n_placed) = searched(v, state_dir, emb, query, tags, folder, each, &one(&notes), documents, meaning)?;
+        let (m, m_placed) = searched(v, state_dir, emb, query, tags, folder, each, &one(&media), documents, meaning)?;
         let hits = if first_is_notes { merged(n, m, limit) } else { merged(m, n, limit) };
         return Ok((hits, n_placed.into_iter().chain(m_placed).collect()));
     }
@@ -968,7 +973,7 @@ fn searched(
         first["notice"] = json!(format!("media search was not used: {reason}{meaning}"));
         return Ok((hits, placed));
     }
-    // 32 §6: a document has no kind for a scope, no date and no tags; a folder keeps the documents below it
+    // 32 §6: a document has no date and no tags, and comes under a scope only when `documents` is named; a folder keeps the documents below it
     let below = match folder.filter(|f| !f.is_empty()) {
         Some(f) => Some(v.rel_of(&v.resolve(f)?)).filter(|rel| !rel.is_empty()).map(|rel| format!("{rel}/")),
         None => None,

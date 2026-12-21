@@ -102,7 +102,7 @@ With no `scope`, search fuses lanes (04 §7, 22 §2). The lanes, by name:
   below the bar for right pictures and far above it for negatives.
 
 So no `pictures` lane is built and no `media_threshold` switch exists: a plain question does not bring back
-pictures, and pictures are found on purpose with `scope=media` (22 §5, 27 §4). The roadmap's route to finding a
+pictures, and pictures are found on purpose with `scope=media` or another media kind (22 §5, 27 §4). The roadmap's route to finding a
 picture by what it shows is captions (27 §7), which wait for the owner's yeses.
 
 **Another route, not this one again:** 33 reads the words inside each picture on the Mac and compares a plain

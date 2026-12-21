@@ -97,8 +97,14 @@ fn extractor_ex_02() {
 #[test]
 fn extractor_ex_03() {
     let x = coerce(&json!({
-        "entities": [{"name": "Rocket", "type": "spaceship", "aliases": null}, {"name": "Obsidian", "type": "Tool", "aliases": null}],
-        "relations": [{"from": "A", "from_type": "alien", "rel": "zaps", "to": "B", "to_type": "topic"}, {"from": "A", "from_type": "person", "rel": "zaps", "to": "Obsidian", "to_type": "tool"}]
+        "entities": [{"name": "Rocket", "type": "spaceship", "aliases": null}, {"name": "Untyped"}, {"name": "Obsidian", "type": "Tool", "aliases": null}],
+        "relations": [
+            {"from": "A", "from_type": "alien", "rel": "zaps", "to": "B", "to_type": "topic"},
+            {"from": "A", "from_type": "person", "rel": "uses", "to": "B", "to_type": "gadget"},
+            {"from": "A", "rel": "uses", "to": "B", "to_type": "topic"},
+            {"from": "A", "from_type": "person", "rel": "uses", "to": "B"},
+            {"from": "A", "from_type": "person", "rel": "zaps", "to": "Obsidian", "to_type": "tool"}
+        ]
     }));
     assert_eq!(x.entities, [ent("Obsidian", "tool", &[], "")], "a type nobody listed is no topic: the entity is left out");
     assert_eq!(x.relations.len(), 1, "a relation with an end of unknown type would make a note under a type nobody gave: {:?}", x.relations);

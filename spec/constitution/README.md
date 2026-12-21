@@ -39,7 +39,7 @@ before your first write in a session.
   `- YYYY-MM-DD — <decision> ([[session note]])`. Add a line whenever a
   session settles something real, and still describe it in the session note.
 - `Claude/Graph/` — the semantic graph: entity notes for People,
-  Organizations, Domains, Topics, Projects and Sources, kept up to date by
+  Organizations, Domains, Topics, Projects, Sources and Tools, kept up to date by
   `index_brain`. The graph is plain markdown, so correct a wrong fact by
   editing the entity note. When collecting context on a subject, reach for
   `related_notes` and `find_entity` first.

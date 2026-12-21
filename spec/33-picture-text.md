@@ -6,7 +6,7 @@ Code: `src/picture_text.rs`, `src/documents.rs` (the runner), `src/switches.rs`,
 Switch: `picture_text` (`off`, `on`; default `off`, 22 §1), with the settings `picture_text_min` and
 `picture_text_model` (§6).
 
-The night embeds each picture as one vector (20 §1) and a picture is found only on purpose, with `scope=media`
+The night embeds each picture as one vector (20 §1) and a picture is found only on purpose, with `scope=media` or another media kind (22 §5 step 8)
 (22 §5, 27 §4). A plain question does not bring back pictures: the try of 30 §3 missed its bar and was not
 built, and that bar is not changed here. This file takes another route to the same wish. The words written
 inside a picture (a screenshot, a scanned letter, a slide) are read on this Mac by a program, and that text is
@@ -206,7 +206,7 @@ Then:
    `{path, excerpt, anchors, media: "image"}`: its anchors are those of the exchanges that hold its best
    pictures, at most 3, best first; its excerpt is that of 22 §5 step 3, from its first anchor's exchange with
    every link target left out; with the router on its `why` is `[passages]`. No hit has `file`, whatever the
-   gate cleared (27 §4 step 3 holds for `scope=media` only): **a picture's own path is never returned, and no
+   gate cleared (27 §4 step 3 holds for the media scopes only, 22 §5 step 8): **a picture's own path is never returned, and no
    word of a picture's text is.** `read_note` of a picture's path, with an anchor `x{n}` or without, is what
    it was.
 7. **Notices.** A notice (22 §2 step 7, 24 §2, 24 §3) goes on the first hit that is neither a document nor a
