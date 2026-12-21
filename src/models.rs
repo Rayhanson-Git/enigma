@@ -10,20 +10,29 @@ pub struct Row<'a> {
     pub name: &'a str,
     pub repo: &'a str,
     pub commit: &'a str,
+    /// The folder under the fetch folder that holds the file; empty for a file that lies in it directly.
+    pub folder: &'a str,
     pub file: &'a str,
     pub bytes: u64,
     pub sha256: &'a str,
-    /// The switch that names the file; `{switch}_sha256` pins it.
+    /// The switch that names the file, with `{switch}_sha256` to pin it; for a file in a folder, the switch that
+    /// names the folder (the table pins such files itself); empty for a file no switch names.
     pub switch: &'a str,
 }
 
 const GEMMA: (&str, &str) = ("ggml-org/embeddinggemma-2-GGUF", "6ea3e3a309d12a4779cfda98b8c19800d2d5da71");
 
-pub const TABLE: [Row<'static>; 2] = [
+/// Whisper large-v3-turbo as its publisher holds it (36 §4.5).
+const WHISPER: (&str, &str, &str) = ("openai/whisper-large-v3-turbo", "41f01f3fe87f28c78e2fbf8b568835947dd65ed9", "whisper-large-v3-turbo");
+/// The name of the speech model's rows.
+pub const SPEECH: &str = "speech";
+
+pub const TABLE: [Row<'static>; 5] = [
     Row {
         name: "embed",
         repo: GEMMA.0,
         commit: GEMMA.1,
+        folder: "",
         file: "embeddinggemma-2-BF16.gguf",
         bytes: 557_950_176,
         sha256: "68bae29d62fb8c7d23e98d21fd4662753ddd636e6b62b8a70dfe059a9844f216",
@@ -33,24 +42,86 @@ pub const TABLE: [Row<'static>; 2] = [
         name: "media",
         repo: GEMMA.0,
         commit: GEMMA.1,
+        folder: "",
         file: "mmproj-embeddinggemma-2-BF16.gguf",
         bytes: 982_074_816,
         sha256: "cc8d7eb30a9984c5128d6b1ccdec7510bfce213dc92a840be0d20e2a62b26bcd",
         switch: "eg2_mmproj",
+    },
+    Row {
+        name: SPEECH,
+        repo: WHISPER.0,
+        commit: WHISPER.1,
+        folder: WHISPER.2,
+        file: "model.safetensors",
+        bytes: 1_617_824_864,
+        sha256: "542566a422ae4f3fd23f1ba11add198fca01bbf82e66e6a2857b3f608b1eb9d1",
+        switch: "speech_model",
+    },
+    Row {
+        name: SPEECH,
+        repo: WHISPER.0,
+        commit: WHISPER.1,
+        folder: WHISPER.2,
+        file: "config.json",
+        bytes: 1_256,
+        sha256: "c5b526b3e3cd64cd8940dabb45e8ba726629e22d8ed389c29b552f9140daf04a",
+        switch: "",
+    },
+    Row {
+        name: SPEECH,
+        repo: WHISPER.0,
+        commit: WHISPER.1,
+        folder: WHISPER.2,
+        file: "tokenizer.json",
+        bytes: 2_710_337,
+        sha256: "297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd",
+        switch: "",
     },
 ];
 
 /// Where the files are published; `ENIGMA_MODELS_BASE` names another place (a mirror, a test's stand-in).
 pub const BASE: &str = "https://huggingface.co";
 
-/// The table's names as a sentence lists them: `embed, media`.
+/// The table's names as a sentence lists them: `embed, media, speech`.
 pub fn names() -> String {
-    TABLE.iter().map(|r| r.name).collect::<Vec<_>>().join(", ")
+    let mut names: Vec<&str> = TABLE.iter().map(|r| r.name).collect();
+    names.dedup();
+    names.join(", ")
+}
+
+/// The speech model's rows, and what names the model where a record is kept of it: the SHA-256 of its weights.
+fn speech() -> impl Iterator<Item = &'static Row<'static>> {
+    TABLE.iter().filter(|r| r.name == SPEECH)
+}
+
+pub fn speech_id() -> &'static str {
+    speech().next().map_or("", |r| r.sha256)
+}
+
+/// Are the speech model's files in `dir` the table's, by size and SHA-256 (36 §4.5)? Else which is not.
+pub fn speech_checked(dir: &Path) -> Result<(), String> {
+    for row in speech() {
+        let file = dir.join(row.file);
+        if fs::symlink_metadata(&file).is_err() {
+            return Err(format!("{} is missing", row.file));
+        }
+        if !(fs::metadata(&file).is_ok_and(|m| m.len() == row.bytes) && crate::store::file_sha256(&file).is_ok_and(|h| h == row.sha256)) {
+            return Err(format!("{} is not the fetch table's file", row.file));
+        }
+    }
+    Ok(())
+}
+
+/// What a row's line starts with: its name, and its file too where a name has several.
+fn label(row: &Row) -> String {
+    if row.folder.is_empty() { row.name.to_string() } else { format!("{} {}", row.name, row.file) }
 }
 
 /// One row → its line, and whether the file is there and checked (steps 1 to 3 and 7).
 fn one(row: &Row, dir: &Path, base: &str, check: bool) -> (String, bool) {
-    let (name, path, part) = (row.name, dir.join(row.file), dir.join(format!("{}.part", row.file)));
+    let dir = &dir.join(row.folder);
+    let (name, path, part) = (label(row), dir.join(row.file), dir.join(format!("{}.part", row.file)));
     let other = || (format!("{name}: {} is another file; move it away first", path.display()), false);
     // anything under the name counts, a link that leads nowhere included
     if fs::symlink_metadata(&path).is_ok() {
@@ -87,7 +158,7 @@ fn one(row: &Row, dir: &Path, base: &str, check: bool) -> (String, bool) {
 
 /// The request and the body into the part (steps 4 to 6, 8 and 9) → the part's length, or the row's line.
 fn transfer(row: &Row, dir: &Path, part: &Path, base: &str, had: u64) -> Result<u64, String> {
-    let name = row.name;
+    let name = label(row);
     let cannot = |e: std::io::Error| format!("{name}: cannot write {}: {e}", part.display());
     // a part longer than the file proves nothing and is started again
     let mut from = if had < row.bytes { had } else { 0 };
@@ -138,7 +209,9 @@ pub fn fetch<'a>(rows: impl IntoIterator<Item = &'a Row<'a>>, dir: &Path, base: 
     let base = base.trim_end_matches('/');
     for row in rows {
         let (line, there) = one(row, dir, base, check);
-        if there {
+        if there && !row.folder.is_empty() && !row.switch.is_empty() {
+            nexts.push(format!("next: enigma-mcp switch {} {}", row.switch, dir.join(row.folder).display()));
+        } else if there && !row.switch.is_empty() {
             nexts.push(format!("next: enigma-mcp switch {s} {}; enigma-mcp switch {s}_sha256 {}", dir.join(row.file).display(), row.sha256, s = row.switch));
         }
         all &= there;

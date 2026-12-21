@@ -57,6 +57,18 @@ enum Cmd {
         #[arg(long)]
         minutes: Option<u64>,
     },
+    /// Hear the voice clips that have no transcript yet (36 §5)
+    Transcribe {
+        vault: PathBuf,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        deadline: Option<u64>,
+        #[arg(long)]
+        attended: bool,
+        #[arg(long)]
+        minutes: Option<u64>,
+    },
     /// Stop a leftover model server
     Stop {
         vault: PathBuf,
@@ -271,8 +283,52 @@ fn embed(vault: &Path, state: Option<PathBuf>, deadline: SystemTime, text_only: 
     Ok(code)
 }
 
+/// enigma-night transcribe (36 §5): its lines hold counts, never a word that was heard.
+fn transcribe(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<i32> {
+    use enigma_mcp::speech::{Hear, Whisper};
+    let v = Vault::open(vault)?;
+    let state = state_dir(&v, state)?;
+    let sw = enigma_mcp::switches::Switches::load(&state);
+    let idle = if sw.mode("mode") == "lite" {
+        Some(LITE)
+    } else if !sw.on("transcripts") {
+        Some("transcripts: switched off")
+    } else if helper::running(&state) {
+        // the speech model needs the memory the model server holds
+        Some("transcripts: not started: the model server is running")
+    } else {
+        None
+    };
+    if let Some(line) = idle {
+        println!("{line}");
+        return Ok(0);
+    }
+    helper::guard(&state, deadline);
+    let folder = sw.path("speech_model");
+    let mut load = || -> std::result::Result<Box<dyn Hear>, String> {
+        let folder = folder.as_deref().ok_or("the setting speech_model is not set")?;
+        Ok(Box::new(Whisper::load(folder)?))
+    };
+    let options = enigma_mcp::transcripts::Options { deadline, critical: &pressure_critical, tools: Tools::from_env(&state), model: enigma_mcp::models::speech_id() };
+    for line in enigma_mcp::transcripts::run(&v, &state, &mut load, &options)?.lines() {
+        println!("{line}");
+    }
+    Ok(0)
+}
+
 fn main() -> ExitCode {
     let done = match Cli::parse().cmd {
+        Cmd::Transcribe { vault, state_dir, deadline, attended, minutes } => {
+            let deadline = match (deadline, attended) {
+                (Some(epoch), _) => SystemTime::UNIX_EPOCH + Duration::from_secs(epoch),
+                (None, true) => SystemTime::now() + Duration::from_secs(60 * minutes.unwrap_or(ATTENDED_MINUTES)),
+                (None, false) => {
+                    eprintln!("enigma-night: transcribe runs only for the scheduled night (--deadline) or by hand with --attended");
+                    return ExitCode::from(2);
+                }
+            };
+            transcribe(&vault, state_dir, deadline)
+        }
         Cmd::Embed { vault, state_dir, deadline, attended, minutes, text_only } => {
             let deadline = match (deadline, attended) {
                 (Some(epoch), _) => SystemTime::UNIX_EPOCH + Duration::from_secs(epoch),

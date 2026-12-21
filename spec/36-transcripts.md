@@ -1,8 +1,9 @@
 # 36 — Transcripts: what was said in a voice clip, kept as a note
 
 Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance: `acceptance/transcripts.yaml` (TR cases).
-Code: `src/transcripts.rs`, `src/passages.rs`, `src/lane.rs`, `src/search.rs`, `src/archive.rs`,
-`src/media_map.rs`, `src/indexer.rs`.
+Code: `src/transcripts.rs`, `src/speech.rs`, `src/passages.rs`, `src/lane.rs`, `src/search.rs`, `src/archive.rs`,
+`src/media_map.rs`, `src/indexer.rs`, `src/models.rs`, `src/bin/enigma-night.rs`. Switches: `transcripts` (`off`,
+`on`; off by default) and `speech_model` (a folder), both read by the night step of §5 only.
 
 The words heard in a conversation's voice clips are kept in the vault, one note per conversation (the owner's
 decision of 7 Dec 2026). This file says what that note is and how search and the night treat it.
@@ -60,3 +61,70 @@ No hit's `path` is ever a transcript note: what a clip said is found as the conv
   and nothing a clip said goes to an agent a second time.
 - **Search keys** (27 §5), **code memory** (30 §5) and **the archive's list** (29 §1) read chats, sessions and
   notes as before. A transcript note is none of these.
+
+## 4. Hearing a clip
+
+Transcribing is compiled into Enigma: no outside program is installed for it, and nothing is sent anywhere.
+The model is Whisper `large-v3-turbo`, run on this machine through the tensor library Enigma already holds.
+
+1. **Sound.** A clip is read as one channel at 16 kHz. A WAV file of 16-bit PCM, at any rate and with any
+   number of channels, is read by Enigma itself: the channels are averaged and the rate is changed with a
+   windowed sinc, so nothing above the new half rate folds back. Any other file goes through the converter of
+   20 §1 when one is installed; without one it is a clip that cannot be read (§5.6).
+2. **Windows.** The sound is heard in windows of at most 30 seconds, in order, without overlap. What a clip
+   said is the words of its windows joined by one space.
+3. **The silence guard.** No word is ever made for silence:
+   - a window whose loudest sample is below 0.01 of full scale is quiet and is never given to the model;
+   - for every other window the model's first step gives a no-speech probability; the window is quiet when
+     that is above 0.6, or when the mean log-probability of the tokens it wrote (the closing token counted) is
+     below −0.6, or when what it wrote holds no letter and no digit;
+   - a quiet window adds no word. A clip whose windows are all quiet said nothing: it is written as silence
+     with its length (§5.5).
+
+   The −0.6 is measured, 21 Dec 2026, on the owner's clips and on generated ones: 40 clips of speech read
+   −0.33 or better; digital silence, faint and loud noise, a tone, a melody, and the three clips for which the
+   export's own transcription is empty read −0.54 to −1.81. This model's no-speech probability read 0.000 for
+   every one of them, silence included, so it is checked but decides nothing here.
+4. **Decoding.** Greedy, without time stamps, in the language the model's first step finds most likely; the
+   model's own list of suppressed tokens is never written.
+5. **The model's files** are `model.safetensors`, `config.json` and `tokenizer.json` in the folder the setting
+   `speech_model` names. Before every load each of the three must have the size and the SHA-256 of the fetch
+   table (15 §11); otherwise nothing is loaded and the step says which file differs. The model is loaded once
+   in a run, at the first clip that needs it, and never by the server.
+
+## 5. The night step
+
+`enigma-night transcribe VAULT [--state-dir DIR] (--deadline EPOCH | --attended [--minutes N])` hears the clips
+that have no transcript yet and writes the notes of §1. It runs as a process of its own, so that when it ends
+no speech model is in memory. Its lines hold counts and never a word that was heard.
+
+1. **When it does nothing.** Under `mode lite` it prints `lite: nothing to do`. With the setting `transcripts`
+   off (the default) it prints `transcripts: switched off`. While a model server of this state folder runs
+   it prints `transcripts: not started: the model server is running`. Each time it exits 0 and reads no clip.
+2. **Which clips.** Every audio file of the vault (20 §1) whose parent (27 §4 step 1) is an exchange of a chat
+   with a plain anchor `t{n}`. A file with no parent is counted `in no conversation`; one whose parent is the
+   chat's head or an exchange with a repeated number is counted `outside a numbered turn`. Neither is heard. A
+   file whose bytes are not on this machine (24 §2) is counted `waiting in iCloud` and is not opened.
+3. **What is kept.** `transcripts.json` in the state folder holds, for each clip that was heard, the SHA-256 of
+   its bytes, its length in whole seconds (at least 1) and what it said; and for each clip that could not be
+   read, that hash and the reason. A clip is heard again only when its bytes, the rules' number (`1`) or the
+   model changed. The file is written after every clip, so a run that is cut off loses one clip at most.
+4. **Order and stopping.** Clips are heard conversation by conversation in path order, and inside one in the
+   order of their place in the chat. The step stops taking clips when the deadline has passed or the machine's
+   memory pressure is critical (20 §4); it checks before every clip and every window, and a clip cut off
+   mid-way is not kept. What is left is counted and waits for another run.
+5. **The notes.** After the last clip, for every chat with a kept clip, the note of §1.3 is worked out from
+   what is kept and written when its bytes differ from the file's (03 §5.2); a run with nothing new writes
+   nothing. A clip that said nothing is the paragraph `(silence, {seconds} s)`. Nothing that was heard is left
+   out or changed. A transcript note whose chat is gone is counted and never deleted.
+6. **Nothing here fails the night.** A file that is damaged, empty, of a format nothing here reads, or whose
+   hearing fails is counted with its reason, kept as such (step 3) and not tried again until its bytes change.
+   The reasons are `unreadable` (damaged, or a format nothing here reads), `no sound` and `hearing failed`.
+   A model that cannot be loaded ends the run with one line that says why; every clip then waits. The step
+   exits 0 in all of these; it exits 2 only for a vault or state folder it cannot open, or a `transcripts.json`
+   it cannot read, which it leaves as it is.
+7. **Lines.** `transcripts: {heard} heard ({silent} silent), {left} left` and, each only when its count is not
+   zero: `transcripts: not read: {n} {reason}` per reason, `transcripts: {n} waiting in iCloud`,
+   `transcripts: {n} in no conversation`, `transcripts: {n} outside a numbered turn`,
+   `transcripts: {n} note(s) written`, `transcripts: {n} note(s) whose conversation is gone`,
+   `transcripts: stopped: {why}`.

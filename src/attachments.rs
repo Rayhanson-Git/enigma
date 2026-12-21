@@ -67,7 +67,7 @@ fn percent_decode(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-fn percent_encode(s: &str) -> String {
+pub(crate) fn percent_encode(s: &str) -> String {
     let plain = |b: u8| b.is_ascii_alphanumeric() || b"-._~/".contains(&b);
     s.bytes().map(|b| if plain(b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
@@ -118,7 +118,7 @@ fn readings(note: &str, target: &str) -> Vec<(String, bool)> {
 }
 
 /// The path from a note's folder to a file, both vault-relative.
-fn relative(note: &str, to: &str) -> String {
+pub(crate) fn relative(note: &str, to: &str) -> String {
     let from: Vec<&str> = dir_of(note).split('/').filter(|p| !p.is_empty()).collect();
     let dest: Vec<&str> = to.split('/').collect();
     let shared = from.iter().zip(&dest).take_while(|(a, b)| a == b).count();

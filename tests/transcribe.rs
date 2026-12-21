@@ -1,0 +1,336 @@
+//! acceptance/transcripts.yaml: hearing a clip and the night step (TR-20 on). The listener is a stand-in; the real
+//! model is heard only where ENIGMA_TEST_SPEECH_MODEL names its folder (TR-30).
+mod common;
+use common::write_file;
+use enigma_mcp::media::{self, Tools};
+use enigma_mcp::speech::{self, Hear};
+use enigma_mcp::transcripts::{self, Options, Report, path_of};
+use enigma_mcp::vault::Vault;
+use serde_json::Value;
+use std::cell::Cell;
+use std::path::Path;
+use std::rc::Rc;
+use std::time::{Duration, SystemTime};
+use tempfile::TempDir;
+
+const CHAT: &str = "Chats/Talk.md";
+const TALK: &str = "# Talk\n\n### 1. User - 2026-01-01 10:00:00\n\n[asset: sediment://file_aaaaaaaa]\ntyped beside\n\n### 2. Assistant - 2026-01-01 10:00:05\n\n[asset: sediment://file_bbbbbbbb]\nThe reply text.\n\n### 3. User - 2026-01-02 09:00:00\n\na typed question\n\n### 4. Assistant - 2026-01-02 09:00:07\n\n[asset: sediment://file_cccccccc]\nAnother reply.\n\n### 5. User - 2026-01-03 08:00:00\n\n[asset: sediment://file_dddddddd]\n";
+const NOTE: &str = "---\ntype: transcript\n---\n\n### 1. User ([clip](../../../Media/voice%20notes/file_aaaaaaaa-1.wav), 1 s) - 2026-01-01 10:00:00\n\nwords 1\n\n### 2. Assistant ([clip](../../../Media/file_bbbbbbbb.wav), 2 s) - 2026-01-01 10:00:05\n\nwords 2\n\n### 3. User - 2026-01-02 09:00:00\n\n### 4. Assistant ([clip](../../../Media/file_cccccccc.wav), 2 s) - 2026-01-02 09:00:07\n\nwords 3\n\n### 5. User ([clip](../../../Media/file_dddddddd.wav), 2 s) - 2026-01-03 08:00:00\n\n(silence, 2 s)\n";
+
+/// A 16-bit PCM WAV file: `channels` interleaved, at `rate`.
+fn wav(rate: u32, channels: u16, samples: &[i16]) -> Vec<u8> {
+    let data = (samples.len() * 2) as u32;
+    let mut out = Vec::new();
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&channels.to_le_bytes());
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * 2 * u32::from(channels)).to_le_bytes());
+    out.extend_from_slice(&(2 * channels).to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data.to_le_bytes());
+    out.extend(samples.iter().flat_map(|s| s.to_le_bytes()));
+    out
+}
+
+/// A tone of `hz` at `rate`, `level` of full scale.
+fn tone(rate: u32, hz: f64, seconds: f64, level: f64) -> Vec<i16> {
+    (0..(f64::from(rate) * seconds) as usize).map(|i| (level * 32767.0 * (std::f64::consts::TAU * hz * i as f64 / f64::from(rate)).sin()) as i16).collect()
+}
+
+fn rms(x: &[f32]) -> f64 {
+    (x.iter().map(|v| f64::from(*v) * f64::from(*v)).sum::<f64>() / x.len().max(1) as f64).sqrt()
+}
+
+fn clip(root: &Path, rel: &str, seconds: f64, level: f64) {
+    let file = root.join(rel);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, wav(24_000, 1, &tone(24_000, 440.0, seconds, level))).unwrap();
+}
+
+/// The chat with four clips (the last one silent) and a clip no note names.
+fn vault() -> TempDir {
+    let d = tempfile::tempdir().unwrap();
+    write_file(d.path(), CHAT, TALK);
+    clip(d.path(), "Media/voice notes/file_aaaaaaaa-1.wav", 1.0, 0.3);
+    clip(d.path(), "Media/file_bbbbbbbb.wav", 2.0, 0.3);
+    clip(d.path(), "Media/file_cccccccc.wav", 1.5, 0.3);
+    clip(d.path(), "Media/file_dddddddd.wav", 2.0, 0.0);
+    clip(d.path(), "Media/loose.wav", 1.0, 0.3);
+    d
+}
+
+/// The stand-in listener: its n-th call says "words n", or fails when n is `fail`. `asked` counts the calls.
+struct Says {
+    asked: Rc<Cell<usize>>,
+    fail: usize,
+}
+
+impl Hear for Says {
+    fn hear(&mut self, _: &[f32]) -> Result<String, String> {
+        self.asked.set(self.asked.get() + 1);
+        if self.asked.get() == self.fail { Err("the stand-in was told to fail".into()) } else { Ok(format!("words {}", self.asked.get())) }
+    }
+}
+
+struct Run {
+    report: Report,
+    asked: usize,
+    loaded: usize,
+}
+
+fn run_with(v: &TempDir, state: &Path, deadline: SystemTime, critical: &dyn Fn() -> bool, fail: usize, load_error: Option<&str>) -> Run {
+    let (asked, loaded) = (Rc::new(Cell::new(0)), Cell::new(0));
+    let mut load = || -> Result<Box<dyn Hear>, String> {
+        loaded.set(loaded.get() + 1);
+        match load_error {
+            Some(why) => Err(why.into()),
+            None => Ok(Box::new(Says { asked: asked.clone(), fail })),
+        }
+    };
+    let tools = Tools { ffmpeg: "/nonexistent/ffmpeg".into(), ffprobe: "/nonexistent/ffprobe".into(), scratch: state.to_path_buf() };
+    let o = Options { deadline, critical, tools, model: "stand-in" };
+    let report = transcripts::run(&Vault::open(v.path()).unwrap(), state, &mut load, &o).unwrap();
+    Run { report, asked: asked.get(), loaded: loaded.get() }
+}
+
+fn run(v: &TempDir, state: &Path) -> Run {
+    run_with(v, state, SystemTime::now() + Duration::from_secs(600), &|| false, 0, None)
+}
+
+fn kept(state: &Path) -> Value {
+    serde_json::from_slice(&std::fs::read(state.join(transcripts::STATE)).unwrap()).unwrap()
+}
+
+#[test]
+fn transcribe_tr_20() {
+    // the reader: any rate, any channels; plain_wav still takes 16 kHz mono only
+    let stereo: Vec<i16> = tone(24_000, 1000.0, 1.0, 0.5).into_iter().flat_map(|s| [s, s]).collect();
+    let (rate, channels, samples) = media::pcm_wav(&wav(24_000, 2, &stereo)).unwrap();
+    assert_eq!((rate, channels, samples.len()), (24_000, 2, 48_000));
+    assert_eq!(media::plain_wav(&wav(24_000, 2, &stereo)), None);
+    assert_eq!(media::plain_wav(&wav(16_000, 1, &[1, -2, 3])), Some(vec![1, -2, 3]));
+    assert_eq!(media::pcm_wav(b"RIFF....WAVEnot a wav at all"), None);
+    // one channel at 16 kHz: a 1 kHz tone keeps its level
+    let heard = speech::mono16k(&samples, rate, channels);
+    assert!((15_990..=16_010).contains(&heard.len()), "{}", heard.len());
+    let level = rms(&heard[800..15_200]);
+    assert!((level - 0.5 / 2f64.sqrt()).abs() < 0.01, "{level}");
+    // the channels are averaged: two that cancel leave nothing
+    let opposed: Vec<i16> = tone(24_000, 1000.0, 1.0, 0.5).into_iter().flat_map(|s| [s, -s]).collect();
+    assert!(rms(&speech::mono16k(&opposed, 24_000, 2)) < 0.001);
+    // nothing above the new half rate folds back: 10 kHz at 24 kHz is all but gone
+    let high = speech::mono16k(&tone(24_000, 10_000.0, 1.0, 0.5), 24_000, 1);
+    assert!(rms(&high[800..15_200]) < 0.02, "{}", rms(&high[800..15_200]));
+    // 16 kHz is taken as it is
+    assert_eq!(speech::mono16k(&[16_384, -16_384], 16_000, 1), [0.5, -0.5]);
+}
+
+#[test]
+fn transcribe_tr_21() {
+    assert!(speech::quiet(&[0.0; 1600]));
+    assert!(speech::quiet(&[0.005, -0.009, 0.0]));
+    assert!(!speech::quiet(&[0.0, 0.02, 0.0]));
+    // the model's side of the guard: what it wrote, and how sure it was
+    assert_eq!(speech::said(" Hello there. ", 0.01, -0.3), "Hello there.");
+    assert_eq!(speech::said("you", 0.01, -1.2), "", "an unsure window says nothing");
+    assert_eq!((speech::said("fine", 0.01, -0.59).as_str(), speech::said("fine", 0.01, -0.61).as_str()), ("fine", ""));
+    assert_eq!(speech::said("Thank you.", 0.7, -0.3), "", "a no-speech window says nothing");
+    assert_eq!(speech::said(" . ", 0.01, -0.3), "", "no letter and no digit is no word");
+}
+
+#[test]
+fn transcribe_tr_22_and_23() {
+    let (v, st) = (vault(), tempfile::tempdir().unwrap());
+    let first = run(&v, st.path());
+    let note = std::fs::read_to_string(v.path().join(path_of(CHAT))).unwrap();
+    assert_eq!(note, NOTE);
+    assert_eq!((first.report.heard, first.report.silent, first.report.left, first.report.no_chat, first.report.written), (4, 1, 0, 1, 1), "{:?}", first.report);
+    assert_eq!((first.asked, first.loaded), (3, 1), "the silent clip is never given to the listener");
+    let lines = first.report.lines();
+    assert_eq!(lines, ["transcripts: 4 heard (1 silent), 0 left", "transcripts: 1 in no conversation", "transcripts: 1 note(s) written"]);
+    assert!(lines.iter().all(|l| !l.contains("words")));
+    let state = kept(st.path());
+    assert_eq!(state["rules"], "1");
+    assert_eq!(state["model"], "stand-in");
+    assert_eq!(state["clips"].as_object().unwrap().len(), 4);
+    assert_eq!(state["clips"]["Media/file_dddddddd.wav"]["said"], "");
+    assert_eq!(state["clips"]["Media/file_cccccccc.wav"]["seconds"], 2);
+    // 36 §1.4: the note the step wrote has its chat's anchors and dates
+    let chat: Vec<(String, Option<String>)> = enigma_mcp::passages::split(CHAT, TALK, 1800).into_iter().map(|p| (p.anchor, p.date)).collect();
+    let own = enigma_mcp::passages::split(&path_of(CHAT), &note, 1800);
+    assert_eq!(own.iter().map(|p| p.anchor.as_str()).collect::<Vec<_>>(), ["t1", "t3", "t5"]);
+    // t1 and t3 have the chat's dates; t5 is an exchange of the chat that has no text there, only its clip
+    assert!(own[..2].iter().all(|p| chat.contains(&(p.anchor.clone(), p.date.clone()))));
+    assert!(enigma_mcp::passages::raw_units(CHAT, TALK, 1800).iter().any(|unit| unit.0 == "t5") && !chat.iter().any(|(anchor, _)| anchor == "t5"));
+    assert_eq!((own[2].date.as_deref(), own[2].text.as_str()), (Some("2026-01-03 08:00:00"), "User: (silence, 2 s)"));
+    assert_eq!(own[1].text, "Assistant: words 3");
+    // the clips' parent is still the chat
+    let files = ["Media/file_bbbbbbbb.wav".to_string()].into();
+    let notes = [(path_of(CHAT), note.clone()), (CHAT.to_string(), TALK.to_string())];
+    assert_eq!(enigma_mcp::media_map::parents(&notes, &files)["Media/file_bbbbbbbb.wav"], (CHAT.to_string(), "t1".to_string()));
+
+    // TR-23: nothing new: the model is not loaded and no byte is written
+    let before = (std::fs::read(st.path().join(transcripts::STATE)).unwrap(), std::fs::metadata(v.path().join(path_of(CHAT))).unwrap().modified().unwrap());
+    let second = run(&v, st.path());
+    assert_eq!((second.report.heard, second.report.left, second.report.written, second.asked, second.loaded), (0, 0, 0, 0, 0), "{:?}", second.report);
+    assert_eq!(second.report.lines(), ["transcripts: 0 heard (0 silent), 0 left", "transcripts: 1 in no conversation"]);
+    assert_eq!(before, (std::fs::read(st.path().join(transcripts::STATE)).unwrap(), std::fs::metadata(v.path().join(path_of(CHAT))).unwrap().modified().unwrap()));
+    // a clip whose bytes changed is heard again, and only that one
+    clip(v.path(), "Media/file_bbbbbbbb.wav", 3.0, 0.3);
+    let third = run(&v, st.path());
+    assert_eq!((third.report.heard, third.asked, third.report.written), (1, 1, 1), "{:?}", third.report);
+    assert_eq!(std::fs::read_to_string(v.path().join(path_of(CHAT))).unwrap(), NOTE.replace("file_bbbbbbbb.wav), 2 s", "file_bbbbbbbb.wav), 3 s").replace("words 2", "words 1"));
+    // another model hears every clip again
+    let tools = Tools { ffmpeg: "/nonexistent/ffmpeg".into(), ffprobe: "/nonexistent/ffprobe".into(), scratch: st.path().to_path_buf() };
+    let o = Options { deadline: SystemTime::now() + Duration::from_secs(600), critical: &|| false, tools, model: "another" };
+    let asked = Rc::new(Cell::new(0));
+    let mut load = || -> Result<Box<dyn Hear>, String> { Ok(Box::new(Says { asked: asked.clone(), fail: 0 })) };
+    let again = transcripts::run(&Vault::open(v.path()).unwrap(), st.path(), &mut load, &o).unwrap();
+    assert_eq!((again.heard, asked.get()), (4, 3), "{again:?}");
+}
+
+#[test]
+fn transcribe_tr_24() {
+    // the deadline has passed: nothing is heard, the model is not loaded
+    let (v, st) = (vault(), tempfile::tempdir().unwrap());
+    let late = run_with(&v, st.path(), SystemTime::now() - Duration::from_secs(1), &|| false, 0, None);
+    assert_eq!((late.report.heard, late.report.left, late.loaded), (0, 4, 0), "{:?}", late.report);
+    assert_eq!(late.report.lines(), ["transcripts: 0 heard (0 silent), 4 left", "transcripts: 1 in no conversation", "transcripts: stopped: the deadline has passed"]);
+    assert!(!v.path().join(path_of(CHAT)).exists());
+    // memory pressure from the third check on: the first clip is kept, the rest waits, and the note holds what is kept
+    let checks = Cell::new(0);
+    let pressed = || {
+        checks.set(checks.get() + 1);
+        checks.get() >= 3
+    };
+    let cut = run_with(&v, st.path(), SystemTime::now() + Duration::from_secs(600), &pressed, 0, None);
+    assert_eq!((cut.report.heard, cut.report.left, cut.asked, cut.report.written), (1, 3, 1, 1), "{:?}", cut.report);
+    assert_eq!(cut.report.stopped.as_deref(), Some("memory pressure is critical"));
+    assert_eq!(kept(st.path())["clips"].as_object().unwrap().len(), 1);
+    assert!(std::fs::read_to_string(v.path().join(path_of(CHAT))).unwrap().ends_with("### 1. User ([clip](../../../Media/voice%20notes/file_aaaaaaaa-1.wav), 1 s) - 2026-01-01 10:00:00\n\nwords 1\n"));
+    // a clip cut off between its windows is not kept
+    let (v, st) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write_file(v.path(), CHAT, "# Talk\n\n### 1. User - 2026-01-01 10:00:00\n\n[asset: sediment://file_llllllll]\n\n### 2. Assistant - 2026-01-01 10:00:05\n\nfine\n");
+    clip(v.path(), "Media/file_llllllll.wav", 70.0, 0.3);
+    let checks = Cell::new(0);
+    let pressed = || {
+        checks.set(checks.get() + 1);
+        checks.get() >= 3
+    };
+    let cut = run_with(&v, st.path(), SystemTime::now() + Duration::from_secs(600), &pressed, 0, None);
+    assert_eq!((cut.report.heard, cut.report.left, cut.asked, cut.report.written), (0, 1, 1, 0), "{:?}", cut.report);
+    assert!(!st.path().join(transcripts::STATE).exists() || kept(st.path())["clips"].as_object().unwrap().is_empty());
+    // with time, its three windows are joined by one space
+    let whole = run(&v, st.path());
+    assert_eq!((whole.report.heard, whole.asked), (1, 3));
+    assert_eq!(kept(st.path())["clips"]["Media/file_llllllll.wav"]["said"], "words 1 words 2 words 3");
+    assert_eq!(kept(st.path())["clips"]["Media/file_llllllll.wav"]["seconds"], 70);
+}
+
+#[test]
+fn transcribe_tr_25() {
+    // a damaged file, a format nothing here reads, a file with no sound, a hearing that fails, a file not on this machine
+    let (v, st) = (vault(), tempfile::tempdir().unwrap());
+    let more = "\n### 6. Assistant - 2026-01-03 08:00:09\n\n[asset: sediment://file_eeeeeeee]\n[asset: sediment://file_ffffffff]\n[asset: sediment://file_gggggggg]\n";
+    write_file(v.path(), CHAT, &format!("{TALK}{more}"));
+    write_file(v.path(), "Media/file_eeeeeeee.wav", "RIFF this is no sound file");
+    write_file(v.path(), "Media/file_ffffffff.flac", "fLaC and nothing a reader here knows");
+    std::fs::write(v.path().join("Media/file_gggggggg.wav"), wav(24_000, 1, &[])).unwrap();
+    enigma_mcp::faults::arm("dataless", enigma_mcp::faults::Fault::Os(0), 1); // the first clip looked at is in iCloud
+    let got = run_with(&v, st.path(), SystemTime::now() + Duration::from_secs(600), &|| false, 2, None);
+    let r = &got.report;
+    assert_eq!((r.heard, r.silent, r.left, r.waiting), (2, 1, 0, 1), "{r:?}");
+    assert_eq!(r.failed.iter().map(|(why, n)| (why.as_str(), *n)).collect::<Vec<_>>(), [("hearing failed", 1), ("no sound", 1), ("unreadable", 2)]);
+    assert_eq!(
+        r.lines(),
+        [
+            "transcripts: 2 heard (1 silent), 0 left",
+            "transcripts: not read: 1 hearing failed",
+            "transcripts: not read: 1 no sound",
+            "transcripts: not read: 2 unreadable",
+            "transcripts: 1 waiting in iCloud",
+            "transcripts: 1 in no conversation",
+            "transcripts: 1 note(s) written",
+        ]
+    );
+    // kept as such: the next run tries none of them again, and hears the clip that was in iCloud
+    let next = run(&v, st.path());
+    assert_eq!((next.report.heard, next.asked, next.report.waiting), (1, 1, 0), "{:?}", next.report);
+    assert_eq!(next.report.failed, r.failed);
+}
+
+#[test]
+fn transcribe_tr_26() {
+    // a model that cannot be loaded: one line, every clip waits, nothing is written
+    let (v, st) = (vault(), tempfile::tempdir().unwrap());
+    let got = run_with(&v, st.path(), SystemTime::now() + Duration::from_secs(600), &|| false, 0, Some("model.safetensors is not the fetch table's file"));
+    assert_eq!((got.report.heard, got.report.left, got.loaded, got.asked), (0, 4, 1, 0), "{:?}", got.report);
+    assert_eq!(got.report.lines().last().unwrap(), "transcripts: stopped: the speech model cannot be loaded: model.safetensors is not the fetch table's file");
+    assert!(!v.path().join(path_of(CHAT)).exists());
+    // a clip in the chat's head, one in an exchange with a repeated number, and a note whose chat is gone
+    let (v, st) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write_file(v.path(), CHAT, "# Talk\n\n[asset: sediment://file_hhhhhhhh]\n\n### 7. User - 2026-01-01 10:00:00\n\nfirst\n\n### 7. User - 2026-01-02 10:00:00\n\n[asset: sediment://file_iiiiiiii]\n");
+    clip(v.path(), "Media/file_hhhhhhhh.wav", 1.0, 0.3);
+    clip(v.path(), "Media/file_iiiiiiii.wav", 1.0, 0.3);
+    write_file(v.path(), &path_of("Chats/Gone.md"), "---\ntype: transcript\n---\n\n### 1. User - 2026-01-01 10:00:00\n");
+    let got = run(&v, st.path());
+    assert_eq!((got.report.heard, got.report.unplaced, got.report.orphans, got.loaded), (0, 2, 1, 0), "{:?}", got.report);
+    assert_eq!(got.report.lines(), ["transcripts: 0 heard (0 silent), 0 left", "transcripts: 2 outside a numbered turn", "transcripts: 1 note(s) whose conversation is gone"]);
+    assert!(v.path().join(path_of("Chats/Gone.md")).exists());
+}
+
+fn night(args: &[&str]) -> (i32, String, String) {
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_enigma-night")).args(args).env_remove("ENIGMA_FFMPEG").output().unwrap();
+    (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
+}
+
+#[test]
+fn transcribe_tr_27() {
+    let (v, st) = (vault(), tempfile::tempdir().unwrap());
+    let (vault, state) = (v.path().to_str().unwrap(), st.path().to_str().unwrap());
+    let switches = |text: &str| std::fs::write(st.path().join("switches.json"), text).unwrap();
+    let run = || night(&["transcribe", vault, "--state-dir", state, "--attended", "--minutes", "5"]);
+    // neither the night's deadline nor a run by hand
+    let (code, out, err) = night(&["transcribe", vault, "--state-dir", state]);
+    assert_eq!((code, out.as_str()), (2, ""));
+    assert!(err.contains("transcribe runs only for the scheduled night (--deadline) or by hand with --attended"), "{err}");
+    // off by default; nothing under lite
+    assert_eq!(run(), (0, "transcripts: switched off\n".to_string(), String::new()));
+    switches(r#"{"mode": "lite", "transcripts": "on"}"#);
+    assert_eq!(run(), (0, "lite: nothing to do\n".to_string(), String::new()));
+    // on, and no model named: every clip waits, the night does not fail
+    switches(r#"{"transcripts": "on"}"#);
+    let (code, out, _) = run();
+    assert_eq!(code, 0);
+    assert_eq!(out, "transcripts: 0 heard (0 silent), 4 left\ntranscripts: 1 in no conversation\ntranscripts: stopped: the speech model cannot be loaded: the setting speech_model is not set\n");
+    // a folder that does not hold the table's files
+    let folder = st.path().join("voice");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("model.safetensors"), b"not the model").unwrap();
+    switches(&serde_json::json!({"transcripts": "on", "speech_model": folder}).to_string());
+    let (code, out, _) = run();
+    assert_eq!(code, 0);
+    assert!(out.ends_with("transcripts: stopped: the speech model cannot be loaded: model.safetensors is not the fetch table's file\n"), "{out}");
+    assert!(!v.path().join(path_of(CHAT)).exists() && !st.path().join(transcripts::STATE).exists());
+    // what is kept cannot be read: nothing is changed, and that is the one way the step exits 2
+    std::fs::write(st.path().join(transcripts::STATE), "{ not json").unwrap();
+    let (code, _, err) = run();
+    assert_eq!(code, 2);
+    assert!(err.contains("transcripts.json cannot be read"), "{err}");
+    assert_eq!(std::fs::read_to_string(st.path().join(transcripts::STATE)).unwrap(), "{ not json");
+}
+
+#[test]
+fn transcribe_tr_30() {
+    // the real model, only where its folder is named: generated silence and a tone say nothing
+    let Some(folder) = std::env::var_os("ENIGMA_TEST_SPEECH_MODEL") else { return };
+    let mut model = speech::Whisper::load(Path::new(&folder)).unwrap();
+    let tone16: Vec<f32> = tone(16_000, 440.0, 5.0, 0.4).iter().map(|s| f32::from(*s) / 32768.0).collect();
+    assert_eq!(model.hear(&tone16).unwrap(), "");
+    assert_eq!(model.hear(&vec![0.02f32; 16_000 * 5]).unwrap(), "");
+}

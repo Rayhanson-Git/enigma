@@ -70,7 +70,7 @@ impl Files {
         Files { e, m, sha }
     }
     fn rows(&self) -> [Row<'_>; 2] {
-        let row = |name, file, bytes: &Vec<u8>, sha, switch| Row { name, repo: "maker/models", commit: "c0ffee", file, bytes: bytes.len() as u64, sha256: sha, switch };
+        let row = |name, file, bytes: &Vec<u8>, sha, switch| Row { name, repo: "maker/models", commit: "c0ffee", folder: "", file, bytes: bytes.len() as u64, sha256: sha, switch };
         [row("embed", "E", &self.e, &self.sha[0], "eg2_model"), row("media", "M", &self.m, &self.sha[1], "eg2_mmproj")]
     }
     /// A server that serves both files whole, and the rest of E for a `Range`.
@@ -151,7 +151,7 @@ fn models_mf_04() {
     let state = tempfile::tempdir().unwrap();
     let server = serve(|_| whole(b"x"));
     let (code, out, _) = command(&["fetch", "--check"], state.path(), &server.base);
-    assert_eq!((code, out.as_str()), (1, "embed: missing\nmedia: missing\n"));
+    assert_eq!((code, out.as_str()), (1, "embed: missing\nmedia: missing\nspeech model.safetensors: missing\nspeech config.json: missing\nspeech tokenizer.json: missing\n"));
     assert!(!state.path().join("models").exists());
     let other = state.path().join("elsewhere");
     let (code, out, _) = command(&["fetch", "--check", "--to", other.to_str().unwrap(), "media"], state.path(), &server.base);
@@ -276,9 +276,9 @@ fn models_mf_10() {
 fn models_mf_11() {
     let state = tempfile::tempdir().unwrap();
     let server = serve(|_| whole(b"x"));
-    for (args, name) in [(&["fetch", "speech"][..], "speech"), (&["fetch", "embed", "nothing"][..], "nothing")] {
+    for (args, name) in [(&["fetch", "voice"][..], "voice"), (&["fetch", "embed", "nothing"][..], "nothing")] {
         let (code, out, err) = command(args, state.path(), &server.base);
-        assert_eq!((code, out.as_str(), err.as_str()), (2, "", format!("fetch: unknown model {name}; known: embed, media\n").as_str()));
+        assert_eq!((code, out.as_str(), err.as_str()), (2, "", format!("fetch: unknown model {name}; known: embed, media, speech\n").as_str()));
     }
     assert_eq!(server.requests(), 0);
     assert!(!state.path().join("models").exists());
@@ -334,4 +334,37 @@ fn models_mf_14() {
     assert!(!ok);
     assert_eq!(lines, [format!("embed: {} is another file; move it away first", state.path().join("E").display())]);
     assert!(std::fs::symlink_metadata(state.path().join("E")).unwrap().file_type().is_symlink() && server.requests() == 0);
+}
+
+#[test]
+fn models_mf_15() {
+    // rows of one name in a folder: each has its own line, the files lie in the folder, one next line names the folder
+    let (f, state) = (Files::new(), tempfile::tempdir().unwrap());
+    let (dir, server) = (state.path().join("models"), f.server());
+    let row = |file, bytes: &Vec<u8>, sha, switch| Row { name: "speech", repo: "maker/models", commit: "c0ffee", folder: "voice", file, bytes: bytes.len() as u64, sha256: sha, switch };
+    let rows = [row("E", &f.e, &f.sha[0], "speech_model"), row("M", &f.m, &f.sha[1], "")];
+    let (lines, ok) = fetch(&rows, &dir, &server.base, false);
+    let folder = dir.join("voice");
+    assert!(ok, "{lines:?}");
+    assert_eq!(lines, [format!("speech E: fetched {}", folder.join("E").display()), format!("speech M: fetched {}", folder.join("M").display()), format!("next: enigma-mcp switch speech_model {}", folder.display())]);
+    assert_eq!((names(&dir), names(&folder)), (vec!["voice".to_string()], vec!["E".to_string(), "M".to_string()]));
+    let heads = server.heads.lock().unwrap().clone();
+    assert!(heads[0].starts_with("get /maker/models/resolve/c0ffee/e http/1.1") && heads[1].starts_with("get /maker/models/resolve/c0ffee/m http/1.1"), "{heads:?}");
+    let (again, ok) = fetch(&rows, &dir, &server.base, true);
+    assert!(ok && again[0] == format!("speech E: ok {}", folder.join("E").display()), "{again:?}");
+}
+
+#[test]
+fn models_mf_16() {
+    // 36 §4.5: the speech model's folder is checked against the real table before a load
+    use enigma_mcp::models::{SPEECH, TABLE, speech_checked, speech_id};
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(speech_checked(dir.path()), Err("model.safetensors is missing".into()));
+    std::fs::write(dir.path().join("model.safetensors"), b"not the model").unwrap();
+    assert_eq!(speech_checked(dir.path()), Err("model.safetensors is not the fetch table's file".into()));
+    let rows: Vec<&Row> = TABLE.iter().filter(|r| r.name == SPEECH).collect();
+    assert_eq!(rows.iter().map(|r| (r.folder, r.file, r.switch)).collect::<Vec<_>>(), [("whisper-large-v3-turbo", "model.safetensors", "speech_model"), ("whisper-large-v3-turbo", "config.json", ""), ("whisper-large-v3-turbo", "tokenizer.json", "")]);
+    assert!(rows.iter().all(|r| r.commit.len() == 40 && r.sha256.len() == 64 && r.bytes > 0));
+    assert_eq!(speech_id(), rows[0].sha256);
+    assert_eq!(enigma_mcp::models::names(), "embed, media, speech");
 }

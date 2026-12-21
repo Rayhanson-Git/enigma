@@ -237,6 +237,13 @@ pub fn windows(text: &str, max: usize) -> Vec<String> {
     cut(strip(text), max.max(1), &["\n\n", "\n"]).iter().map(|p| strip(p).to_string()).filter(|p| !p.is_empty()).collect()
 }
 
+/// A chat's turn headings (18 §2), in order: (byte start, number, base role, date).
+pub fn turn_heads(text: &str) -> Vec<(usize, &str, &str, &str)> {
+    TURN.captures_iter(text)
+        .filter_map(|c| Some((c.get(0)?.start(), c.get(1)?.as_str(), c.get(2)?.as_str().split(" (").next().unwrap_or_default(), c.get(3)?.as_str())))
+        .collect()
+}
+
 /// The dates of a chat's turn headings (18 §2), in order.
 pub fn turn_dates(text: &str) -> Vec<&str> {
     TURN.captures_iter(text).filter_map(|c| c.get(3).map(|m| m.as_str())).collect()

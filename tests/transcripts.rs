@@ -156,3 +156,16 @@ fn transcripts_tr_10() {
     assert_eq!(sea["anchors"], json!(["t1", "head", "t3"]), "{hits:?}");
     assert!(!paths(&hits).contains(&T), "{hits:?}");
 }
+
+#[test]
+fn transcripts_tr_28() {
+    // the speech model needs the memory the model server holds: the step does not start beside it
+    let mut f = fix();
+    f.serve();
+    std::fs::write(f.rig.state.join("switches.json"), json!({"transcripts": "on"}).to_string()).unwrap();
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_enigma-night"))
+        .args(["transcribe", f.vault.path().to_str().unwrap(), "--state-dir", f.rig.state.to_str().unwrap(), "--attended", "--minutes", "5"])
+        .output()
+        .unwrap();
+    assert_eq!((o.status.code(), String::from_utf8_lossy(&o.stdout).as_ref()), (Some(0), "transcripts: not started: the model server is running\n"));
+}

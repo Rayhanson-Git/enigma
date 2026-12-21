@@ -870,6 +870,11 @@ folder makes the second one stop instead of writing at the same time.
   notes. For that reason every cloud call in Full is sealed, the extractor's model in Lite is started with
   its tools limited by default (`claude` gets none; `codex` keeps some, see `ENIGMA_EXTRACTOR_NO_TOOLS` below), and
   the skills tell agents to treat clipped text as data, never as instructions.
+- Voice clips are heard only when you turn `transcripts` on (it is off). The hearing runs on this machine with a
+  speech model you fetch once; no clip and no word is sent anywhere for it. What was said is written into notes
+  under `Claude/Transcripts/`, one per conversation, and nothing is left out: a password spoken in a clip
+  stands in its transcript. From there it travels as any note does, to wherever your vault is synced and into
+  what an agent reads when it opens that note. The night's graph step never reads transcript notes.
 - Enigma does not sync or back up your vault. Use whatever you already trust for that.
 
 ## Retrieval quality

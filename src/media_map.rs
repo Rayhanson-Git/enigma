@@ -11,11 +11,18 @@ const MIN_ID: usize = 8;
 
 /// A media file's parent: (chat, anchor) (27 §4 step 1).
 pub type Parent = (String, String);
+/// A parent with the byte place in the chat of the pointer or link that names the file.
+pub type Place = (Parent, usize);
 
 /// Parents of the given media files among the chats: an asset pointer first, else the first markdown link.
 pub fn parents<'c>(chats: impl IntoIterator<Item = &'c (String, String)>, files: &HashSet<String>) -> HashMap<String, Parent> {
+    places(chats, files).into_iter().map(|(file, (parent, _))| (file, parent)).collect()
+}
+
+/// The same with the byte place in the chat of the pointer or link that names the file.
+pub fn places<'c>(chats: impl IntoIterator<Item = &'c (String, String)>, files: &HashSet<String>) -> HashMap<String, Place> {
     let names: Vec<(&str, &String)> = files.iter().map(|f| (f.rsplit('/').next().unwrap_or(f), f)).collect();
-    let (mut by_pointer, mut by_link): (HashMap<String, Parent>, HashMap<String, Parent>) = Default::default();
+    let (mut by_pointer, mut by_link): (HashMap<String, Place>, HashMap<String, Place>) = Default::default();
     // 36 §2.5: a transcript links its clips and is no clip's conversation
     for (rel, text) in chats.into_iter().filter(|(rel, _)| crate::transcripts::chat_of(rel).is_none()) {
         let units = crate::passages::raw_units(rel, text, crate::night_embed::MAX_CHARS);
@@ -30,13 +37,13 @@ pub fn parents<'c>(chats: impl IntoIterator<Item = &'c (String, String)>, files:
             for (name, file) in names.iter().filter(|(n, _)| n.starts_with(id)) {
                 let _ = name;
                 if let Some(anchor) = unit_at(at) {
-                    by_pointer.entry((*file).clone()).or_insert((rel.clone(), anchor));
+                    by_pointer.entry((*file).clone()).or_insert(((rel.clone(), anchor), at));
                 }
             }
         }
         for (at, file) in crate::attachments::links_in(rel, text, files) {
             if let Some(anchor) = unit_at(at) {
-                by_link.entry(file).or_insert((rel.clone(), anchor));
+                by_link.entry(file).or_insert(((rel.clone(), anchor), at));
             }
         }
     }

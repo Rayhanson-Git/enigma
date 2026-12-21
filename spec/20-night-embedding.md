@@ -186,6 +186,9 @@ alert is sent per cause.
 `enigma-night stop VAULT [--state-dir DIR]` stops a leftover model server (19 §3.4) and prints whether there
 was one.
 
+`enigma-night transcribe` is the step of 36 §5: it hears voice clips and writes transcript notes under
+`Claude/Transcripts/`. It never runs beside the model server, and the embedding step of a later run embeds its notes.
+
 ## 5. In the night script
 
 `dev/night/librarian-nightly.sh` (17 §3.2) runs the step last, after the sweep's stamp and result line are

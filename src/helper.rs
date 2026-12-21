@@ -428,6 +428,11 @@ fn checked(lock: &Lock) -> Option<bool> {
     check_server(lock, READ_WITHIN)
 }
 
+/// Is this state folder's model server running (36 §5.1)? A lock whose server cannot be told counts as running.
+pub fn running(state: &Path) -> bool {
+    read_lock(state).is_some_and(|lock| checked(&lock) != Some(false))
+}
+
 /// stop_leftover(state) (19 §3.4): true when there was a lock.
 pub fn stop_leftover(state: &Path) -> bool {
     leftover(state, &checked) != Leftover::Absent
