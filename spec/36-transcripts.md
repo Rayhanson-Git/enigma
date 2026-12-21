@@ -63,6 +63,8 @@ No hit's `path` is ever a transcript note: what a clip said is found as the conv
   and nothing a clip said goes to an agent a second time.
 - **Search keys** (27 §5), **code memory** (30 §5) and **the archive's list** (29 §1) read chats, sessions and
   notes as before. A transcript note is none of these.
+- **The self-test** (31 §7) probes chats only, and in its ranking a transcript's row counts as its chat's, as
+  in every search: a chat found through what its clips said has not failed its probe.
 
 ## 4. Hearing a clip
 
@@ -117,7 +119,8 @@ no speech model is in memory. Its lines hold counts and never a word that was he
 3. **What is kept.** `transcripts.json` in the state folder holds, for each clip that was heard, the SHA-256 of
    its bytes, its length in whole seconds (at least 1) and what it said; and for each clip that has no sound
    or whose hearing failed, that hash and the reason. A clip is heard again only when its bytes, the rules' number (`1`) or the
-   model changed. The file is written after every clip, so a run that is cut off loses one clip at most.
+   model changed. The file is written after every clip, so a run that is cut off loses one clip at most. It
+   holds everything that was said, so it is the owner's alone (mode 0600 where the system has modes).
 4. **Order and stopping.** Clips are heard conversation by conversation in path order, and inside one in the
    order of their place in the chat. The step stops taking clips when the deadline has passed or the machine's
    memory pressure is critical (20 §4); it checks before every clip and every window, and a clip cut off

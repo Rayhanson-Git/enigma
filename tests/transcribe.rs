@@ -162,6 +162,12 @@ fn transcribe_tr_22_and_23() {
     assert_eq!(state["clips"].as_object().unwrap().len(), 4);
     assert_eq!(state["clips"]["Media/file_dddddddd.wav"]["said"], "");
     assert_eq!(state["clips"]["Media/file_cccccccc.wav"]["seconds"], 2);
+    #[cfg(unix)]
+    {
+        // it holds everything that was said: the owner's alone
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(st.path().join(transcripts::STATE)).unwrap().permissions().mode() & 0o777, 0o600);
+    }
     // 36 §1.4: the note the step wrote has its chat's anchors and dates
     let chat: Vec<(String, Option<String>)> = enigma_mcp::passages::split(CHAT, TALK, 1800).into_iter().map(|p| (p.anchor, p.date)).collect();
     let own = enigma_mcp::passages::split(&path_of(CHAT), &note, 1800);

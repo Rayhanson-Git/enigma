@@ -197,3 +197,26 @@ fn transcripts_tr_12() {
     let sea = hits.iter().find(|h| h["path"] == SEA).unwrap();
     assert_eq!(sea["anchors"], json!(["t3", "t1", "head"]), "{hits:?}");
 }
+
+#[test]
+fn transcripts_tr_13() {
+    // the night's self-test (31 §7) counts a transcript's row as its chat's: a chat found through what its clips
+    // said has not failed its probe, and is not queued for new keys
+    let decoys: Vec<(String, String)> = (0..10).map(|i| (format!("Chats/D{i}.md"), chat(&[&format!("decoy question {i} about tides"), "answer"]))).collect();
+    let (z, note) = (three_chat(), "### 1. User ([clip](../../../Media/a.wav), 1 s) - 2026-01-01 10:00:00\n\none\n\n### 3. User ([clip](../../../Media/b.wav), 1 s) - 2026-01-02 10:00:00\n\ntwo\n\n### 5. User ([clip](../../../Media/c.wav), 1 s) - 2026-01-03 10:00:00\n\nthree\n");
+    let own = path_of("Chats/Z.md");
+    let mut notes: Vec<(&str, &str)> = decoys.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+    notes.extend([("Chats/Z.md", z.as_str()), (own.as_str(), note)]);
+    let mut f = Fix::new(&notes);
+    f.serve();
+    let model = f.model();
+    for (p, _) in &decoys {
+        f.store_or(p, &model, &[], &NEAR);
+    }
+    f.store("Chats/Z.md", &model, &[]);
+    f.store(&own, &model, &[("t1", &Q), ("t3", &Q), ("t5", &Q)]);
+    std::fs::create_dir_all(f.rig.state.join("selftest")).unwrap();
+    let v = Vault::open(f.vault.path()).unwrap();
+    enigma_mcp::selftest::run(&v, &f.rig.state, f.helper.as_ref().unwrap(), std::time::SystemTime::now() + std::time::Duration::from_secs(60), "2026-11-19").unwrap();
+    assert!(!enigma_mcp::selftest::queue(&f.rig.state).iter().any(|at| at.starts_with("Chats/Z.md")), "{:?}", enigma_mcp::selftest::queue(&f.rig.state));
+}

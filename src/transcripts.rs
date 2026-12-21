@@ -86,7 +86,8 @@ impl Kept {
 
     fn save(&self, state: &Path) -> Result<()> {
         let file = state.join(STATE);
-        crate::vault::replace_file(&file, crate::json::indented(self).as_bytes()).map_err(|e| Error::io(&e, &file))
+        // it holds everything that was said: the owner's alone
+        crate::vault::replace_file(&file, crate::json::indented(self).as_bytes()).and_then(|_| crate::config::owner_only(&file, 0o600)).map_err(|e| Error::io(&e, &file))
     }
 }
 

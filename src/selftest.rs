@@ -121,7 +121,15 @@ pub fn run(v: &Vault, state: &Path, helper: &Helper, deadline: SystemTime, today
                     break;
                 }
             };
-            if !hits.iter().take(TOP).any(|h| h.path == path) {
+            // 36 §2: a transcript's row counts as its chat's, here as in every search
+            let mut top: Vec<String> = Vec::with_capacity(TOP);
+            for h in &hits {
+                let note = crate::transcripts::chat_of(&h.path).unwrap_or_else(|| h.path.clone());
+                if top.len() < TOP && !top.contains(&note) {
+                    top.push(note);
+                }
+            }
+            if !top.iter().any(|note| note == path) {
                 failed += 1;
                 let at_ref = format!("{path}#{anchor}");
                 if !queued.iter().any(|x| x["at"] == json!(at_ref)) {
