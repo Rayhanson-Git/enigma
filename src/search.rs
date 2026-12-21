@@ -807,7 +807,7 @@ pub fn in_window(date: Option<&str>, window: Option<(&str, &str)>) -> bool {
 
 /// A note's dates for the window (22 §5 step 2).
 fn dated(rel: &str, text: &str, window: (&str, &str)) -> bool {
-    if crate::passages::kind(rel, Some(text)) == crate::passages::Kind::Chat {
+    if matches!(crate::passages::kind(rel, Some(text)), crate::passages::Kind::Chat | crate::passages::Kind::Transcript) {
         return crate::passages::turn_dates(text).into_iter().any(|d| in_window(Some(d), Some(window)));
     }
     in_window(crate::night_embed::note_date(rel, text).as_deref(), Some(window))
@@ -934,7 +934,9 @@ fn searched(
     if let Some(c) = &code {
         corpus.retain(|(r, _)| c.contains_key(r));
     } else if kinds.is_some() {
-        corpus.retain(|(r, t)| keep.contains(&crate::passages::kind(r, Some(t))));
+        // 36 §2.1: a transcript is kept exactly where chats are
+        let as_chat = |k| if k == crate::passages::Kind::Transcript { crate::passages::Kind::Chat } else { k };
+        corpus.retain(|(r, t)| keep.contains(&as_chat(crate::passages::kind(r, Some(t)))));
     }
     if let Some(w) = window {
         corpus.retain(|(r, t)| dated(r, t, w));
@@ -1099,6 +1101,8 @@ fn fused(
     if let Some(lane) = phrase {
         lanes.push(("phrase", lane));
     }
+    // 36 §2.2: in every lane a transcript stands as its conversation
+    let lanes: Vec<(&str, Vec<String>)> = lanes.into_iter().map(|(name, lane)| (name, crate::transcripts::folded(lane, &in_corpus))).collect();
     let fusion: Vec<(f64, &Vec<String>)> = lanes.iter().map(|(name, l)| (if *name == "keys" { KEYS_WEIGHT } else { 1.0 }, l)).collect();
     let texts: HashMap<&str, &str> = corpus.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
     // the anchors were numbered on the notes whole (29 §1)

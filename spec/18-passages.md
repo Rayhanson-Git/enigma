@@ -11,12 +11,13 @@ Nothing in the server uses them yet; the passage store (a later spec) is built o
 
 ## 1. Kind
 
-**kind(path, text)** → one of `chat`, `entity`, `session`, `instruction`, `derived`, `media`, `note`. `path` is
+**kind(path, text)** → one of `chat`, `entity`, `session`, `instruction`, `derived`, `media`, `note`, `transcript`. `path` is
 vault-relative with `/` separators; `text` is the note text when it is known. The first matching rule wins:
 
 | # | Rule | Kind |
 |---|---|---|
 | 1 | the path does not end in `.md` (00 §2) | `media` |
+| 1a | the path is a transcript note's (36 §1.1) | `transcript` |
 | 2 | the path is `Claude/Evals.md`, `Claude/Organizer.md`, `Claude/Librarian.md` or `Claude/Archive.md` (since rules version 3, 29 §1); or a folder in the path is named `dreaming`, `skills` or `snapshots`; or the file is named `DREAMS.md`; or its name starts with `Attachment Inventory` | `derived` |
 | 3 | the path starts with `Claude/Graph/` | `entity` |
 | 4 | the file is named `CLAUDE.md`, `AGENTS.md`, `SOUL.md`, or is `Claude/README.md` | `instruction` |
@@ -27,7 +28,8 @@ vault-relative with `/` separators; `text` is the note text when it is known. Th
 Folder and file names in rules 2, 4 and 6 are compared exactly. A `derived` file is written by a program from
 other notes (reports, eval sets, an agent's dream files, copies of skills, backups, generated listings).
 **embedded(kind)** is false for `derived` and true for every other kind. `media` files are embedded by a model
-that takes the file itself, not by the passage rules below.
+that takes the file itself, not by the passage rules below. A `transcript` is split as a `chat` is (§2, §4), and
+search gives its hits as its chat's (36).
 
 ## 2. Turn headings and exchanges
 

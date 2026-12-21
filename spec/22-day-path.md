@@ -249,7 +249,7 @@ argument.
 
    | value | finds |
    |---|---|
-   | `chats` | notes of kind `chat` (18 §1) |
+   | `chats` | notes of kind `chat` (18 §1), and their transcript notes, whose hits are the chat's (36 §2) |
    | `notes` | notes of kind `note` |
    | `sessions` | notes of kind `session` |
    | `entities` | notes of kind `entity` (the graph's notes) |

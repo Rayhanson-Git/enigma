@@ -15,6 +15,7 @@ pub enum Kind {
     Derived,
     Media,
     Note,
+    Transcript,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,6 +83,9 @@ pub fn kind(path: &str, text: Option<&str>) -> Kind {
     if !crate::vault::is_md(path) {
         return Kind::Media;
     }
+    if crate::transcripts::chat_of(path).is_some() {
+        return Kind::Transcript;
+    }
     let parts: Vec<&str> = path.split('/').collect();
     let (name, folders) = parts.split_last().map_or(("", &[][..]), |(n, f)| (*n, f));
     let generated = name == "DREAMS.md" || name.starts_with("Attachment Inventory");
@@ -114,6 +118,7 @@ impl Kind {
             Kind::Derived => "derived",
             Kind::Media => "media",
             Kind::Note => "note",
+            Kind::Transcript => "transcript",
         }
     }
 }
@@ -246,7 +251,7 @@ pub fn raw_units(path: &str, text: &str, max_chars: usize) -> Vec<(String, usize
     let body = crate::vault::body(text);
     let base = body.as_ptr() as usize - text.as_ptr() as usize;
     let mut units: Vec<(String, usize, usize)> = vec![];
-    if k == Kind::Chat {
+    if matches!(k, Kind::Chat | Kind::Transcript) {
         let turns: Vec<regex::Captures> = TURN.captures_iter(text).collect();
         let first = turns.first().and_then(|c| c.get(0)).map_or(text.len(), |m| m.start());
         if base < first && !strip(&text[base..first]).is_empty() {
@@ -316,7 +321,7 @@ pub fn split(path: &str, text: &str, max_chars: usize) -> Vec<Passage> {
         return vec![];
     }
     let max = max_chars.max(1);
-    let units = if k == Kind::Chat { chat_units(text) } else { section_units(crate::vault::body(text), max) };
+    let units = if matches!(k, Kind::Chat | Kind::Transcript) { chat_units(text) } else { section_units(crate::vault::body(text), max) };
     let mut out: Vec<Passage> = vec![];
     let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for (anchor, date, text) in units {

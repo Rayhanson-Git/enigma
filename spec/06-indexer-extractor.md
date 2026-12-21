@@ -41,7 +41,7 @@ caretaker notes = {`Claude/Organizer.md`, `Claude/Librarian.md`, `Claude/Archive
 
 **scan_notes(vault)** → ordered map path → hash. Walk notes in 04-search
 iteration order (which already skips `.obsidian`, `.trash`, `.git`) and drop:
-paths starting `Claude/Graph/`, the caretaker notes, and paths whose first
+paths starting `Claude/Graph/`, the caretaker notes, transcript notes (36 §3), and paths whose first
 segment is an ignored folder. Hash = lowercase hex SHA-256 of the raw bytes.
 A walked path whose bytes cannot be read (permission denied, a directory named
 `*.md`, a file that vanished) stays in the map with the empty hash `""`, which

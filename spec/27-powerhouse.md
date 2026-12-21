@@ -150,7 +150,7 @@ never starts the re-read or a backlog.
 
 1. **Parents.** A media file's parent exchange is, first, the unit (22 §4) of a chat holding an asset pointer
    `[asset: {scheme}://{id}]` whose `{id}` (at least 8 characters) starts the file's name; else the unit holding
-   the first markdown link to it (22 §5 step 3).
+   the first markdown link to it (22 §5 step 3). A transcript note is never a parent (36 §2.5).
 2. **Scores.** With `scope=media` or another media kind (22 §5 step 8), a media file scores the best of its own vector's score and its parent
    exchange's passage score, so a picture or voice clip is found by what was said around it. Files that share an
    exchange are ordered by their own vector's score. The exchange scores its best passage row and, with

@@ -500,11 +500,31 @@ pub fn run<'s>(
             if !corpus.contains(h.path.as_str()) {
                 continue;
             }
-            if file_hash(&root.join(&h.path)).as_deref() == Some(h.note_hash.as_str()) {
-                fresh.insert(h.path.clone());
-                anchors.insert(h.path.clone(), pointed.get(&h.path).cloned().unwrap_or(h.anchors));
+            let own_fresh = file_hash(&root.join(&h.path)).as_deref() == Some(h.note_hash.as_str());
+            // 36 §2.3: a transcript's hit is its conversation's; one changed since the night takes no place
+            let path = match crate::transcripts::chat_of(&h.path) {
+                Some(chat) if own_fresh && corpus.contains(chat.as_str()) => {
+                    fresh.insert(h.path.clone()); // it has its place through its chat: it takes none of the small lane's
+                    chat
+                }
+                Some(_) => continue,
+                None => h.path.clone(),
+            };
+            let own = pointed.get(&h.path).cloned().unwrap_or(h.anchors);
+            if !passage.contains(&path) {
+                if own_fresh {
+                    fresh.insert(path.clone());
+                    anchors.insert(path.clone(), own);
+                }
+                passage.push(path);
+            } else if let Some(held) = anchors.get_mut(&path).filter(|_| own_fresh) {
+                // the second note of a conversation adds its anchors that are new, up to the lane's three
+                for anchor in own {
+                    if held.len() < ANCHORS && !held.contains(&anchor) {
+                        held.push(anchor);
+                    }
+                }
             }
-            passage.push(h.path);
         }
         // 27 §5 step 2: the fresh notes of the passage ranking by their best key row; a key brings no note in
         let key_lane: Vec<String> = notes(scored.iter().copied().filter(|(_, r)| r.kind == KEY)).into_iter().map(|h| h.path).filter(|path| fresh.contains(path)).collect();

@@ -1,0 +1,158 @@
+//! acceptance/transcripts.yaml
+#![cfg(unix)]
+mod common;
+use common::lane_rig::*;
+use common::write_file;
+use enigma_mcp::passages::{Kind, embedded, kind, split};
+use enigma_mcp::search::Hints;
+use enigma_mcp::transcripts::{chat_of, path_of};
+use enigma_mcp::vault::Vault;
+use serde_json::{Value, json};
+use std::collections::HashSet;
+
+const SEA: &str = "Chats/Sea.md";
+const T: &str = "Claude/Transcripts/Chats/Sea (transcript).md";
+
+/// SEA's transcript: a clip in turn 3, and a clip in turn 6, whose exchange opens at turn 5.
+fn transcript() -> String {
+    "---\ntype: transcript\n---\n\n### 3. User ([clip](../../../Media/a.wav), 4 s) - 2026-01-02 10:00:00\n\nzebra quantum crossing\n\n### 5. User - 2026-01-03 10:00:00\n\n### 6. Assistant ([clip](../../../Media/b.wav), 9 s) - 2026-01-03 10:00:00\n\nheron estuary marsh\n".into()
+}
+
+fn fix() -> Fix {
+    Fix::new(&[(SEA, &three_chat()), (T, &transcript()), ("Other.md", "# Other\n\nnothing here\n")])
+}
+
+/// SEA's row t1 near the query, T's row t3 at it, both as the night read them.
+fn stored() -> Fix {
+    let mut f = fix();
+    f.serve();
+    let model = f.model();
+    f.store(SEA, &model, &[("t1", &NEAR)]);
+    f.store(T, &model, &[("t3", &Q)]);
+    f.switch("on");
+    f
+}
+
+fn paths(hits: &[Value]) -> Vec<&str> {
+    hits.iter().filter_map(|h| h["path"].as_str()).collect()
+}
+
+fn scoped(scope: Option<&str>, after: Option<&str>, before: Option<&str>) -> Hints {
+    Hints { scope: scope.map(String::from), after: after.map(String::from), before: before.map(String::from) }
+}
+
+#[test]
+fn transcripts_tr_01() {
+    assert_eq!(path_of(SEA), T);
+    assert_eq!(chat_of(T).as_deref(), Some(SEA));
+    for p in [SEA, "Claude/Transcripts/x.md", "Other/Chats/Sea (transcript).md"] {
+        assert_eq!(chat_of(p), None, "{p}");
+    }
+    assert_eq!(kind(T, None), Kind::Transcript);
+    assert_eq!(kind(T, Some(&transcript())), Kind::Transcript);
+    assert_eq!(kind("Claude/Transcripts/x/skills/a (transcript).md", Some("text")), Kind::Transcript);
+    assert_eq!(kind("Claude/Transcripts/x.md", Some("text")), Kind::Note);
+    assert!(embedded(Kind::Transcript));
+    assert_eq!(Kind::Transcript.name(), "transcript");
+}
+
+#[test]
+fn transcripts_tr_02() {
+    let got: Vec<(String, Option<String>, String)> = split(T, &transcript(), 1800).into_iter().map(|p| (p.anchor, p.date, p.text)).collect();
+    let chat: Vec<(String, Option<String>)> = split(SEA, &three_chat(), 1800).into_iter().map(|p| (p.anchor, p.date)).collect();
+    assert_eq!(
+        got,
+        [
+            ("t3".to_string(), Some("2026-01-02 10:00:00".to_string()), "User: zebra quantum crossing".to_string()),
+            ("t5".to_string(), Some("2026-01-03 10:00:00".to_string()), "Assistant: heron estuary marsh".to_string()),
+        ]
+    );
+    for (anchor, date, _) in &got {
+        assert!(chat.contains(&(anchor.clone(), date.clone())), "{anchor} is not an exchange of the chat");
+    }
+    // one turn heading is no chat by 18 §1 rule 5: the path alone makes it a transcript, split by its turn
+    let one = split(T, "### 3. User ([clip](../../../Media/a.wav), 4 s) - 2026-01-02 10:00:00\n\nzebra quantum crossing\n", 1800);
+    assert_eq!(one.iter().map(|p| (p.anchor.as_str(), p.text.as_str())).collect::<Vec<_>>(), [("t3", "User: zebra quantum crossing")]);
+}
+
+#[test]
+fn transcripts_tr_03() {
+    let f = stored();
+    let hits = f.search("unfindable words", None);
+    assert!(!paths(&hits).contains(&T), "{hits:?}");
+    let sea: Vec<&Value> = hits.iter().filter(|h| h["path"] == SEA).collect();
+    assert_eq!(sea.len(), 1, "{hits:?}");
+    assert_eq!(sea[0]["anchors"], json!(["t3", "t5", "t1"]), "{hits:?}");
+    assert!(sea[0]["excerpt"].as_str().unwrap().starts_with("User: What about buoys"), "{hits:?}");
+}
+
+#[test]
+fn transcripts_tr_04_and_05() {
+    let f = fix();
+    write_file(f.vault.path(), "Claude/Transcripts/Gone/Talk (transcript).md", "---\ntype: transcript\n---\n\n### 1. User ([clip](../../../Media/c.wav), 2 s) - 2026-02-01 09:00:00\n\nplatypus obelisk\n\n### 2. Assistant ([clip](../../../Media/d.wav), 2 s) - 2026-02-01 09:00:05\n\nplatypus reply\n");
+    for mode in ["off", "on"] {
+        f.switch(mode);
+        let hits = f.search("zebra quantum crossing", None);
+        assert_eq!(paths(&hits).iter().filter(|p| **p == SEA).count(), 1, "{mode}: {hits:?}");
+        assert!(paths(&hits).iter().all(|p| chat_of(p).is_none()), "{mode}: {hits:?}");
+        // TR-05: the folder holds the transcript and not its chat; the orphan's chat does not exist
+        let inside = f.search("zebra quantum crossing", Some("Claude"));
+        assert!(paths(&inside).iter().all(|p| *p != SEA && chat_of(p).is_none()), "{mode}: {inside:?}");
+        let orphan = f.search("platypus obelisk", None);
+        assert!(paths(&orphan).iter().all(|p| chat_of(p).is_none() && !p.contains("Talk")), "{mode}: {orphan:?}");
+    }
+}
+
+#[test]
+fn transcripts_tr_06() {
+    let f = stored();
+    write_file(f.vault.path(), "Claude/Archive.md", "- [ ] [[Chats/Sea#t3]] 2026-01-05\n");
+    let hits = f.search("unfindable words", None);
+    let sea = hits.iter().find(|h| h["path"] == SEA).unwrap();
+    // T's row t3 no longer scores, so SEA's own row places it; T's t5 is no new anchor
+    assert_eq!(sea["anchors"], json!(["t1", "head", "t5"]), "{hits:?}");
+    f.switch("off");
+    let words = f.search("zebra quantum crossing", None);
+    assert!(paths(&words).iter().all(|p| *p != SEA && chat_of(p).is_none()), "{words:?}");
+    let archive = f.search_with("buoys", &scoped(Some("archive"), None, None)).unwrap();
+    assert_eq!(paths(&archive), [SEA], "{archive:?}");
+    assert_eq!(archive[0]["anchors"], json!(["t3"]));
+}
+
+#[test]
+fn transcripts_tr_07() {
+    let f = fix();
+    f.switch("off");
+    let found = |h: Hints| paths(&f.search_with("zebra quantum crossing", &h).unwrap()).iter().map(|p| p.to_string()).collect::<Vec<_>>();
+    assert_eq!(found(scoped(Some("chats"), None, None)), [SEA]);
+    assert!(found(scoped(Some("notes"), None, None)).iter().all(|p| p != SEA && chat_of(p).is_none()));
+    assert_eq!(found(scoped(None, Some("2026-01-02"), Some("2026-01-02"))), [SEA]);
+    assert!(found(scoped(None, Some("2026-03-01"), Some("2026-03-02"))).is_empty());
+}
+
+#[test]
+fn transcripts_tr_08() {
+    let talk = "# Talk\n\n### 1. User - 2026-01-01 10:00:00\n\nhello\n\n### 2. Assistant - 2026-01-01 10:00:05\n\n[spoken](../Media/a.wav)\n\n### 3. User - 2026-01-02 10:00:00\n\nbye\n\n### 4. Assistant - 2026-01-02 10:00:05\n\nbye\n";
+    let note = "---\ntype: transcript\n---\n\n### 1. User - 2026-01-01 10:00:00\n\n### 2. Assistant ([clip](../../../Media/a.wav), 3 s) - 2026-01-01 10:00:05\n\nhello there\n\n### 3. User ([clip](../../../Media/a.wav), 3 s) - 2026-01-02 10:00:00\n\nagain\n";
+    let notes = [(path_of("Zeta/Talk.md"), note.to_string()), ("Zeta/Talk.md".to_string(), talk.to_string())];
+    let files: HashSet<String> = ["Media/a.wav".to_string()].into();
+    let parents = enigma_mcp::media_map::parents(&notes, &files);
+    assert_eq!(parents.get("Media/a.wav"), Some(&("Zeta/Talk.md".to_string(), "t1".to_string())));
+}
+
+#[test]
+fn transcripts_tr_09() {
+    let f = fix();
+    let scan = enigma_mcp::indexer::scan_notes(&Vault::open(f.vault.path()).unwrap()).unwrap();
+    assert!(scan.contains_key(SEA) && !scan.contains_key(T), "{:?}", scan.keys());
+}
+
+#[test]
+fn transcripts_tr_10() {
+    let f = stored();
+    write_file(f.vault.path(), T, &format!("{}\n### 7. User ([clip](../../../Media/e.wav), 1 s) - 2026-01-04 10:00:00\n\nlate words\n", transcript()));
+    let hits = f.search("unfindable words", None);
+    let sea = hits.iter().find(|h| h["path"] == SEA).unwrap();
+    assert_eq!(sea["anchors"], json!(["t1", "head", "t3"]), "{hits:?}");
+    assert!(!paths(&hits).contains(&T), "{hits:?}");
+}

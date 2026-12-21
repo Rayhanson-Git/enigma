@@ -63,5 +63,6 @@ pub mod stages;
 pub mod store;
 pub mod switches;
 pub mod text;
+pub mod transcripts;
 pub mod vault;
 pub mod yaml;

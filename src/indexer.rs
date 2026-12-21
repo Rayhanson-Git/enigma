@@ -100,7 +100,8 @@ pub fn scan_notes(v: &Vault) -> Result<IndexMap<String, String>> {
             use crate::passages::Kind;
             !matches!(crate::passages::kind(&rel, None), Kind::Note | Kind::Session | Kind::Chat)
         } else {
-            rel.starts_with("Claude/Graph/") || CARETAKER_NOTES.contains(&rel.as_str())
+            // 36 §3: a transcript's conversation is read already
+            rel.starts_with("Claude/Graph/") || CARETAKER_NOTES.contains(&rel.as_str()) || crate::transcripts::chat_of(&rel).is_some()
         };
         if skip || DEFAULT_IGNORE.contains(&first) {
             continue;

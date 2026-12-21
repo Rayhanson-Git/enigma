@@ -16,7 +16,8 @@ pub type Parent = (String, String);
 pub fn parents<'c>(chats: impl IntoIterator<Item = &'c (String, String)>, files: &HashSet<String>) -> HashMap<String, Parent> {
     let names: Vec<(&str, &String)> = files.iter().map(|f| (f.rsplit('/').next().unwrap_or(f), f)).collect();
     let (mut by_pointer, mut by_link): (HashMap<String, Parent>, HashMap<String, Parent>) = Default::default();
-    for (rel, text) in chats {
+    // 36 §2.5: a transcript links its clips and is no clip's conversation
+    for (rel, text) in chats.into_iter().filter(|(rel, _)| crate::transcripts::chat_of(rel).is_none()) {
         let units = crate::passages::raw_units(rel, text, crate::night_embed::MAX_CHARS);
         let unit_at = |at: usize| units.iter().rev().find(|u| u.1 <= at).map(|u| u.0.clone());
         for c in ASSET.captures_iter(text) {

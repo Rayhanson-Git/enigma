@@ -26,7 +26,8 @@ normal search, at read time.
 - **The filter.** An archived exchange's passage rows, key rows and media whose parent it is never score in the
   passage lane; the keyword and substring lanes and excerpts read the note without its archived exchanges. The
   note's own small-model vector still carries the whole note (it is keyed by the note's bytes); a note that is
-  only archived exchanges is left out of search altogether.
+  only archived exchanges is left out of search altogether. An exchange archived in a chat is archived in the
+  chat's transcript note under the same anchor (36 §2.4).
 - **`scope=archive`** finds archived exchanges on purpose, by their words: each hit is the note, the anchor and an
   excerpt, with `archived: true`.
 - Entity lookup, related notes and context bundles count mentions per note, not per exchange: an archived

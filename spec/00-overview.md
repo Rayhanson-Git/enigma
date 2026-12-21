@@ -47,6 +47,7 @@ purpose. "See 00 §X" in another file means a section of this file.
 | 33-picture-text.md | Pictures found by the words inside them: read on this Mac at night, embedded, and their conversation found |
 | 34-housekeeping-model.md | Housekeeping on the Google model: the organizer's vote and merge candidates, measured against bars, then wired behind their switches with the owner's recorded settings |
 | 35-note-lane.md | Search without the small model: the meaning lane from the passage store |
+| 36-transcripts.md | Transcript notes: what a voice clip said, kept beside its chat and found as that chat |
 | acceptance/*.yaml | Normative behavioural cases |
 
 Normative words: MUST, MUST NOT, SHOULD, MAY. Acceptance cases are normative
