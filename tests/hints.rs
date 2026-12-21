@@ -177,3 +177,26 @@ fn hints_hn_12() {
     let item = hits[1].as_object().unwrap();
     assert!(item.len() == 1 && item["notice"].as_str().unwrap().starts_with("media search was not used: "), "{hits:?}");
 }
+
+#[test]
+fn hints_hn_13() {
+    use enigma_mcp::store::{Row, Store, sha256_hex, window_hash};
+    let talk = chat(&["hello", "hi", "watch ![talk](../files/talk.mp4)", "nice", "bye", "bye"]);
+    let mut f = Fix::new(&[("Chats/T.md", &talk), ("files/talk.mp4", "mp4")]);
+    let rows: Vec<Row> = [("m1", "video"), ("m2", "audio")]
+        .iter()
+        .map(|(a, k)| Row { anchor: (*a).into(), kind: (*k).into(), date: None, hash: window_hash(&f.model(), &format!("talk {a}")) })
+        .collect();
+    let mut s = Store::open(&f.rig.state).unwrap();
+    s.replace("files/talk.mp4", &sha256_hex(b"files/talk.mp4"), &rows).unwrap();
+    s.put_vector(&rows[0].hash, &f.model(), &AWAY).unwrap();
+    s.put_vector(&rows[1].hash, &f.model(), &Q).unwrap();
+    drop(s);
+    f.serve();
+    for files in ["on", "off"] {
+        std::fs::write(f.rig.state.join("switches.json"), serde_json::json!({"search_lane": "on", "media_files": files}).to_string()).unwrap();
+        let media = |scope: &str| f.search_with("a boat at sea", &hints(Some(scope), None, None)).unwrap().iter().map(|h| h["media"].clone()).collect::<Vec<_>>();
+        assert_eq!(media("videos"), [serde_json::json!("video")], "media_files {files}: a file is scored by its rows of the named kinds only");
+        assert_eq!(media("clips"), [serde_json::json!("audio")], "media_files {files}");
+    }
+}

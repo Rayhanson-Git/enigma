@@ -583,7 +583,8 @@ pub fn media(
                 .filter(|(_, p)| texts.contains_key(p.0.as_str()) && !archived.contains(p) && inside.as_ref().is_none_or(|i| i.contains(p)))
                 .collect();
             let keys = sw.on("search_keys");
-            return Ok(crate::media_map::rank(&rows, &model, &q, &parents, |r| r.kind != KEY || keys)
+            // 22 §5 step 8: a file of two kinds scores only by its rows of the kinds named
+            return Ok(crate::media_map::rank(&rows, &model, &q, &parents, |r| (r.kind != KEY || keys) && (!is_media(&r.kind) || wanted_kind(&r.kind)))
                 .iter()
                 .take(DEPTH)
                 .map(|h| {
@@ -595,7 +596,7 @@ pub fn media(
                 })
                 .collect());
         }
-        let kinds: HashMap<&str, &str> = rows.iter().filter(|r| is_media(&r.kind)).map(|r| (r.path.as_str(), r.kind.as_str())).collect();
+        let kinds: HashMap<&str, &str> = rows.iter().filter(|r| wanted_kind(&r.kind)).map(|r| (r.path.as_str(), r.kind.as_str())).collect();
         let files: Vec<NoteHit> = rank(&rows, &model, &q, |r| wanted_kind(&r.kind))?.into_iter().take(DEPTH).collect();
         let score: HashMap<&str, f32> = files.iter().map(|f| (f.path.as_str(), f.score)).collect();
         let wanted: HashSet<String> = files.iter().map(|f| f.path.clone()).collect();
