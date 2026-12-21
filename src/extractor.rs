@@ -438,6 +438,7 @@ impl Cli {
         // agent's home with the instruction and settings files the program reads there
         let mut parts = agent.sealed_args("{model}", "{folder}", seal.checked);
         parts.extend(SEAL_KEEP.map(String::from));
+        parts.push(crate::agents::RULES.into());
         if let Some(home) = agent.home.and_then(|(switch, _)| seal.path(switch)) {
             parts.push(home.to_string_lossy().into_owned());
             parts.extend(["AGENTS.md", "config.toml"].map(|f| std::fs::read(home.join(f)).map_or("-".into(), |b| crate::store::sha256_hex(&b))));
