@@ -107,7 +107,11 @@ no speech model is in memory. Its lines hold counts and never a word that was he
    `transcripts.lock` in the state folder, `transcripts: not started: another run is hearing clips`. Each time
    it exits 0 and reads no clip.
 2. **Which clips.** Every audio file of the vault (20 §1) whose parent (27 §4 step 1) is an exchange of a chat
-   with a plain anchor `t{n}`. A file with no parent is counted `in no conversation`; one whose parent is the
+   with a plain anchor `t{n}`. For this step a file is also named by the export's record of a recorded turn: a
+   line that is one JSON object holding `"asset_pointer": "{scheme}://{id}"`, `{id}` starting the file's name
+   as in 27 §4. Such a record counts after an asset pointer and before a markdown link, so a recorded turn's
+   clip stands in its own turn and not under a list of links in the chat's head. The parent of 27 §4, which
+   media search uses, is not changed by this. A file with no parent is counted `in no conversation`; one whose parent is the
    chat's head or an exchange with a repeated number is counted `outside a numbered turn`. Neither is heard. A
    file whose bytes are not on this machine (24 §2) is counted `waiting in iCloud` and is not opened.
 3. **What is kept.** `transcripts.json` in the state folder holds, for each clip that was heard, the SHA-256 of

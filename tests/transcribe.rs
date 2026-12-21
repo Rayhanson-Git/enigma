@@ -371,3 +371,19 @@ fn transcribe_tr_29() {
     let own = enigma_mcp::passages::split(&path_of(CHAT), &note, 1800);
     assert_eq!(own.iter().map(|p| p.anchor.as_str()).collect::<Vec<_>>(), ["t1"]);
 }
+
+#[test]
+fn transcribe_tr_31() {
+    // the export's record of a recorded turn names the clip, and outranks the list of links in the chat's head
+    let (v, st) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let talk = "# Talk\n\n- [recording](../Media/file_mmmmmmmm.wav)\n\n### 1. User - 2026-01-01 10:00:00\n\nhello\n\n### 2. Assistant - 2026-01-01 10:00:05\n\nhi\n\n### 3. User - 2026-01-02 09:00:00\n\n{\"audio_asset_pointer\": {\"asset_pointer\": \"sediment://file_mmmmmmmm\", \"size_bytes\": 48044}, \"audio_start_timestamp\": 2.5}\nwhat the export wrote\n\n### 4. Assistant - 2026-01-02 09:00:07\n\nfine \"asset_pointer\": \"sediment://file_mmmmmmmm\" in a sentence is no record\n";
+    write_file(v.path(), CHAT, talk);
+    clip(v.path(), "Media/file_mmmmmmmm.wav", 1.0, 0.3);
+    let got = run(&v, st.path());
+    assert_eq!((got.report.heard, got.report.unplaced, got.report.no_chat), (1, 0, 0), "{:?}", got.report);
+    let note = std::fs::read_to_string(v.path().join(path_of(CHAT))).unwrap();
+    assert_eq!(note, "---\ntype: transcript\n---\n\n### 3. User ([clip](../../../Media/file_mmmmmmmm.wav), 1 s) - 2026-01-02 09:00:00\n\nwords 1\n");
+    // the media parent of 27 §4 is not changed by this: there the link in the head still names the clip
+    let files = ["Media/file_mmmmmmmm.wav".to_string()].into();
+    assert_eq!(enigma_mcp::media_map::parents(&[(CHAT.to_string(), talk.to_string())], &files)["Media/file_mmmmmmmm.wav"], (CHAT.to_string(), "head".to_string()));
+}
