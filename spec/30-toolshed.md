@@ -152,7 +152,7 @@ does picture text once its threshold is recorded, shown as `passages with pictur
 `passages with documents and picture text` (33 §5); `keys` is named after `passages` while `search_keys` is on
 (27 §5); `phrase` is named under `all`,
 where it is always open), the router's mode and the scopes, for example `words, meaning, passages; router on; scopes chats, media,
-archive, code`. With `note_lane` on, the meaning lane is named as 35 §4 says. Nothing is added to the session-start hook.
+archive, code`. The kinds of 22 §5 step 5 are not named there: they are always accepted. With `note_lane` on, the meaning lane is named as 35 §4 says. Nothing is added to the session-start hook.
 
 ## 7. Measured, not built
 

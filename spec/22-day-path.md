@@ -241,3 +241,38 @@ query vector and a night vector are comparable. Its settings for the day path, a
    lane and answers from its words (35 §1 step 5), and that step's notice follows in the same `notice`,
    after `; `: `media search was not used: {reason}; meaning search was not used: the passage lane is not
    run in this search`.
+5. **Search by kind (2.1).** `scope` also takes the kinds below, one or several joined by commas (spaces
+   around a value are ignored; a value named twice counts once; an empty value, as in `""` or `chats,`, is the
+   error below). The schema does not change.
+
+   | value | finds |
+   |---|---|
+   | `chats` | notes of kind `chat` (18 §1) |
+   | `notes` | notes of kind `note` |
+   | `sessions` | notes of kind `session` |
+   | `entities` | notes of kind `entity` (the graph's notes) |
+   | `documents` | documents (32) |
+   | `pictures` | chats that link an image, as step 3 |
+   | `clips` | chats that link a voice clip or other sound, as step 3 |
+   | `videos` | chats that link a video, as step 3 |
+   | `media` | `pictures`, `clips` and `videos` together (step 3) |
+
+   `archive` and `code` are views, not kinds (29 §1, 30 §5): each stands alone, and naming one with another value
+   is an error that says so. Notes of kind `instruction` or `derived`, and the store's `key` and `picture_text`
+   rows, have no value; a search without `scope` still finds them as before. An unknown value is the error naming
+   `scope`, listing the values (`code` among them only while code memory is on).
+6. **One value of the four kept scopes** (`chats`, `media`, `archive`, `code`) is answered exactly as in steps 1
+   to 4, 29 §1 and 30 §5.
+7. **Note kinds and documents.** The candidates are the notes of the named note kinds; documents come in only when
+   `documents` is named, and then as in a search without `scope` (32 §6, the `documents` setting on). A document
+   has no date, so with `after` or `before` no document is returned. `documents` alone searches documents only;
+   when they cannot be searched (the `documents` setting off, the passage lane not `on`, a date window or a tag
+   filter) the
+   result is one item holding only `notice`: `documents were not searched: {reason}`.
+8. **Media kinds.** As step 3, with the candidate files only those of the named media kinds (a file still scores by
+   its own vector or by its exchange); a hit's `media` is one of them. Without the passage lane, as step 4.
+9. **Both families at once.** A list with a note kind or `documents` and a media kind is searched as two searches
+   (step 7 and step 8), and the two lists are merged by place: the first hit of the family of the first value, the
+   first of the other, the second of the first, and so on; a note already in the list keeps its first place; then
+   the limit. A `notice` from step 8 stays on its hit; an item holding only a notice is not a hit: it comes after
+   the merged hits.

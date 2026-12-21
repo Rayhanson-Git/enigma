@@ -773,6 +773,24 @@ fn documents_dc_20() {
 }
 
 #[test]
+fn documents_dc_35() {
+    let f = library(true, true);
+    on(&f);
+    let scoped = |scope: &str, after: Option<&str>| brain(&f, "windlass", None, None, &Hints { scope: Some(scope.into()), after: after.map(String::from), ..Default::default() });
+    let only = scoped("documents", None);
+    assert_eq!(paths(&only), [MANUAL, SECOND], "{only:?}");
+    let both = scoped("documents,notes", None);
+    assert!(documents_in(&both) == [MANUAL, SECOND] && paths(&both).contains(&"Notes/boat.md"), "{both:?}");
+    assert!(both.iter().all(|h| h.get("kind").is_some() || !h["path"].as_str().unwrap().starts_with("Chats/")), "{both:?}");
+    let notice = |hits: &[Value]| hits.len() == 1 && hits[0].as_object().unwrap().len() == 1 && hits[0]["notice"].as_str().unwrap().starts_with("documents were not searched: ");
+    let dated = scoped("documents", Some("2026-01-01"));
+    assert!(notice(&dated), "{dated:?}");
+    switches(&f, json!({"search_lane": "on"}));
+    let off = scoped("documents", None);
+    assert!(notice(&off), "{off:?}");
+}
+
+#[test]
 fn documents_dc_21() {
     let f = library(true, true);
     on(&f);

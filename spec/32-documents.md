@@ -160,7 +160,7 @@ harness (13) search notes as before. A document may be returned when all of thes
 row scores and the result is today's:
 
 - `documents` is on, `search_lane` is `on` and the passage lane was used (22 §2);
-- the search has no `scope`, no date window (a document has no date) and no tag filter (it has no tags). A
+- the search has no `scope` or a `scope` that names `documents` (22 §5 step 7), no date window (a document has no date) and no tag filter (it has no tags). A
   `folder` filter keeps the documents below that folder.
 
 Then:

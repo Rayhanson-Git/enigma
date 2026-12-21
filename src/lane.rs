@@ -543,7 +543,8 @@ fn unit_in_window(text: &str, unit: &(String, usize, usize), window: Option<(&st
 }
 
 /// media(...) (22 §5 step 3): the chats that link the media files nearest the query, never a file itself.
-/// `chats` are read without their archived exchanges; `raw` are the same chats whole (29 §1).
+/// `chats` are read without their archived exchanges; `raw` are the same chats whole (29 §1). Only files of `kinds` are candidates (22 §5 step 8).
+#[allow(clippy::too_many_arguments)]
 pub fn media(
     state: &Path,
     sw: &Switches,
@@ -552,7 +553,9 @@ pub fn media(
     raw: &[(String, String)],
     window: Option<(&str, &str)>,
     archived: &HashSet<(String, String)>,
+    kinds: &[&str],
 ) -> Result<Vec<serde_json::Value>, String> {
+    let wanted_kind = |kind: &str| is_media(kind) && kinds.contains(&kind);
     if sw.mode("search_lane") != "on" {
         return Err(format!("the passage lane is {}", sw.mode("search_lane")));
     }
@@ -563,7 +566,7 @@ pub fn media(
         let rows = snapshot(state)?;
         if sw.on("media_files") {
             // 27 §4: each file by its own vector or its exchange; the file itself unless it is flagged
-            let files: HashSet<String> = rows.iter().filter(|r| is_media(&r.kind)).map(|r| r.path.clone()).collect();
+            let files: HashSet<String> = rows.iter().filter(|r| wanted_kind(&r.kind)).map(|r| r.path.clone()).collect();
             let texts: HashMap<&str, &str> = chats.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
             // 22 §5 step 2: with a window, the units inside it
             let inside: Option<HashSet<(String, String)>> = window.map(|_| {
@@ -593,7 +596,7 @@ pub fn media(
                 .collect());
         }
         let kinds: HashMap<&str, &str> = rows.iter().filter(|r| is_media(&r.kind)).map(|r| (r.path.as_str(), r.kind.as_str())).collect();
-        let files: Vec<NoteHit> = rank(&rows, &model, &q, |r| is_media(&r.kind))?.into_iter().take(DEPTH).collect();
+        let files: Vec<NoteHit> = rank(&rows, &model, &q, |r| wanted_kind(&r.kind))?.into_iter().take(DEPTH).collect();
         let score: HashMap<&str, f32> = files.iter().map(|f| (f.path.as_str(), f.score)).collect();
         let wanted: HashSet<String> = files.iter().map(|f| f.path.clone()).collect();
         let mut found: Vec<(f32, String, String, &str)> = vec![]; // (score, chat, anchor, kind)

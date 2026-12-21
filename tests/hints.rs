@@ -84,8 +84,10 @@ fn hints_hn_08() {
 #[test]
 fn hints_hn_06() {
     let f = Fix::new(&[("Plain.md", "# Plain\n\nzebra\n")]);
-    let e = f.search_with("zebra", &hints(Some("pictures"), None, None)).unwrap_err();
-    assert!(e.msg.contains("scope"), "{}", e.msg);
+    for bad in ["photos", "chats,", "archive,chats"] {
+        let e = f.search_with("zebra", &hints(Some(bad), None, None)).unwrap_err();
+        assert!(e.msg.contains("scope"), "{bad}: {}", e.msg);
+    }
     let e = f.search_with("zebra", &hints(None, Some("yesterday"), None)).unwrap_err();
     assert!(e.msg.contains("after"), "{}", e.msg);
 }
@@ -104,4 +106,74 @@ fn hints_hn_07() {
     assert_eq!(anchors(Some("2026-01-03"), None), [serde_json::json!(["t5"])]);
     assert_eq!(anchors(None, Some("2026-01-01")), [serde_json::json!(["t1"])]);
     assert!(anchors(Some("2026-01-02"), Some("2026-01-02")).is_empty(), "t3 links nothing");
+}
+
+#[test]
+fn hints_hn_09() {
+    let f = Fix::new(&[
+        ("Chats/C.md", &chat3("zebra three")),
+        ("Plain.md", "# Plain\n\nzebra\n"),
+        ("Claude/Sessions/S.md", "# S\n\nzebra\n"),
+        ("Claude/Graph/Topics/Zebra.md", "# Zebra\n\nzebra\n"),
+    ]);
+    let found = |scope: &str| {
+        let mut p: Vec<String> = paths(&f.search_with("zebra", &hints(Some(scope), None, None)).unwrap()).into_iter().map(String::from).collect();
+        p.sort();
+        p
+    };
+    assert_eq!(found("notes"), ["Plain.md"]);
+    assert_eq!(found("sessions"), ["Claude/Sessions/S.md"]);
+    assert_eq!(found("entities"), ["Claude/Graph/Topics/Zebra.md"]);
+    assert_eq!(found(" chats , notes "), ["Chats/C.md", "Plain.md"]);
+    assert_eq!(found("chats,chats"), ["Chats/C.md"]);
+}
+
+#[test]
+fn hints_hn_10() {
+    let pic = chat(&["hello", "hi", "see the photo ![pic](../files/pic.png)", "nice", "bye", "bye"]);
+    let clip = chat(&["hello", "hi", "hm", "ok", "listen ![clip](../files/clip.m4a)", "nice"]);
+    let mut f = Fix::new(&[("Chats/P.md", &pic), ("Chats/A.md", &clip), ("files/pic.png", "png"), ("files/clip.m4a", "m4a")]);
+    f.media_row("files/pic.png", "image", &Q);
+    f.media_row("files/clip.m4a", "audio", &Q);
+    f.serve();
+    f.switch("on");
+    let found = |scope: &str| {
+        let hits = f.search_with("a boat at sea", &hints(Some(scope), None, None)).unwrap();
+        let mut p: Vec<(String, String)> = hits.iter().map(|h| (h["path"].as_str().unwrap().to_string(), h["media"].as_str().unwrap().to_string())).collect();
+        p.sort();
+        p
+    };
+    assert_eq!(found("pictures"), [("Chats/P.md".to_string(), "image".to_string())]);
+    assert_eq!(found("clips"), [("Chats/A.md".to_string(), "audio".to_string())]);
+    let videos = f.search_with("a boat at sea", &hints(Some("videos"), None, None)).unwrap();
+    assert!(videos.iter().all(|h| h.get("media").is_none()), "{videos:?}");
+    assert!(videos[0]["notice"].as_str().unwrap().starts_with("media search was not used: "), "no video row may score: {videos:?}");
+    assert_eq!(found("media"), [("Chats/A.md".to_string(), "audio".to_string()), ("Chats/P.md".to_string(), "image".to_string())]);
+}
+
+fn mixed_fix(plain: &str) -> Fix {
+    let linked = chat(&["hello", "hi", "see the photo ![pic](../files/pic.png)", "nice", "bye", "bye"]);
+    let f = Fix::new(&[("Chats/C.md", &linked), ("files/pic.png", "png"), ("Plain.md", plain)]);
+    f.media_row("files/pic.png", "image", &Q);
+    f
+}
+
+#[test]
+fn hints_hn_11() {
+    let mut f = mixed_fix("# Plain\n\na boat at sea\n");
+    f.serve();
+    f.switch("on");
+    assert_eq!(paths(&f.search_with("a boat at sea", &hints(Some("notes,pictures"), None, None)).unwrap()), ["Plain.md", "Chats/C.md"]);
+    assert_eq!(paths(&f.search_with("a boat at sea", &hints(Some("pictures,notes"), None, None)).unwrap()), ["Chats/C.md", "Plain.md"]);
+}
+
+#[test]
+fn hints_hn_12() {
+    let f = mixed_fix("# Plain\n\nquagga\n");
+    f.switch("off");
+    let hits = f.search_with("quagga", &hints(Some("notes,media"), None, None)).unwrap();
+    assert_eq!(hits.len(), 2, "{hits:?}");
+    assert_eq!(hits[0]["path"], "Plain.md");
+    let item = hits[1].as_object().unwrap();
+    assert!(item.len() == 1 && item["notice"].as_str().unwrap().starts_with("media search was not used: "), "{hits:?}");
 }
