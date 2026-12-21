@@ -138,11 +138,18 @@ fn transcribe_tr_21() {
     // under a tenth of a second there is no word to hear, however loud
     assert!(speech::quiet(&[0.5; 1599]) && !speech::quiet(&[0.5; 1600]));
     // the model's side of the guard: what it wrote, and how sure it was
-    assert_eq!(speech::said(" Hello there. ", 0.01, -0.3), "Hello there.");
-    assert_eq!(speech::said("you", 0.01, -1.2), "", "an unsure window says nothing");
-    assert_eq!((speech::said("fine", 0.01, -0.59).as_str(), speech::said("fine", 0.01, -0.61).as_str()), ("fine", ""));
-    assert_eq!(speech::said("Thank you.", 0.7, -0.3), "", "a no-speech window says nothing");
-    assert_eq!(speech::said(" . ", 0.01, -0.3), "", "no letter and no digit is no word");
+    let window = |text: &'static str, seconds: f64, no_speech: f32, sure: f64, language: f32| speech::said(text, &speech::Heard { seconds, no_speech, sure, language });
+    assert_eq!(window(" Hello there. ", 1.0, 0.01, -0.3, 0.99), "Hello there.");
+    assert_eq!(window("you", 1.0, 0.01, -1.2, 0.99), "", "an unsure window says nothing");
+    assert_eq!((window("fine", 1.0, 0.01, -0.99, 0.99).as_str(), window("fine", 1.0, 0.01, -1.01, 0.99).as_str()), ("fine", ""));
+    assert_eq!(window("Thank you.", 1.0, 0.7, -0.3, 0.99), "", "a no-speech window says nothing");
+    assert_eq!(window(" . ", 1.0, 0.01, -0.3, 0.99), "", "no letter and no digit is no word");
+    // what the model writes for music: two sure words over many seconds, in a language it is not sure of
+    assert_eq!(window("Thank you.", 20.0, 0.0, -0.4, 0.84), "");
+    // the same two words said in a second, or over many seconds in a language it is sure of, are words
+    assert_eq!(window("Thank you.", 1.0, 0.0, -0.4, 0.5), "Thank you.");
+    assert_eq!(window("Thank you.", 20.0, 0.0, -0.4, 0.99), "Thank you.");
+    assert_eq!((window("one two three four five", 10.0, 0.0, -0.4, 0.94).as_str(), window("one two three four", 10.0, 0.0, -0.4, 0.94).as_str()), ("one two three four five", ""));
 }
 
 #[test]
@@ -157,7 +164,7 @@ fn transcribe_tr_22_and_23() {
     assert_eq!(lines, ["transcripts: 4 heard (1 silent), 0 left", "transcripts: 1 in no conversation", "transcripts: 1 note(s) written"]);
     assert!(lines.iter().all(|l| !l.contains("words")));
     let state = kept(st.path());
-    assert_eq!(state["rules"], "1");
+    assert_eq!(state["rules"], "2");
     assert_eq!(state["model"], "stand-in");
     assert_eq!(state["clips"].as_object().unwrap().len(), 4);
     assert_eq!(state["clips"]["Media/file_dddddddd.wav"]["said"], "");
@@ -348,9 +355,17 @@ fn transcribe_tr_30() {
     let mut model = speech::Whisper::load(Path::new(&folder)).unwrap();
     let tone16: Vec<f32> = tone(16_000, 440.0, 5.0, 0.4).iter().map(|s| f32::from(*s) / 32768.0).collect();
     assert_eq!(model.hear(&tone16).unwrap(), "");
+    // a melody: the model writes two sure words for it, and the guard knows them by how few they are
+    let notes = [261.6, 329.6, 392.0, 523.3, 392.0, 329.6, 293.7, 349.2];
+    let melody: Vec<f32> = (0..16_000 * 12).map(|i| {
+        let t = i as f64 / 16_000.0;
+        (0.3 * (-3.0 * (t % 0.5)).exp() * (std::f64::consts::TAU * notes[(t / 0.5) as usize % 8] * t).sin()) as f32
+    }).collect();
+    assert_eq!(model.hear(&melody).unwrap(), "");
     assert_eq!(model.hear(&vec![0.02f32; 16_000 * 5]).unwrap(), "");
-    // the shortest window the step ever gives it: a tenth of a second
-    assert_eq!(model.hear(&tone16[..1600]).unwrap(), "");
+    // the shortest window the step ever gives it, a tenth of a second, is heard without an error; so short a
+    // sound the model may take for a word, and the guard has nothing to tell it by
+    model.hear(&tone16[..1600]).unwrap();
 }
 
 /// A listener that says one fixed text.
@@ -392,4 +407,38 @@ fn transcribe_tr_31() {
     // the media parent of 27 §4 is not changed by this: there the link in the head still names the clip
     let files = ["Media/file_mmmmmmmm.wav".to_string()].into();
     assert_eq!(enigma_mcp::media_map::parents(&[(CHAT.to_string(), talk.to_string())], &files)["Media/file_mmmmmmmm.wav"], (CHAT.to_string(), "head".to_string()));
+}
+
+#[test]
+fn transcribe_tr_32() {
+    // the time-stamp rules of the decode, on a small vocabulary: words 0..10, the closing token 10, other special
+    // tokens 11..=13, time stamps from 14 (0.00 s) in steps of 0.02 s
+    const NO: f32 = f32::NEG_INFINITY;
+    let allowed = |made: &[u32], favour: &[(usize, f32)]| -> Vec<usize> {
+        let mut logits = vec![0.0f32; 14 + 1501];
+        for (at, value) in favour {
+            logits[*at] = *value;
+        }
+        speech::stamp_rules(&mut logits, made, 10, 14);
+        (0..logits.len()).filter(|i| logits[*i] != NO).collect()
+    };
+    // first a time stamp, of at most one second
+    assert_eq!(allowed(&[], &[]), (14..=64).collect::<Vec<_>>());
+    // after the opening stamp: a word or the end, no stamp and no other special token
+    assert_eq!(allowed(&[14], &[(3, 9.0)]), (0..=10).collect::<Vec<_>>());
+    // after words: a word, the end, or a stamp that is later than the last one (a word is far likelier here)
+    assert_eq!(allowed(&[14, 3, 4], &[(5, 30.0)]), (0..=10).chain(15..1515).collect::<Vec<_>>());
+    // a stamp that closes words is followed by a stamp at or after it, or by the end: never by a word
+    assert_eq!(allowed(&[14, 3, 40], &[(10, 30.0)]), [10].into_iter().chain(40..1515).collect::<Vec<_>>());
+    // two stamps in a row open the next words
+    assert_eq!(allowed(&[14, 3, 40, 40], &[(3, 9.0)]), (0..=10).collect::<Vec<_>>());
+    // when the stamps together are likelier than any word, a stamp it is
+    assert_eq!(allowed(&[14, 3, 4], &[]), (15..1515).collect::<Vec<_>>());
+
+    // the language: a sure hearing is taken and remembered; an unsure one takes the last sure language
+    let mut last = None;
+    assert_eq!(speech::language(7, 0.5, &mut last), 7, "nothing sure was heard yet");
+    assert_eq!(speech::language(3, 0.95, &mut last), 3);
+    assert_eq!(speech::language(7, 0.89, &mut last), 3);
+    assert_eq!((speech::language(8, 0.9, &mut last), last), (8, Some(8)));
 }

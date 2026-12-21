@@ -43,7 +43,7 @@ use std::time::SystemTime;
 /// What the step keeps in the state folder (36 §5.3).
 pub const STATE: &str = "transcripts.json";
 /// Version of the hearing rules; a change hears every clip again.
-pub const RULES: &str = "1";
+pub const RULES: &str = "2";
 
 #[derive(Serialize, Deserialize)]
 struct Clip {

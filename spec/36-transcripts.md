@@ -80,18 +80,32 @@ The model is Whisper `large-v3-turbo`, run on this machine through the tensor li
 3. **The silence guard.** No word is ever made for silence:
    - a window whose loudest sample is below 0.01 of full scale, or that is shorter than a tenth of a second,
      is quiet and is never given to the model;
-   - for every other window the model's first step gives a no-speech probability; the window is quiet when
-     that is above 0.6, or when the mean log-probability of the tokens it wrote (the closing token counted) is
-     below −0.6, or when what it wrote holds no letter and no digit;
+   - for every other window the model reports a no-speech probability, the mean log-probability of the
+     tokens it wrote (the closing token counted), and how likely the likeliest language is among the
+     languages. The window is quiet when the no-speech probability is above 0.6; or the mean log-probability
+     is below −1.0; or what it wrote holds no letter and no digit; or it wrote fewer than one word for every
+     two seconds of the window while the language's probability is below 0.95;
    - a quiet window adds no word. A clip whose windows are all quiet said nothing: it is written as silence
      with its length (§5.5).
 
-   The −0.6 is measured, 21 Dec 2026, on the owner's clips and on generated ones: 40 clips of speech read
-   −0.33 or better; digital silence, faint and loud noise, a tone, a melody, and the three clips for which the
-   export's own transcription is empty read −0.54 to −1.81. This model's no-speech probability read 0.000 for
-   every one of them, silence included, so it is checked but decides nothing here.
-4. **Decoding.** Greedy, without time stamps, in the language the model's first step finds most likely; the
-   model's own list of suppressed tokens is never written.
+   These values are measured, 21 Dec 2026. This model's no-speech probability read 0.000 for every clip,
+   digital silence included, so it is checked but decides nothing. For sound without speech (16 generated
+   clips: noise, tones, melodies, chords, drums, bells) the model writes one or two words, most often a
+   thanks, and is sure of them (mean log-probability −0.29 to −0.65, so the usual −1.0 alone lets them
+   through); but they are few for the length (at most one word in seven seconds) and the language is unsure
+   (0.28 to 0.84). Speech of four seconds or more read 0.988 or more for the language. A first value of −0.6
+   for the log-probability wrote real speech as silence in a run over 540 clips (one of 22 seconds) and was
+   given up. Known limit: a long window in which only a word or two are said, in a language the model is
+   not sure of, is written as silence.
+4. **Decoding.** Greedy, with time stamps, which are not kept: without them the model often ends a window at
+   its first pause (seen in that run: two words for 20 seconds of speech). The reference rules for stamps
+   apply: a window opens with a stamp of at most one second; an opening stamp is followed by words; a stamp
+   that closes words is followed by the next opening stamp or the end; stamps never go backwards; and a
+   stamp is taken whenever the stamps together are likelier than any other token. The model's own list of
+   suppressed tokens and its other special tokens are never written. The language is the one the model's
+   first step finds likeliest when its probability among the languages is 0.9 or more; a window heard less
+   surely than that (a clip of a second often is) is decoded in the language of the last window that was
+   sure, clips being heard in their conversation's order.
 5. **The model's files** are `model.safetensors`, `config.json` and `tokenizer.json` in the folder the setting
    `speech_model` names. Before every load each of the three must have the size and the SHA-256 of the fetch
    table (15 §11); otherwise nothing is loaded and the step says which file differs. The model is loaded once
@@ -118,7 +132,7 @@ no speech model is in memory. Its lines hold counts and never a word that was he
    file whose bytes are not on this machine (24 §2) is counted `waiting in iCloud` and is not opened.
 3. **What is kept.** `transcripts.json` in the state folder holds, for each clip that was heard, the SHA-256 of
    its bytes, its length in whole seconds (at least 1) and what it said; and for each clip that has no sound
-   or whose hearing failed, that hash and the reason. A clip is heard again only when its bytes, the rules' number (`1`) or the
+   or whose hearing failed, that hash and the reason. A clip is heard again only when its bytes, the rules' number (`2`) or the
    model changed. The file is written after every clip, so a run that is cut off loses one clip at most. It
    holds everything that was said, so it is the owner's alone (mode 0600 where the system has modes).
 4. **Order and stopping.** Clips are heard conversation by conversation in path order, and inside one in the
