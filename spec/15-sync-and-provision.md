@@ -626,4 +626,61 @@ Scheduler and the same two environment variables (informative).
 
 CV-01…CV-09 → §2; HK-01…HK-06 → §3; HK-10…HK-14 → §4; HS-01…HS-09 → §5;
 SK-01…SK-07 → §8; MS-01…MS-16 → §6; PV-01…PV-13 → §7; NT-01…NT-11 → §9; SC-01…SC-10 → §9.2; WN-01 → §9.2 and 17 §3.4;
-PL-01 → 03 §5.2; PL-02 → this file's preamble.
+PL-01 → 03 §5.2; PL-02 → this file's preamble. MF-01…MF-14 → §11.
+
+## 11. Model files (2.1)
+
+**Normative.** Acceptance: `acceptance/models.yaml` (MF cases). Code: `src/models.rs`. There is no switch: nothing
+is fetched unless the command below is run, and the command never sets a switch.
+
+**One table of model files**, compiled into the program, one row per file:
+
+| name | file | bytes | SHA-256 | its switch |
+|---|---|---|---|---|
+| `embed` | `embeddinggemma-2-BF16.gguf` | 557950176 | `68bae29d62fb8c7d23e98d21fd4662753ddd636e6b62b8a70dfe059a9844f216` | `eg2_model` |
+| `media` | `mmproj-embeddinggemma-2-BF16.gguf` | 982074816 | `cc8d7eb30a9984c5128d6b1ccdec7510bfce213dc92a840be0d20e2a62b26bcd` | `eg2_mmproj` |
+
+Both rows: repository `ggml-org/embeddinggemma-2-GGUF`, commit `6ea3e3a309d12a4779cfda98b8c19800d2d5da71`. A
+file's address is `{base}/{repository}/resolve/{commit}/{file}`; base is `https://huggingface.co`, or the value of
+`ENIGMA_MODELS_BASE` when it is set and not empty (a mirror, or a test's stand-in; a closing `/` is left off):
+the fingerprint decides what is accepted, not the address. Adding a model is adding a row; the speech model's row comes with item 4.
+
+**`enigma-mcp fetch [--vault V] [--to DIR] [--check] [NAME…]`.** Without a name every row is taken, in table
+order. DIR is `{state}/models` unless `--to` names one; it is created when a file is to be written. A name that
+is not in the table → stderr `fetch: unknown model {name}; known: embed, media`, exit 2, before anything else.
+For each row, one line on standard output:
+
+1. **Already there.** `{DIR}/{file}` exists with the row's size and SHA-256 → `{name}: ok {path}`. Nothing is
+   requested, so a second run changes nothing.
+2. **Another file under that name.** Anything is there (a link that leads nowhere included) and it is not that
+   file → `{name}: {path} is another file; move it away first`. It is never overwritten and never removed; the
+   name is looked at once more just before step 7 puts the file under it.
+3. **`--check`.** Steps 1 and 2 only; a file that is not there → `{name}: missing`. Nothing is requested and
+   nothing is written, DIR included.
+4. **The request.** GET with `User-Agent: enigma-mcp-fetch`, at most 5 redirects, 30 s to find the address, 30 s to connect
+   and 60 s for any one read; no limit on the whole transfer. The body goes to `{DIR}/{file}.part` as it arrives and is never
+   held whole in memory. When a `.part` of 1 to bytes−1 bytes is there, the request carries
+   `Range: bytes={length}-`; a reply 206 whose `Content-Range` starts at that length is appended to it, and a
+   reply 200 starts the `.part` again from nothing. A reply 206 that starts elsewhere, or a reply 416, is
+   answered by one plain request, from nothing. A `.part` of exactly the row's bytes needs no request: it goes
+   to step 7 as it is. A longer one is started again from nothing with a plain request.
+5. **Too much.** The body would make the `.part` longer than the row's bytes →
+   `{name}: more than {bytes} bytes came — refusing`; the `.part` is removed.
+6. **Cut off.** The body ends, or a read fails, with the `.part` shorter than bytes →
+   `{name}: cut off at {length} of {bytes} bytes; run fetch again to go on`. The `.part` stays.
+7. **Whole.** The `.part` has the row's bytes: its SHA-256 is computed from the file. Not the row's →
+   `{name}: sha256 {actual} does not match {expected} — refusing`, and the `.part` is removed. The row's → the
+   `.part` is renamed to `{file}` in the same folder, so the name holds the whole checked file or does not
+   exist: `{name}: fetched {path}`.
+8. **No reply to use.** A connection that fails, or a status other than 200 and 206 →
+   `{name}: download failed: {reason}` or `{name}: download failed: HTTP {code}`. A `.part` that was there stays
+   as it was.
+9. **Cannot write.** A write to the `.part` fails (a full disk) → `{name}: cannot write {path}: {reason}`. What
+   was written stays for the next run.
+
+After the lines of all rows, for each row of step 1 or 7 one more line tells the owner how to put the file to
+use, because the command sets nothing itself (the first run's rule: a setting is the owner's own answer):
+`next: enigma-mcp switch {switch} {path}; enigma-mcp switch {switch}_sha256 {SHA-256}`.
+
+Exit 0 when every row ended in step 1 or 7, else 1. One row's failure does not stop the next row.
+

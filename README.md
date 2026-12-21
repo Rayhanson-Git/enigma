@@ -486,8 +486,11 @@ enigma-mcp.exe switch --vault "C:\path\to\vault" eg2_server "C:\path\to\llama-se
 `embeddinggemma-2-BF16.gguf`, so the built-in measured settings apply. I use the build published on Hugging Face as
 [`ggml-org/embeddinggemma-2-GGUF`](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF); the measured settings were
 made with that file. The media file for pictures, audio and video, `mmproj-embeddinggemma-2-BF16.gguf`, is in the same place.
-Enigma never downloads a model, and it refuses a file whose SHA-256 is not the one you pinned. Get the hash with
-`shasum -a 256` on macOS or `sha256sum` on Linux:
+Enigma downloads a model only when you run `enigma-mcp fetch`, and it refuses a file whose SHA-256 is not the one
+you pinned. `enigma-mcp fetch --vault "/path/to/vault"` gets both files into `models` in the state folder, accepts
+each only when its size and SHA-256 are the ones built into Enigma, and prints the `switch` lines to run. It changes
+no setting itself. If you download the files yourself, get the hash with `shasum -a 256` on macOS or `sha256sum` on
+Linux:
 
 ```bash
 shasum -a 256 "$HOME/models/embeddinggemma-2-BF16.gguf"
@@ -813,6 +816,7 @@ These run from a terminal and are never offered to agents as tools.
 | `enigma-mcp schedule install\|uninstall\|print --job index\|librarian [vault] [--force] [--dry-run]` | Manage the nightly launchd job (macOS) |
 | `enigma-mcp index-nightly <vault>` | The indexing-only runner the `index` job uses |
 | `enigma-mcp mode [full\|lite] [--vault V]` | Print the mode, or set it and print what changed |
+| `enigma-mcp fetch [--vault V] [--to DIR] [--check] [NAME…]` | Download the model files (`embed`, `media`) from Hugging Face. A file is kept only when its size and SHA-256 match the ones built in, and a download that was cut off goes on where it stopped. It sets no switch; it prints the `switch` lines to run. `--check` only says which files are there |
 | `enigma-mcp switch [--vault V] [NAME VALUE \| --restore]` | Show the settings, set one, or put back the last good copy of a damaged settings file. Refuses the seven settings the mode owns |
 | `enigma-mcp profile publish FILE\|withdraw\|show\|proposals\|tick ID\|untick ID` | The personal profile kept in the state folder: publish it by a typed confirmation, withdraw or show it, list its proposed changes, approve or stop one |
 | `enigma-mcp shed <vault> [--retract --expect FILE \| --undo] [--apply]` | Count the vault's files by kind; let go of tracked notes that are no longer read, or undo that |

@@ -222,12 +222,24 @@ enum Cmd {
         vault: Option<PathBuf>,
         name: Option<String>,
     },
+    /// Fetch the model files of the built-in table, each accepted only by its size and SHA-256 (15 §11)
+    Fetch {
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        /// The folder the files go to (default: models in the state folder)
+        #[arg(long)]
+        to: Option<PathBuf>,
+        /// Only say which files are there; ask for nothing and write nothing
+        #[arg(long)]
+        check: bool,
+        names: Vec<String>,
+    },
 }
 
-const SUBCOMMANDS: [&str; 23] = [
+const SUBCOMMANDS: [&str; 24] = [
     "index", "consolidate", "organize", "librarian", "cleanup", "sheets", "recall", "evals", "index-nightly",
     "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "schedule", "provision", "switch", "profile", "shed", "reach", "archive",
-    "mode", "agent-check",
+    "mode", "agent-check", "fetch",
 ];
 
 fn usage_error(e: clap::Error) -> ExitCode {
@@ -501,6 +513,29 @@ fn agent_check(vault: Option<PathBuf>, name: Option<String>) -> ExitCode {
     ExitCode::from(u8::from(!all_passed))
 }
 
+/// enigma-mcp fetch (15 §11).
+fn fetch(vault: Option<PathBuf>, to: Option<PathBuf>, check: bool, names: Vec<String>) -> ExitCode {
+    use enigma_mcp::models;
+    if let Some(unknown) = names.iter().find(|n| !models::TABLE.iter().any(|r| r.name == n.as_str())) {
+        eprintln!("fetch: unknown model {unknown}; known: {}", models::names());
+        return ExitCode::from(2);
+    }
+    let dir = match to {
+        Some(dir) => dir,
+        None => match config::state_dir(vault.as_deref()) {
+            Ok(state) => state.join("models"),
+            Err(e) => return fail(e, 1),
+        },
+    };
+    let rows: Vec<&models::Row> = models::TABLE.iter().filter(|r| names.is_empty() || names.iter().any(|n| n == r.name)).collect();
+    let base = std::env::var("ENIGMA_MODELS_BASE").ok().filter(|b| !b.is_empty()).unwrap_or_else(|| models::BASE.into());
+    let (lines, all) = models::fetch(rows, &dir, &base, check);
+    for line in lines {
+        println!("{line}");
+    }
+    ExitCode::from(u8::from(!all))
+}
+
 /// enigma-mcp switch (22 §1).
 fn switch(vault: Option<PathBuf>, restore: bool, name: Option<String>, value: Option<String>) -> ExitCode {
     let state = match config::state_dir(vault.as_deref()) {
@@ -754,6 +789,7 @@ fn main() -> ExitCode {
         Some(Cmd::Switch { vault, restore, name, value }) => switch(vault, restore, name, value),
         Some(Cmd::Mode { vault, value }) => mode(vault, value),
         Some(Cmd::AgentCheck { vault, name }) => agent_check(vault, name),
+        Some(Cmd::Fetch { vault, to, check, names }) => fetch(vault, to, check, names),
         Some(Cmd::Profile { action, file }) => profile(&action, file),
         Some(Cmd::Archive { vault, apply }) => {
             let run = || -> Result<Vec<String>> {

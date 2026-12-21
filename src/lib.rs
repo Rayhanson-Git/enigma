@@ -33,6 +33,7 @@ pub mod lane;
 pub mod librarian;
 pub mod lock;
 pub mod mcp_sync;
+pub mod models;
 pub mod media;
 pub mod media_map;
 pub mod mover;

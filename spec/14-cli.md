@@ -242,6 +242,14 @@ under `full`, are printed only when the switch `extractor_lane` is unset.
 every build and replaces the reference's import smoke test; the handshake and
 smoke call of SN-05/SN-06 replace its probe script.
 
+### fetch
+
+`enigma-mcp fetch [--vault V] [--to DIR] [--check] [NAME…]` — 15 §11; acceptance `acceptance/models.yaml`. It
+fetches the model files of the compiled-in table (`embed`, `media`) into `{state}/models` or DIR, each accepted
+only when its size and SHA-256 are the table's, and prints one line per file and the `switch` lines that put a
+file to use. It sets no switch. Exit 0 when every file is there and checked, 1 when one is not, 2 for an
+unknown name.
+
 ### agent-check
 
 `enigma-mcp agent-check [--vault V] [NAME]` — 27 §9; acceptance `acceptance/agents.yaml`. It runs the safety check
