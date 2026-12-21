@@ -51,9 +51,10 @@ fn resample(x: &[f32], rate: u32) -> Vec<f32> {
         .collect()
 }
 
-/// A window with nothing loud enough to be speech (36 §4.3): the model is never asked about it.
+/// A window with nothing loud enough to be speech, or shorter than a tenth of a second (36 §4.3): the model is
+/// never asked about it.
 pub fn quiet(pcm: &[f32]) -> bool {
-    pcm.iter().all(|x| x.abs() < QUIET_PEAK)
+    pcm.len() < m::SAMPLE_RATE / 10 || pcm.iter().all(|x| x.abs() < QUIET_PEAK)
 }
 
 /// What a window said, from what the model wrote for it, its no-speech probability and how sure it was of its

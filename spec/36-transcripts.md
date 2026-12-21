@@ -46,7 +46,9 @@ No hit's `path` is ever a transcript note: what a clip said is found as the conv
    first of the two places, and it is fresh (22 §2 step 4) when the note that took that place is. A transcript
    changed since the night read it takes no place in this ranking. The
    conversation's anchors are those of the note that placed it; a fresh second note adds its own that are not
-   there yet, up to three in all. A transcript's anchors are its chat's (§1.4), so they point into the chat.
+   there yet, up to three in all, one for an exchange. A transcript's anchors are its chat's (§1.4), so they
+   point into the chat; a window of a long exchange of the transcript is named by its exchange alone (`t3.2` is
+   given as `t3`), because the chat's windows are other ones.
 4. **The archive** (29 §1). An exchange archived in a chat is archived in its transcript under the same
    anchor: its rows never score and the keyword lanes read the transcript without it. `scope=archive` lists
    the chat's exchange only.
@@ -67,14 +69,15 @@ No hit's `path` is ever a transcript note: what a clip said is found as the conv
 Transcribing is compiled into Enigma: no outside program is installed for it, and nothing is sent anywhere.
 The model is Whisper `large-v3-turbo`, run on this machine through the tensor library Enigma already holds.
 
-1. **Sound.** A clip is read as one channel at 16 kHz. A WAV file of 16-bit PCM, at any rate and with any
-   number of channels, is read by Enigma itself: the channels are averaged and the rate is changed with a
+1. **Sound.** A clip is read as one channel at 16 kHz. A WAV file of 16-bit PCM, at any rate from 8 kHz up and
+   with any number of channels, is read by Enigma itself: the channels are averaged and the rate is changed with a
    windowed sinc, so nothing above the new half rate folds back. Any other file goes through the converter of
    20 §1 when one is installed; without one it is a clip that cannot be read (§5.6).
 2. **Windows.** The sound is heard in windows of at most 30 seconds, in order, without overlap. What a clip
    said is the words of its windows joined by one space.
 3. **The silence guard.** No word is ever made for silence:
-   - a window whose loudest sample is below 0.01 of full scale is quiet and is never given to the model;
+   - a window whose loudest sample is below 0.01 of full scale, or that is shorter than a tenth of a second,
+     is quiet and is never given to the model;
    - for every other window the model's first step gives a no-speech probability; the window is quiet when
      that is above 0.6, or when the mean log-probability of the tokens it wrote (the closing token counted) is
      below −0.6, or when what it wrote holds no letter and no digit;
@@ -100,14 +103,16 @@ no speech model is in memory. Its lines hold counts and never a word that was he
 
 1. **When it does nothing.** Under `mode lite` it prints `lite: nothing to do`. With the setting `transcripts`
    off (the default) it prints `transcripts: switched off`. While a model server of this state folder runs
-   it prints `transcripts: not started: the model server is running`. Each time it exits 0 and reads no clip.
+   it prints `transcripts: not started: the model server is running`, and while another run of this step holds
+   `transcripts.lock` in the state folder, `transcripts: not started: another run is hearing clips`. Each time
+   it exits 0 and reads no clip.
 2. **Which clips.** Every audio file of the vault (20 §1) whose parent (27 §4 step 1) is an exchange of a chat
    with a plain anchor `t{n}`. A file with no parent is counted `in no conversation`; one whose parent is the
    chat's head or an exchange with a repeated number is counted `outside a numbered turn`. Neither is heard. A
    file whose bytes are not on this machine (24 §2) is counted `waiting in iCloud` and is not opened.
 3. **What is kept.** `transcripts.json` in the state folder holds, for each clip that was heard, the SHA-256 of
-   its bytes, its length in whole seconds (at least 1) and what it said; and for each clip that could not be
-   read, that hash and the reason. A clip is heard again only when its bytes, the rules' number (`1`) or the
+   its bytes, its length in whole seconds (at least 1) and what it said; and for each clip that has no sound
+   or whose hearing failed, that hash and the reason. A clip is heard again only when its bytes, the rules' number (`1`) or the
    model changed. The file is written after every clip, so a run that is cut off loses one clip at most.
 4. **Order and stopping.** Clips are heard conversation by conversation in path order, and inside one in the
    order of their place in the chat. The step stops taking clips when the deadline has passed or the machine's
@@ -116,10 +121,13 @@ no speech model is in memory. Its lines hold counts and never a word that was he
 5. **The notes.** After the last clip, for every chat with a kept clip, the note of §1.3 is worked out from
    what is kept and written when its bytes differ from the file's (03 §5.2); a run with nothing new writes
    nothing. A clip that said nothing is the paragraph `(silence, {seconds} s)`. Nothing that was heard is left
-   out or changed. A transcript note whose chat is gone is counted and never deleted.
+   out or changed; it is written as one line, and one that begins with `#` gets a `\` before it, so that no
+   heard text is ever a turn heading of the note. A transcript note whose chat is gone is counted and never deleted.
 6. **Nothing here fails the night.** A file that is damaged, empty, of a format nothing here reads, or whose
-   hearing fails is counted with its reason, kept as such (step 3) and not tried again until its bytes change.
-   The reasons are `unreadable` (damaged, or a format nothing here reads), `no sound` and `hearing failed`.
+   hearing fails is counted with its reason: `unreadable` (damaged, or a format nothing here reads), `no sound`
+   or `hearing failed`. The last two are kept as such (step 3) and not tried again until the file's bytes
+   change. An `unreadable` file is not kept: it is tried at every run, because a converter may have been
+   installed since.
    A model that cannot be loaded ends the run with one line that says why; every clip then waits. The step
    exits 0 in all of these; it exits 2 only for a vault or state folder it cannot open, or a `transcripts.json`
    it cannot read, which it leaves as it is.

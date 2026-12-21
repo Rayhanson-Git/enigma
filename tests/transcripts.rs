@@ -169,3 +169,31 @@ fn transcripts_tr_28() {
         .unwrap();
     assert_eq!((o.status.code(), String::from_utf8_lossy(&o.stdout).as_ref()), (Some(0), "transcripts: not started: the model server is running\n"));
 }
+
+#[test]
+fn transcripts_tr_11() {
+    // the drawers count a transcript under its own kind, and a vault without one lists no such key
+    let f = fix();
+    let v = Vault::open(f.vault.path()).unwrap();
+    let drawers = enigma_mcp::shed::drawers(&v, &f.rig.state).unwrap();
+    assert_eq!((&drawers["drawers"]["transcript"], &drawers["drawers"]["chat"]), (&json!(1), &json!(1)), "{drawers}");
+    let plain = Fix::new(&[(SEA, &three_chat())]);
+    let drawers = enigma_mcp::shed::drawers(&Vault::open(plain.vault.path()).unwrap(), &plain.rig.state).unwrap();
+    assert!(drawers["drawers"].get("transcript").is_none(), "{drawers}");
+}
+
+#[test]
+fn transcripts_tr_12() {
+    // a long exchange of a transcript is several windows; the hit names the chat's exchange, never a window of the transcript
+    let long = format!("### 3. User ([clip](../../../Media/a.wav), 90 s) - 2026-01-02 10:00:00\n\n{}\n", vec!["zebra quantum crossing over the long estuary bridge at dawn"; 60].join("\n"));
+    let mut f = Fix::new(&[(SEA, &three_chat()), (T, &long), ("Other.md", "# Other\n\nnothing here\n")]);
+    f.serve();
+    let model = f.model();
+    assert!(split(T, &long, 1800).iter().any(|p| p.anchor == "t3.2"));
+    f.store(SEA, &model, &[("t1", &NEAR)]);
+    f.store(T, &model, &[("t3.2", &Q)]);
+    f.switch("on");
+    let hits = f.search("unfindable words", None);
+    let sea = hits.iter().find(|h| h["path"] == SEA).unwrap();
+    assert_eq!(sea["anchors"], json!(["t3", "t1", "head"]), "{hits:?}");
+}

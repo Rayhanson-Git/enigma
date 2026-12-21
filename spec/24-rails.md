@@ -114,7 +114,7 @@ on, the kind (18 §1) decides instead; the ignored folder stays, as an ignore an
 3. **Search weight.** A hit whose kind is `entity`, `derived` or `instruction` counts half (04 §7).
 4. **`enigma-mcp shed VAULT`** prints `{drawers: {kind: count}, files, reclassified}`: every file of the walk
    (notes and other files, 20 §2) in exactly one drawer, and the notes the manifest tracks whose kind is no
-   longer scanned.
+   longer scanned. The drawer `transcript` (36) is listed only when the vault holds such a note.
 5. **The attended retraction.** `enigma-mcp shed VAULT --retract --expect FILE [--apply]`. FILE holds the
    expected paths, one per line. Without `--apply` it prints the list and whether it equals FILE. With
    `--apply`, under the caretaker lock: the list must equal FILE exactly (as sets), else nothing changes and the

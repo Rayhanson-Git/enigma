@@ -690,7 +690,7 @@ For each row, one line on standard output:
 After the lines of all rows, for each row of step 1 or 7 one more line tells the owner how to put the file to
 use, because the command sets nothing itself (the first run's rule: a setting is the owner's own answer):
 `next: enigma-mcp switch {switch} {path}; enigma-mcp switch {switch}_sha256 {SHA-256}`. For the files of a folder
-there is one such line, `next: enigma-mcp switch {switch} {folder}`, when the row that names the switch is there.
+there is one such line, `next: enigma-mcp switch {switch} {folder}`, when every file of the folder is there.
 
 Exit 0 when every row ended in step 1 or 7, else 1. One row's failure does not stop the next row.
 

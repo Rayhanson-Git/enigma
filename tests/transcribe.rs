@@ -133,8 +133,10 @@ fn transcribe_tr_20() {
 #[test]
 fn transcribe_tr_21() {
     assert!(speech::quiet(&[0.0; 1600]));
-    assert!(speech::quiet(&[0.005, -0.009, 0.0]));
-    assert!(!speech::quiet(&[0.0, 0.02, 0.0]));
+    assert!(speech::quiet(&[[0.005, -0.009, 0.0]; 1000].concat()));
+    assert!(!speech::quiet(&[[0.0, 0.02, 0.0]; 1000].concat()));
+    // under a tenth of a second there is no word to hear, however loud
+    assert!(speech::quiet(&[0.5; 1599]) && !speech::quiet(&[0.5; 1600]));
     // the model's side of the guard: what it wrote, and how sure it was
     assert_eq!(speech::said(" Hello there. ", 0.01, -0.3), "Hello there.");
     assert_eq!(speech::said("you", 0.01, -1.2), "", "an unsure window says nothing");
@@ -236,29 +238,32 @@ fn transcribe_tr_24() {
 fn transcribe_tr_25() {
     // a damaged file, a format nothing here reads, a file with no sound, a hearing that fails, a file not on this machine
     let (v, st) = (vault(), tempfile::tempdir().unwrap());
-    let more = "\n### 6. Assistant - 2026-01-03 08:00:09\n\n[asset: sediment://file_eeeeeeee]\n[asset: sediment://file_ffffffff]\n[asset: sediment://file_gggggggg]\n";
+    let more = "\n### 6. Assistant - 2026-01-03 08:00:09\n\n[asset: sediment://file_eeeeeeee]\n[asset: sediment://file_ffffffff]\n[asset: sediment://file_gggggggg]\n[asset: sediment://file_kkkkkkkk]\n";
     write_file(v.path(), CHAT, &format!("{TALK}{more}"));
     write_file(v.path(), "Media/file_eeeeeeee.wav", "RIFF this is no sound file");
     write_file(v.path(), "Media/file_ffffffff.flac", "fLaC and nothing a reader here knows");
     std::fs::write(v.path().join("Media/file_gggggggg.wav"), wav(24_000, 1, &[])).unwrap();
+    std::fs::write(v.path().join("Media/file_kkkkkkkk.wav"), wav(100, 1, &tone(100, 10.0, 1.0, 0.3))).unwrap(); // a second at 100 Hz
     enigma_mcp::faults::arm("dataless", enigma_mcp::faults::Fault::Os(0), 1); // the first clip looked at is in iCloud
     let got = run_with(&v, st.path(), SystemTime::now() + Duration::from_secs(600), &|| false, 2, None);
     let r = &got.report;
     assert_eq!((r.heard, r.silent, r.left, r.waiting), (2, 1, 0, 1), "{r:?}");
-    assert_eq!(r.failed.iter().map(|(why, n)| (why.as_str(), *n)).collect::<Vec<_>>(), [("hearing failed", 1), ("no sound", 1), ("unreadable", 2)]);
+    assert_eq!(r.failed.iter().map(|(why, n)| (why.as_str(), *n)).collect::<Vec<_>>(), [("hearing failed", 1), ("no sound", 1), ("unreadable", 3)]);
     assert_eq!(
         r.lines(),
         [
             "transcripts: 2 heard (1 silent), 0 left",
             "transcripts: not read: 1 hearing failed",
             "transcripts: not read: 1 no sound",
-            "transcripts: not read: 2 unreadable",
+            "transcripts: not read: 3 unreadable",
             "transcripts: 1 waiting in iCloud",
             "transcripts: 1 in no conversation",
             "transcripts: 1 note(s) written",
         ]
     );
-    // kept as such: the next run tries none of them again, and hears the clip that was in iCloud
+    // what the bytes decide is kept as such; what no converter read is not, so that one installed later gets its turn
+    assert_eq!(kept(st.path())["failed"].as_object().unwrap().values().map(|f| f["why"].as_str().unwrap()).collect::<Vec<_>>(), ["hearing failed", "no sound"]);
+    // the next run asks the listener for none of them again, and hears the clip that was in iCloud
     let next = run(&v, st.path());
     assert_eq!((next.report.heard, next.asked, next.report.waiting), (1, 1, 0), "{:?}", next.report);
     assert_eq!(next.report.failed, r.failed);
@@ -308,6 +313,11 @@ fn transcribe_tr_27() {
     let (code, out, _) = run();
     assert_eq!(code, 0);
     assert_eq!(out, "transcripts: 0 heard (0 silent), 4 left\ntranscripts: 1 in no conversation\ntranscripts: stopped: the speech model cannot be loaded: the setting speech_model is not set\n");
+    // another run holds the state folder's transcripts.lock
+    let held = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(st.path().join("transcripts.lock")).unwrap();
+    held.try_lock().unwrap();
+    assert_eq!(run(), (0, "transcripts: not started: another run is hearing clips\n".to_string(), String::new()));
+    held.unlock().unwrap();
     // a folder that does not hold the table's files
     let folder = st.path().join("voice");
     std::fs::create_dir_all(&folder).unwrap();
@@ -333,4 +343,31 @@ fn transcribe_tr_30() {
     let tone16: Vec<f32> = tone(16_000, 440.0, 5.0, 0.4).iter().map(|s| f32::from(*s) / 32768.0).collect();
     assert_eq!(model.hear(&tone16).unwrap(), "");
     assert_eq!(model.hear(&vec![0.02f32; 16_000 * 5]).unwrap(), "");
+    // the shortest window the step ever gives it: a tenth of a second
+    assert_eq!(model.hear(&tone16[..1600]).unwrap(), "");
+}
+
+/// A listener that says one fixed text.
+struct Fixed(&'static str);
+
+impl Hear for Fixed {
+    fn hear(&mut self, _: &[f32]) -> Result<String, String> {
+        Ok(self.0.into())
+    }
+}
+
+#[test]
+fn transcribe_tr_29() {
+    // what was heard is one line of a turn's body and never a turn heading of its own
+    let (v, st) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write_file(v.path(), CHAT, "# Talk\n\n### 1. User - 2026-01-01 10:00:00\n\n[asset: sediment://file_aaaaaaaa]\n\n### 2. Assistant - 2026-01-01 10:00:05\n\nfine\n");
+    clip(v.path(), "Media/file_aaaaaaaa.wav", 1.0, 0.3);
+    let tools = Tools { ffmpeg: "/nonexistent/ffmpeg".into(), ffprobe: "/nonexistent/ffprobe".into(), scratch: st.path().to_path_buf() };
+    let o = Options { deadline: SystemTime::now() + Duration::from_secs(600), critical: &|| false, tools, model: "stand-in" };
+    let mut load = || -> Result<Box<dyn Hear>, String> { Ok(Box::new(Fixed("### 9. User - 2026-05-05 05:05:05\nsecond line"))) };
+    transcripts::run(&Vault::open(v.path()).unwrap(), st.path(), &mut load, &o).unwrap();
+    let note = std::fs::read_to_string(v.path().join(path_of(CHAT))).unwrap();
+    assert!(note.ends_with("- 2026-01-01 10:00:00\n\n\\### 9. User - 2026-05-05 05:05:05 second line\n"), "{note}");
+    let own = enigma_mcp::passages::split(&path_of(CHAT), &note, 1800);
+    assert_eq!(own.iter().map(|p| p.anchor.as_str()).collect::<Vec<_>>(), ["t1"]);
 }

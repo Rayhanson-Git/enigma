@@ -150,8 +150,9 @@ enum Outcome {
 /// One clip heard window by window (36 §4.1 to §4.3).
 fn hear(bytes: &[u8], file: &Path, model: &mut Option<Box<dyn Hear>>, load: &mut dyn FnMut() -> std::result::Result<Box<dyn Hear>, String>, o: &Options) -> Outcome {
     let pcm = match crate::media::pcm_wav(bytes) {
-        Some((rate, channels, samples)) => speech::mono16k(&samples, rate, channels),
-        None => match crate::media::convert(file, &o.tools) {
+        // a rate below the telephone's is no recording of speech, and would be stretched without bound
+        Some((rate, channels, samples)) if rate >= 8_000 => speech::mono16k(&samples, rate, channels),
+        _ => match crate::media::convert(file, &o.tools) {
             Ok(samples) => speech::mono16k(&samples, 16_000, 1),
             Err(_) => return Outcome::Failed("unreadable"),
         },
@@ -206,7 +207,15 @@ fn note(chat: &str, text: &str, clips: &[(usize, &str, &Clip)]) -> String {
         for (turn, clips) in turns {
             let (_, n, role, date) = heads[turn];
             let named: Vec<String> = clips.iter().map(|(file, clip)| format!("[clip]({}), {} s", crate::attachments::percent_encode(&crate::attachments::relative(&own, file)), clip.seconds)).collect();
-            let heard: Vec<String> = clips.iter().map(|(_, clip)| if clip.said.is_empty() { format!("(silence, {} s)", clip.seconds) } else { clip.said.clone() }).collect();
+            let heard: Vec<String> = clips
+                .iter()
+                .map(|(_, clip)| match clip.said.as_str() {
+                    "" => format!("(silence, {} s)", clip.seconds),
+                    // what was heard is one line of the body, never a heading: a leading # is written as text
+                    said if said.starts_with('#') => format!("\\{said}"),
+                    said => said.to_string(),
+                })
+                .collect();
             blocks.push(format!("### {n}. {role} ({}) - {date}\n\n{}\n", named.join("; "), heard.join("\n\n")));
         }
     }
@@ -272,9 +281,12 @@ pub fn run(v: &Vault, state: &Path, load: Loader, o: &Options) -> Result<Report>
             }
             Outcome::Failed(why) => {
                 *rep.failed.entry(why.into()).or_default() += 1;
-                kept.failed.insert(file.to_string(), Failed { hash, why: why.into() });
-                kept.save(state)?;
-                dirty = false;
+                // what a converter could not read is tried again: one may be installed by then
+                if why != "unreadable" {
+                    kept.failed.insert(file.to_string(), Failed { hash, why: why.into() });
+                    kept.save(state)?;
+                    dirty = false;
+                }
             }
             Outcome::Cut(why) => {
                 rep.stopped = Some(why.into());

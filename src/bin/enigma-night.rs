@@ -303,6 +303,13 @@ fn transcribe(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Res
         println!("{line}");
         return Ok(0);
     }
+    // two runs would each load the model and write over each other's record
+    let lock = state.join("transcripts.lock");
+    let lock = enigma_mcp::lock::Held(std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&lock).map_err(|e| enigma_mcp::error::Error::io(&e, &lock))?);
+    if lock.0.try_lock().is_err() {
+        println!("transcripts: not started: another run is hearing clips");
+        return Ok(0);
+    }
     helper::guard(&state, deadline);
     let folder = sw.path("speech_model");
     let mut load = || -> std::result::Result<Box<dyn Hear>, String> {

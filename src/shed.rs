@@ -23,7 +23,9 @@ pub fn drawers(v: &Vault, state: &Path) -> Result<Value> {
     for (abs, rel) in &walked {
         let text = if crate::vault::is_md(rel) { std::fs::read(abs).ok().map(|b| String::from_utf8_lossy(&b).into_owned()) } else { None };
         let name = kind(rel, text.as_deref()).name();
-        counts[name] = json!(counts[name].as_u64().unwrap_or(0) + 1);
+        // a kind this list does not name (a transcript, 36) gets its key when the vault holds one
+        let before = counts.get(name).and_then(Value::as_u64).unwrap_or(0);
+        counts.insert(name.into(), json!(before + 1));
         files += 1;
     }
     Ok(json!({"drawers": counts, "files": files, "reclassified": reclassified(state)?}))

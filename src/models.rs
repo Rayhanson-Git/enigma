@@ -207,16 +207,20 @@ pub fn fetch<'a>(rows: impl IntoIterator<Item = &'a Row<'a>>, dir: &Path, base: 
     let (mut lines, mut nexts, mut all) = (Vec::new(), Vec::new(), true);
     // a base written with a closing slash names the same address
     let base = base.trim_end_matches('/');
+    let mut missing: Vec<&str> = Vec::new();
     for row in rows {
         let (line, there) = one(row, dir, base, check);
-        if there && !row.folder.is_empty() && !row.switch.is_empty() {
-            nexts.push(format!("next: enigma-mcp switch {} {}", row.switch, dir.join(row.folder).display()));
-        } else if there && !row.switch.is_empty() {
-            nexts.push(format!("next: enigma-mcp switch {s} {}; enigma-mcp switch {s}_sha256 {}", dir.join(row.file).display(), row.sha256, s = row.switch));
+        if !there {
+            missing.push(row.folder);
+        } else if !row.folder.is_empty() && !row.switch.is_empty() {
+            nexts.push((row.folder, format!("next: enigma-mcp switch {} {}", row.switch, dir.join(row.folder).display())));
+        } else if !row.switch.is_empty() {
+            nexts.push(("", format!("next: enigma-mcp switch {s} {}; enigma-mcp switch {s}_sha256 {}", dir.join(row.file).display(), row.sha256, s = row.switch)));
         }
         all &= there;
         lines.push(line);
     }
-    lines.extend(nexts);
+    // a folder is put to use only when every file of it is there
+    lines.extend(nexts.into_iter().filter(|(folder, _)| folder.is_empty() || !missing.contains(folder)).map(|(_, line)| line));
     (lines, all)
 }

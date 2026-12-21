@@ -510,7 +510,11 @@ pub fn run<'s>(
                 Some(_) => continue,
                 None => h.path.clone(),
             };
-            let own = pointed.get(&h.path).cloned().unwrap_or(h.anchors);
+            let mut own = pointed.get(&h.path).cloned().unwrap_or(h.anchors);
+            if path != h.path {
+                // its windows are not the chat's: only the exchange is named
+                own = own.iter().map(|anchor| anchor.split('.').next().unwrap_or(anchor).to_string()).collect();
+            }
             if !passage.contains(&path) {
                 if own_fresh {
                     fresh.insert(path.clone());
@@ -520,7 +524,7 @@ pub fn run<'s>(
             } else if let Some(held) = anchors.get_mut(&path).filter(|_| own_fresh) {
                 // the second note of a conversation adds its anchors that are new, up to the lane's three
                 for anchor in own {
-                    if held.len() < ANCHORS && !held.contains(&anchor) {
+                    if held.len() < ANCHORS && !held.iter().any(|x| x.split('.').next() == anchor.split('.').next()) {
                         held.push(anchor);
                     }
                 }

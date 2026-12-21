@@ -352,6 +352,10 @@ fn models_mf_15() {
     assert!(heads[0].starts_with("get /maker/models/resolve/c0ffee/e http/1.1") && heads[1].starts_with("get /maker/models/resolve/c0ffee/m http/1.1"), "{heads:?}");
     let (again, ok) = fetch(&rows, &dir, &server.base, true);
     assert!(ok && again[0] == format!("speech E: ok {}", folder.join("E").display()), "{again:?}");
+    // a folder is put to use only when every file of it is there
+    std::fs::remove_file(folder.join("M")).unwrap();
+    let (partly, ok) = fetch(&rows, &dir, &server.base, true);
+    assert_eq!((ok, partly), (false, vec![format!("speech E: ok {}", folder.join("E").display()), "speech M: missing".to_string()]));
 }
 
 #[test]
