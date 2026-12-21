@@ -719,7 +719,8 @@ fn families<'a>(kinds: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
     (kinds.iter().filter(|k| !media(k)).copied().collect(), kinds.iter().filter(|k| media(k)).copied().collect())
 }
 
-/// Two families' hits merged by place, the first family first; a note keeps its first place; notices alone go last (22 §5 step 9).
+/// Two families' hits merged by place, the first family first; a note keeps its first place and any notice of its
+/// later copy; notices alone go last (22 §5 step 9).
 fn merged(first: Vec<Value>, second: Vec<Value>, limit: i64) -> Vec<Value> {
     let (mut out, mut notices, mut seen) = (vec![], vec![], HashSet::new());
     let (mut a, mut b) = (first.into_iter(), second.into_iter());
@@ -729,14 +730,21 @@ fn merged(first: Vec<Value>, second: Vec<Value>, limit: i64) -> Vec<Value> {
             break;
         }
         for item in x.into_iter().chain(y) {
-            match item["path"].as_str() {
-                None => notices.push(item),
-                Some(p) if seen.insert(p.to_string()) => out.push(item),
-                Some(_) => {}
+            let Some(p) = item["path"].as_str() else {
+                notices.push(item);
+                continue;
+            };
+            if seen.insert(p.to_string()) {
+                out.push(item);
+            } else if let Some(n) = item["notice"].as_str() {
+                // the hit both families found keeps the other family's notice
+                let kept: &mut Value = out.iter_mut().find(|h| h["path"] == p).expect("seen");
+                let joined = kept["notice"].as_str().map_or(n.to_string(), |k| format!("{k}; {n}"));
+                kept["notice"] = json!(joined);
             }
         }
     }
-    out.truncate(usize::try_from(limit).unwrap_or(0));
+    let mut out = slice(out, limit);
     out.extend(notices);
     out
 }

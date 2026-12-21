@@ -200,3 +200,13 @@ fn hints_hn_13() {
         assert_eq!(media("clips"), [serde_json::json!("audio")], "media_files {files}");
     }
 }
+
+#[test]
+fn hints_hn_14() {
+    // 22 §5 step 9: a hit both families found keeps the media family's notice
+    let f = mixed_fix("# Plain\n\nnothing\n");
+    f.switch("off");
+    let hits = f.search_with("photo", &hints(Some("chats,media"), None, None)).unwrap();
+    assert_eq!(paths(&hits), ["Chats/C.md"]);
+    assert!(hits[0]["notice"].as_str().unwrap().contains("media search was not used: "), "{hits:?}");
+}

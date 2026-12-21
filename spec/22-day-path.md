@@ -274,5 +274,6 @@ query vector and a night vector are comparable. Its settings for the day path, a
 9. **Both families at once.** A list with a note kind or `documents` and a media kind is searched as two searches
    (step 7 and step 8), and the two lists are merged by place: the first hit of the family of the first value, the
    first of the other, the second of the first, and so on; a note already in the list keeps its first place; then
-   the limit. A `notice` from step 8 stays on its hit; an item holding only a notice is not a hit: it comes after
+   the limit. A `notice` from step 8 stays on its hit, also when the hit kept is the other family's copy (two
+   notices are joined by `; `); an item holding only a notice is not a hit: it comes after
    the merged hits.
