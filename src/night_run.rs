@@ -7,6 +7,63 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+/// What `run` and `morning` share on the command line (37 §3).
+#[derive(clap::Args, Clone, Default)]
+pub struct Shared {
+    #[arg(long)]
+    pub state_dir: Option<PathBuf>,
+    /// The installed enigma-mcp; without it, the one beside this program
+    #[arg(long)]
+    pub bin: Option<PathBuf>,
+    /// The folder of nightly.log and the stamps; without it, `night` in the state folder
+    #[arg(long)]
+    pub home: Option<PathBuf>,
+    /// A program run with the alert's text as its one argument whenever the exit is not 0
+    #[arg(long)]
+    pub alert: Option<PathBuf>,
+}
+
+/// What `run` takes besides the vault (37 §3); `schedule` reads the night job's extra words with it (37 §4).
+#[derive(clap::Args, Clone)]
+pub struct Args {
+    #[command(flatten)]
+    pub night: Shared,
+    /// Where the lock folder is made
+    #[arg(long)]
+    pub lock: Option<PathBuf>,
+    /// The snapshot folder: outside the vault and outside any synced folder
+    #[arg(long)]
+    pub root: Option<PathBuf>,
+    /// How many dated days of snapshots to keep
+    #[arg(long, default_value_t = 14)]
+    pub keep: usize,
+    /// The folder the agent settings files are relative to
+    #[arg(long)]
+    pub snapshot_home: Option<PathBuf>,
+    /// An agent settings file to copy, relative to that folder; login and credential files are refused
+    #[arg(long)]
+    pub file: Vec<String>,
+    /// How many notes the sweep may move
+    #[arg(long, default_value_t = 0)]
+    pub max_moves: u32,
+    /// Leave the cloud stages out
+    #[arg(long)]
+    pub no_stages: bool,
+    /// Leave the embedding step out
+    #[arg(long)]
+    pub no_embed: bool,
+    /// The steps' deadline, minutes after the start
+    #[arg(long, default_value_t = 55)]
+    pub minutes: u64,
+}
+
+impl Args {
+    /// The arguments of a morning check, which runs no step.
+    pub fn of(night: Shared) -> Args {
+        Args { night, lock: None, root: None, keep: 14, snapshot_home: None, file: vec![], max_moves: 0, no_stages: true, no_embed: true, minutes: 55 }
+    }
+}
+
 pub struct Run {
     pub vault: PathBuf,
     pub state: PathBuf,

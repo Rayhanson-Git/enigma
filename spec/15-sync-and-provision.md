@@ -554,7 +554,10 @@ sweep already indexes. Only the Librarian template carries the first-run note:
 of `install`, `uninstall`, `print`; JOB one of `index` (template
 `com.enigma.index`) and `librarian` (`com.enigma.librarian`); the other job is
 OTHER. VAULT is required for `install` and `print` (usage error without it)
-and ignored by `uninstall`.
+and ignored by `uninstall`. A third JOB, `night`, is the whole night on the
+system's own scheduler, on macOS, Linux and Windows: 37 §4 defines it, and
+nothing below applies to it except where 37 §4 says so. While it is installed,
+`install` of `index` or `librarian` is refused with 37 §4's line.
 
 Terms: DIR = `{HOME}/Library/LaunchAgents` (HOME as in 01 §2, so a test or
 smoke run points HOME at a temp folder); P = `DIR/com.enigma.{JOB}.plist`;
@@ -616,7 +619,7 @@ HOME to a temp folder and `ENIGMA_LAUNCHCTL` to a stub that only logs its
 arguments.
 
 Enigma ships no Windows scheduled-task file (00 §7). On Windows every ACTION
-fails at once, before anything is read, written or run: stderr
+for `index` and `librarian` fails at once, before anything is read, written or run: stderr
 `error: schedule manages macOS launchd jobs only; on Windows, schedule "dev\night\night-windows.cmd <vault>" with Task Scheduler`
 + LF, exit 2. That script is the night on Windows (17 §3.4). A Windows user
 who wants only the sweeps can schedule `EXE librarian VAULT` with Task

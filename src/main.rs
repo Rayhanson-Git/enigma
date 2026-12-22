@@ -157,17 +157,23 @@ enum Cmd {
         #[arg(long)]
         apply: bool,
     },
-    /// Install, remove or print the nightly launchd job
+    /// Install, remove or print a scheduled job: the night on any system, or a macOS launchd job
     Schedule {
         #[arg(value_parser = ["install", "uninstall", "print"])]
         action: String,
-        #[arg(long, required = true, value_parser = ["index", "librarian"])]
+        #[arg(long, required = true, value_parser = ["index", "librarian", "night"])]
         job: String,
         vault: Option<PathBuf>,
         #[arg(long)]
         force: bool,
         #[arg(long)]
         dry_run: bool,
+        /// The night job's time of day, HH:MM; 03:30 without it
+        #[arg(long)]
+        at: Option<String>,
+        /// After --, arguments of `enigma-night run` for the night job
+        #[arg(last = true)]
+        night_args: Vec<String>,
     },
     /// Provision Obsidian plugins
     Provision {
@@ -823,9 +829,24 @@ fn main() -> ExitCode {
             }
             Err(e) => fail(e, 1),
         },
-        Some(Cmd::Schedule { action, job, vault, force, dry_run }) => {
+        Some(Cmd::Schedule { action, job, vault, force, dry_run, at, night_args }) => {
             let exe = hooks::exe();
             let j = schedule::Job { name: &job, force, dry_run: dry_run || action == "print", exe: &exe };
+            if job != "night" && (at.is_some() || !night_args.is_empty()) {
+                return usage_fail("schedule", "--at and the words after -- belong to --job night");
+            }
+            if job == "night" {
+                // two digits, a colon, two digits, within a day
+                let digits = |t: &&str| t.len() == 2 && t.bytes().all(|b| b.is_ascii_digit());
+                let at = at.as_deref().unwrap_or("03:30");
+                let time = at.split_once(':').filter(|(h, m)| digits(h) && digits(m)).and_then(|(h, m)| Some((h.parse::<u32>().ok()?, m.parse::<u32>().ok()?))).filter(|(h, m)| *h < 24 && *m < 60);
+                let Some(time) = time else { return usage_fail("schedule", "--at is a time of day as HH:MM") };
+                return match (action.as_str(), vault) {
+                    ("uninstall", _) => ExitCode::from(schedule::uninstall_night(&j)),
+                    (_, Some(vault)) => ExitCode::from(schedule::install_night(&j, &vault, time, &night_args)),
+                    (_, None) => usage_fail("schedule", "the following required arguments were not provided: <VAULT>"),
+                };
+            }
             match (action.as_str(), vault) {
                 _ if let Err(e) = ["Library/LaunchAgents", ".enigma-mcp"].iter().try_for_each(|d| config::refuse_live(&config::home().join(d))) => fail(e, 1),
                 ("uninstall", _) => ExitCode::from(schedule::uninstall(&j)),

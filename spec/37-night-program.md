@@ -124,3 +124,84 @@ texts. What `night.conf` named is given as arguments:
 5. **The morning check's retry line** quotes each value as 15 §6.3 does.
 6. Not in the program yet: the snapshot's `restore`, the hearing step (36 §5), and a scheduler entry for
    Linux and Windows.
+
+## 4. Scheduling the night
+
+`enigma-mcp schedule install|uninstall|print --job night VAULT [--at HH:MM] [--force] [--dry-run] [-- ARGS…]` puts
+the night of §3 and its morning check into the system's own scheduler, on macOS, Linux and Windows. It is the
+third job of 15 §9.2; `index` and `librarian` stay as they are, macOS only, and take neither `--at` nor ARGS
+(usage error, exit 2).
+
+- `--at` is the night's time of day (default `03:30`). Anything but two digits, a colon and two digits, within
+  a day, is a usage error, exit 2. The morning check runs 40 minutes after the steps' deadline: 95 minutes
+  after the night with `run`'s 55 minutes, later by as much as `--minutes` among ARGS is longer. A
+  `--minutes` that would put the check a day or more after the night is refused, exit 2.
+- ARGS are arguments of `enigma-night run` (§3): what `night.conf` named goes here, so no file is edited by
+  hand. They are read with `run`'s own parser; one it refuses is refused here with its message, exit 2. A
+  folder or program among them must be a full path (`{option} must be a full path: a scheduled job does not
+  start in your folder`, exit 2).
+- NIGHT is `enigma-night` in the folder of the running `enigma-mcp`; when it is not there:
+  `{NIGHT} is not there; the night job needs enigma-night beside enigma-mcp`, exit 2. VAULT is the vault
+  resolved as in 01 §3.
+- A word with a control character in it (the vault, NIGHT, HOME, an argument), or with U+FFFE or U+FFFF, is
+  refused, exit 2: `a path with a line break or another control character cannot be scheduled`. So is a
+  vault, NIGHT or HOME whose path is not valid UTF-8.
+
+The night's entry runs `NIGHT run VAULT ARGS…`. The morning check's runs `NIGHT morning VAULT` and, of ARGS,
+`--state-dir`, `--bin`, `--home` and `--alert` with their values, in that order.
+
+| System | What is written | Loaded with | Unloaded with |
+|---|---|---|---|
+| macOS | `{HOME}/Library/LaunchAgents/com.enigma.night.plist` and `com.enigma.morning.plist`: the entry's words, the `PATH` of the other jobs (15 §9.1), `StartCalendarInterval`, both outputs to `{HOME}/.enigma-mcp/night-task.log` | `LAUNCHCTL bootstrap DOMAIN {plist}`, each | `LAUNCHCTL bootout DOMAIN/{label}`, each |
+| Linux | `{HOME}/.config/systemd/user/enigma-night.service` and `.timer`, `enigma-morning.service` and `.timer`: a oneshot service with `PATH` set to `{HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin`, and a timer `OnCalendar=*-*-* HH:MM:00` wanted by `timers.target`; the night's timer alone has `Persistent=true`, so a night missed while the machine was off runs at the next start, and no check runs beside it | `SYSTEMCTL --user daemon-reload`, then `SYSTEMCTL --user enable --now enigma-night.timer enigma-morning.timer` | `SYSTEMCTL --user disable --now enigma-night.timer enigma-morning.timer` |
+| Windows | nothing: the entries live in Task Scheduler | `SCHTASKS /Create /TN "Enigma night" /SC DAILY /ST HH:MM /TR {command} /F`, and the same for `Enigma morning check` | `SCHTASKS /Delete /TN {name} /F`, each |
+
+LAUNCHCTL and DOMAIN are those of 15 §9.2; SYSTEMCTL is `ENIGMA_SYSTEMCTL` when set, else `systemctl`; SCHTASKS
+is `ENIGMA_SCHTASKS` when set, else `schtasks`. The system is the one the program was built for; the
+environment variable `ENIGMA_SCHEDULE_AS` set to `macos`, `linux` or `windows` names another, for tests, which
+drive all three behind a stand-in.
+
+Quoting: in a plist a word is XML-escaped (`&`, `<`, `>`). In a service file each word of `ExecStart` stands
+in double quotes with `\` and `"` escaped by a backslash, `%` doubled and `$` doubled; the `PATH` line the same
+without the `$`. The Windows command is `"NIGHT" run "VAULT"` and then each argument, in double quotes when it
+is empty or holds a space, and a backslash before a closing quote doubled; a vault, NIGHT or argument with a double quote or a percent sign in it, or a command longer than
+261 characters (Task Scheduler's limit), is refused, exit 2. The percent sign is refused because Task
+Scheduler may read `%NAME%` as a variable and has no way to write a plain one.
+
+**install** (and `print`, which is `install --dry-run`), in order, after the checks above:
+
+1. On macOS the warning of 15 §9.2 for a vault in a folder macOS protects, naming NIGHT. On every system,
+   when the state folder (`--state-dir` among ARGS, else the derived one) holds no sweep yet, the first-run
+   warning of 15 §9.2 with `the night's sweep` in place of `the scheduled sweep`.
+2. On macOS, `com.enigma.index` or `com.enigma.librarian` installed → refused (exit 2):
+   `com.enigma.{job} is already installed ({plist}); the night job includes the sweep. Remove it first with:
+   enigma-mcp schedule uninstall --job {job}`. And `install --job index` or `--job librarian` with the night
+   installed → `com.enigma.night is already installed ({plist}); it includes the sweep. Remove it first with:
+   enigma-mcp schedule uninstall --job night`.
+3. Every file exists with exactly its text and `--force` is absent → `already installed: {first file}`, exit 0,
+   nothing written or run. A file exists with another text and `--force` is absent → exit 2,
+   `{file} exists and differs from what this command would install; re-run with --force to replace it`.
+4. `--dry-run`: each file's text, then `# would write {file}`; then one `# would run: {command}` line for each
+   command. Nothing is written or run.
+5. Otherwise: when a file existed, the unload commands run first and their failure is ignored. The files are
+   written (on macOS `{HOME}/.enigma-mcp` is made for the log), then the load commands run. A file that
+   cannot be written, or a load command that fails, undoes the install: the unload commands run (their
+   failure ignored), the files are removed, and the line is `error: {command} failed {why}; the night is not
+   scheduled: fix that, then install again`, exit 1. So no half-made install is ever called installed. A
+   file that is there but cannot be read is an error, exit 1, before anything is written. Then one line `installed: {file}` for each file and
+   `scheduled: the night at HH:MM, the morning check at HH:MM`. On Linux one more line:
+   `note: a user timer runs while you are logged in; for nights while logged out, run: loginctl enable-linger`.
+   On Windows there is no file to compare, so every install runs the create commands, which replace a task
+   of the same name.
+
+**uninstall**: no file (macOS, Linux) → `not installed: night`, exit 0. Otherwise the unload commands run (a
+failure is a warning), the files are removed with one line `removed: {file}` each, and on Linux
+`SYSTEMCTL --user daemon-reload` runs afterwards; a file that cannot be removed is an error line and exit 1
+after the rest is done. On Windows the delete commands always run. `--dry-run`
+prints `# would run:` and `# would remove` lines and changes nothing.
+
+No test and no build step runs the real `launchctl`, `systemctl` or `schtasks`; the entries have not been
+loaded by a real scheduler yet. Known limits: on macOS a night missed while the machine slept runs at wake
+together with its check, which then reports once that the night did not finish; the Linux files go to
+`{HOME}/.config/systemd/user` also where `XDG_CONFIG_HOME` names another folder; a tool the night needs
+outside the `PATH` above is found only through its own setting, which the entry does not carry.
