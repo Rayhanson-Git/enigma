@@ -40,7 +40,8 @@ fn schedule_night_np_30() {
         assert!(check.contains(part), "{part}\n{check}");
     }
     assert_eq!(plan.load.len(), 2);
-    assert_eq!(words(&plan.load[0])[1..], ["bootstrap", plan.load[0][2].as_str(), "/homes/h/Library/LaunchAgents/com.enigma.night.plist"]);
+    // the file is compared as a path: worked out on Windows, the plan joins its folders with a backslash
+    assert_eq!((plan.load[0][1].as_str(), Path::new(&plan.load[0][3]), plan.load[0].len()), ("bootstrap", Path::new("/homes/h/Library/LaunchAgents/com.enigma.night.plist"), 4));
     assert!(plan.load[0][2].starts_with("gui/") && plan.unload[0][2] == format!("{}/com.enigma.night", plan.load[0][2]) && plan.unload[1][2].ends_with("/com.enigma.morning"));
     assert_eq!((plan.unload[0][1].as_str(), plan.unload.len()), ("bootout", 2));
     let late = night_plan(System::Mac, &job("/h", "/n", "/v", (23, 10), &[], &[]));
