@@ -825,6 +825,7 @@ These run from a terminal and are never offered to agents as tools.
 | `enigma-mcp cleanup <vault> [--apply-repairs] [--apply-retirements]` | Report deleted notes and orphaned entities; repair on request |
 | `enigma-mcp consolidate <vault> [--apply]` | Suggest merges of duplicate entities; apply on request. In Full the judge needs a recorded lane |
 | `enigma-mcp sheets --check <vault>` | Check every sheet row against its schema |
+| `enigma-mcp search --vault <vault> QUERY [--limit N]` | Run one search, as a connected agent's `search_brain` would, and print the result |
 | `enigma-mcp recall --vault <vault> --context [--project P]` | Print the context block the session-start hook uses |
 | `enigma-mcp evals [--vault V] [--live] [--json]` | Run the retrieval benchmark |
 | `enigma-mcp install-conventions <vault>` | Install the constitution, the vault guides and the `Claude/` folders |

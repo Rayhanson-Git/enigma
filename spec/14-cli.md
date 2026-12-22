@@ -99,6 +99,11 @@ values retires nothing. Exit 0.
 indented File JSON with non-ASCII characters written literally (16 §3.5) + LF. Exit 0 when
 clean, 1 otherwise. A duplicate sheet name is SheetError (exit 1).
 
+### search
+
+`enigma-mcp search --vault V QUERY [--limit N]`: one call of the tool `search_brain`, printed as the tool returns it
+(38 §3). `--limit` is 5 when it is not given. Exit 0; exit 1 with the tool's error line when the tool fails.
+
 ### recall
 
 `enigma-mcp recall --vault V [--context] [--project P] [--budget N]`

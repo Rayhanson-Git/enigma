@@ -114,7 +114,7 @@ fn sanity_sn_07() {
     assert_eq!(
         commands,
         [
-            "index", "consolidate", "organize", "librarian", "cleanup", "sheets", "recall", "evals", "index-nightly",
+            "index", "consolidate", "organize", "librarian", "cleanup", "sheets", "search", "recall", "evals", "index-nightly",
             "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "reach", "schedule", "provision", "archive", "shed", "profile", "switch", "mode", "agent-check",
             "fetch"
         ]
