@@ -3,7 +3,8 @@
 Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance: `acceptance/transcripts.yaml` (TR cases).
 Code: `src/transcripts.rs`, `src/speech.rs`, `src/passages.rs`, `src/lane.rs`, `src/search.rs`, `src/archive.rs`,
 `src/media_map.rs`, `src/indexer.rs`, `src/models.rs`, `src/bin/enigma-night.rs`. Switches: `transcripts` (`off`,
-`on`; off by default) and `speech_model` (a folder), both read by the night step of §5 only.
+`on`; off by default) and `speech_model` (a folder), both read by the night step of §5 only; and
+`spelled_words` (`off`, `on`; off by default), read when a note is written (§6).
 
 The words heard in a conversation's voice clips are kept in the vault, one note per conversation (the owner's
 decision of 7 Dec 2026). This file says what that note is and how search and the night treat it.
@@ -140,7 +141,7 @@ no speech model is in memory. The night of the program runs it as its last step 
    order of their place in the chat. The step stops taking clips when the deadline has passed or the machine's
    memory pressure is critical (20 §4); it checks before every clip and every window, and a clip cut off
    mid-way is not kept. What is left is counted and waits for another run.
-5. **The notes.** After the last clip, for every chat with a kept clip, the note of §1.3 is worked out from
+5. **The notes.** (A word that was spelled out is the one change to a heard text, and only with its setting on: §6.) After the last clip, for every chat with a kept clip, the note of §1.3 is worked out from
    what is kept and written when its bytes differ from the file's (03 §5.2); a run with nothing new writes
    nothing. A clip that said nothing is the paragraph `(silence, {seconds} s)`. Nothing that was heard is left
    out or changed; it is written as one line, and one that begins with `#` gets a `\` before it, so that no
@@ -158,3 +159,39 @@ no speech model is in memory. The night of the program runs it as its last step 
    `transcripts: {n} in no conversation`, `transcripts: {n} outside a numbered turn`,
    `transcripts: {n} note(s) written`, `transcripts: {n} note(s) whose conversation is gone`,
    `transcripts: stopped: {why}`.
+
+## 6. A word that was spelled out
+
+A speaker who spells a word aloud is heard letter by letter, and the model writes the letters with hyphens
+between them (`K-L-I-N-G 3.0`). With the setting `spelled_words` on, such a word is written in the note as one
+word (`KLING 3.0`). The setting is off by default, and off means every note is written exactly as §5.5 says.
+
+1. **Where.** The rule is applied when the note is written (§5.5), to each heard paragraph and to nothing
+   else: never a heading, a clip's link or the silence line. What is kept in `transcripts.json` stays what
+   was heard, and the rules' number stays `2`: no clip is heard again for this setting, and switching it off
+   writes the notes back as they were heard.
+2. **The rule.** A paragraph is one line of pieces with single spaces between them. In a piece, a *run* is
+   three or more single capital letters `A` to `Z`, each joined to the next by exactly one hyphen-minus. A run
+   is written without its hyphens, its capitals kept, unless one of these holds; then it stays as heard:
+   - a hyphen-minus stands directly before or after the run in its piece (`K-L-I-N-G-3`, `K-L-I-`);
+   - all its letters are the same letter (`I-I-I`: a stutter);
+   - each letter is the next letter of the alphabet after the one before (`A-B-C`, `X-Y-Z`);
+   - the piece before or after the run's piece is a left-over of a spelling that was cut by a pause: with
+     every character that is no letter, digit or hyphen taken off its ends, it is one or two single capitals
+     with a hyphen (`N-G`, `K-L-`, `-G`, `A-B`), or one single capital that is not the word `I` or `A` (`G`).
+   A half-joined word (`KLI N-G`) is worse than what was heard, so a spelling that was cut is left whole.
+   Applying the rule twice gives what applying it once gives.
+3. **What it does not do.** Lower-case letters, digits, and letters set apart by spaces, commas or full stops
+   are not touched (`k-l-i-n-g`, `G-P-T-4`, `K, L, I, N, G`). Other scripts are not touched (shortcut: `A` to
+   `Z` only; widen when a clip in another script shows a spelled word). Known limits, each a wrong or missed
+   join that no rule on the text alone can settle: letters named one by one as a list are joined (`S-M-L`,
+   `B-D-A-C`); a word spelled so that it would be read letter by letter is joined (`W-A-L-K`); two short
+   spellings side by side, or a spelling beside a two-letter one, stay as heard (`K-L-I-N-G A-I`).
+4. **Its line.** A run that wrote notes adds `transcripts: {n} spelled word(s) written as one`, n being the
+   runs joined in the notes it wrote, when n is not 0.
+5. **Before it is switched on for a vault** (the marks, set before measuring): on a copy of the kept
+   transcripts, with the setting off a run writes no note; with it on, the runs joined are exactly the runs
+   that a count of the kept texts found beforehand, only notes that hold a joined run are written again, and
+   in those notes every line that holds no run is byte for byte as before. The owner reads every joined run
+   before the setting is switched on in his own vault.
+

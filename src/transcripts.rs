@@ -99,6 +99,8 @@ pub struct Options<'a> {
     pub tools: crate::media::Tools,
     /// What names the model in the kept file: another model hears every clip again.
     pub model: &'a str,
+    /// Is a word that was spelled out written as one word in the notes (36 §6)?
+    pub spelled: bool,
 }
 
 /// What a run did, in counts (36 §5.7).
@@ -112,6 +114,8 @@ pub struct Report {
     pub no_chat: usize,
     pub unplaced: usize,
     pub written: usize,
+    /// The spelled-out words written as one in the notes this run wrote (36 §6).
+    pub spelled: usize,
     pub orphans: usize,
     pub stopped: Option<String>,
 }
@@ -120,7 +124,7 @@ impl Report {
     pub fn lines(&self) -> Vec<String> {
         let mut out = vec![format!("transcripts: {} heard ({} silent), {} left", self.heard, self.silent, self.left)];
         out.extend(self.failed.iter().map(|(why, n)| format!("transcripts: not read: {n} {why}")));
-        let counted = [(self.waiting, "waiting in iCloud"), (self.no_chat, "in no conversation"), (self.unplaced, "outside a numbered turn"), (self.written, "note(s) written"), (self.orphans, "note(s) whose conversation is gone")];
+        let counted = [(self.waiting, "waiting in iCloud"), (self.no_chat, "in no conversation"), (self.unplaced, "outside a numbered turn"), (self.written, "note(s) written"), (self.spelled, "spelled word(s) written as one"), (self.orphans, "note(s) whose conversation is gone")];
         out.extend(counted.iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("transcripts: {n} {what}")));
         out.extend(self.stopped.iter().map(|why| format!("transcripts: stopped: {why}")));
         out
@@ -185,11 +189,51 @@ fn hear(bytes: &[u8], file: &Path, model: &mut Option<Box<dyn Hear>>, load: &mut
     Outcome::Said(((pcm.len() as f64 / 16_000.0).round() as u64).max(1), words.join(" "))
 }
 
+/// spelled(said) (36 §6): the line with every spelled-out word written as one, and how many were.
+pub fn spelled(said: &str) -> (String, usize) {
+    // shortcut: A to Z only, widen when a clip in another script shows a spelled word
+    static RUN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"\b[A-Z](?:-[A-Z]){2,}\b").expect("a fixed pattern"));
+    // what a pause left of a spelling: one or two single capitals with a hyphen, or one that is no word
+    let left_over = |piece: &str| {
+        let core = piece.trim_matches(|c: char| !(c.is_alphanumeric() || c == '-'));
+        let letters = core.split('-').filter(|part| !part.is_empty()).count();
+        let capitals = (1..=2).contains(&letters) && core.split('-').all(|part| part.is_empty() || (part.len() == 1 && part.as_bytes()[0].is_ascii_uppercase()));
+        capitals && (core.contains('-') || !matches!(core, "I" | "A"))
+    };
+    let pieces: Vec<&str> = said.split(' ').collect();
+    let mut joined = 0;
+    let written: Vec<String> = pieces
+        .iter()
+        .enumerate()
+        .map(|(at, piece)| {
+            // a spelling that was cut is left whole: half a word joined is worse than what was heard
+            if (at > 0 && left_over(pieces[at - 1])) || pieces.get(at + 1).is_some_and(|next| left_over(next)) {
+                return piece.to_string();
+            }
+            RUN.replace_all(piece, |found: &regex::Captures| {
+                let run = found.get(0).expect("the whole match");
+                let letters: Vec<u8> = run.as_str().bytes().filter(u8::is_ascii_uppercase).collect();
+                let touched = piece[..run.start()].ends_with('-') || piece[run.end()..].starts_with('-');
+                let stutter = letters.iter().all(|letter| *letter == letters[0]);
+                let alphabet = letters.windows(2).all(|pair| pair[1] == pair[0] + 1);
+                if touched || stutter || alphabet {
+                    return run.as_str().to_string();
+                }
+                joined += 1;
+                String::from_utf8_lossy(&letters).into_owned()
+            })
+            .into_owned()
+        })
+        .collect();
+    (written.join(" "), joined)
+}
+
 /// Turn → the clips of that turn, in the chat's order.
 type Turns<'a> = BTreeMap<usize, Vec<(&'a str, &'a Clip)>>;
 
-/// The transcript note of a chat (36 §1.3) from its kept clips, each with its byte place in the chat.
-fn note(chat: &str, text: &str, clips: &[(usize, &str, &Clip)]) -> String {
+/// The transcript note of a chat (36 §1.3) from its kept clips, each with its byte place in the chat, and how many
+/// spelled-out words were written as one in it (36 §6; none unless `spell`).
+fn note(chat: &str, text: &str, clips: &[(usize, &str, &Clip)], spell: bool) -> (String, usize) {
     let heads = crate::passages::turn_heads(text);
     // exchange (its first turn) → turn → the clips of that turn, all in the chat's order
     let mut exchanges: BTreeMap<usize, Turns> = BTreeMap::new();
@@ -199,6 +243,7 @@ fn note(chat: &str, text: &str, clips: &[(usize, &str, &Clip)]) -> String {
         exchanges.entry(opens).or_default().entry(turn).or_default().push((file, clip));
     }
     let own = path_of(chat);
+    let mut joined = 0;
     let mut blocks: Vec<String> = vec![];
     for (opens, turns) in exchanges {
         if !turns.contains_key(&opens) {
@@ -210,17 +255,26 @@ fn note(chat: &str, text: &str, clips: &[(usize, &str, &Clip)]) -> String {
             let named: Vec<String> = clips.iter().map(|(file, clip)| format!("[clip]({}), {} s", crate::attachments::percent_encode(&crate::attachments::relative(&own, file)), clip.seconds)).collect();
             let heard: Vec<String> = clips
                 .iter()
-                .map(|(_, clip)| match clip.said.as_str() {
-                    "" => format!("(silence, {} s)", clip.seconds),
-                    // what was heard is one line of the body, never a heading: a leading # is written as text
-                    said if said.starts_with('#') => format!("\\{said}"),
-                    said => said.to_string(),
+                .map(|(_, clip)| {
+                    let said = if spell {
+                        let (said, n) = spelled(&clip.said);
+                        joined += n;
+                        said
+                    } else {
+                        clip.said.clone()
+                    };
+                    match said.as_str() {
+                        "" => format!("(silence, {} s)", clip.seconds),
+                        // what was heard is one line of the body, never a heading: a leading # is written as text
+                        said if said.starts_with('#') => format!("\\{said}"),
+                        _ => said,
+                    }
                 })
                 .collect();
             blocks.push(format!("### {n}. {role} ({}) - {date}\n\n{}\n", named.join("; "), heard.join("\n\n")));
         }
     }
-    format!("---\ntype: transcript\n---\n\n{}", blocks.join("\n"))
+    (format!("---\ntype: transcript\n---\n\n{}", blocks.join("\n")), joined)
 }
 
 /// run(vault, state, load, options) (36 §5): hears the clips that have no transcript yet and writes the notes.
@@ -314,10 +368,11 @@ pub fn run(v: &Vault, state: &Path, load: Loader, o: &Options) -> Result<Report>
         if clips.is_empty() {
             continue;
         }
-        let (path, new) = (path_of(chat), note(chat, text, &clips));
+        let (path, (new, joined)) = (path_of(chat), note(chat, text, &clips, o.spelled));
         if std::fs::read_to_string(v.root.join(&path)).ok().as_deref() != Some(new.as_str()) {
             v.write(&path, &new, true, false)?;
             rep.written += 1;
+            rep.spelled += joined;
         }
     }
     Ok(rep)

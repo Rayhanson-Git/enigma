@@ -93,7 +93,7 @@ fn run_with(v: &TempDir, state: &Path, deadline: SystemTime, critical: &dyn Fn()
         }
     };
     let tools = Tools { ffmpeg: "/nonexistent/ffmpeg".into(), ffprobe: "/nonexistent/ffprobe".into(), scratch: state.to_path_buf() };
-    let o = Options { deadline, critical, tools, model: "stand-in" };
+    let o = Options { deadline, critical, tools, model: "stand-in", spelled: false };
     let report = transcripts::run(&Vault::open(v.path()).unwrap(), state, &mut load, &o).unwrap();
     Run { report, asked: asked.get(), loaded: loaded.get() }
 }
@@ -209,7 +209,7 @@ fn transcribe_tr_22_and_23() {
     assert_eq!(kept(st.path())["clips"]["Sorted/Talk/file_cccccccc.wav"]["said"], "words 3");
     // another model hears every clip again
     let tools = Tools { ffmpeg: "/nonexistent/ffmpeg".into(), ffprobe: "/nonexistent/ffprobe".into(), scratch: st.path().to_path_buf() };
-    let o = Options { deadline: SystemTime::now() + Duration::from_secs(600), critical: &|| false, tools, model: "another" };
+    let o = Options { deadline: SystemTime::now() + Duration::from_secs(600), critical: &|| false, tools, model: "another", spelled: false };
     let asked = Rc::new(Cell::new(0));
     let mut load = || -> Result<Box<dyn Hear>, String> { Ok(Box::new(Says { asked: asked.clone(), fail: 0 })) };
     let again = transcripts::run(&Vault::open(v.path()).unwrap(), st.path(), &mut load, &o).unwrap();
@@ -391,7 +391,7 @@ fn transcribe_tr_29() {
     write_file(v.path(), CHAT, "# Talk\n\n### 1. User - 2026-01-01 10:00:00\n\n[asset: sediment://file_aaaaaaaa]\n\n### 2. Assistant - 2026-01-01 10:00:05\n\nfine\n");
     clip(v.path(), "Media/file_aaaaaaaa.wav", 1.0, 0.3);
     let tools = Tools { ffmpeg: "/nonexistent/ffmpeg".into(), ffprobe: "/nonexistent/ffprobe".into(), scratch: st.path().to_path_buf() };
-    let o = Options { deadline: SystemTime::now() + Duration::from_secs(600), critical: &|| false, tools, model: "stand-in" };
+    let o = Options { deadline: SystemTime::now() + Duration::from_secs(600), critical: &|| false, tools, model: "stand-in", spelled: false };
     let mut load = || -> Result<Box<dyn Hear>, String> { Ok(Box::new(Fixed("### 9. User - 2026-05-05 05:05:05\nsecond line"))) };
     transcripts::run(&Vault::open(v.path()).unwrap(), st.path(), &mut load, &o).unwrap();
     let note = std::fs::read_to_string(v.path().join(path_of(CHAT))).unwrap();
@@ -449,3 +449,99 @@ fn transcribe_tr_32() {
     assert_eq!(speech::language(7, 0.89, &mut last), 3);
     assert_eq!((speech::language(8, 0.9, &mut last), last), (8, Some(8)));
 }
+
+#[test]
+fn transcribe_tr_33() {
+    // 36 §6: a word that was spelled out, as a rule on one line
+    let joined = [
+        ("K-L-I-N-G 3.0", "KLING 3.0"),
+        ("It is K-L-I-N-G.", "It is KLING."),
+        ("Check K-L-I-N-G's pricing on K-L-I-N-G.ai.", "Check KLING's pricing on KLING.ai."),
+        ("He called it \u{201c}K-L-I-N-G\u{201d}\u{2026}", "He called it \u{201c}KLING\u{201d}\u{2026}"),
+        ("(J-O-N), yes\u{2014}K-L-I-N-G", "(JON), yes\u{2014}KLING"),
+        ("Her name is S-A-R-A-H S-M-I-T-H.", "Her name is SARAH SMITH."),
+        ("K-L-I-N-G, K-L-I-N-G 3.0 against V-E-O 3", "KLING, KLING 3.0 against VEO 3"),
+        ("the U-S-A version and the A-P-I key", "the USA version and the API key"),
+    ];
+    for (heard, want) in joined {
+        let (text, n) = transcripts::spelled(heard);
+        assert_eq!(text, want, "{heard}");
+        assert!(n >= 1, "{heard}");
+        assert_eq!(transcripts::spelled(&text), (text.clone(), 0), "{heard}: once more changes nothing");
+    }
+    assert_eq!(transcripts::spelled("K-L-I-N-G, K-L-I-N-G 3.0 against V-E-O 3").1, 3);
+    let kept = [
+        "I-I-I think so",
+        "options A-B-C and the X-Y-Z axes",
+        "The name is K-L-I- N-G 3.0.",
+        "K-L-I-N-G-3 and G-P-T-4 and K-L-I-N-G-style",
+        "an A-B test on the X-Y axis",
+        "It's spelled k-l-i-n-g, or K, L, I, N, G, or K.L.I.N.G.",
+        "a T-shirt, an e-mail, an x-ray and a U-turn",
+        "call 1-800-555-0100 about part A-1-B",
+        "The name is K-L-I N-G 3.0, write that down.",
+        "It's K-L-I, N-G, I think.",
+        "The name is K-L-I-N G 3.0.",
+        "The product is called K-L-I-N-G A-I, not that.",
+        "nothing spelled here at all",
+        "",
+    ];
+    for heard in kept {
+        assert_eq!(transcripts::spelled(heard), (heard.to_string(), 0), "{heard}");
+    }
+    // the words I and A beside a spelling are words, not a left-over letter
+    assert_eq!(transcripts::spelled("This is A K-L-I-N-G video, and V-E-O I like less").0, "This is A KLING video, and VEO I like less");
+}
+
+/// A listener whose n-th clip says the n-th of these lines.
+struct Lines {
+    said: Vec<&'static str>,
+    asked: Rc<Cell<usize>>,
+}
+
+impl Hear for Lines {
+    fn hear(&mut self, _: &[f32]) -> Result<String, String> {
+        let n = self.asked.get();
+        self.asked.set(n + 1);
+        Ok(self.said[n % self.said.len()].to_string())
+    }
+}
+
+#[test]
+fn transcribe_tr_34() {
+    let (v, st) = (vault(), tempfile::tempdir().unwrap());
+    let asked = Rc::new(Cell::new(0));
+    let pass = |spelled: bool| {
+        let asked = asked.clone();
+        let mut load = move || -> Result<Box<dyn Hear>, String> { Ok(Box::new(Lines { said: vec!["It is K-L-I-N-G 3.0, I-I-I think.", "# K-L-I-N-G is the name", "plain words"], asked: asked.clone() })) };
+        let tools = Tools { ffmpeg: "/nonexistent/ffmpeg".into(), ffprobe: "/nonexistent/ffprobe".into(), scratch: st.path().to_path_buf() };
+        let o = Options { deadline: SystemTime::now() + Duration::from_secs(600), critical: &|| false, tools, model: "stand-in", spelled };
+        transcripts::run(&Vault::open(v.path()).unwrap(), st.path(), &mut load, &o).unwrap()
+    };
+    let notes = || -> String {
+        let mut all: Vec<_> = walkdir::WalkDir::new(v.path().join("Claude/Transcripts")).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| e.path().to_path_buf()).collect();
+        all.sort();
+        all.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect()
+    };
+    // off: as heard
+    let first = pass(false);
+    assert!(first.heard >= 2 && first.written >= 1, "{first:?}");
+    let (as_heard, kept_bytes, heard) = (notes(), std::fs::read(st.path().join(transcripts::STATE)).unwrap(), asked.get());
+    assert!(as_heard.contains("It is K-L-I-N-G 3.0, I-I-I think.") && as_heard.contains("\\# K-L-I-N-G is the name"), "{as_heard}");
+    assert!(!first.lines().iter().any(|l| l.contains("spelled")));
+    // on: the notes that hold a spelled word are written again, from what is kept
+    let on = pass(true);
+    let joined = notes();
+    assert!(joined.contains("It is KLING 3.0, I-I-I think.") && joined.contains("\\# KLING is the name"), "{joined}");
+    assert_eq!(joined.replace("KLING", "K-L-I-N-G"), as_heard, "nothing else moved");
+    assert!(on.written >= 1 && on.heard == 0 && asked.get() == heard, "{on:?}");
+    assert!(on.lines().contains(&"transcripts: 2 spelled word(s) written as one".to_string()), "{:?}", on.lines());
+    assert_eq!(std::fs::read(st.path().join(transcripts::STATE)).unwrap(), kept_bytes, "what is kept stays what was heard");
+    // on again: nothing to write
+    let again = pass(true);
+    assert!(again.written == 0 && !again.lines().iter().any(|l| l.contains("spelled")), "{again:?}");
+    // off: back to what was heard
+    let off = pass(false);
+    assert!(off.written >= 1 && notes() == as_heard, "{off:?}");
+}
+

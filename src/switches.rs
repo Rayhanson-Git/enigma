@@ -21,7 +21,7 @@ const ON_FIRST: &[&str] = &["on", "off"];
 const HOUSEKEEPING: &[&str] = &["propose", "off", "on"];
 
 /// Every key, in the order of 22 §1; the first value of a mode is its default under `full`.
-const KEYS: [(&str, Shape); 74] = [
+const KEYS: [(&str, Shape); 75] = [
     ("mode", Shape::Mode(&["full", "lite"])),
     ("search_lane", Shape::Mode(&["on", "off", "shadow"])),
     ("query_server", Shape::Mode(ON_FIRST)),
@@ -78,6 +78,7 @@ const KEYS: [(&str, Shape); 74] = [
     ("search_cache", Shape::Mode(ON_FIRST)),
     ("documents", Shape::Mode(ON_FIRST)),
     ("picture_text", Shape::Mode(ON_OFF)),
+    ("spelled_words", Shape::Mode(ON_OFF)),
     ("transcripts", Shape::Mode(ON_OFF)),
     ("speech_model", Shape::Path),
     ("picture_text_min", Shape::Path),

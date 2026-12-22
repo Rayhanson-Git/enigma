@@ -456,7 +456,7 @@ fn transcribe(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Res
         let folder = folder.as_deref().ok_or("the setting speech_model is not set")?;
         Ok(Box::new(Whisper::load(folder)?))
     };
-    let options = enigma_mcp::transcripts::Options { deadline, critical: &pressure_critical, tools: Tools::from_env(&state), model: enigma_mcp::models::speech_id() };
+    let options = enigma_mcp::transcripts::Options { deadline, critical: &pressure_critical, tools: Tools::from_env(&state), model: enigma_mcp::models::speech_id(), spelled: sw.on("spelled_words") };
     for line in enigma_mcp::transcripts::run(&v, &state, &mut load, &options)?.lines() {
         println!("{line}");
     }
