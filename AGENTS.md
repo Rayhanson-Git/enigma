@@ -97,6 +97,9 @@ has. Then run `enigma-mcp librarian <vault> --dry-run` and show its report befor
 Once a day, while the computer is on; 03:30 as shipped. The morning check follows 95 minutes later.
 Show `enigma-mcp schedule print --job night <vault> --at <HH:MM>`, then run
 `enigma-mcp schedule install --job night <vault> --at <HH:MM>`. Done when it prints `scheduled:`.
+Under Full with a no to question 3, end both commands with `-- --no-embed`: without the model files the night
+would end every time with "the embedding step needs attention". When the files are fetched later, install again
+without it and with `--force`, then fill the passage store once: `enigma-night embed <vault> --attended`.
 
 **At the end**
 1. Show every setting: `enigma-mcp switch --vault <vault>`, with the user's answer beside each one you set.

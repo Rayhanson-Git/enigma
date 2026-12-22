@@ -40,11 +40,17 @@ A path that is recorded is a full path: the night starts with a short `PATH` (37
 | 9 | always | Should Obsidian get the recommended plugins? | `enigma-mcp provision VAULT --check`, then `enigma-mcp provision VAULT` | nothing is downloaded |
 | 10 | always | Which of your agents should be connected? | Claude Code: `enigma-mcp mcp-sync --vault VAULT --check`, then without `--check`; `enigma-mcp skill-sync`; `enigma-mcp hook-sync --install`. Any other agent: the lines of the README's "MCP client configuration", shown to the owner | |
 | 11 | no sweep has run on this vault | Here is what the first tidy-up would do. Go ahead? | before asking: `enigma-mcp librarian VAULT --dry-run`, its report shown. Then `enigma-mcp librarian VAULT --confirm-first-run`. Under Full with the model files fetched, the passage store is then filled: `enigma-night embed VAULT --attended` | the night is not scheduled: question 12 is not asked |
-| 12 | a sweep has run | When should the night run? (03:30 as shipped) | `enigma-mcp schedule install --job night VAULT --at HH:MM` | nothing is scheduled |
+| 12 | a sweep has run | When should the night run? (03:30 as shipped) | `enigma-mcp schedule install --job night VAULT --at HH:MM`; under Full with a no to question 3 the same with `-- --no-embed` at its end, because a night without the model files would end every time with `the embedding step needs attention` | nothing is scheduled |
 
 The upload switches, which a no to question 5 leaves off, all of them: `extractor_lane` is `none`, and
 `reread`, `keys_stage`, `captions` and `second_rating` are `off`. Nothing else sends a note, a picture, a clip
 or a video to a cloud agent (27 §2, §6, §7; 36 §3).
+
+When the model files are fetched later, the night is installed again without `-- --no-embed` and with
+`--force` (37 §4), and the passage store is filled once: `enigma-night embed VAULT --attended`.
+
+The guide no longer runs `enigma-mcp index` by hand: the night's sweep reads the notes, 25 at a time and within
+the day's calls, so after a yes to question 5 the map of people and projects fills over the following nights.
 
 Whether a sweep has run (questions 11 and 12): `enigma-mcp schedule print --job night VAULT` warns
 `no Librarian sweep has run on this vault yet` while none has (37 §4).
@@ -65,5 +71,6 @@ no file edited by hand; no setting changed without an answer, and a no to questi
 switch off; a second run with the same answers changing nothing.
 
 The cases of `acceptance/first_run.yaml` replay §2's commands on a sandbox and check those lines where no
-download and no cloud call is needed. The model files, the agent's safety check and a real scheduler's entry
+download and no cloud call is needed; they also run the night that question 12 schedules, and its morning
+check, once. The model files, the agent's safety check and a real scheduler's entry
 are measured apart, on a copy, and recorded with the build.

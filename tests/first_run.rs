@@ -112,6 +112,38 @@ fn uploads_off(sw: &Value) {
     }
 }
 
+/// The night that question 12 scheduled, run once as its entry would run it, and then its morning check. Only the
+/// lock is the sandbox's own, so that no test holds the lock of a night that really runs on this machine.
+fn the_night(m: &Machine, extra: &[&str]) -> (i32, i32, String) {
+    let entry = |args: &[&str]| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_enigma-night"));
+        for (k, _) in std::env::vars().filter(|(k, _)| k.starts_with("ENIGMA_") || k.starts_with("HF_")) {
+            c.env_remove(k);
+        }
+        c.args(args).env("HOME", m.p("home")).env("PATH", sandbox_path(&m.p("bin"))).env("HF_HUB_CACHE", m.hub()).env("ENIGMA_NIGHT_INDEX_RUNNING", "no");
+        c.output().unwrap().status.code().unwrap_or(-1)
+    };
+    let (vault, lock) = (m.vault(), m.p("lock").to_string_lossy().into_owned());
+    let night = entry(&[&["run", &vault, "--lock", &lock], extra].concat());
+    let morning = entry(&["morning", &vault]);
+    // the night's own log, in the state folder; a snapshot holds an earlier copy of it, which is not the one
+    let mut log = String::new();
+    fn walk(dir: &Path, log: &mut String) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if e.file_name() == ".enigma-snapshots" {
+                continue;
+            }
+            if e.file_type().is_ok_and(|k| k.is_dir()) {
+                walk(&e.path(), log);
+            } else if e.file_name() == "nightly.log" {
+                *log = std::fs::read_to_string(e.path()).unwrap_or_default();
+            }
+        }
+    }
+    walk(&m.p("home"), &mut log);
+    (night, morning, log)
+}
+
 /// Questions 9 to 12 and the end, which are the same under both modes for a no to question 5.
 fn connect_tidy_schedule(m: &mut Machine) {
     m.ok("enigma-mcp provision <vault> --check", &[]);
@@ -122,8 +154,6 @@ fn connect_tidy_schedule(m: &mut Machine) {
     m.ok("enigma-mcp librarian <vault> --confirm-first-run", &[]);
     let quiet = m.ok("enigma-mcp schedule print --job night <vault> --at <HH:MM>", &[("<HH:MM>", "02:40")]);
     assert!(!quiet.contains("no Librarian sweep has run"), "after the first sweep the warning is gone: {quiet}");
-    let out = m.ok("enigma-mcp schedule install --job night <vault> --at <HH:MM>", &[("<HH:MM>", "02:40")]);
-    assert!(out.contains("scheduled: the night at 02:40, the morning check at 04:15"), "{out}");
 }
 
 #[test]
@@ -140,6 +170,12 @@ fn first_run_fr_01() {
     assert_eq!(fetched.lines().filter(|l| l.starts_with("small ") && l.contains(": ok ")).count(), 3, "{fetched}");
     m.ok("enigma-mcp switch --vault <vault> extractor_lane none", &[]);
     connect_tidy_schedule(&mut m);
+    let out = m.ok("enigma-mcp schedule install --job night <vault> --at <HH:MM>", &[("<HH:MM>", "02:40")]);
+    assert!(out.contains("scheduled: the night at 02:40, the morning check at 04:15"), "{out}");
+    // the night it scheduled runs clean: notes that wait for no agent are neither an outage nor an error
+    let (night, morning, log) = the_night(&m, &[]);
+    assert_eq!((night, morning), (0, 0), "{log}");
+    assert!(log.contains("librarian-nightly done rc=0 ") && log.contains("outage=false"), "{log}");
     // the switches equal the answers, nothing else was set, and every upload switch is off
     let sw = m.switches();
     assert_eq!(sw["mode"], json!("lite"));
@@ -183,6 +219,16 @@ fn first_run_fr_02() {
     m.ok("enigma-mcp switch --vault <vault> transcripts off", &[]);
     m.ok("enigma-mcp switch --vault <vault> extractor_lane none", &[]);
     connect_tidy_schedule(&mut m);
+    // with a no to the model files the night is scheduled without its embedding step
+    let out = m.ok("enigma-mcp schedule install --job night <vault> --at <HH:MM> -- --no-embed", &[("<HH:MM>", "02:40")]);
+    assert!(out.contains("scheduled: the night at 02:40, the morning check at 04:15"), "{out}");
+    let (night, morning, log) = the_night(&m, &["--no-embed"]);
+    assert_eq!((night, morning), (0, 0), "{log}");
+    assert!(!log.contains("embedding step") && log.contains("hearing step rc=0"), "{log}");
+    // the same night with the step left in needs attention every time: that is why the guide leaves it out
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let (night, _, log) = the_night(&m, &[]);
+    assert_eq!(night, 6, "{log}");
     let sw = m.switches();
     assert_eq!((sw["mode"].clone(), sw["transcripts"].clone()), (json!("full"), json!("off")));
     uploads_off(&sw);
@@ -234,7 +280,9 @@ fn guide_holds(ran: &[String]) {
         let known = guide.contains(&format!("`{command}`"))
             // an on-or-off pair the guide writes once, and a value it writes as a name in angle brackets
             || ["on", "off"].iter().any(|v| command.ends_with(&format!(" {v}")) && ["on", "off"].iter().any(|w| guide.contains(&format!("`{} {w}`", command.rsplit_once(' ').unwrap().0))))
-            || guide.contains(&format!("`{}", command.replace("<words>", "\"<words")));
+            || guide.contains(&format!("`{}", command.replace("<words>", "\"<words")))
+            // the ending the guide gives in words for a night without its embedding step
+            || command.strip_suffix(" -- --no-embed").is_some_and(|plain| guide.contains(&format!("`{plain}`")) && guide.contains("`-- --no-embed`"));
         assert!(known, "the guide does not hold `{command}`");
     }
 }

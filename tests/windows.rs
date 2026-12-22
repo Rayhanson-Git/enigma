@@ -54,6 +54,16 @@ fn schedule_prints_the_night_tasks_np_44() {
 }
 
 #[test]
+fn search_finds_a_note_fr_06() {
+    // 38 §3: the one-shot search, as the first run uses it
+    let d = mini_vault();
+    let home = tempfile::tempdir().unwrap();
+    let o = cli(&["search", "--vault", d.path().to_str().unwrap(), "pipeline", "--limit", "3"], &[("HOME", home.path().to_str().unwrap())]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    assert!(text(&o.stdout).contains("\"path\": \"Daily.md\""), "{}", text(&o.stdout));
+}
+
+#[test]
 fn night_runs_on_windows_np_25() {
     // 37 §3: the night's lock, sweep, stamp and exit codes, with a batch file standing in for the installed program
     let d = tempfile::tempdir().unwrap();
