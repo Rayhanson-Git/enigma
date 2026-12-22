@@ -87,3 +87,40 @@ The program differs from the script in these points, each on purpose:
    can (APFS, Btrfs, XFS, ReFS), so there a snapshot takes no space until files change. Elsewhere (NTFS, ext4)
    every kept snapshot is a full copy: `--keep` days cost that many times the vault's size.
 5. Where the system has no file modes (Windows), ROOT is created as any folder is.
+
+## 3. The night run and the morning check
+
+- `enigma-night run VAULT [--state-dir DIR] [--bin ENIGMA_MCP] [--home DIR] [--lock PATH] [--root ROOT] [--keep N]
+  [--snapshot-home HOME] [--file ENTRY]… [--alert PROGRAM] [--max-moves N] [--no-stages] [--no-embed] [--minutes N]`
+- `enigma-night morning VAULT [--state-dir DIR] [--bin ENIGMA_MCP] [--home DIR] [--alert PROGRAM]`
+
+`run` is the night of 17 §3.2 and `morning` the check of 17 §3.3: the same steps in the same order, the same
+lines in `nightly.log` and on standard output, the same stamps, the same exit codes 0 to 6 and the same alert
+texts. What `night.conf` named is given as arguments:
+
+| `night.conf` | Argument | Without it |
+|---|---|---|
+| `ENIGMA_VAULT_PATH`, `ENIGMA_STATE_DIR` | VAULT, `--state-dir` | the state folder of 01 §4 |
+| `ENIGMA_BIN` | `--bin` | `enigma-mcp` in the folder of the running `enigma-night` |
+| `NIGHT_HOME` | `--home` | the folder `night` in the state folder |
+| `NIGHT_LOCK` | `--lock` | `/tmp/enigma-librarian.lock`, the scripts' own, so that a night of the scripts and a night of the program shut each other out; on Windows `enigma-librarian.lock` in the system's temporary folder |
+| `SNAPSHOT_ROOT`, `SNAPSHOT_KEEP`, `SNAPSHOT_HOME`, `SNAPSHOT_FILES` | `--root`, `--keep`, `--snapshot-home`, `--file` | as §2 |
+| `ALERT_CMD` | `--alert`, a program, run with the alert's text as its one argument | no alert program |
+| `LIBRARIAN_ARGS` | `--max-moves` | 0 |
+| `EMBED_NIGHT`, `STAGES_NIGHT` | `--no-embed`, `--no-stages` | both steps run |
+| `EMBED_DEADLINE_MINUTES` | `--minutes` | 55 |
+| `ENIGMA_NIGHT_BIN` | the environment variable of that name | the running program itself |
+
+1. **Each step is a child process**, as in the scripts: `ENIGMA_MCP switch --restore`, `ENIGMA_MCP librarian
+   VAULT --max-moves N` (with `ENIGMA_VAULT_PATH` and `ENIGMA_STATE_DIR` set, and `ENIGMA_EXTRACTOR` and
+   `ENIGMA_EXTRACTOR_NO_TOOLS` defaulting to `claude` and `1`), then `stages`, `embed` and `stop` of the night
+   program. So a step's memory is given back before the next one starts.
+2. **The snapshot** is §2's, taken inside the program before the lock; its lines for standard error go to the
+   log.
+3. **The index check** (17 §3.2 step 4) reads the system's process list. The environment variable
+   `ENIGMA_NIGHT_INDEX_RUNNING` set to `yes` or `no` answers instead; it is for tests, which must not depend on
+   what else the machine runs.
+4. **A step that a signal ended** counts with the exit code a shell shows for it, 128 plus the signal's number.
+5. **The morning check's retry line** quotes each value as 15 §6.3 does.
+6. Not in the program yet: the snapshot's `restore`, the hearing step (36 §5), and a scheduler entry for
+   Linux and Windows.

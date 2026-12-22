@@ -69,6 +69,45 @@ enum Cmd {
         #[arg(long)]
         minutes: Option<u64>,
     },
+    /// The night: snapshot, sweep, stages, embedding (37 §3)
+    Run {
+        vault: PathBuf,
+        #[command(flatten)]
+        night: Night,
+        /// Where the lock folder is made
+        #[arg(long)]
+        lock: Option<PathBuf>,
+        /// The snapshot folder: outside the vault and outside any synced folder
+        #[arg(long)]
+        root: Option<PathBuf>,
+        /// How many dated days of snapshots to keep
+        #[arg(long, default_value_t = 14)]
+        keep: usize,
+        /// The folder the agent settings files are relative to
+        #[arg(long)]
+        snapshot_home: Option<PathBuf>,
+        /// An agent settings file to copy, relative to that folder; login and credential files are refused
+        #[arg(long)]
+        file: Vec<String>,
+        /// How many notes the sweep may move
+        #[arg(long, default_value_t = 0)]
+        max_moves: u32,
+        /// Leave the cloud stages out
+        #[arg(long)]
+        no_stages: bool,
+        /// Leave the embedding step out
+        #[arg(long)]
+        no_embed: bool,
+        /// The steps' deadline, minutes after the start
+        #[arg(long, default_value_t = 55)]
+        minutes: u64,
+    },
+    /// The morning check: did the night finish, and was a note set aside (37 §3)
+    Morning {
+        vault: PathBuf,
+        #[command(flatten)]
+        night: Night,
+    },
     /// Back up the vault, the state folder and named agent settings files (37 §2)
     Snapshot {
         #[command(subcommand)]
@@ -104,6 +143,54 @@ enum Cmd {
         #[arg(long)]
         list: bool,
     },
+}
+
+/// What the night run and the morning check share.
+#[derive(clap::Args)]
+struct Night {
+    #[arg(long)]
+    state_dir: Option<PathBuf>,
+    /// The installed enigma-mcp; without it, the one beside this program
+    #[arg(long)]
+    bin: Option<PathBuf>,
+    /// The folder of nightly.log and the stamps; without it, `night` in the state folder
+    #[arg(long)]
+    home: Option<PathBuf>,
+    /// A program run with the alert's text as its one argument whenever the exit is not 0
+    #[arg(long)]
+    alert: Option<PathBuf>,
+}
+
+/// The settings of a night run or a morning check (37 §3). A vault that cannot be read still gets its lines.
+#[allow(clippy::too_many_arguments)]
+fn night_settings(vault: PathBuf, night: Night, lock: Option<PathBuf>, snapshot: (Option<PathBuf>, usize, Option<PathBuf>, Vec<String>), max_moves: u32, stages: bool, embed: bool, minutes: u64) -> enigma_mcp::night_run::Run {
+    use enigma_mcp::{config, night_run, snapshot::Settings};
+    let me = std::env::current_exe().unwrap_or_default();
+    // no state folder is derived for a vault that cannot be read: the night says so and exits 2 before using one
+    let state = night.state_dir.or_else(|| Vault::open(&vault).ok().and_then(|v| state_dir(&v, None).ok())).unwrap_or_default();
+    let (root, keep, home, files) = snapshot;
+    let snapshot = Settings {
+        vault: vault.clone(),
+        state: state.clone(),
+        root: root.unwrap_or_else(|| config::home().join(".enigma-snapshots")),
+        keep,
+        home: home.unwrap_or_else(config::home),
+        files: if files.is_empty() { enigma_mcp::snapshot::FILES.map(String::from).to_vec() } else { files },
+    };
+    night_run::Run {
+        home: night.home.unwrap_or_else(|| state.join("night")),
+        lock: lock.unwrap_or_else(night_run::default_lock),
+        bin: night.bin.unwrap_or_else(|| me.with_file_name(if cfg!(windows) { "enigma-mcp.exe" } else { "enigma-mcp" })),
+        night_bin: config::var("ENIGMA_NIGHT_BIN").map_or(me, PathBuf::from),
+        alert: night.alert,
+        vault,
+        state,
+        snapshot,
+        max_moves,
+        stages,
+        embed,
+        minutes,
+    }
 }
 
 #[derive(Subcommand)]
@@ -427,6 +514,12 @@ fn main() -> ExitCode {
         }
         Cmd::Attachments { vault, export, catalog, state_dir, apply, undo } => attachments(&vault, &export, &catalog, state_dir, apply, undo),
         Cmd::Links { vault, list } => links(&vault, list),
+        Cmd::Run { vault, night, lock, root, keep, snapshot_home, file, max_moves, no_stages, no_embed, minutes } => {
+            return ExitCode::from(enigma_mcp::night_run::run(&night_settings(vault, night, lock, (root, keep, snapshot_home, file), max_moves, !no_stages, !no_embed, minutes)));
+        }
+        Cmd::Morning { vault, night } => {
+            return ExitCode::from(enigma_mcp::night_run::morning(&night_settings(vault, night, None, (None, 14, None, vec![]), 0, false, false, 55)));
+        }
         Cmd::Snapshot { action } => snapshot(action),
         Cmd::Stop { vault, state_dir: given } => Vault::open(&vault).and_then(|v| state_dir(&v, given)).map(|state| {
             println!("{}", if helper::stop_leftover(&state) { "stopped a leftover model server" } else { "no model server was left" });

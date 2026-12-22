@@ -428,6 +428,11 @@ fn checked(lock: &Lock) -> Option<bool> {
     check_server(lock, READ_WITHIN)
 }
 
+/// Is a process with this id running?
+pub fn alive(pid: u32) -> bool {
+    os::alive(pid)
+}
+
 /// Is this state folder's model server running (36 §5.1)? A lock whose server cannot be told counts as running.
 pub fn running(state: &Path) -> bool {
     read_lock(state).is_some_and(|lock| checked(&lock) != Some(false))

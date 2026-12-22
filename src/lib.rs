@@ -39,6 +39,7 @@ pub mod media_map;
 pub mod mover;
 pub mod night;
 pub mod night_embed;
+pub mod night_run;
 pub mod nightly;
 pub mod note_cache;
 pub mod notes;
