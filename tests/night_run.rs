@@ -15,6 +15,8 @@ struct Sandbox {
     stages: bool,
     embed: bool,
     night_bin: Option<String>,
+    /// the program's arguments for the hearing step, which the script does not have
+    hear: Vec<&'static str>,
 }
 
 fn program(path: &Path, text: &str) {
@@ -25,7 +27,7 @@ fn program(path: &Path, text: &str) {
 impl Sandbox {
     fn new() -> Sandbox {
         let d = tempfile::tempdir().unwrap();
-        let s = Sandbox { d, stages: false, embed: false, night_bin: None };
+        let s = Sandbox { d, stages: false, embed: false, night_bin: None, hear: vec!["--no-hear"] };
         let n = s.n();
         for dir in ["vault/Folder", "state/caretaker.lock", "home/.claude", "home/.codex", "home/tokens", "home/dir"] {
             std::fs::create_dir_all(s.p(dir)).unwrap();
@@ -73,7 +75,7 @@ impl Sandbox {
     /// A night program's stand-in that logs its arguments and whether the sweep's stamp was written, and exits as told.
     fn night_stub(&mut self, stages: i32, embed: i32) {
         let n = self.n();
-        program(&self.p("embed"), &format!("#!/bin/bash\necho \"$*\" >>\"{n}/embed.calls\"\n[ -e \"{n}/night/night-finished.stamp\" ] && echo stamped >>\"{n}/embed.calls\"\necho \"$1: stub output\"\ncase \"$1\" in stages) exit {stages} ;; embed) exit {embed} ;; esac\nexit 0\n"));
+        program(&self.p("embed"), &format!("#!/bin/bash\necho \"$*\" >>\"{n}/embed.calls\"\n[ -e \"{n}/night/night-finished.stamp\" ] && echo stamped >>\"{n}/embed.calls\"\necho \"$1: stub output\"\n[ \"$1\" != embed ] || [ ! -e \"{n}/embed.sleep\" ] || sleep 2\ncase \"$1\" in stages) exit {stages} ;; embed) exit {embed} ;; transcribe) exit $(cat \"{n}/hear.rc\" 2>/dev/null || echo 0) ;; esac\nexit 0\n"));
         self.night_bin = Some(format!("{n}/embed"));
     }
 
@@ -105,6 +107,7 @@ impl Sandbox {
         if !self.stages {
             cmd.arg("--no-stages");
         }
+        cmd.args(&self.hear);
         cmd.env("ENIGMA_NIGHT_INDEX_RUNNING", "no").env_remove("ENIGMA_NIGHT_BIN").env_remove("ENIGMA_STATE_DIR").env_remove("ENIGMA_VAULT_PATH");
         if let Some(bin) = &self.night_bin {
             cmd.env("ENIGMA_NIGHT_BIN", bin);
@@ -411,4 +414,72 @@ fn night_run_np_24() {
         assert_eq!(said[0], said[1], "{what} (the program's, then the script's)");
         assert_eq!(said[0].0, want, "{what}");
     }
+}
+
+/// One piece of what a night left (the names of `left`).
+fn piece(s: &Sandbox, name: &str) -> String {
+    s.left().into_iter().find(|(n, _)| n == name).map(|(_, text)| text).unwrap()
+}
+
+/// The hearing step's call as the stub logged it: its words before the deadline, and the deadline's seconds after the
+/// night's start.
+fn hearing(s: &Sandbox) -> Option<(String, i64)> {
+    let steps = piece(s, "steps");
+    let line = steps.lines().find(|l| l.starts_with("transcribe "))?;
+    let (head, at) = line.rsplit_once("--deadline start+")?;
+    Some((head.to_string(), at.parse().ok()?))
+}
+
+#[test]
+fn night_run_np_40() {
+    if !tools() {
+        return;
+    }
+    for (args, minutes) in [(vec![], 30), (vec!["--hear-minutes", "10"], 10)] {
+        let mut s = Sandbox::new();
+        (s.stages, s.embed, s.hear) = (true, true, args);
+        s.night_stub(0, 0);
+        // the embedding step takes two seconds, so the hearing step's start is not the night's
+        s.put("embed.sleep", "");
+        assert_eq!(s.program(), 0);
+        let steps = piece(&s, "steps");
+        let lines: Vec<&str> = steps.lines().collect();
+        // the last step, after the model server was stopped and the sweep's stamp written
+        let at = lines.iter().position(|l| l.starts_with("transcribe ")).unwrap_or_else(|| panic!("no hearing step: {steps}"));
+        assert!(lines[..at].contains(&"stop N/vault --state-dir N/state") && lines[at + 1..] == ["stamped"], "{steps}");
+        let (head, deadline) = hearing(&s).unwrap();
+        assert_eq!(head, "transcribe N/vault --state-dir N/state ");
+        // counted from the step's own start, two seconds or more into the night
+        assert!((minutes * 60 + 2..minutes * 60 + 60).contains(&deadline), "{deadline}");
+        // the step's own output is in the log file, before the night's line about it
+        let log = piece(&s, "log");
+        assert!(s.read("night/nightly.log").contains("transcribe: stub output\n") && log.ends_with("hearing step rc=0\n"), "{log}");
+    }
+    let mut s = Sandbox::new();
+    (s.stages, s.embed) = (true, true);
+    s.night_stub(0, 0);
+    assert_eq!(s.program(), 0);
+    assert!(hearing(&s).is_none() && !piece(&s, "log").contains("hearing"));
+}
+
+#[test]
+fn night_run_np_41() {
+    if !tools() {
+        return;
+    }
+    // (the embedding step's exit, the sweep's errors, the exit, what the alert names)
+    for (embed, errors, want, alert) in [(0, "{}", 6, "the hearing step needs attention (see nightly.log)"), (12, "{}", 6, "the embedding step needs attention"), (0, "{\"index\": \"boom\"}", 1, "the sweep reported an error")] {
+        let mut s = Sandbox::new();
+        (s.embed, s.hear) = (true, vec![]);
+        s.night_stub(0, embed);
+        s.put("hear.rc", "2\n");
+        s.result("5", "0", errors);
+        assert_eq!(s.program(), want);
+        assert!(piece(&s, "log").contains("hearing step rc=2\n") && piece(&s, "alerts").contains(alert), "{}", piece(&s, "alerts"));
+    }
+    let mut s = Sandbox::new();
+    s.hear = vec![];
+    s.night_bin = Some(s.p("nowhere").to_string_lossy().into_owned());
+    assert_eq!(s.program(), 6);
+    assert!(piece(&s, "log").contains("hearing step: ENIGMA_NIGHT_BIN is not a program\n") && piece(&s, "alerts").contains("the hearing step needs attention"));
 }

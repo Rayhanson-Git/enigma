@@ -122,8 +122,7 @@ texts. What `night.conf` named is given as arguments:
    what else the machine runs.
 4. **A step that a signal ended** counts with the exit code a shell shows for it, 128 plus the signal's number.
 5. **The morning check's retry line** quotes each value as 15 §6.3 does.
-6. Not in the program yet: the snapshot's `restore`, the hearing step (36 §5), and a scheduler entry for
-   Linux and Windows.
+6. Not in the program yet: the snapshot's `restore`. The hearing step is §5 and the scheduler's entry §4.
 
 ## 4. Scheduling the night
 
@@ -133,9 +132,9 @@ third job of 15 §9.2; `index` and `librarian` stay as they are, macOS only, and
 (usage error, exit 2).
 
 - `--at` is the night's time of day (default `03:30`). Anything but two digits, a colon and two digits, within
-  a day, is a usage error, exit 2. The morning check runs 40 minutes after the steps' deadline: 95 minutes
-  after the night with `run`'s 55 minutes, later by as much as `--minutes` among ARGS is longer. A
-  `--minutes` that would put the check a day or more after the night is refused, exit 2.
+  a day, is a usage error, exit 2. The morning check runs 40 minutes after the night's last deadline (§5.5):
+  125 minutes after the night when ARGS name no other minutes. Minutes that would put the check a day or
+  more after the night are refused, exit 2.
 - ARGS are arguments of `enigma-night run` (§3): what `night.conf` named goes here, so no file is edited by
   hand. They are read with `run`'s own parser; one it refuses is refused here with its message, exit 2. A
   folder or program among them must be a full path (`{option} must be a full path: a scheduled job does not
@@ -205,3 +204,25 @@ loaded by a real scheduler yet. Known limits: on macOS a night missed while the 
 together with its check, which then reports once that the night did not finish; the Linux files go to
 `{HOME}/.config/systemd/user` also where `XDG_CONFIG_HOME` names another folder; a tool the night needs
 outside the `PATH` above is found only through its own setting, which the entry does not carry.
+
+## 5. The hearing step in the night
+
+`enigma-night run` takes two more arguments, `--hear-minutes N` (default 30) and `--no-hear`.
+
+1. **Where it stands.** After the embedding step and its `stop`, the night runs
+   `NIGHT transcribe VAULT --state-dir STATE --deadline D` (36 §5) as a child process. It is the last step: by
+   then this night's model server is stopped, so the speech model has the memory, and the sweep's stamp is
+   written, so the step can never change the night's result. D is N minutes after the moment the step
+   starts; the steps before it keep their own deadline.
+2. **Its lines.** The step's output goes to `nightly.log`, then `hearing step rc={rc}`. An exit code other than
+   0 is `the hearing step needs attention`, as for the other steps (§3): exit 6 where the night was clean so
+   far, and no change to an exit code the night already had. With a night program that is not a program:
+   `hearing step: ENIGMA_NIGHT_BIN is not a program`, and the same attention.
+3. **When it hears.** That is the setting `transcripts` (36 §5 step 1), off by default: until it is on the
+   step prints `transcripts: switched off` and ends. `--no-hear` leaves the step out altogether. The scripts
+   have no such step, so the side-by-side cases of §3 run with `--no-hear`.
+4. **What it writes is read the next night.** The transcript notes are written after this night's sweep and
+   embedding, so the next night indexes and embeds them.
+5. **Scheduling.** The morning check of §4 comes 40 minutes after the last deadline: the steps' minutes, plus
+   N unless `--no-hear` is among ARGS. With nothing given that is 55 + 30 + 40 = 125 minutes after the night,
+   05:35 for a night at 03:30.

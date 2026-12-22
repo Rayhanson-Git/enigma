@@ -121,7 +121,7 @@ enum Cmd {
 /// The settings of a night run or a morning check (37 §3). A vault that cannot be read still gets its lines.
 fn night_settings(vault: PathBuf, args: enigma_mcp::night_run::Args) -> enigma_mcp::night_run::Run {
     use enigma_mcp::{config, night_run, snapshot::Settings};
-    let night_run::Args { night, lock, root, keep, snapshot_home: home, file: files, max_moves, no_stages, no_embed, minutes } = args;
+    let night_run::Args { night, lock, root, keep, snapshot_home: home, file: files, max_moves, no_stages, no_embed, minutes, hear_minutes, no_hear } = args;
     let me = std::env::current_exe().unwrap_or_default();
     // no state folder is derived for a vault that cannot be read: the night says so and exits 2 before using one
     let state = night.state_dir.or_else(|| Vault::open(&vault).ok().and_then(|v| state_dir(&v, None).ok())).unwrap_or_default();
@@ -146,6 +146,7 @@ fn night_settings(vault: PathBuf, args: enigma_mcp::night_run::Args) -> enigma_m
         stages: !no_stages,
         embed: !no_embed,
         minutes,
+        hear: (!no_hear).then_some(hear_minutes),
     }
 }
 

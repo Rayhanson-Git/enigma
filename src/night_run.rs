@@ -55,12 +55,18 @@ pub struct Args {
     /// The steps' deadline, minutes after the start
     #[arg(long, default_value_t = 55)]
     pub minutes: u64,
+    /// The hearing step's own cap, minutes after it starts
+    #[arg(long, default_value_t = 30)]
+    pub hear_minutes: u64,
+    /// Leave the hearing step out
+    #[arg(long)]
+    pub no_hear: bool,
 }
 
 impl Args {
     /// The arguments of a morning check, which runs no step.
     pub fn of(night: Shared) -> Args {
-        Args { night, lock: None, root: None, keep: 14, snapshot_home: None, file: vec![], max_moves: 0, no_stages: true, no_embed: true, minutes: 55 }
+        Args { night, lock: None, root: None, keep: 14, snapshot_home: None, file: vec![], max_moves: 0, no_stages: true, no_embed: true, minutes: 55, hear_minutes: 30, no_hear: true }
     }
 }
 
@@ -82,6 +88,8 @@ pub struct Run {
     pub embed: bool,
     /// The steps' deadline, minutes after the start.
     pub minutes: u64,
+    /// The hearing step's cap, minutes after it starts; None leaves the step out (37 §5).
+    pub hear: Option<u64>,
 }
 
 /// The lock's default place: the script's own, so a night of the script and a night of the program shut each other out.
@@ -334,6 +342,18 @@ pub fn run(r: &Run) -> u8 {
         if (10..=14).contains(&erc) {
             attention("embedding");
         }
+    }
+    // the hearing step is the last: this night's model server is stopped, so the speech model has the memory (37 §5)
+    if let Some(minutes) = r.hear.filter(|_| program) {
+        let deadline = (epoch() + minutes * 60).to_string();
+        let hrc = step(r, &log, &["transcribe", &vault, "--state-dir", &state, "--deadline", &deadline]).unwrap_or(127);
+        log.say(&format!("hearing step rc={hrc}"));
+        if hrc != 0 {
+            attention("hearing");
+        }
+    } else if r.hear.is_some() {
+        log.say("hearing step: ENIGMA_NIGHT_BIN is not a program");
+        attention("hearing");
     }
     finish(r, code, &text)
 }

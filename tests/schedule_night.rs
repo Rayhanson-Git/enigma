@@ -135,7 +135,7 @@ mod command {
         }
         fn plan(&self, at: (u32, u32), run: &[String], morning: &[String]) -> NightPlan {
             let night = Path::new(env!("CARGO_BIN_EXE_enigma-mcp")).canonicalize().unwrap().with_file_name("enigma-night");
-            night_plan(self.2, &NightJob { home: &self.home(), program: &night, vault: &self.0.path().join("vault").canonicalize().unwrap(), at, after: 95, run, morning })
+            night_plan(self.2, &NightJob { home: &self.home(), program: &night, vault: &self.0.path().join("vault").canonicalize().unwrap(), at, after: 125, run, morning })
         }
         /// The plan's files as they are on disk: their text, or nothing.
         fn written(&self, plan: &NightPlan) -> Vec<Option<String>> {
@@ -171,12 +171,12 @@ mod command {
                 assert!(out(&o).contains(text.as_str()) && out(&o).contains(&format!("# would write {}", path.display())), "{}", out(&o));
             }
             assert_eq!(out(&o).lines().filter(|l| l.starts_with("# would run: ")).count(), plan.load.len(), "{}", out(&o));
-            assert!(files || (out(&o).contains("/Create /TN 'Enigma night' /SC DAILY /ST 03:30 /TR ") && out(&o).contains("/Create /TN 'Enigma morning check' /SC DAILY /ST 05:05 /TR ")), "{}", out(&o));
+            assert!(files || (out(&o).contains("/Create /TN 'Enigma night' /SC DAILY /ST 03:30 /TR ") && out(&o).contains("/Create /TN 'Enigma morning check' /SC DAILY /ST 05:35 /TR ")), "{}", out(&o));
             assert!(s.calls().is_empty() && s.written(&plan).iter().all(Option::is_none));
             // install writes the plan's files and runs its load commands
             let o = s.go(&["install", "--job", "night", &vault]);
             assert_eq!(o.status.code(), Some(0), "{} {}", system.0, err(&o));
-            assert!(out(&o).contains("scheduled: the night at 03:30, the morning check at 05:05\n"), "{}", out(&o));
+            assert!(out(&o).contains("scheduled: the night at 03:30, the morning check at 05:35\n"), "{}", out(&o));
             assert_eq!(out(&o).contains("loginctl enable-linger"), system.1 == System::Linux);
             let mut calls = said(&plan.load);
             assert_eq!((s.written(&plan), s.calls()), (texts(&plan), calls.clone()), "{}", system.0);
@@ -255,9 +255,11 @@ mod command {
             assert_eq!(s.go(&["install", "--job", job, &vault, "--at", "04:00"]).status.code(), Some(2));
             assert_eq!(s.go(&["install", "--job", job, &vault, "--", "--keep", "3"]).status.code(), Some(2));
         }
-        // a night with longer steps has its check later: the steps' minutes and 40 more
-        let o = s.go(&["print", "--job", "night", &vault, "--", "--minutes=120"]);
-        assert!(o.status.code() == Some(0) && out(&o).contains("OnCalendar=*-*-* 06:10:00\n"), "{}{}", out(&o), err(&o));
+        // the check comes 40 minutes after the last deadline: the steps' minutes and the hearing's
+        for (extra, at) in [(vec![], "05:35"), (vec!["--", "--no-hear"], "05:05"), (vec!["--", "--hear-minutes=45", "--minutes=120"], "06:55")] {
+            let o = s.go(&[vec!["print", "--job", "night", &vault], extra].concat());
+            assert!(o.status.code() == Some(0) && out(&o).contains(&format!("OnCalendar=*-*-* {at}:00\n")), "{at}: {}{}", out(&o), err(&o));
+        }
         // enigma-night must stand beside enigma-mcp
         let alone = s.0.path().join("alone");
         std::fs::create_dir_all(&alone).unwrap();

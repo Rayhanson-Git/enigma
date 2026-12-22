@@ -115,7 +115,7 @@ The model is Whisper `large-v3-turbo`, run on this machine through the tensor li
 
 `enigma-night transcribe VAULT [--state-dir DIR] (--deadline EPOCH | --attended [--minutes N])` hears the clips
 that have no transcript yet and writes the notes of §1. It runs as a process of its own, so that when it ends
-no speech model is in memory. Its lines hold counts and never a word that was heard.
+no speech model is in memory. The night of the program runs it as its last step (37 §5). Its lines hold counts and never a word that was heard.
 
 1. **When it does nothing.** Under `mode lite` it prints `lite: nothing to do`. With the setting `transcripts`
    off (the default) it prints `transcripts: switched off`. While a model server of this state folder runs

@@ -234,7 +234,7 @@ pub struct NightPlan {
     pub unload: Vec<Vec<String>>,
 }
 
-/// The morning check runs this long after the night's steps must have ended (their `--minutes`, 55 by default).
+/// The morning check runs this long after the night's last deadline: the steps' minutes and the hearing's (37 §5).
 const MORNING_MARGIN: u64 = 40;
 /// Task Scheduler takes a command of at most this many characters.
 const TASK_COMMAND_MAX: usize = 261;
@@ -403,8 +403,9 @@ pub fn install_night(job: &Job, vault: &Path, at: (u32, u32), extra: &[String]) 
         }
     };
     // the check must come after the steps' deadline, and still on the night's own day
-    let Some(after) = args.minutes.checked_add(MORNING_MARGIN).and_then(|m| u32::try_from(m).ok()).filter(|m| *m < 24 * 60) else {
-        return refuse("--minutes is too long for a job that runs every night".into());
+    let hearing = if args.no_hear { 0 } else { args.hear_minutes };
+    let Some(after) = args.minutes.checked_add(hearing).and_then(|m| m.checked_add(MORNING_MARGIN)).and_then(|m| u32::try_from(m).ok()).filter(|m| *m < 24 * 60) else {
+        return refuse("--minutes and --hear-minutes are too long for a job that runs every night".into());
     };
     let n = NightJob { home: &home, program: &program, vault: &root, at, after, run: extra, morning: &morning };
     if [&program, &root, &home].iter().any(|p| p.to_str().is_none()) {
