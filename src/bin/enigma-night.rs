@@ -170,6 +170,25 @@ enum Snap {
         #[arg(long)]
         file: Vec<String>,
     },
+    /// Put one file or folder of a snapshot back; without --apply it only shows what differs
+    Restore {
+        vault: PathBuf,
+        /// A name printed by list, or latest
+        name: String,
+        /// vault, state or harness
+        kind: String,
+        /// The path inside that part
+        rel: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        root: Option<PathBuf>,
+        /// The folder the agent settings files are relative to
+        #[arg(long)]
+        home: Option<PathBuf>,
+        #[arg(long)]
+        apply: bool,
+    },
     /// Print the whole snapshots, oldest first
     List {
         #[arg(long)]
@@ -199,6 +218,16 @@ fn snapshot(action: Snap) -> Result<i32> {
             let files = if file.is_empty() { snapshot::FILES.map(String::from).to_vec() } else { file };
             let settings = Settings { vault, state, root: root(at), keep, home: home.unwrap_or_else(enigma_mcp::config::home), files };
             snapshot::take(&settings, &enigma_mcp::text::now())
+        }
+        Snap::Restore { vault, name, kind, rel, state_dir: given, root: at, home, apply } => {
+            // the vault may be gone, which is when a copy is wanted back; the state folder is then the one given
+            let state = match (given, Vault::open(&vault)) {
+                (Some(dir), _) => dir,
+                (None, Ok(v)) => state_dir(&v, None)?,
+                (None, Err(_)) => PathBuf::new(),
+            };
+            let settings = Settings { vault, state, root: root(at), keep: 1, home: home.unwrap_or_else(enigma_mcp::config::home), files: vec![] };
+            snapshot::restore(&settings, &snapshot::Restore { name: &name, kind: &kind, rel: &rel, apply }, &enigma_mcp::text::now())
         }
         Snap::List { root: at } => Done { out: Some(snapshot::list(&root(at)).join("\n")).filter(|names| !names.is_empty()), err: vec![], code: 0 },
         Snap::Pin { name, root: at } => snapshot::pin(&root(at), &name),

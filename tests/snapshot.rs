@@ -193,6 +193,18 @@ fn snapshot_np_13() {
     assert_eq!((r.code, r.err.as_slice()), (2, ["pin: no snapshot nope".to_string()].as_slice()));
 }
 
+/// dev/night/snapshot.sh on a sandbox, with a night.conf that names its folders.
+#[cfg(unix)]
+fn script(d: &TempDir, args: &[&str]) -> Ran {
+    let p = |rel: &str| d.path().join(rel).to_string_lossy().into_owned();
+    let conf = format!(
+        "ENIGMA_BIN=/bin/false\nENIGMA_VAULT_PATH=\"{}\"\nENIGMA_STATE_DIR=\"{}\"\nNIGHT_HOME=\"{}\"\nSNAPSHOT_ROOT=\"{}\"\nSNAPSHOT_HOME=\"{}\"\nSNAPSHOT_FILES=({})\n",
+        p("vault"), p("state"), p("night"), p("snaps"), p("home"), ENTRIES.join(" ")
+    );
+    std::fs::write(d.path().join("night.conf"), conf).unwrap();
+    ran(Command::new("bash").arg(concat!(env!("CARGO_MANIFEST_DIR"), "/dev/night/snapshot.sh")).args(args).env("ENIGMA_NIGHT_CONF", d.path().join("night.conf")).env("LC_ALL", "C").output().unwrap())
+}
+
 #[cfg(unix)]
 #[test]
 fn snapshot_np_14() {
@@ -200,15 +212,6 @@ fn snapshot_np_14() {
     if Command::new("bash").arg("--version").output().is_err() {
         return;
     }
-    let script = |d: &TempDir, args: &[&str]| {
-        let p = |rel: &str| d.path().join(rel).to_string_lossy().into_owned();
-        let conf = format!(
-            "ENIGMA_BIN=/bin/false\nENIGMA_VAULT_PATH=\"{}\"\nENIGMA_STATE_DIR=\"{}\"\nNIGHT_HOME=\"{}\"\nSNAPSHOT_ROOT=\"{}\"\nSNAPSHOT_HOME=\"{}\"\nSNAPSHOT_FILES=({})\n",
-            p("vault"), p("state"), p("night"), p("snaps"), p("home"), ENTRIES.join(" ")
-        );
-        std::fs::write(d.path().join("night.conf"), conf).unwrap();
-        ran(Command::new("bash").arg(concat!(env!("CARGO_MANIFEST_DIR"), "/dev/night/snapshot.sh")).args(args).env("ENIGMA_NIGHT_CONF", d.path().join("night.conf")).output().unwrap())
-    };
     // the sandbox's own path differs between the two runs; a line of `cp` itself is not the script's own
     let plain = |d: &TempDir, lines: &[String]| -> Vec<String> { lines.iter().filter(|l| l.starts_with("snapshot:")).map(|l| l.replace(&*d.path().to_string_lossy(), "N")).collect() };
     let snaps = |d: &TempDir| -> BTreeMap<String, String> {
@@ -245,3 +248,153 @@ fn snapshot_np_14() {
     }
     assert_eq!(snaps(&ours), snaps(&theirs));
 }
+
+fn restore(d: &TempDir, args: &[&str]) -> Ran {
+    let p = |rel: &str| d.path().join(rel).to_string_lossy().into_owned();
+    let (vault, state, snaps, home) = (p("vault"), p("state"), p("snaps"), p("home"));
+    let mut all = vec!["restore", &vault];
+    all.extend(args);
+    all.extend(["--state-dir", &state, "--root", &snaps, "--home", &home]);
+    program(&all)
+}
+
+/// The sandbox with one snapshot, then changed: the note, and in the folder one file changed, one added, one gone.
+fn changed() -> (TempDir, String) {
+    let d = sandbox(false);
+    put(d.path(), "vault/Folder/Gone.md", "gone\n");
+    put(d.path(), "vault/Folder/Kept.md", "kept\n");
+    let taken = take(&d, "14");
+    assert_eq!(taken.code, 0, "{:?}", taken.err);
+    let name = Path::new(&taken.out).file_name().unwrap().to_string_lossy().into_owned();
+    put(d.path(), "vault/Note.md", "note changed\n");
+    put(d.path(), "vault/Folder/In.md", "inner changed\n");
+    put(d.path(), "vault/Folder/New.md", "new\n");
+    std::fs::remove_file(d.path().join("vault/Folder/Gone.md")).unwrap();
+    put(d.path(), "state/manifest.json", "{}\n");
+    put(d.path(), "home/.claude/settings.json", "changed settings");
+    (d, name)
+}
+
+/// What every refusal is asked with, and its line (NAME stands for the snapshot's name).
+const REFUSALS: [(&[&str], &str); 9] = [
+    (&["latest", "vault", ""], "restore: bad path"),
+    (&["latest", "vault", "/abs/Note.md"], "restore: bad path"),
+    (&["latest", "vault", "../x"], "restore: bad path"),
+    (&["latest", "vault", "a/../b"], "restore: bad path"),
+    (&["latest", "other", "Note.md"], "restore: KIND is vault, state or harness"),
+    (&["latest", "harness", ".codex/auth.json"], "restore: refusing credential file .codex/auth.json"),
+    (&["2020-01-01_000000", "vault", "Note.md"], "restore: no snapshot 2020-01-01_000000"),
+    (&["latest", "vault", "nope.md"], "restore: nope.md is not in NAME/vault"),
+    (&["latest", "harness", ".claude"], "restore: harness files are restored one at a time"),
+];
+
+#[test]
+fn snapshot_np_15() {
+    let (d, name) = changed();
+    let before = tree(d.path());
+    for (args, line) in REFUSALS {
+        for apply in [&[][..], &["--apply"]] {
+            let r = restore(&d, &[args, apply].concat());
+            assert_eq!((r.code, r.err, r.out.as_str()), (2, vec![line.replace("NAME", &name)], ""), "{args:?}");
+        }
+    }
+    assert_eq!(tree(d.path()), before, "a refusal changes nothing");
+    // the vault is gone and no state folder is named: there is no folder to put a state file under
+    let p = |rel: &str| d.path().join(rel).to_string_lossy().into_owned();
+    std::fs::rename(d.path().join("vault"), d.path().join("vault.gone")).unwrap();
+    let r = program(&["restore", &p("vault"), "latest", "state", "manifest.json", "--root", &p("snaps"), "--apply"]);
+    assert_eq!((r.code, r.err), (2, vec!["restore: the state folder is not known; name it with --state-dir".to_string()]));
+}
+
+#[test]
+fn snapshot_np_16() {
+    let (d, name) = changed();
+    let before = tree(d.path());
+    let p = |rel: &str| d.path().join(rel).display().to_string();
+    let snap = |rel: &str| d.path().join("snaps").join(&name).join(rel).display().to_string();
+    let lines = |r: &Ran| -> Vec<String> { r.out.lines().map(String::from).collect() };
+    let r = restore(&d, &["latest", "vault", "Note.md"]);
+    assert_eq!((r.code, lines(&r)), (0, vec![format!("differs: {}", p("vault/Note.md")), format!("snapshot copy: {}", snap("vault/Note.md"))]), "{:?}", r.err);
+    let r = restore(&d, &[&name, "vault", "Folder/Gone.md"]);
+    assert_eq!((r.code, lines(&r)), (0, vec![format!("absent: {}", p("vault/Folder/Gone.md")), format!("snapshot copy: {}", snap("vault/Folder/Gone.md"))]));
+    assert_eq!(restore(&d, &["latest", "vault", "Folder/Kept.md"]).out, "same");
+    let r = restore(&d, &["latest", "vault", "Folder"]);
+    let (theirs, ours) = (Path::new(&snap("vault")).join("Folder"), d.path().join("vault").join("Folder"));
+    assert_eq!(
+        (r.code, lines(&r)),
+        (0, vec![
+            format!("Only in {}: Gone.md", theirs.display()),
+            format!("Files {} and {} differ", theirs.join("In.md").display(), ours.join("In.md").display()),
+            format!("Only in {}: New.md", ours.display()),
+        ])
+    );
+    assert_eq!(tree(d.path()), before, "a preview changes nothing");
+    // the folder as it was when the snapshot was taken
+    put(d.path(), "vault/Folder/In.md", "inner\n");
+    std::fs::remove_file(d.path().join("vault/Folder/New.md")).unwrap();
+    put(d.path(), "vault/Folder/Gone.md", "gone\n");
+    assert_eq!(restore(&d, &["latest", "vault", "Folder"]).out, "same");
+}
+
+/// What lies under ROOT/replaced, without the folder named for the moment and the process.
+fn replaced(d: &TempDir) -> BTreeMap<String, String> {
+    tree(&d.path().join("snaps/replaced")).into_iter().map(|(path, bytes)| (path.split_once('/').map_or(path.clone(), |(_, rest)| rest.to_string()), bytes)).collect()
+}
+
+fn hidden(dir: &Path) -> Vec<String> {
+    entries(dir).into_iter().filter(|n| n.contains(".enigma-restore.")).collect()
+}
+
+#[test]
+fn snapshot_np_17() {
+    let (d, _) = changed();
+    let p = |rel: &str| d.path().join(rel).display().to_string();
+    let read = |rel: &str| std::fs::read_to_string(d.path().join(rel)).unwrap_or_default();
+    let r = restore(&d, &["latest", "vault", "Note.md", "--apply"]);
+    assert_eq!((r.code, r.out.as_str()), (0, format!("restored {}", p("vault/Note.md")).as_str()), "{:?}", r.err);
+    assert_eq!((read("vault/Note.md").as_str(), hidden(&d.path().join("vault"))), ("note one\n", vec![]));
+    assert_eq!(replaced(&d), BTreeMap::from([("vault/Note.md".to_string(), "note changed\n".to_string())]));
+    // the folder is put back whole; the present one is kept with what was added to it
+    let r = restore(&d, &["latest", "vault", "Folder", "--apply"]);
+    assert_eq!((r.code, r.out.as_str()), (0, format!("restored {}", p("vault/Folder")).as_str()), "{:?}", r.err);
+    assert_eq!(tree(&d.path().join("vault/Folder")), BTreeMap::from([("Gone.md".into(), "gone\n".into()), ("In.md".into(), "inner\n".into()), ("Kept.md".into(), "kept\n".into())]));
+    let kept = replaced(&d);
+    assert_eq!((kept.get("vault/Folder/New.md").map(String::as_str), kept.get("vault/Folder/In.md").map(String::as_str)), (Some("new\n"), Some("inner changed\n")));
+    // a file that was gone: put back, and nothing to keep
+    std::fs::remove_file(d.path().join("vault/Folder/Gone.md")).unwrap();
+    let before = replaced(&d).len();
+    assert_eq!(restore(&d, &["latest", "vault", "Folder/Gone.md", "--apply"]).code, 0);
+    assert_eq!((read("vault/Folder/Gone.md").as_str(), replaced(&d).len()), ("gone\n", before));
+    // the state folder and the agent settings
+    assert_eq!(restore(&d, &["latest", "state", "manifest.json", "--apply"]).code, 0);
+    assert_eq!(restore(&d, &["latest", "harness", ".claude/settings.json", "--apply"]).code, 0);
+    assert!(read("state/manifest.json").contains("\"Note.md\"") && read("home/.claude/settings.json") == ".claude/settings.json");
+    assert_eq!(replaced(&d).get("harness/.claude/settings.json").map(String::as_str), Some("changed settings"));
+}
+
+#[cfg(unix)]
+#[test]
+fn snapshot_np_18() {
+    if Command::new("bash").arg("--version").output().is_err() {
+        return;
+    }
+    let ((ours, name), (theirs, their_name)) = (changed(), changed());
+    let plain = |d: &TempDir, snapshot: &str, text: &str| text.replace(&*d.path().to_string_lossy(), "N").replace(snapshot, "NAME");
+    for (args, _) in REFUSALS {
+        let (a, b) = (restore(&ours, args), script(&theirs, &[&["restore"][..], args].concat()));
+        assert_eq!((a.code, plain(&ours, &name, &a.err.join("\n")), &a.out), (b.code, plain(&theirs, &their_name, &b.err.join("\n")), &b.out), "{args:?}");
+    }
+    for rel in ["Folder/Kept.md", "Folder"] {
+        let (a, b) = (restore(&ours, &["latest", "vault", rel]), script(&theirs, &["restore", "latest", "vault", rel]));
+        assert_eq!((a.code, plain(&ours, &name, &a.out)), (b.code, plain(&theirs, &their_name, &b.out)), "{rel}");
+    }
+    for (kind, rel) in [("vault", "Note.md"), ("vault", "Folder"), ("state", "manifest.json"), ("harness", ".claude/settings.json")] {
+        let (a, b) = (restore(&ours, &["latest", kind, rel, "--apply"]), script(&theirs, &["restore", "latest", kind, rel, "--apply"]));
+        assert_eq!((a.code, plain(&ours, &name, &a.out), a.err), (b.code, plain(&theirs, &their_name, &b.out), b.err), "{kind} {rel}");
+    }
+    for part in ["vault", "state", "home"] {
+        assert_eq!(tree(&ours.path().join(part)), tree(&theirs.path().join(part)), "{part}");
+    }
+    assert_eq!(replaced(&ours), replaced(&theirs));
+}
+

@@ -88,6 +88,36 @@ The program differs from the script in these points, each on purpose:
    every kept snapshot is a full copy: `--keep` days cost that many times the vault's size.
 5. Where the system has no file modes (Windows), ROOT is created as any folder is.
 
+### 2.1 Putting a copy back
+
+`enigma-night snapshot restore VAULT SNAPSHOT KIND REL [--state-dir DIR] [--root ROOT] [--home HOME] [--apply]`
+puts one file or folder of a snapshot back, as 17 §3.1's `restore` does: SNAPSHOT is a name printed by `list`,
+or `latest`; KIND is `vault`, `state` or `harness`; REL is a path inside that part; the target is REL under the
+vault, the state folder or HOME. Without `--apply` nothing is changed. The refusals, their lines on standard
+error and their exit codes are the script's: `restore: bad path` (REL empty, absolute, or with a `..` part),
+`restore: KIND is vault, state or harness`, `restore: refusing credential file {REL}`,
+`restore: no snapshot {SNAPSHOT}`, `restore: {REL} is not in {SNAPSHOT}/{KIND}`,
+`restore: harness files are restored one at a time`; exit 2 each. One more, the program's own: KIND `state`
+with a vault that cannot be read and no `--state-dir` → `restore: the state folder is not known; name it with
+--state-dir`, exit 2. On Windows REL may be written with either
+slash; the credential rule reads it with `/`.
+
+1. **The preview** (no `--apply`), exit 0. For a folder the program compares the two trees itself and prints
+   what `diff -rq` prints: `Files {a} and {b} differ` for a file that is in both with other bytes,
+   `Only in {folder}: {name}` for an entry that is in one of them; entries in the order of their names; `same`
+   when there is no such line. A link is compared as a link, by what it points to. For a file: `same`, or the
+   two lines `differs: {target}` and `snapshot copy: {file in the snapshot}`, or, when there is no target,
+   `absent: {target}` and the `snapshot copy:` line. The script prints the lines that differ (`diff -u`); the
+   program names the snapshot's file instead, so that any tool can compare the two.
+2. **With `--apply`**: as the script. The snapshot's copy is first made beside the target under the hidden
+   name `.{name}.enigma-restore.{pid}`; a copy that fails → `restore: cannot copy {REL} from {SNAPSHOT};
+   nothing was changed`, exit 1. A target that exists is then moved to
+   `ROOT/replaced/{YYYY-MM-DD}_{HHMMSS}-{pid}/{KIND}/{REL}`, so nothing is deleted; when that fails →
+   `restore: cannot keep the present {REL}; nothing was changed`, exit 1. Then the copy takes the target's
+   place by rename, and the line is `restored {target}`. When that rename fails the kept target is moved
+   back and the line is `restore: cannot put {REL} in place; nothing was changed`, exit 1 (the script exits 1
+   without a line). A move falls back to a copy and a removal where the two places are on different volumes.
+
 ## 3. The night run and the morning check
 
 - `enigma-night run VAULT [--state-dir DIR] [--bin ENIGMA_MCP] [--home DIR] [--lock PATH] [--root ROOT] [--keep N]
@@ -123,7 +153,7 @@ texts. What `night.conf` named is given as arguments:
    what else the machine runs.
 4. **A step that a signal ended** counts with the exit code a shell shows for it, 128 plus the signal's number.
 5. **The morning check's retry line** quotes each value as 15 §6.3 does.
-6. Not in the program yet: the snapshot's `restore`. The hearing step is §5 and the scheduler's entry §4.
+6. The snapshot's `restore` is §2.1, the hearing step §5 and the scheduler's entry §4.
 
 ## 4. Scheduling the night
 

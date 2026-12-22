@@ -54,6 +54,54 @@ fn schedule_prints_the_night_tasks_np_44() {
 }
 
 #[test]
+fn night_runs_on_windows_np_25() {
+    // 37 §3: the night's lock, sweep, stamp and exit codes, with a batch file standing in for the installed program
+    let d = tempfile::tempdir().unwrap();
+    let p = |rel: &str| d.path().join(rel).to_str().unwrap().to_string();
+    for dir in ["vault", "state", "home"] {
+        std::fs::create_dir_all(d.path().join(dir)).unwrap();
+    }
+    std::fs::write(d.path().join("vault/Note.md"), "note one\n").unwrap();
+    std::fs::write(d.path().join("state/manifest.json"), "{\"hashes\": {\"Note.md\": \"h1\"}, \"failures\": {}}\n").unwrap();
+    std::fs::write(d.path().join("stub.out"), "Loading model\n{\n  \"steps\": {\n    \"index\": {\n      \"processed\": 5,\n      \"failed\": 0,\n      \"remaining\": 0\n    }\n  },\n  \"errors\": {},\n  \"applied\": true\n}\n").unwrap();
+    // it answers the settings check with nothing, then prints the sweep's result; stub.fail makes the sweep fail
+    std::fs::write(d.path().join("stub.cmd"), "@echo off\r\nif \"%~1\"==\"switch\" exit /b 0\r\ntype \"%~dp0stub.out\"\r\nif exist \"%~dp0stub.fail\" exit /b 1\r\nexit /b 0\r\n").unwrap();
+    let (vault, lock, snaps, home) = (p("vault"), p("lock"), p("snaps"), p("home"));
+    let steps = ["--lock", &lock, "--root", &snaps, "--snapshot-home", &home, "--no-stages", "--no-embed", "--no-hear"];
+    let night = |verb: &str, vault: &str, extra: &[&str]| -> Option<i32> {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_enigma-night"));
+        for (k, _) in std::env::vars() {
+            if k.starts_with("ENIGMA_") {
+                c.env_remove(k);
+            }
+        }
+        c.args([verb, vault, "--state-dir", &p("state"), "--bin", &p("stub.cmd"), "--home", &p("night")]).args(extra);
+        c.env("HOME", &home).env("ENIGMA_NIGHT_INDEX_RUNNING", "no").stdin(Stdio::null()).output().unwrap().status.code()
+    };
+    let log = || std::fs::read_to_string(d.path().join("night/nightly.log")).unwrap_or_default();
+    // a snapshot's name has one-second resolution, so the nights are a second apart
+    let pause = || std::thread::sleep(std::time::Duration::from_millis(1100));
+    assert_eq!(night("run", &p("gone"), &steps), Some(2), "{}", log());
+    assert!(log().contains("cannot read vault"), "{}", log());
+    assert_eq!(night("run", &vault, &steps), Some(0), "{}", log());
+    assert!(log().contains("librarian-nightly done rc=0 processed=5 failed=0 outage=false"), "{}", log());
+    assert!(!d.path().join("lock").exists() && d.path().join("night/night-finished.stamp").is_file());
+    assert_eq!(std::fs::read_dir(d.path().join("snaps")).unwrap().count(), 1);
+    assert_eq!(night("morning", &vault, &[]), Some(0), "{}", log());
+    // a lock held by a process that is alive: this test
+    pause();
+    std::fs::create_dir(d.path().join("lock")).unwrap();
+    std::fs::write(d.path().join("lock/pid"), format!("{}\n", std::process::id())).unwrap();
+    assert_eq!(night("run", &vault, &steps), Some(3), "{}", log());
+    assert!(log().contains("is running; skipped") && d.path().join("lock/pid").is_file(), "{}", log());
+    std::fs::remove_dir_all(d.path().join("lock")).unwrap();
+    pause();
+    std::fs::write(d.path().join("stub.fail"), "").unwrap();
+    assert_eq!(night("run", &vault, &steps), Some(1), "{}", log());
+    assert!(log().contains("librarian-nightly done rc=1 "), "{}", log());
+}
+
+#[test]
 fn vault_root_has_no_verbatim_prefix() {
     // 01 §3
     let d = mini_vault();

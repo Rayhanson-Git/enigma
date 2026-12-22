@@ -182,3 +182,149 @@ pub fn pin(root: &Path, name: &str) -> Done {
         Err(e) => failed(1, format!("pin: cannot pin {name}: {e}")),
     }
 }
+
+/// What `restore` is asked for (37 §2.1).
+pub struct Restore<'a> {
+    pub name: &'a str,
+    pub kind: &'a str,
+    pub rel: &'a str,
+    pub apply: bool,
+}
+
+/// Do the two files hold the same bytes? Read in pieces: an attachment can be larger than memory should hold twice.
+fn same_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
+    use std::io::Read;
+    if fs::metadata(a)?.len() != fs::metadata(b)?.len() {
+        return Ok(false);
+    }
+    let (mut a, mut b) = (std::io::BufReader::new(fs::File::open(a)?), std::io::BufReader::new(fs::File::open(b)?));
+    let (mut one, mut other) = ([0u8; 65536], [0u8; 65536]);
+    loop {
+        let n = a.read(&mut one)?;
+        if n == 0 {
+            return Ok(true);
+        }
+        b.read_exact(&mut other[..n])?;
+        if one[..n] != other[..n] {
+            return Ok(false);
+        }
+    }
+}
+
+/// Are the two entries the same file, or the same link? Two folders are compared by `differences`.
+fn same_entry(a: &Path, b: &Path) -> bool {
+    let kind = |p: &Path| fs::symlink_metadata(p).map(|m| m.file_type());
+    match (kind(a), kind(b)) {
+        (Ok(x), Ok(y)) if x.is_symlink() || y.is_symlink() => x.is_symlink() && y.is_symlink() && fs::read_link(a).ok() == fs::read_link(b).ok(),
+        (Ok(x), Ok(y)) if x.is_file() && y.is_file() => same_bytes(a, b).unwrap_or(false),
+        _ => false,
+    }
+}
+
+/// What `diff -rq` prints for two folders: one line for each entry that is in one only, or in both with other bytes.
+fn differences(theirs: &Path, ours: &Path, lines: &mut Vec<String>) {
+    let names = |dir: &Path| -> BTreeSet<std::ffi::OsString> { fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name()).collect() };
+    let (in_theirs, in_ours) = (names(theirs), names(ours));
+    let is_dir = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+    for name in in_theirs.union(&in_ours) {
+        let (a, b) = (theirs.join(name), ours.join(name));
+        match (in_theirs.contains(name), in_ours.contains(name)) {
+            (true, false) => lines.push(format!("Only in {}: {}", theirs.display(), name.to_string_lossy())),
+            (false, true) => lines.push(format!("Only in {}: {}", ours.display(), name.to_string_lossy())),
+            _ if is_dir(&a) && is_dir(&b) => differences(&a, &b, lines),
+            _ if same_entry(&a, &b) => {}
+            _ => lines.push(format!("Files {} and {} differ", a.display(), b.display())),
+        }
+    }
+}
+
+/// Moves an entry; across volumes, where a rename cannot, it is copied and then removed.
+fn move_entry(from: &Path, to: &Path) -> std::io::Result<()> {
+    if fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    copy(from, to, &[]).inspect_err(|_| remove(to))?;
+    remove(from);
+    Ok(())
+}
+
+/// restore(settings, what, now) (37 §2.1): one file or folder of a snapshot, shown beside the present one or put back.
+pub fn restore(s: &Settings, r: &Restore, now: &DateTime) -> Done {
+    use std::path::Component;
+    // the path as its plain parts: none may climb out of the part it names, on any system's way of writing it
+    let parts: Option<Vec<String>> = Path::new(r.rel)
+        .components()
+        .filter(|c| !matches!(c, Component::CurDir))
+        .map(|c| if let Component::Normal(part) = c { Some(part.to_string_lossy().into_owned()) } else { None })
+        .collect();
+    let Some(parts) = parts.filter(|parts| !parts.is_empty()) else {
+        return failed(2, "restore: bad path".into());
+    };
+    let base = match r.kind {
+        "vault" => &s.vault,
+        "state" => &s.state,
+        "harness" => &s.home,
+        _ => return failed(2, "restore: KIND is vault, state or harness".into()),
+    };
+    // with no folder to put it under, the target would be a path in whatever folder the command was started from
+    if base.as_os_str().is_empty() {
+        return failed(2, format!("restore: the {} folder is not known; name it with --state-dir", r.kind));
+    }
+    let rel = r.rel;
+    if r.kind == "harness" && is_credential(&parts.join("/")) {
+        return failed(2, format!("restore: refusing credential file {rel}"));
+    }
+    let names = list(&s.root);
+    let name = if r.name == "latest" { names.last().cloned().unwrap_or_default() } else { r.name.to_string() };
+    if !names.contains(&name) {
+        return failed(2, format!("restore: no snapshot {name}"));
+    }
+    let inside: PathBuf = parts.iter().collect();
+    let (src, dst) = (s.root.join(&name).join(r.kind).join(&inside), base.join(&inside));
+    let Ok(kind) = fs::symlink_metadata(&src).map(|m| m.file_type()) else {
+        return failed(2, format!("restore: {rel} is not in {name}/{}", r.kind));
+    };
+    // a snapshot holds only the listed files; putting a folder back would swap a whole settings folder for those few
+    if r.kind == "harness" && kind.is_dir() {
+        return failed(2, "restore: harness files are restored one at a time".into());
+    }
+    let present = fs::symlink_metadata(&dst).is_ok();
+    if !r.apply {
+        let mut lines = Vec::new();
+        if !present {
+            lines.extend([format!("absent: {}", dst.display()), format!("snapshot copy: {}", src.display())]);
+        } else if kind.is_dir() && dst.is_dir() {
+            differences(&src, &dst, &mut lines);
+        } else if !same_entry(&src, &dst) {
+            // shortcut: the lines that differ are not shown (no text comparison is built in); show them when one is
+            lines.extend([format!("differs: {}", dst.display()), format!("snapshot copy: {}", src.display())]);
+        }
+        return Done { out: Some(if lines.is_empty() { "same".into() } else { lines.join("\n") }), err: vec![], code: 0 };
+    }
+    if let Err(e) = crate::config::refuse_live(&dst) {
+        return failed(1, format!("restore: {e}"));
+    }
+    // the copy is made beside the target first, under a hidden name: when it fails, the target is still what it was
+    let folder = dst.parent().unwrap_or(base).to_path_buf();
+    let new = folder.join(format!(".{}.enigma-restore.{}", dst.file_name().unwrap_or_default().to_string_lossy(), std::process::id()));
+    if fs::create_dir_all(&folder).and_then(|()| copy(&src, &new, &[])).is_err() {
+        remove(&new);
+        return failed(1, format!("restore: cannot copy {rel} from {name}; nothing was changed"));
+    }
+    let kept = present.then(|| s.root.join("replaced").join(format!("{}-{}", now.strftime("%Y-%m-%d_%H%M%S"), std::process::id())).join(r.kind).join(&inside));
+    if let Some(kept) = &kept
+        && kept.parent().map(fs::create_dir_all).transpose().and_then(|_| move_entry(&dst, kept)).is_err()
+    {
+        remove(&new);
+        return failed(1, format!("restore: cannot keep the present {rel}; nothing was changed"));
+    }
+    if fs::rename(&new, &dst).is_err() {
+        if let Some(kept) = &kept {
+            let _ = move_entry(kept, &dst);
+        }
+        remove(&new);
+        return failed(1, format!("restore: cannot put {rel} in place; nothing was changed"));
+    }
+    Done { out: Some(format!("restored {}", dst.display())), err: vec![], code: 0 }
+}
+
