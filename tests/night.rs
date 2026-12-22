@@ -2,6 +2,7 @@
 use enigma_mcp::night;
 use serde_json::{Value, json};
 use std::path::Path;
+#[cfg(unix)]
 use std::process::{Command, Stdio};
 
 fn words(text: &str) -> String {
@@ -162,6 +163,7 @@ fn night_np_05() {
 }
 
 /// The helper's answer for these arguments and this input: (exit code, stdout).
+#[cfg(unix)]
 fn helper(args: &[&str], input: &str) -> Option<(i32, String)> {
     use std::io::Write;
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/dev/night/night.py");
@@ -171,6 +173,8 @@ fn helper(args: &[&str], input: &str) -> Option<(i32, String)> {
     Some((out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned()))
 }
 
+// unix only: the helper belongs to the bash scripts, and on Windows Python writes its files with other line ends
+#[cfg(unix)]
 #[test]
 fn night_np_06() {
     // side by side with the helper the scripts use, where python3 is installed
