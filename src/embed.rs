@@ -48,7 +48,7 @@ pub struct Bge {
     tok: Tokenizer,
 }
 
-fn hub_dir() -> PathBuf {
+pub fn hub_dir() -> PathBuf {
     use crate::config::var;
     if let Some(c) = var("HF_HUB_CACHE") {
         return PathBuf::from(c);

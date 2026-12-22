@@ -646,20 +646,32 @@ is fetched unless the command below is run, and the command never sets a switch.
 | `speech` | `whisper-large-v3-turbo/model.safetensors` | 1617824864 | `542566a422ae4f3fd23f1ba11add198fca01bbf82e66e6a2857b3f608b1eb9d1` | `speech_model` (the folder) |
 | `speech` | `whisper-large-v3-turbo/config.json` | 1256 | `c5b526b3e3cd64cd8940dabb45e8ba726629e22d8ed389c29b552f9140daf04a` | |
 | `speech` | `whisper-large-v3-turbo/tokenizer.json` | 2710337 | `297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd` | |
+| `small` | `config.json` | 745 | `86d7047bf568a9263c7020fb4950741b19b1df3de3539385d83d9e3df1e56c5b` | |
+| `small` | `tokenizer.json` | 711661 | `cb374d6bc042c22455946f4e09a89d29882a199fdaf8fb25be00dc8b8857a448` | |
+| `small` | `model.safetensors` | 34785664 | `792472b64c3ca1c725e55f6a9d2a58143d4ce6b3ffde05bf55bc8427cb3733c8` | |
 
 The first two rows: repository `ggml-org/embeddinggemma-2-GGUF`, commit `6ea3e3a309d12a4779cfda98b8c19800d2d5da71`.
 The `speech` rows (36 §4.5): repository `openai/whisper-large-v3-turbo`, commit
 `41f01f3fe87f28c78e2fbf8b568835947dd65ed9`; their files lie in the folder `whisper-large-v3-turbo` under DIR and
 are requested by their own names (`model.safetensors`, `config.json`, `tokenizer.json`); each of their lines
 starts `speech {file}:`; the setting `speech_model` names the folder, and no SHA-256 setting goes with it,
-because the program checks the three files against this table before every load. A
+because the program checks the three files against this table before every load.
+The `small` rows are the small model of `lite` (01 §8): repository `TaylorAI/bge-micro-v2`, commit
+`3edf6d7de0faa426b09780416fe61009f26ae589`. They do not go to DIR. Their loader reads the Hugging Face cache, so
+they are written there in its layout: `{HUB}/models--TaylorAI--bge-micro-v2/snapshots/{commit}/{file}`, HUB
+being the cache folder of 01 §8 (`HF_HUB_CACHE`, else `HF_HOME/hub`, else `{HOME}/.cache/huggingface/hub`), or DIR
+when `--to` names one. Each of their lines starts `small {file}:`. When all three are there (and not under
+`--check`), `{HUB}/models--TaylorAI--bge-micro-v2/refs/main` is written with the commit when that file does not
+exist or is empty, because the loader reads the snapshot it names (it is written whole, by a rename); one that
+names another snapshot is left as it is, with the line `small: {refs/main} names another snapshot; it was left
+as it is`; one that cannot be read gives `small: cannot read {refs/main}: {reason}`, exit 1. No switch goes with these rows. A
 file's address is `{base}/{repository}/resolve/{commit}/{file}`; base is `https://huggingface.co`, or the value of
 `ENIGMA_MODELS_BASE` when it is set and not empty (a mirror, or a test's stand-in; a closing `/` is left off):
 the fingerprint decides what is accepted, not the address. Adding a model is adding a row.
 
 **`enigma-mcp fetch [--vault V] [--to DIR] [--check] [NAME…]`.** Without a name every row is taken, in table
 order. DIR is `{state}/models` unless `--to` names one; it is created when a file is to be written. A name that
-is not in the table → stderr `fetch: unknown model {name}; known: embed, media, speech`, exit 2, before anything else.
+is not in the table → stderr `fetch: unknown model {name}; known: embed, media, speech, small`, exit 2, before anything else.
 For each row, one line on standard output:
 
 1. **Already there.** `{DIR}/{file}` exists with the row's size and SHA-256 → `{name}: ok {path}`. Nothing is

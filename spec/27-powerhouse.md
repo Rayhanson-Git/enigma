@@ -44,6 +44,27 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   `{focus|keys}: no cloud lane is recorded; no call was made (enigma-mcp switch extractor_lane claude)`, and
   nothing is counted. With a lane recorded they call Claude as before, whichever lane it names (SB-33); with
   `agent_check` on they call the lane's agent (§9 step 7).
+- **The recorded no.** `extractor_lane none` is the owner's answer that nothing goes to a cloud agent (the first
+  run records it, 38 §2). It is not a lane: wherever this section says "no lane recorded", `none` counts as
+  that. And it closes every door, under `lite` as under `full`, whatever `--backend` or `ENIGMA_EXTRACTOR`
+  names: indexing starts no program and ends with `no cloud lane is recorded; {n} notes wait`, costing no
+  attempt and reserving nothing; the merge judge reads nothing and its batches wait, whatever `merge_model`
+  is; a night stage's own call is not made; `enigma-mcp agent-check`, with or without a name, exits 2 with
+  `enigma-mcp agent-check: extractor_lane is none: no cloud call is made (enigma-mcp switch extractor_lane
+  claude records a yes)`; and `enigma-mcp mode` prints `cloud: extractor_lane is none: nothing is sent and
+  notes wait (enigma-mcp switch extractor_lane claude records a yes)` in place of its other cloud line
+  (LN-40, LN-41). Under `lite` an unset lane keeps the behaviour above, as before.
+  The no fails closed (LN-42). `enigma-mcp switch extractor_lane VALUE` takes `claude`, `codex`, `both` or
+  `none`, whatever the case and with spaces around it left off, and records the plain word; any other value is
+  refused, `switch extractor_lane: {value} is not allowed; it is claude, codex, both or none`, and nothing is
+  set. In a file written by hand, `None` or ` none` is the no, and so is a value that is no string at all (a
+  number, a list): the switches then carry the problem line `switch extractor_lane: {value} is not allowed; no
+  cloud call is made until it is set again`. A word in the file that names no lane (`gemini`) is refused by
+  each door with the line of the bullet "The merge judge follows the lane", a night stage's own call included;
+  it is never taken for the first agent. What the no does not cover: `claude --version` and `codex --version`,
+  which the reach check runs, and `claude mcp add`, which `mcp-sync` runs, start the agent's program without
+  any note text; a run that was already under way when the no was recorded finishes with the lane it read at
+  its start; and a `night_bin` that names an older build knows nothing of the no.
 - **Who may use Codex.** (With `agent_check` on, §9 decides instead, for every agent.) The Codex lane is used for a note only when `seal` is on, `codex_home` is set, the
   Codex preflight has recorded a pass in `codex-preflight.json` (a planted secret not returned, an empty tool
   list; the preflight itself is not built yet, so Codex stays off), the note is not sensitive (§1), and the lane

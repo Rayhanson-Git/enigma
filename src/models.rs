@@ -27,7 +27,12 @@ const WHISPER: (&str, &str, &str) = ("openai/whisper-large-v3-turbo", "41f01f3fe
 /// The name of the speech model's rows.
 pub const SPEECH: &str = "speech";
 
-pub const TABLE: [Row<'static>; 5] = [
+/// The small model of `lite` (01 §8) as its publisher holds it, and its folder under the Hugging Face cache.
+const BGE: (&str, &str, &str) = ("TaylorAI/bge-micro-v2", "3edf6d7de0faa426b09780416fe61009f26ae589", "models--TaylorAI--bge-micro-v2/snapshots/3edf6d7de0faa426b09780416fe61009f26ae589");
+/// The name of the small model's rows.
+pub const SMALL: &str = "small";
+
+pub const TABLE: [Row<'static>; 8] = [
     Row {
         name: "embed",
         repo: GEMMA.0,
@@ -78,12 +83,15 @@ pub const TABLE: [Row<'static>; 5] = [
         sha256: "297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd",
         switch: "",
     },
+    Row { name: SMALL, repo: BGE.0, commit: BGE.1, folder: BGE.2, file: "config.json", bytes: 745, sha256: "86d7047bf568a9263c7020fb4950741b19b1df3de3539385d83d9e3df1e56c5b", switch: "" },
+    Row { name: SMALL, repo: BGE.0, commit: BGE.1, folder: BGE.2, file: "tokenizer.json", bytes: 711_661, sha256: "cb374d6bc042c22455946f4e09a89d29882a199fdaf8fb25be00dc8b8857a448", switch: "" },
+    Row { name: SMALL, repo: BGE.0, commit: BGE.1, folder: BGE.2, file: "model.safetensors", bytes: 34_785_664, sha256: "792472b64c3ca1c725e55f6a9d2a58143d4ce6b3ffde05bf55bc8427cb3733c8", switch: "" },
 ];
 
 /// Where the files are published; `ENIGMA_MODELS_BASE` names another place (a mirror, a test's stand-in).
 pub const BASE: &str = "https://huggingface.co";
 
-/// The table's names as a sentence lists them: `embed, media, speech`.
+/// The table's names as a sentence lists them: `embed, media, speech, small`.
 pub fn names() -> String {
     let mut names: Vec<&str> = TABLE.iter().map(|r| r.name).collect();
     names.dedup();
@@ -224,3 +232,42 @@ pub fn fetch<'a>(rows: impl IntoIterator<Item = &'a Row<'a>>, dir: &Path, base: 
     lines.extend(nexts.into_iter().filter(|(folder, _)| folder.is_empty() || !missing.contains(folder)).map(|(_, line)| line));
     (lines, all)
 }
+
+/// fetch_all(rows, dir, hub, base, check) (15 §11): the rows into DIR, and the small model's rows into the Hugging
+/// Face cache `hub`, where its loader reads them. Every row's line first, then how to put a file to use.
+pub fn fetch_all<'a>(rows: &[&'a Row<'a>], dir: &Path, hub: &Path, base: &str, check: bool) -> (Vec<String>, bool) {
+    let (small, rest): (Vec<&Row>, Vec<&Row>) = rows.iter().copied().partition(|r| r.name == SMALL);
+    let (lines, all) = fetch(rest, dir, base, check);
+    let (mut lines, nexts): (Vec<String>, Vec<String>) = lines.into_iter().partition(|line| !line.starts_with("next: "));
+    let (more, whole) = fetch(small.iter().copied(), hub, base, check);
+    lines.extend(more);
+    let mut pointed = true;
+    // the loader reads the snapshot that refs/main names: it is written only for a snapshot that is whole
+    if let Some(row) = small.first().filter(|_| whole && !check)
+        && let Some(refs) = Path::new(row.folder).parent().and_then(Path::parent).map(|repo| hub.join(repo).join("refs").join("main"))
+    {
+        // absent, or left empty by a write that was cut off: written whole, by a rename. Anything else is left
+        let named = match fs::read(&refs) {
+            Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).trim().to_string()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(e) => Err(e),
+        };
+        match named {
+            Ok(named) if named == row.commit => {}
+            Ok(named) if named.is_empty() => {
+                if let Err(e) = refs.parent().map(fs::create_dir_all).transpose().map_err(|e| e.to_string()).and_then(|_| crate::vault::replace_file(&refs, row.commit.as_bytes()).map_err(|e| e.to_string())) {
+                    lines.push(format!("{SMALL}: cannot write {}: {e}", refs.display()));
+                    pointed = false;
+                }
+            }
+            Ok(_) => lines.push(format!("{SMALL}: {} names another snapshot; it was left as it is", refs.display())),
+            Err(e) => {
+                lines.push(format!("{SMALL}: cannot read {}: {e}", refs.display()));
+                pointed = false;
+            }
+        }
+    }
+    lines.extend(nexts);
+    (lines, all && whole && pointed)
+}
+

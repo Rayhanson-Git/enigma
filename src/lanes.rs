@@ -230,7 +230,7 @@ fn bad_lane(mode: &str) -> Error {
 pub fn judge_backend(state: &Path) -> Result<Option<&'static str>> {
     let sw = Switches::load(state);
     let refuse = |why: &str| Err(Error::new(Kind::ExtractorError, why));
-    match sw.path("extractor_lane").map(|p| p.to_string_lossy().into_owned()).as_deref() {
+    match sw.lane().as_deref() {
         None if sw.mode("mode") == "full" || sw.mode("merge_model") == "off" => Ok(None),
         None => refuse("the merge judge needs a recorded lane while merge_model is not off: record extractor_lane first"),
         // `both`: the judge is the first agent of the table
@@ -257,8 +257,12 @@ pub fn judge_backend(state: &Path) -> Result<Option<&'static str>> {
 /// under `agent_check` to the recorded lane's agent, and only when it passed its check (27 §9 steps 5 and 7).
 pub fn stage_agent(state: &Path) -> Result<Cli> {
     let sw = Switches::load(state);
-    let lane = sw.path("extractor_lane").map(|p| p.to_string_lossy().into_owned());
-    if sw.mode("mode") == "full" && lane.is_none() {
+    let lane = sw.lane();
+    // a word in the file that names no lane is not taken for the first agent
+    if let Some(word) = lane.as_deref().filter(|l| *l != "both" && crate::agents::get(l).is_none()) {
+        return Err(bad_lane(word));
+    }
+    if sw.no_cloud() || (sw.mode("mode") == "full" && lane.is_none()) {
         return Err(Error::new(Kind::Deferred, "no cloud lane is recorded; no call was made (enigma-mcp switch extractor_lane claude)".to_string()));
     }
     let first = &crate::agents::AGENTS[0];
@@ -275,8 +279,12 @@ pub fn stage_agent(state: &Path) -> Result<Cli> {
 /// built-in cap always gives the lanes, and with neither a lane nor `--backend` no call is made.
 pub fn extractor(backend: Option<&str>, state: &Path) -> Result<Box<dyn Extract>> {
     let sw = Switches::load(state);
+    // the owner's recorded no closes every door first: no flag, variable or mode opens one
+    if sw.no_cloud() {
+        return Ok(Box::new(Cli::no_lane()));
+    }
     let full = sw.mode("mode") == "full";
-    let mode = sw.path("extractor_lane").map(|p| p.to_string_lossy().into_owned());
+    let mode = sw.lane();
     // the name 06 §5.4 would use: the flag, else, with no lane recorded, the variable as given (an empty value is a
     // value); the variable is lite's and is never read under full
     let named = backend.map(String::from).or_else(|| std::env::var("ENIGMA_EXTRACTOR").ok().filter(|_| mode.is_none() && !full));

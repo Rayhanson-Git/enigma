@@ -515,6 +515,10 @@ impl Cli {
     /// decides its backend, or it is not built; under a lane or a cap it is counted (27 §2).
     pub fn consolidation(backend: Option<&str>, state: Option<&std::path::Path>) -> Result<Cli> {
         let model = raw_var("ENIGMA_CONSOLIDATE_MODEL").unwrap_or_else(|| "sonnet".into());
+        // the owner's recorded no (27 §2): the judge reads nothing, whatever the flag or the mode
+        if state.is_some_and(|st| crate::switches::Switches::load(st).no_cloud()) {
+            return Ok(Cli::no_lane());
+        }
         // a flag with an unknown name skips the lane, so Cli::new refuses it by name as before
         let state_known = state.filter(|_| backend.is_none_or(|b| crate::agents::get(b).is_some()));
         let lane = match state_known {

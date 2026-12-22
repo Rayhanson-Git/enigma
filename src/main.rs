@@ -496,7 +496,13 @@ fn agent_check(vault: Option<PathBuf>, name: Option<String>) -> ExitCode {
         Ok(s) => s,
         Err(e) => return fail(e, 1),
     };
-    let lane = name.or_else(|| switches::Switches::load(&state).path("extractor_lane").map(|p| p.to_string_lossy().into_owned()));
+    let sw = switches::Switches::load(&state);
+    // a check is a cloud call: after the owner's recorded no there is none, for a named agent either
+    if sw.no_cloud() {
+        eprintln!("enigma-mcp agent-check: extractor_lane is none: no cloud call is made (enigma-mcp switch extractor_lane claude records a yes)");
+        return ExitCode::from(2);
+    }
+    let lane = name.or_else(|| sw.lane());
     let chosen: Vec<&agents::Agent> = match lane.as_deref() {
         Some("both") => agents::AGENTS.iter().collect(),
         Some(n) => agents::get(n).into_iter().collect(),
@@ -526,6 +532,7 @@ fn fetch(vault: Option<PathBuf>, to: Option<PathBuf>, check: bool, names: Vec<St
         eprintln!("fetch: unknown model {unknown}; known: {}", models::names());
         return ExitCode::from(2);
     }
+    let given = to.clone();
     let dir = match to {
         Some(dir) => dir,
         None => match config::state_dir(vault.as_deref()) {
@@ -535,7 +542,14 @@ fn fetch(vault: Option<PathBuf>, to: Option<PathBuf>, check: bool, names: Vec<St
     };
     let rows: Vec<&models::Row> = models::TABLE.iter().filter(|r| names.is_empty() || names.iter().any(|n| n == r.name)).collect();
     let base = std::env::var("ENIGMA_MODELS_BASE").ok().filter(|b| !b.is_empty()).unwrap_or_else(|| models::BASE.into());
-    let (lines, all) = models::fetch(rows, &dir, &base, check);
+    // the small model goes where its loader reads it; under --to it lies in DIR in the same layout
+    let hub = given.unwrap_or_else(embed::hub_dir);
+    if rows.iter().any(|r| r.name == models::SMALL)
+        && let Err(e) = config::refuse_live(&hub)
+    {
+        return fail(e, 1);
+    }
+    let (lines, all) = models::fetch_all(&rows, &dir, &hub, &base, check);
     for line in lines {
         println!("{line}");
     }
@@ -596,8 +610,11 @@ fn mode(vault: Option<PathBuf>, value: Option<String>) -> ExitCode {
         return ExitCode::from(2);
     }
     let sw = switches::Switches::load(&state);
-    let no_lane = sw.path("extractor_lane").is_none();
+    let no_lane = sw.lane().is_none() && !sw.no_cloud();
     println!("mode: {value} (was {was})");
+    if sw.no_cloud() {
+        println!("cloud: extractor_lane is none: nothing is sent and notes wait (enigma-mcp switch extractor_lane claude records a yes)");
+    }
     if value == "lite" {
         println!("search: words and the small model; the passage store is kept and not used");
         println!("night: enigma-night embed and stages do nothing in lite");
@@ -606,8 +623,7 @@ fn mode(vault: Option<PathBuf>, value: Option<String>) -> ExitCode {
             println!("cloud: with no lane or cap, waiting notes go to codex (or ENIGMA_EXTRACTOR) unsealed with no daily limit;");
             println!("  enigma-mcp switch extractor_lane claude and daily_calls N limit it");
         }
-        println!("next: the small model must be in the Hugging Face cache:");
-        println!("  hf download TaylorAI/bge-micro-v2 config.json tokenizer.json model.safetensors");
+        println!("next: the small model (34 MB), fetched and checked into the Hugging Face cache: enigma-mcp fetch small");
     } else {
         println!("search: words, passages and meaning from the store; until the store is built each search says why meaning was not used");
         println!("next: enigma-mcp switch eg2_model PATH; enigma-mcp switch eg2_model_sha256 HEX; then enigma-night embed VAULT --attended");

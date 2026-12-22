@@ -623,21 +623,21 @@ night: enigma-night embed and stages do nothing in lite
 organizer and merge: the small model's vote and candidates; the Librarian's applying run moves notes, as before there were modes
 cloud: with no lane or cap, waiting notes go to codex (or ENIGMA_EXTRACTOR) unsealed with no daily limit;
   enigma-mcp switch extractor_lane claude and daily_calls N limit it
-next: the small model must be in the Hugging Face cache:
-  hf download TaylorAI/bge-micro-v2 config.json tokenizer.json model.safetensors
+next: the small model (34 MB), fetched and checked into the Hugging Face cache: enigma-mcp fetch small
 ```
 
 If you are coming from Full, notes that were waiting for a lane go out at the next `index` without the seal and
 with no daily limit. To limit them, set `extractor_lane claude` or `daily_calls N` first.
 
-**2. Fetch the small model once** (three files, 34 MB). Enigma never downloads it:
+**2. Fetch the small model once** (three files, 34 MB). Each file is checked against a fingerprint built into
+Enigma and refused when it does not match:
 
 ```bash
-pip install -U huggingface_hub && hf download TaylorAI/bge-micro-v2 config.json tokenizer.json model.safetensors
+enigma-mcp fetch small
 ```
 
-On Windows, put `;` between the two commands instead of `&&`. If your system Python refuses `pip install`, run it
-inside a virtual environment or use `pipx`.
+It goes into the Hugging Face cache, where Enigma reads it. A copy you already fetched with `hf download` is
+found there and nothing is downloaded.
 
 **3. Build the graph.** It indexes 25 notes per run; repeat it until the output shows `"remaining": 0`:
 
@@ -678,6 +678,7 @@ The mode sets the engine. `enigma-mcp switch` refuses the seven settings the mod
 the mode. These are the settings worth a decision:
 
 - The cloud lane, `extractor_lane`: which command reads new notes. In Full, nothing is sent until it is set.
+  `extractor_lane none` records a no: nothing is sent in Full or in Lite, and notes wait.
 - The daily limit, `daily_calls`: the most cloud calls in a day. Full has 60 built in; Lite has no limit unless
   you set one. The night's re-read uses at most half of it.
 - The profile, `personal`: whether your published profile is shown at session start. See the table above.
@@ -816,7 +817,7 @@ These run from a terminal and are never offered to agents as tools.
 | `enigma-mcp schedule install\|uninstall\|print --job index\|librarian [vault] [--force] [--dry-run]` | Manage the nightly launchd job (macOS) |
 | `enigma-mcp index-nightly <vault>` | The indexing-only runner the `index` job uses |
 | `enigma-mcp mode [full\|lite] [--vault V]` | Print the mode, or set it and print what changed |
-| `enigma-mcp fetch [--vault V] [--to DIR] [--check] [NAME…]` | Download the model files (`embed`, `media`) from Hugging Face. A file is kept only when its size and SHA-256 match the ones built in, and a download that was cut off goes on where it stopped. It sets no switch; it prints the `switch` lines to run. `--check` only says which files are there |
+| `enigma-mcp fetch [--vault V] [--to DIR] [--check] [NAME…]` | Download the model files (`embed`, `media`, `speech`, and `small` for Lite) from Hugging Face. A file is kept only when its size and SHA-256 match the ones built in, and a download that was cut off goes on where it stopped. It sets no switch; it prints the `switch` lines to run. `--check` only says which files are there |
 | `enigma-mcp switch [--vault V] [NAME VALUE \| --restore]` | Show the settings, set one, or put back the last good copy of a damaged settings file. Refuses the seven settings the mode owns |
 | `enigma-mcp profile publish FILE\|withdraw\|show\|proposals\|tick ID\|untick ID` | The personal profile kept in the state folder: publish it by a typed confirmation, withdraw or show it, list its proposed changes, approve or stop one |
 | `enigma-mcp shed <vault> [--retract --expect FILE \| --undo] [--apply]` | Count the vault's files by kind; let go of tracked notes that are no longer read, or undo that |

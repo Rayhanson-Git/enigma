@@ -93,7 +93,8 @@ fn next(switch: &str, path: &Path, sha: &str) -> String {
 }
 
 fn command(args: &[&str], state: &Path, base: &str) -> (i32, String, String) {
-    let o = Command::new(bin()).args(args).env("ENIGMA_STATE_DIR", state).env("ENIGMA_VAULT_PATH", state).env("ENIGMA_MODELS_BASE", base).output().unwrap();
+    // the small model's cache is this test's own: the machine's real one may hold the model already
+    let o = Command::new(bin()).args(args).env("ENIGMA_STATE_DIR", state).env("ENIGMA_VAULT_PATH", state).env("ENIGMA_MODELS_BASE", base).env("HF_HUB_CACHE", state.join("hub")).env_remove("HF_HOME").output().unwrap();
     (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
 }
 
@@ -151,8 +152,8 @@ fn models_mf_04() {
     let state = tempfile::tempdir().unwrap();
     let server = serve(|_| whole(b"x"));
     let (code, out, _) = command(&["fetch", "--check"], state.path(), &server.base);
-    assert_eq!((code, out.as_str()), (1, "embed: missing\nmedia: missing\nspeech model.safetensors: missing\nspeech config.json: missing\nspeech tokenizer.json: missing\n"));
-    assert!(!state.path().join("models").exists());
+    assert_eq!((code, out.as_str()), (1, "embed: missing\nmedia: missing\nspeech model.safetensors: missing\nspeech config.json: missing\nspeech tokenizer.json: missing\nsmall config.json: missing\nsmall tokenizer.json: missing\nsmall model.safetensors: missing\n"));
+    assert!(!state.path().join("models").exists() && !state.path().join("hub").exists());
     let other = state.path().join("elsewhere");
     let (code, out, _) = command(&["fetch", "--check", "--to", other.to_str().unwrap(), "media"], state.path(), &server.base);
     assert_eq!((code, out.as_str()), (1, "media: missing\n"), "one named row, another folder");
@@ -278,7 +279,7 @@ fn models_mf_11() {
     let server = serve(|_| whole(b"x"));
     for (args, name) in [(&["fetch", "voice"][..], "voice"), (&["fetch", "embed", "nothing"][..], "nothing")] {
         let (code, out, err) = command(args, state.path(), &server.base);
-        assert_eq!((code, out.as_str(), err.as_str()), (2, "", format!("fetch: unknown model {name}; known: embed, media, speech\n").as_str()));
+        assert_eq!((code, out.as_str(), err.as_str()), (2, "", format!("fetch: unknown model {name}; known: embed, media, speech, small\n").as_str()));
     }
     assert_eq!(server.requests(), 0);
     assert!(!state.path().join("models").exists());
@@ -370,5 +371,66 @@ fn models_mf_16() {
     assert_eq!(rows.iter().map(|r| (r.folder, r.file, r.switch)).collect::<Vec<_>>(), [("whisper-large-v3-turbo", "model.safetensors", "speech_model"), ("whisper-large-v3-turbo", "config.json", ""), ("whisper-large-v3-turbo", "tokenizer.json", "")]);
     assert!(rows.iter().all(|r| r.commit.len() == 40 && r.sha256.len() == 64 && r.bytes > 0));
     assert_eq!(speech_id(), rows[0].sha256);
-    assert_eq!(enigma_mcp::models::names(), "embed, media, speech");
+    assert_eq!(enigma_mcp::models::names(), "embed, media, speech, small");
 }
+
+#[test]
+fn models_mf_17() {
+    // 15 §11: the small model lies where its loader reads it, in the Hugging Face cache's layout, and refs/main names it
+    use enigma_mcp::models::{SMALL, TABLE, fetch_all};
+    let f = Files::new();
+    let folder = "models--maker--small/snapshots/c0ffee";
+    let row = |name, file, bytes: &Vec<u8>, sha, folder, switch| Row { name, repo: "maker/models", commit: "c0ffee", folder, file, bytes: bytes.len() as u64, sha256: sha, switch };
+    let rows = [row("embed", "E", &f.e, &f.sha[0], "", "eg2_model"), row(SMALL, "E", &f.e, &f.sha[0], folder, ""), row(SMALL, "M", &f.m, &f.sha[1], folder, "")];
+    let rows: Vec<&Row> = rows.iter().collect();
+    let (state, cache, server) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), f.server());
+    let (dir, hub) = (state.path().join("models"), cache.path().join("hub"));
+    let snapshot = hub.join("models--maker--small").join("snapshots").join("c0ffee");
+    let refs = hub.join("models--maker--small").join("refs").join("main");
+    // --check asks for nothing and writes nothing
+    let (lines, ok) = fetch_all(&rows, &dir, &hub, &server.base, true);
+    assert_eq!((ok, lines), (false, vec!["embed: missing".to_string(), "small E: missing".into(), "small M: missing".into()]));
+    assert!(!hub.exists() && !dir.exists() && server.requests() == 0);
+    // every row's line first, the small model's among them, then how to put a file to use
+    let (lines, ok) = fetch_all(&rows, &dir, &hub, &server.base, false);
+    assert!(ok, "{lines:?}");
+    assert_eq!(lines, [format!("embed: fetched {}", dir.join("E").display()), format!("small E: fetched {}", snapshot.join("E").display()), format!("small M: fetched {}", snapshot.join("M").display()), next("eg2_model", &dir.join("E"), &f.sha[0])]);
+    assert_eq!(std::fs::read_to_string(&refs).unwrap().trim(), "c0ffee");
+    // again: nothing is asked for
+    let asked = server.requests();
+    let (lines, ok) = fetch_all(&rows, &dir, &hub, &server.base, false);
+    assert!(ok && lines[1].starts_with("small E: ok ") && server.requests() == asked, "{lines:?}");
+    // a cache that already names another snapshot is left as it is, and the line says so
+    std::fs::write(&refs, "0ther\n").unwrap();
+    let (lines, ok) = fetch_all(&rows, &dir, &hub, &server.base, false);
+    assert!(ok && lines.contains(&format!("small: {} names another snapshot; it was left as it is", refs.display())), "{lines:?}");
+    assert_eq!(std::fs::read_to_string(&refs).unwrap(), "0ther\n");
+    // one file missing: the cache is not pointed at a snapshot that is not whole
+    let (cache, server) = (tempfile::tempdir().unwrap(), serve(|head| if head.contains("/e ") { whole(&Files::new().e) } else { reply("404 Not Found", 0, "", b"") }));
+    let hub = cache.path().join("hub");
+    let (lines, ok) = fetch_all(&rows[1..], &dir, &hub, &server.base, false);
+    assert!(!ok && lines[1] == "small M: download failed: HTTP 404" && !hub.join("models--maker--small").join("refs").exists(), "{lines:?}");
+    // the real table: three files of the small model at one commit, none named by a switch
+    let small: Vec<&Row> = TABLE.iter().filter(|r| r.name == SMALL).collect();
+    assert_eq!(small.iter().map(|r| (r.file, r.bytes, r.switch)).collect::<Vec<_>>(), [("config.json", 745, ""), ("tokenizer.json", 711_661, ""), ("model.safetensors", 34_785_664, "")]);
+    assert!(small.iter().all(|r| r.repo == "TaylorAI/bge-micro-v2" && r.commit.len() == 40 && r.sha256.len() == 64 && r.folder == format!("models--TaylorAI--bge-micro-v2/snapshots/{}", r.commit)));
+}
+
+#[test]
+fn models_mf_18() {
+    // the command: the small model goes to the Hugging Face cache the loader reads (HF_HUB_CACHE here), or under --to
+    let (state, cache) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let server = serve(|_| reply("404 Not Found", 0, "", b""));
+    let run = |args: &[&str]| {
+        let o = Command::new(bin()).args(args).env("ENIGMA_STATE_DIR", state.path()).env("ENIGMA_VAULT_PATH", state.path()).env("ENIGMA_MODELS_BASE", &server.base).env("HF_HUB_CACHE", cache.path()).env_remove("HF_HOME").output().unwrap();
+        (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    assert_eq!(run(&["fetch", "--check", "small"]), (1, "small config.json: missing\nsmall tokenizer.json: missing\nsmall model.safetensors: missing\n".to_string()));
+    let (code, out) = run(&["fetch", "small"]);
+    assert!(code == 1 && out.starts_with("small config.json: download failed: HTTP 404\n"), "{out}");
+    assert_eq!(server.requests(), 3);
+    // the request names the publisher's own file at the pinned commit
+    let heads = server.heads.lock().unwrap();
+    assert!(heads.iter().any(|h| h.starts_with("get /taylorai/bge-micro-v2/resolve/3edf6d7de0faa426b09780416fe61009f26ae589/config.json ")), "{heads:?}");
+}
+

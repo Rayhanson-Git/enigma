@@ -213,8 +213,7 @@ night: enigma-night embed and stages do nothing in lite
 organizer and merge: the small model's vote and candidates; the Librarian's applying run moves notes, as before there were modes
 cloud: with no lane or cap, waiting notes go to codex (or ENIGMA_EXTRACTOR) unsealed with no daily limit;
   enigma-mcp switch extractor_lane claude and daily_calls N limit it
-next: the small model must be in the Hugging Face cache:
-  hf download TaylorAI/bge-micro-v2 config.json tokenizer.json model.safetensors
+next: the small model (34 MB), fetched and checked into the Hugging Face cache: enigma-mcp fetch small
 ```
 `enigma-mcp mode full` prints:
 ```

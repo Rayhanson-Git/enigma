@@ -261,7 +261,7 @@ pub fn check(state: &Path, agent: &Agent, cli: &Cli) -> Result<std::result::Resu
 /// status starts no program (27 §9 step 9). None while `agent_check` is off or no lane is recorded.
 pub fn status_line(state: &Path) -> Option<String> {
     let sw = crate::switches::Switches::load(state);
-    let lane = sw.path("extractor_lane").filter(|_| sw.on("agent_check"))?.to_string_lossy().into_owned();
+    let lane = sw.lane().filter(|_| sw.on("agent_check"))?;
     let all = entries(state);
     let said: Vec<String> = AGENTS
         .iter()
