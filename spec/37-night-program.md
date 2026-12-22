@@ -1,0 +1,51 @@
+# 37 — The night in the program
+
+Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance: `acceptance/night_program.yaml` (NP cases).
+Code: `src/night.rs`.
+
+The night of 17 §3 is a set of shell scripts with a Python helper: it runs where bash and Python are, and it is
+set up by editing a file. This file moves the night into the program, piece by piece, so that it can be
+scheduled on macOS, Linux and Windows from an installed copy with no file edited by hand (the first run,
+roadmap item 2). The scripts of 17 §3 stay as they are and keep their own cases; where this file says "as 17",
+the program does what the script does, and a case compares the two.
+
+## 1. The night's records
+
+What the night writes down about itself, and what the morning check reads, is the same in the program as in
+the scripts: the same files in NIGHT_HOME, the same fields, so a night run by one and checked by the other
+agrees.
+
+1. **The sweep's result** (17 §3.2 step 7). From the sweep's whole output, without its control characters
+   (U+0000 to U+0008, U+000B, U+000C, U+000E to U+001F): the JSON value that starts at the output's first
+   character when that is `{`, else at the last line that is exactly `{`, else at the start. It must be an
+   object whose `steps` is an object. `index` is `steps.index`, or nothing when that is null, false, zero or
+   empty. The result is `processed` and `failed` of `index` as whole numbers (0 when the key is missing; a
+   number is cut to its whole part, a text of digits is read, true is 1), and whether `errors` holds anything.
+   Anything else, a key that is null included, is **unparsed**: the night then counts no note as processed and
+   one error.
+2. **The pre-run failure records** (17 §3.2 step 5): the `failures` of `manifest.json`, an object, empty when
+   the manifest or the key is missing. A manifest that cannot be read saves nothing.
+3. **An outage** (17 §3.2 step 7). With no pre-run file there is none. A record's tries are its `attempts`, 1
+   when it has none or is not an object, 0 when there is no record. The notes **tried** in this run are those
+   with more tries now than before. It is an outage when two or more were tried and no tried note's error (its
+   `error`, or the record itself when it is not an object) starts with `VaultError`, `NoteExists`, `LockBusy`,
+   `ProtectedLink`, `SheetError`, `InvalidArgument`, `DecodeError`, `InvalidData`, `IoError`, `NotFound` or
+   `Internal` and then `: `. Then the manifest is read again and written back through a temporary file and a
+   rename with every tried note's record replaced by its pre-run record, or removed when it had none; every
+   other record and every other key stays as it is. A file that cannot be read as JSON is no outage and
+   changes nothing.
+4. **The stamp** (17 §3.2 step 8): `night-finished.stamp`, one line
+   `{"finished": N, "exit": N, "processed": N, "failed": N, "benched": N, "outage": B}` with those spaces,
+   written through a temporary file and a rename, and the same line appended to `night-history.jsonl`.
+   `benched` counts the `failures` records that are objects with 3 or more `attempts` (1 when it has none).
+5. **The morning check's reasons** (17 §3.3), in this order, each at most once:
+   - `night did not finish`: the finished stamp is missing, is not a JSON object, has a `finished` time before
+     the time in `night-started.stamp` (0 when that file is missing or holds no number), or one more than 20
+     hours old;
+   - `{n} note(s) set aside after three failed tries`: only with a finished stamp; n is its `benched` minus the
+     number in `benched.seen` (0 when missing or no number), when above 0. `benched.seen` is then written with
+     the stamp's `benched`, also when that is lower;
+   - `notes failed three nights running`: the last three lines of `night-history.jsonl` are three JSON objects
+     and each has `failed` above 0. A line that is no JSON makes this reason impossible that morning.
+
+   No reason: the check passes.
