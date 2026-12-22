@@ -555,6 +555,25 @@ In a new agent session, call the `onboard` tool first.
 
 ### The night on each system
 
+The night is one command, and the same on macOS, Linux and Windows:
+
+```bash
+enigma-mcp schedule install --job night "/path/to/vault" --at 03:30
+```
+
+It puts `enigma-night run` and its morning check into the system's own scheduler: launchd on macOS, a systemd
+user timer on Linux, Task Scheduler on Windows. `enigma-mcp schedule print --job night "/path/to/vault"` shows
+what it would write and run, and changes nothing. The night takes a snapshot, runs the Librarian, the night
+stages and the embedding, and hears voice clips last when `transcripts` is on. Settings that the scripts kept
+in `night.conf` are given after `--`, for example `-- --max-moves 5`; `enigma-night run --help` lists them. Run
+the Librarian once by hand first (step 5): the night will not sweep a vault before that.
+
+On Linux a user timer runs while you are logged in; `loginctl enable-linger` lets it run when you are not. On
+Windows a task does not start on battery unless you change that in Task Scheduler.
+
+**The scripts, the earlier way.** The rest of this section is the night as shell scripts. They still work and do
+the same steps, but for the hearing step.
+
 On macOS and Linux the night is the script `dev/night/librarian-nightly.sh`. Copy `dev/night/` to a folder of
 your own, copy `night.conf.example` to `night.conf` beside the scripts, and set the four paths it needs:
 `ENIGMA_BIN`, `ENIGMA_VAULT_PATH`, `NIGHT_HOME` and `SNAPSHOT_ROOT`.
@@ -591,8 +610,8 @@ script's own folder unless you set it. A vault at the root of a drive, such as `
 vault in a folder.
 
 It skips what the bash night adds: the snapshot, the take-back after a cloud outage, the night lock and indexer
-check, the code 6 for a step that needs attention, and `ALERT_CMD`. There is no morning check on Windows. Back up
-the vault some other way.
+check, the code 6 for a step that needs attention, and `ALERT_CMD`, and it has no morning check. The `night` job
+above has all of these on Windows too.
 
 ### What some parts need
 
@@ -852,7 +871,7 @@ enigma-mcp schedule install --job librarian "/path/to/vault"
 
 | Job | Runs |
 |---|---|
-| `librarian` | The Librarian's sweep, every day at 04:00. It includes indexing, but no snapshot, stages or embedding: in Full, schedule `dev/night/librarian-nightly.sh` instead (see [The night on each system](#the-night-on-each-system)). `schedule` prints a warning line that says so. |
+| `librarian` | The Librarian's sweep, every day at 04:00. It includes indexing, but no snapshot, stages or embedding: in Full, install the `night` job instead (see [The night on each system](#the-night-on-each-system)). `schedule` prints a warning line that says so. |
 | `index` | Indexing only, every day at 04:30. It never moves a file. |
 | `night` | The whole night, on macOS, Linux and Windows: snapshot, sweep, stages and embedding at 03:30, and the morning check 95 minutes later. `--at HH:MM` sets another time. Words after `--` are passed to `enigma-night run`, for example `-- --max-moves 5`. |
 

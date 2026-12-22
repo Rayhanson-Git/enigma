@@ -592,11 +592,11 @@ cases:
   - id: SC-08 librarian first-run warning
     then: "schedule install --job librarian on a vault with no Librarian state in its derived state dir warns 'warning: no Librarian sweep has run on this vault yet; ...' and still installs; after a Librarian state file exists there, no first-run warning"
   - id: SC-10 the librarian job embeds nothing
-    then: "schedule print and install --job librarian print, after any first-run line, the stderr line 'warning: the librarian job runs the Librarian only, not the night's embedding and stages (enigma-night); under mode full, schedule dev/night/librarian-nightly.sh to run them', also when the vault was swept, and still install; the index job never prints it"
+    then: "schedule print and install --job librarian print, after any first-run line, the stderr line 'warning: the librarian job runs the Librarian only, not the night's snapshot, stages and embedding; the night job runs them all: enigma-mcp schedule install --job night VAULT', also when the vault was swept, and still install; the index job never prints it"
   - id: SC-09 errors
     then: "a missing VAULT for install or print -> usage error, exit 2; a vault that does not exist -> 'error: VaultError: Vault root does not exist: <path>', exit 1; a bootstrap that exits 5 -> stderr starts 'error: launchctl bootstrap failed (exit 5)', exit 1, P stays"
-  - id: WN-01 Windows is given the night script
-    then: "on Windows every schedule action for the jobs index and librarian exits 2 with stderr 'error: schedule manages macOS launchd jobs only; on Windows, schedule \"dev\\night\\night-windows.cmd <vault>\" with Task Scheduler' and writes nothing (tests/windows.rs); the message names that text and the file exists in the repository (unit test of src/schedule.rs, every system)"
+  - id: WN-01 Windows is given the night job
+    then: "on Windows every schedule action for the jobs index and librarian exits 2 with stderr 'error: the index and librarian jobs are macOS launchd jobs; on Windows, schedule the whole night: enigma-mcp schedule install --job night <vault>' and writes nothing (tests/windows.rs); the message names the night job (unit test of src/schedule.rs, every system)"
   - id: WN-03 a sealed call under a path outside ASCII (Windows, tests/windows.rs)
     given: "a claude.cmd stand-in and the state folder under folders named with letters outside ASCII"
     then: "the sealed extraction call runs the stand-in and reads its reply"

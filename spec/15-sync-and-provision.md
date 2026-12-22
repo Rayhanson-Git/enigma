@@ -581,7 +581,7 @@ exit 1) and HOME. Printed commands quote each word as in 15 §6.3 (POSIX).
      ignoring `ENIGMA_STATE_DIR`, which the job does not get) →
      `warning: no Librarian sweep has run on this vault yet; the scheduled sweep will refuse until you run "enigma-mcp librarian {vault} --dry-run", review the report, then run "enigma-mcp librarian {vault} --confirm-first-run"`;
    - JOB is `librarian`, always, after the line above →
-     `warning: the librarian job runs the Librarian only, not the night's embedding and stages (enigma-night); under mode full, schedule dev/night/librarian-nightly.sh to run them`.
+     `warning: the librarian job runs the Librarian only, not the night's snapshot, stages and embedding; the night job runs them all: enigma-mcp schedule install --job night VAULT`.
 2. *Refusals* (stderr `error: {message}` + LF, exit 2, nothing written or run):
    - P' exists →
      `com.enigma.{OTHER} is already installed ({P'}); install only one of the two jobs. Remove it first with: enigma-mcp schedule uninstall --job {OTHER}`;
@@ -620,8 +620,8 @@ arguments.
 
 Enigma ships no Windows scheduled-task file (00 §7). On Windows every ACTION
 for `index` and `librarian` fails at once, before anything is read, written or run: stderr
-`error: schedule manages macOS launchd jobs only; on Windows, schedule "dev\night\night-windows.cmd <vault>" with Task Scheduler`
-+ LF, exit 2. That script is the night on Windows (17 §3.4). A Windows user
+`error: the index and librarian jobs are macOS launchd jobs; on Windows, schedule the whole night: enigma-mcp schedule install --job night <vault>`
++ LF, exit 2. The night job is 37 §4; the script of 17 §3.4 is the earlier night on Windows. A Windows user
 who wants only the sweeps can schedule `EXE librarian VAULT` with Task
 Scheduler and the same two environment variables (informative).
 

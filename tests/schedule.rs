@@ -200,7 +200,7 @@ fn schedule_sc_08() {
     assert!(!err(&o).contains("no Librarian sweep"), "{}", err(&o));
 }
 
-const EMBEDS_NOTHING: &str = "warning: the librarian job runs the Librarian only, not the night's embedding and stages (enigma-night); under mode full, schedule dev/night/librarian-nightly.sh to run them\n";
+const EMBEDS_NOTHING: &str = "warning: the librarian job runs the Librarian only, not the night's snapshot, stages and embedding; the night job runs them all: enigma-mcp schedule install --job night VAULT\n";
 
 #[test]
 fn schedule_sc_10() {

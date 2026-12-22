@@ -85,6 +85,14 @@ enum Cmd {
         #[arg(long, required = true)]
         check: bool,
     },
+    /// One search, as the tool search_brain gives it (38 §3)
+    Search {
+        #[arg(long)]
+        vault: PathBuf,
+        query: String,
+        #[arg(long, default_value_t = 5)]
+        limit: u32,
+    },
     /// Recall context block
     Recall {
         #[arg(long)]
@@ -525,6 +533,23 @@ fn agent_check(vault: Option<PathBuf>, name: Option<String>) -> ExitCode {
     ExitCode::from(u8::from(!all_passed))
 }
 
+/// enigma-mcp search (38 §3): the tool search_brain, once, as a connected agent would call it.
+fn search(vault: &Path, query: &str, limit: u32) -> ExitCode {
+    // the tool reads the vault from the environment, as the server does. SAFETY: nothing else runs yet.
+    unsafe { std::env::set_var("ENIGMA_VAULT_PATH", vault) };
+    let server = server::Server::new(config::profile(), Arc::new(embed::Lazy::new()));
+    let args = serde_json::json!({"query": query, "limit": limit});
+    let result = server.call("search_brain", args.as_object().expect("an object"));
+    let reply = serde_json::to_value(&result).unwrap_or_default();
+    let text: Vec<&str> = reply["content"].as_array().into_iter().flatten().filter_map(|block| block["text"].as_str()).collect();
+    if reply["isError"].as_bool() == Some(true) {
+        eprintln!("{}", text.join("\n"));
+        return ExitCode::from(1);
+    }
+    println!("{}", text.join("\n"));
+    ExitCode::SUCCESS
+}
+
 /// enigma-mcp fetch (15 §11).
 fn fetch(vault: Option<PathBuf>, to: Option<PathBuf>, check: bool, names: Vec<String>) -> ExitCode {
     use enigma_mcp::models;
@@ -729,6 +754,7 @@ fn main() -> ExitCode {
         Some(Cmd::Librarian { vault, dry_run, max_moves, auto_cleanup, confirm_first_run }) => {
             librarian(&vault, dry_run, max_moves, auto_cleanup, confirm_first_run)
         }
+        Some(Cmd::Search { vault, query, limit }) => search(&vault, &query, limit),
         Some(Cmd::Recall { vault, context, project, budget }) => {
             // every runtime failure is swallowed: the session-start hook relies on it (11 §5)
             if context

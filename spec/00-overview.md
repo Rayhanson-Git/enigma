@@ -49,6 +49,7 @@ purpose. "See 00 §X" in another file means a section of this file.
 | 35-note-lane.md | Search without the small model: the meaning lane from the passage store |
 | 36-transcripts.md | Transcript notes: what a voice clip said, kept beside its chat and found as that chat |
 | 37-night-program.md | The night in the program: what the night scripts do, moved into the program piece by piece |
+| 38-first-run.md | The first run: the questions an agent asks on a machine with nothing set, and the command for each answer |
 | acceptance/*.yaml | Normative behavioural cases |
 
 Normative words: MUST, MUST NOT, SHOULD, MAY. Acceptance cases are normative
