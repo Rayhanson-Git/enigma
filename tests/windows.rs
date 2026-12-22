@@ -34,6 +34,26 @@ fn schedule_refuses_on_windows() {
 }
 
 #[test]
+fn schedule_prints_the_night_tasks_np_44() {
+    // 37 §4: on Windows the night job is two Task Scheduler tasks; print runs and writes nothing
+    let d = mini_vault();
+    let home = tempfile::tempdir().unwrap();
+    let o = cli(&["schedule", "print", "--job", "night", d.path().to_str().unwrap(), "--", "--max-moves", "3"], &[("HOME", home.path().to_str().unwrap())]);
+    let out = text(&o.stdout);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 2, "{out}");
+    for (line, (task, verb, at)) in lines.iter().zip([("Enigma night", "run", "03:30"), ("Enigma morning check", "morning", "05:05")]) {
+        assert!(line.starts_with("# would run: ") && line.contains("/Create") && line.contains(task) && line.contains(&format!("/ST {at}")), "{line}");
+        // the command is one argument of schtasks, so the line shows its quotes escaped
+        assert!(line.contains(&format!(r#"enigma-night.exe\" {verb} \""#)) && line.ends_with(" /F"), "{line}");
+        assert!(!line.contains(r"\\?\"), "no verbatim prefix in a task's command: {line}");
+    }
+    assert!(lines[0].contains("--max-moves 3") && !lines[1].contains("--max-moves"), "{out}");
+    assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 0, "nothing written under HOME");
+}
+
+#[test]
 fn vault_root_has_no_verbatim_prefix() {
     // 01 §3
     let d = mini_vault();

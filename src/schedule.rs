@@ -220,8 +220,6 @@ pub struct NightJob<'a> {
     pub vault: &'a Path,
     /// The night's time of day, hour and minute.
     pub at: (u32, u32),
-    /// The morning check runs this many minutes after the night starts.
-    pub after: u32,
     /// The extra words of `enigma-night run`, and those of them `morning` takes too.
     pub run: &'a [String],
     pub morning: &'a [String],
@@ -234,8 +232,9 @@ pub struct NightPlan {
     pub unload: Vec<Vec<String>>,
 }
 
-/// The morning check runs this long after the night's last deadline: the steps' minutes and the hearing's (37 §5).
-const MORNING_MARGIN: u64 = 40;
+/// The morning check runs this many minutes after the night starts. It reads the sweep's stamp, which is
+/// written before the steps, so it does not wait for them.
+const MORNING_AFTER: u32 = 95;
 /// Task Scheduler takes a command of at most this many characters.
 const TASK_COMMAND_MAX: usize = 261;
 const LINGER: &str = "note: a user timer runs while you are logged in; for nights while logged out, run: loginctl enable-linger";
@@ -244,8 +243,8 @@ fn clock((hour, minute): (u32, u32)) -> String {
     format!("{hour:02}:{minute:02}")
 }
 
-fn morning_of((hour, minute): (u32, u32), after: u32) -> (u32, u32) {
-    let t = (hour * 60 + minute + after) % (24 * 60);
+fn morning_of((hour, minute): (u32, u32)) -> (u32, u32) {
+    let t = (hour * 60 + minute + MORNING_AFTER) % (24 * 60);
     (t / 60, t % 60)
 }
 
@@ -310,7 +309,7 @@ pub fn night_plan(system: System, n: &NightJob) -> NightPlan {
         [n.program.display().to_string(), verb.to_string(), n.vault.display().to_string()].into_iter().chain(extra.iter().cloned()).collect()
     };
     // name, the program's command, its words, its time
-    let entries = [("night", "run", n.run, n.at), ("morning", "morning", n.morning, morning_of(n.at, n.after))];
+    let entries = [("night", "run", n.run, n.at), ("morning", "morning", n.morning, morning_of(n.at))];
     match system {
         System::Mac => {
             let (lc, dom) = (launchctl(), domain());
@@ -402,12 +401,7 @@ pub fn install_night(job: &Job, vault: &Path, at: (u32, u32), extra: &[String]) 
             return 1;
         }
     };
-    // the check must come after the steps' deadline, and still on the night's own day
-    let hearing = if args.no_hear { 0 } else { args.hear_minutes };
-    let Some(after) = args.minutes.checked_add(hearing).and_then(|m| m.checked_add(MORNING_MARGIN)).and_then(|m| u32::try_from(m).ok()).filter(|m| *m < 24 * 60) else {
-        return refuse("--minutes and --hear-minutes are too long for a job that runs every night".into());
-    };
-    let n = NightJob { home: &home, program: &program, vault: &root, at, after, run: extra, morning: &morning };
+    let n = NightJob { home: &home, program: &program, vault: &root, at, run: extra, morning: &morning };
     if [&program, &root, &home].iter().any(|p| p.to_str().is_none()) {
         return refuse("a path that is not valid UTF-8 cannot be scheduled".into());
     }
@@ -522,7 +516,7 @@ pub fn install_night(job: &Job, vault: &Path, at: (u32, u32), extra: &[String]) 
     for (p, _) in &plan.files {
         println!("installed: {}", p.display());
     }
-    println!("scheduled: the night at {}, the morning check at {}", clock(at), clock(morning_of(at, after)));
+    println!("scheduled: the night at {}, the morning check at {}", clock(at), clock(morning_of(at)));
     if system == System::Linux {
         println!("{LINGER}");
     }
@@ -537,7 +531,7 @@ pub fn uninstall_night(job: &Job) -> u8 {
         return 1;
     }
     // the paths and the unload commands do not depend on what the entries run
-    let plan = night_plan(system, &NightJob { home: &home, program: Path::new(""), vault: Path::new(""), at: (0, 0), after: 0, run: &[], morning: &[] });
+    let plan = night_plan(system, &NightJob { home: &home, program: Path::new(""), vault: Path::new(""), at: (0, 0), run: &[], morning: &[] });
     let present: Vec<&PathBuf> = plan.files.iter().map(|(p, _)| p).filter(|p| p.exists()).collect();
     if system != System::Windows && present.is_empty() {
         println!("not installed: night");

@@ -477,9 +477,33 @@ fn night_run_np_41() {
         assert_eq!(s.program(), want);
         assert!(piece(&s, "log").contains("hearing step rc=2\n") && piece(&s, "alerts").contains(alert), "{}", piece(&s, "alerts"));
     }
+    // ended by its guard, or killed: what is left waits for the next night, and the night's result stands
+    for code in [75, 137] {
+        let mut s = Sandbox::new();
+        (s.embed, s.hear) = (true, vec![]);
+        s.night_stub(0, 0);
+        s.put("hear.rc", &format!("{code}\n"));
+        assert_eq!(s.program(), 0, "{code}");
+        assert!(piece(&s, "log").contains(&format!("hearing step rc={code}\n")) && piece(&s, "alerts").is_empty());
+    }
     let mut s = Sandbox::new();
     s.hear = vec![];
     s.night_bin = Some(s.p("nowhere").to_string_lossy().into_owned());
     assert_eq!(s.program(), 6);
     assert!(piece(&s, "log").contains("hearing step: ENIGMA_NIGHT_BIN is not a program\n") && piece(&s, "alerts").contains("the hearing step needs attention"));
 }
+
+#[test]
+fn night_run_np_43() {
+    // the night program's own hearing step, no stand-in: the setting is off, so it says so and reads no clip
+    if !tools() {
+        return;
+    }
+    let mut s = Sandbox::new();
+    s.hear = vec![];
+    assert_eq!(s.program(), 0, "{}", s.read("night/nightly.log"));
+    let log = s.read("night/nightly.log");
+    assert!(log.contains("transcripts: switched off\n") && piece(&s, "log").ends_with("hearing step rc=0\n"), "{log}");
+    assert!(!s.p("state/transcripts.json").exists() && !s.p("vault/Claude/Transcripts").exists());
+}
+

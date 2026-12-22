@@ -853,7 +853,7 @@ enigma-mcp schedule install --job librarian "/path/to/vault"
 |---|---|
 | `librarian` | The Librarian's sweep, every day at 04:00. It includes indexing, but no snapshot, stages or embedding: in Full, schedule `dev/night/librarian-nightly.sh` instead (see [The night on each system](#the-night-on-each-system)). `schedule` prints a warning line that says so. |
 | `index` | Indexing only, every day at 04:30. It never moves a file. |
-| `night` | The whole night, on macOS, Linux and Windows: snapshot, sweep, stages and embedding at 03:30, and the morning check 125 minutes later. `--at HH:MM` sets another time. Words after `--` are passed to `enigma-night run`, for example `-- --max-moves 5`. |
+| `night` | The whole night, on macOS, Linux and Windows: snapshot, sweep, stages and embedding at 03:30, and the morning check 95 minutes later. `--at HH:MM` sets another time. Words after `--` are passed to `enigma-night run`, for example `-- --max-moves 5`. |
 
 The `night` job uses launchd on macOS, a systemd user timer on Linux and Task Scheduler on Windows. `schedule print
 --job night VAULT` shows what it would write and run without changing anything.

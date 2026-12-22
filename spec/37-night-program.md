@@ -91,7 +91,8 @@ The program differs from the script in these points, each on purpose:
 ## 3. The night run and the morning check
 
 - `enigma-night run VAULT [--state-dir DIR] [--bin ENIGMA_MCP] [--home DIR] [--lock PATH] [--root ROOT] [--keep N]
-  [--snapshot-home HOME] [--file ENTRY]… [--alert PROGRAM] [--max-moves N] [--no-stages] [--no-embed] [--minutes N]`
+  [--snapshot-home HOME] [--file ENTRY]… [--alert PROGRAM] [--max-moves N] [--no-stages] [--no-embed] [--minutes N]
+  [--hear-minutes N] [--no-hear]` (the last two are §5)
 - `enigma-night morning VAULT [--state-dir DIR] [--bin ENIGMA_MCP] [--home DIR] [--alert PROGRAM]`
 
 `run` is the night of 17 §3.2 and `morning` the check of 17 §3.3: the same steps in the same order, the same
@@ -132,9 +133,9 @@ third job of 15 §9.2; `index` and `librarian` stay as they are, macOS only, and
 (usage error, exit 2).
 
 - `--at` is the night's time of day (default `03:30`). Anything but two digits, a colon and two digits, within
-  a day, is a usage error, exit 2. The morning check runs 40 minutes after the night's last deadline (§5.5):
-  125 minutes after the night when ARGS name no other minutes. Minutes that would put the check a day or
-  more after the night are refused, exit 2.
+  a day, is a usage error, exit 2. The morning check runs 95 minutes later. It reads the stamp the night writes
+  right after its sweep (§1.5), before the steps, so it does not wait for longer steps or for the hearing
+  step.
 - ARGS are arguments of `enigma-night run` (§3): what `night.conf` named goes here, so no file is edited by
   hand. They are read with `run`'s own parser; one it refuses is refused here with its message, exit 2. A
   folder or program among them must be a full path (`{option} must be a full path: a scheduled job does not
@@ -214,15 +215,17 @@ outside the `PATH` above is found only through its own setting, which the entry 
    then this night's model server is stopped, so the speech model has the memory, and the sweep's stamp is
    written, so the step can never change the night's result. D is N minutes after the moment the step
    starts; the steps before it keep their own deadline.
-2. **Its lines.** The step's output goes to `nightly.log`, then `hearing step rc={rc}`. An exit code other than
-   0 is `the hearing step needs attention`, as for the other steps (§3): exit 6 where the night was clean so
-   far, and no change to an exit code the night already had. With a night program that is not a program:
+2. **Its lines.** The step's output goes to `nightly.log`, then `hearing step rc={rc}`. The step stops by
+   itself at its deadline and exits 0 (36 §5 step 4), so a backlog larger than one night's cap is no fault.
+   Ended by its guard (75) or killed (128 or more, as when the system takes its memory back), it leaves the
+   night's result alone too, as the embedding step does: every clip heard so far is kept and the rest waits.
+   Any other exit code is `the hearing step needs attention`, as for the other steps (§3): exit 6 where the
+   night was clean so far, and no change to an exit code the night already had. With a night program that is not a program:
    `hearing step: ENIGMA_NIGHT_BIN is not a program`, and the same attention.
 3. **When it hears.** That is the setting `transcripts` (36 §5 step 1), off by default: until it is on the
    step prints `transcripts: switched off` and ends. `--no-hear` leaves the step out altogether. The scripts
    have no such step, so the side-by-side cases of §3 run with `--no-hear`.
 4. **What it writes is read the next night.** The transcript notes are written after this night's sweep and
    embedding, so the next night indexes and embeds them.
-5. **Scheduling.** The morning check of §4 comes 40 minutes after the last deadline: the steps' minutes, plus
-   N unless `--no-hear` is among ARGS. With nothing given that is 55 + 30 + 40 = 125 minutes after the night,
-   05:35 for a night at 03:30.
+5. **Scheduling.** The morning check of §4 keeps its time: it reads the sweep's stamp, written before this
+   step, so a night that is still hearing clips at 05:05 is a finished night to it.

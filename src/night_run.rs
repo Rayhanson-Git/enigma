@@ -348,7 +348,8 @@ pub fn run(r: &Run) -> u8 {
         let deadline = (epoch() + minutes * 60).to_string();
         let hrc = step(r, &log, &["transcribe", &vault, "--state-dir", &state, "--deadline", &deadline]).unwrap_or(127);
         log.say(&format!("hearing step rc={hrc}"));
-        if hrc != 0 {
+        // ended by its guard or killed: every clip heard so far is kept, and the rest waits for the next night
+        if hrc != 0 && hrc != crate::helper::GUARD_EXIT && hrc < 128 {
             attention("hearing");
         }
     } else if r.hear.is_some() {
