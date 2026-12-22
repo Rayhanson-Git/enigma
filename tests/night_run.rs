@@ -115,7 +115,8 @@ impl Sandbox {
     /// Everything a night leaves behind that the two must agree on.
     fn left(&self) -> Vec<(String, String)> {
         let n = self.n();
-        let started: i64 = self.read("night/night-started.stamp").trim().parse().unwrap_or(0);
+        // a case that rewrites the start stamp during the night keeps the run's own start in started.seen
+        let started: i64 = [self.read("started.seen"), self.read("night/night-started.stamp")].iter().find_map(|t| t.trim().parse().ok()).unwrap_or(0);
         // the night's own lines: without the clock, the sandbox's path and the snapshot's name
         let log: String = self
             .read("night/nightly.log")
@@ -163,7 +164,11 @@ fn beside(what: &str, nights: usize, prepare: impl Fn(&mut Sandbox)) -> Vec<i32>
     prepare(&mut ours);
     prepare(&mut theirs);
     let (mut a, mut b) = (vec![], vec![]);
-    for _ in 0..nights {
+    for night in 0..nights {
+        if night > 0 {
+            // a snapshot's name has one-second resolution: two nights in one second would be refused
+            std::thread::sleep(std::time::Duration::from_millis(1100));
+        }
         a.push(ours.program());
         b.push(theirs.script());
     }
@@ -312,7 +317,7 @@ fn night_run_np_22() {
             s.embed = true;
             s.night_stub(0, 0);
             let n = s.n();
-            program(&s.p("stub.hook"), &format!("#!/bin/bash\necho $(($(date +%s) + 7200)) >\"{n}/night/night-started.stamp\"\n"));
+            program(&s.p("stub.hook"), &format!("#!/bin/bash\ncp \"{n}/night/night-started.stamp\" \"{n}/started.seen\"\necho $(($(date +%s) + 7200)) >\"{n}/night/night-started.stamp\"\n"));
         }),
         [0]
     );
