@@ -249,6 +249,12 @@ fn snapshot_np_14() {
     assert_eq!(snaps(&ours), snaps(&theirs));
 }
 
+/// A path under `base`, part by part: joined as one piece it would keep its forward slashes on Windows, where the
+/// program prints the system's own.
+fn under(base: &Path, rel: &str) -> PathBuf {
+    rel.split('/').fold(base.to_path_buf(), |path, part| path.join(part))
+}
+
 fn restore(d: &TempDir, args: &[&str]) -> Ran {
     let p = |rel: &str| d.path().join(rel).to_string_lossy().into_owned();
     let (vault, state, snaps, home) = (p("vault"), p("state"), p("snaps"), p("home"));
@@ -310,8 +316,8 @@ fn snapshot_np_15() {
 fn snapshot_np_16() {
     let (d, name) = changed();
     let before = tree(d.path());
-    let p = |rel: &str| d.path().join(rel).display().to_string();
-    let snap = |rel: &str| d.path().join("snaps").join(&name).join(rel).display().to_string();
+    let p = |rel: &str| under(d.path(), rel).display().to_string();
+    let snap = |rel: &str| under(&d.path().join("snaps").join(&name), rel).display().to_string();
     let lines = |r: &Ran| -> Vec<String> { r.out.lines().map(String::from).collect() };
     let r = restore(&d, &["latest", "vault", "Note.md"]);
     assert_eq!((r.code, lines(&r)), (0, vec![format!("differs: {}", p("vault/Note.md")), format!("snapshot copy: {}", snap("vault/Note.md"))]), "{:?}", r.err);
@@ -348,7 +354,7 @@ fn hidden(dir: &Path) -> Vec<String> {
 #[test]
 fn snapshot_np_17() {
     let (d, _) = changed();
-    let p = |rel: &str| d.path().join(rel).display().to_string();
+    let p = |rel: &str| under(d.path(), rel).display().to_string();
     let read = |rel: &str| std::fs::read_to_string(d.path().join(rel)).unwrap_or_default();
     let r = restore(&d, &["latest", "vault", "Note.md", "--apply"]);
     assert_eq!((r.code, r.out.as_str()), (0, format!("restored {}", p("vault/Note.md")).as_str()), "{:?}", r.err);
