@@ -121,6 +121,12 @@ pub fn speech_checked(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// A row's folder under `dir`, joined part by part, so that a folder of several parts is written with the
+/// system's own separator.
+fn in_folder(dir: &Path, folder: &str) -> std::path::PathBuf {
+    folder.split('/').filter(|part| !part.is_empty()).fold(dir.to_path_buf(), |path, part| path.join(part))
+}
+
 /// What a row's line starts with: its name, and its file too where a name has several.
 fn label(row: &Row) -> String {
     if row.folder.is_empty() { row.name.to_string() } else { format!("{} {}", row.name, row.file) }
@@ -128,7 +134,7 @@ fn label(row: &Row) -> String {
 
 /// One row → its line, and whether the file is there and checked (steps 1 to 3 and 7).
 fn one(row: &Row, dir: &Path, base: &str, check: bool) -> (String, bool) {
-    let dir = &dir.join(row.folder);
+    let dir = &in_folder(dir, row.folder);
     let (name, path, part) = (label(row), dir.join(row.file), dir.join(format!("{}.part", row.file)));
     let other = || (format!("{name}: {} is another file; move it away first", path.display()), false);
     // anything under the name counts, a link that leads nowhere included
@@ -221,7 +227,7 @@ pub fn fetch<'a>(rows: impl IntoIterator<Item = &'a Row<'a>>, dir: &Path, base: 
         if !there {
             missing.push(row.folder);
         } else if !row.folder.is_empty() && !row.switch.is_empty() {
-            nexts.push((row.folder, format!("next: enigma-mcp switch {} {}", row.switch, dir.join(row.folder).display())));
+            nexts.push((row.folder, format!("next: enigma-mcp switch {} {}", row.switch, in_folder(dir, row.folder).display())));
         } else if !row.switch.is_empty() {
             nexts.push(("", format!("next: enigma-mcp switch {s} {}; enigma-mcp switch {s}_sha256 {}", dir.join(row.file).display(), row.sha256, s = row.switch)));
         }
