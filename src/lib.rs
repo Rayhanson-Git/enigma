@@ -60,6 +60,7 @@ pub mod selftest;
 pub mod server;
 pub mod shed;
 pub mod sheets;
+pub mod snapshot;
 pub mod speech;
 pub mod stages;
 pub mod store;

@@ -49,3 +49,41 @@ agrees.
      and each has `failed` above 0. A line that is no JSON makes this reason impossible that morning.
 
    No reason: the check passes.
+
+## 2. The snapshot
+
+The backup the night takes before anything else (17 §3.1), as commands of `enigma-night`:
+
+- `enigma-night snapshot take VAULT [--state-dir DIR] [--root ROOT] [--keep N] [--home HOME] [--file ENTRY]…`
+- `enigma-night snapshot list [--root ROOT]`
+- `enigma-night snapshot pin NAME [--root ROOT]`
+
+They do what `dev/night/snapshot.sh take`, `list` and `pin` do, with what `night.conf` named given as
+arguments, so that nothing is edited by hand:
+
+| `night.conf` | Argument | Without it |
+|---|---|---|
+| `ENIGMA_VAULT_PATH` | VAULT | required |
+| `ENIGMA_STATE_DIR` | `--state-dir` | the state folder of 01 §4 |
+| `SNAPSHOT_ROOT` | `--root` | `{HOME}/.enigma-snapshots` |
+| `SNAPSHOT_KEEP` | `--keep` | 14 |
+| `SNAPSHOT_HOME` | `--home` | HOME (01 §2) |
+| `SNAPSHOT_FILES` | `--file`, once for each entry | `.claude/settings.json`, `.claude/CLAUDE.md`, `.codex/AGENTS.md`, `.codex/hooks.json`, `.codex/config.toml` |
+
+The names, the `.partial` folder, the credential rule, the lines on standard output and standard error and the
+exit codes are those of 17 §3.1: `take` prints the new snapshot's path, a skipped entry is
+`snapshot: skipped {entry} (credential file or folder)`, a failed copy removes the partial folder and exits 1.
+The program differs from the script in these points, each on purpose:
+
+1. **The fetched models are not copied.** The folder `models` of the state folder is left out, as
+   `caretaker.lock` is: the fetch (15 §11) puts gigabytes there, and it can fetch them again.
+2. **Refused before anything is written** (exit 2): `--keep 0` →
+   `snapshot: --keep must be a whole number above 0`; a ROOT that lies inside the vault or the state folder,
+   or that holds either → `snapshot: the snapshot folder must lie outside the vault and the state folder`.
+3. **Links.** A symbolic link in the vault or the state folder is copied as a link and never followed. The
+   pruning looks only at the entries of ROOT whose name is a snapshot's (`{YYYY-MM-DD}_{HHMMSS}`) or ends in
+   `.partial`; one of them that is a link is removed as a link, and what it points to is never touched.
+4. **Copying.** Files are copied with the system's own file copy, which clones a file where the file system
+   can (APFS, Btrfs, XFS, ReFS), so there a snapshot takes no space until files change. Elsewhere (NTFS, ext4)
+   every kept snapshot is a full copy: `--keep` days cost that many times the vault's size.
+5. Where the system has no file modes (Windows), ROOT is created as any folder is.

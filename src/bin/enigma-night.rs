@@ -69,6 +69,11 @@ enum Cmd {
         #[arg(long)]
         minutes: Option<u64>,
     },
+    /// Back up the vault, the state folder and named agent settings files (37 §2)
+    Snapshot {
+        #[command(subcommand)]
+        action: Snap,
+    },
     /// Stop a leftover model server
     Stop {
         vault: PathBuf,
@@ -99,6 +104,68 @@ enum Cmd {
         #[arg(long)]
         list: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum Snap {
+    /// Take a snapshot and print its path
+    Take {
+        vault: PathBuf,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        /// The snapshot folder: outside the vault and outside any synced folder
+        #[arg(long)]
+        root: Option<PathBuf>,
+        /// How many dated days of snapshots to keep
+        #[arg(long, default_value_t = 14)]
+        keep: usize,
+        /// The folder the agent settings files are relative to
+        #[arg(long)]
+        home: Option<PathBuf>,
+        /// An agent settings file to copy, relative to the home; login and credential files are refused
+        #[arg(long)]
+        file: Vec<String>,
+    },
+    /// Print the whole snapshots, oldest first
+    List {
+        #[arg(long)]
+        root: Option<PathBuf>,
+    },
+    /// Keep a snapshot whatever its age
+    Pin {
+        /// A name printed by list, or latest
+        name: String,
+        #[arg(long)]
+        root: Option<PathBuf>,
+    },
+}
+
+/// enigma-night snapshot (37 §2).
+fn snapshot(action: Snap) -> Result<i32> {
+    use enigma_mcp::snapshot::{self, Done, Settings};
+    let root = |given: Option<PathBuf>| given.unwrap_or_else(|| enigma_mcp::config::home().join(".enigma-snapshots"));
+    let Done { out, err, code } = match action {
+        Snap::Take { vault, state_dir: given, root: at, keep, home, file } => {
+            // the vault may be gone: the snapshot then says so itself, as the script does
+            let state = match (given, Vault::open(&vault)) {
+                (Some(dir), _) => dir,
+                (None, Ok(v)) => state_dir(&v, None)?,
+                (None, Err(_)) => PathBuf::new(),
+            };
+            let files = if file.is_empty() { snapshot::FILES.map(String::from).to_vec() } else { file };
+            let settings = Settings { vault, state, root: root(at), keep, home: home.unwrap_or_else(enigma_mcp::config::home), files };
+            snapshot::take(&settings, &enigma_mcp::text::now())
+        }
+        Snap::List { root: at } => Done { out: Some(snapshot::list(&root(at)).join("\n")).filter(|names| !names.is_empty()), err: vec![], code: 0 },
+        Snap::Pin { name, root: at } => snapshot::pin(&root(at), &name),
+    };
+    for line in err {
+        eprintln!("{line}");
+    }
+    if let Some(out) = out {
+        println!("{out}");
+    }
+    Ok(i32::from(code))
 }
 
 fn attachments(vault: &Path, export: &str, catalogs: &[String], given: Vec<PathBuf>, apply: bool, undo: bool) -> Result<i32> {
@@ -360,6 +427,7 @@ fn main() -> ExitCode {
         }
         Cmd::Attachments { vault, export, catalog, state_dir, apply, undo } => attachments(&vault, &export, &catalog, state_dir, apply, undo),
         Cmd::Links { vault, list } => links(&vault, list),
+        Cmd::Snapshot { action } => snapshot(action),
         Cmd::Stop { vault, state_dir: given } => Vault::open(&vault).and_then(|v| state_dir(&v, given)).map(|state| {
             println!("{}", if helper::stop_leftover(&state) { "stopped a leftover model server" } else { "no model server was left" });
             0
