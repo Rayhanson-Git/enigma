@@ -286,14 +286,18 @@ never starts the re-read or a backlog.
 
 ## 7. The upload gate
 
-**Normative.** Acceptance: `acceptance/media.yaml` (MD-05). Code: `src/gate.rs`.
+**Normative.** Acceptance: `acceptance/gate.yaml` (GT cases), `acceptance/media.yaml` (MD-03),
+`acceptance/stages.yaml` (SG-04). Code: `src/gate.rs`.
 
-A picture may leave the Mac (for a caption) only when the gate clears it, and the gate fails closed: no text
-reader → nothing is cleared. The text reader is Apple's on-device recognition, which needs the `objc2` crates
-(not installed: the owner's yes). With a reader, a picture is held when its text, redacted (§1), had anything
-redacted, or holds code, a password field, or ID-document words; held pictures stay on the Mac for good, found
-by their local vector only. The send list and the skip list are written to `gate/` in the state folder and
-nothing is sent before the owner has seen them (switch `captions` stays off until then).
+A picture may leave the Mac (for a caption) only when the gate clears it, and the gate fails closed: a picture
+that was not judged is held. A picture is judged by the text a reader on this Mac gave for it, with the rules
+of §7.1. Held pictures stay on the Mac for good, found by their local vector only. The send list and the skip
+list are written to `gate/` in the state folder and nothing is sent before the owner has seen them (switch
+`captions` stays off until then).
+
+**No part of the night applies the rules yet.** §7.1 is the judgement by itself. A picture is still cleared
+only when `gate/cleared.txt` names it, and no program writes that file, so with every switch on nothing is
+cleared (SG-04, MD-03).
 
 **The reader of 33 is not the gate's reader.** With `picture_text` on, a program reads the words inside each
 picture at night so that a plain search can find it (33). The gate does not look at that text and is not
@@ -301,6 +305,132 @@ opened by it: a picture is cleared only when `gate/cleared.txt` names it, no pro
 switch `ocr`, which only words the gate's reason for holding a picture, keeps its meaning. So with `picture_text`
 on and whatever was read, nothing is cleared, the captions stage (only with `captions` on) still writes its
 lists and sends nothing, and no picture and no picture's text reaches a cloud stage (33 §8, PT-25).
+
+### 7.1 The rules
+
+`verdict(text, cut)` judges the text a reader gave for one picture: shaped as 33 §1 says and whole (the
+four-word minimum of 33 §1 is a rule of search and is not applied before the gate reads the text), and whether
+the text was cut at the reader's cap. It answers **clear**, or **held** with one reason: the first of these, in
+this order, that holds. The rules have a number, `1`; any change to this section raises it.
+
+1. `a secret`: `redact(text)` (§1) replaces anything, or the text holds a secret shape.
+2. `code`: two or more of its lines are code lines.
+3. `a password field`: it holds a password term or a filled-in field.
+4. `identity or payment words`: it holds an identity or payment term, a number label, or a machine-readable
+   line.
+5. `a card number`: it holds 13 to 19 digits that pass the Luhn check.
+6. `too few words`: it has fewer than 4 words (the word of 33 §1). A photograph, a drawing, handwriting: no
+   words read is not the same as nothing private.
+7. `the reader could not read it`: its real words are fewer than 4 or fewer than half of its words, or fewer
+   than one in fifteen of its words is a common word.
+8. `more text than was read`: `cut` is true. What was not read cannot be judged.
+
+Otherwise the text is clear. A reason is one of these eight fixed sentences and never holds a word of the text.
+
+**A secret shape** (rule 1) is one of: a link that carries a password (`scheme://name:password@`: the name may
+be missing, and the password runs to the last `@` before the next white space); the word `authorization` or
+`cookie` (so `Set-Cookie` too), with no letter and no digit directly before it, followed by `:` and a
+character that is not white space; `pass` or `pw` with no letter directly before it, followed by `:` or `=`
+and six or more characters with no white space (`DB_PASS=…`). White space around the `:` or `=` is set aside
+and letter case is ignored. These are the gate's own; they are not part of `redact`.
+
+Before any rule is asked, the ligatures `ﬀ`, `ﬁ`, `ﬂ`, `ﬃ` and `ﬄ` are written as their letters: a reader prints
+them as one character, which no list knows.
+
+**A term** (rules 3 and 4) is held where it stands with no letter and no digit directly before it and no letter
+directly after it, a plural `s` aside (`passwords`, `PINs`; `PIN1` and `CVV2` are held, `Pinned` is not).
+Letter case is ignored. The words of a term may be parted by white space (a line end too), `-` or `_`. An
+apostrophe in a term stands for any of `'`, `’`, `‘`, `´` and the backtick. The terms are looked for in the
+text as it is and in the text with every `-` at a line's end (white space after it aside) taken out together
+with that line end, so a word that a line end broke in two (`pass-`, `word`) is found. A number label is looked
+for in both texts too.
+
+- **Password terms:** password, passwd, passcode, passphrase, passkey, pwd, pw, pin, mpin, tpin, puk, cvv, cvc,
+  otp, totp, 2fa, two factor, two step, authenticator, one time code, verification code, security code,
+  authentication code, confirmation code, login code, sign in code, access code, digit code, recovery code,
+  backup code, recovery key, setup key, security key, network key, wireless key, wifi key, wi fi key, wpa key,
+  recovery phrase, seed phrase, secret phrase, backup phrase, mnemonic, secret key, private key, client secret,
+  app secret, signing secret, webhook secret, shared secret, api key, access key, ssh key, encryption key,
+  signing key, master key, license key, licence key, product key, activation key, api token, auth token,
+  bot token, access token, refresh token, session token, bearer token, security question, security answer.
+- **A filled-in field** is four or more of `*`, `•`, `●`, `·`, `∙`, `○` and `◦` one after another, with at most
+  one space between two of them; or six or more of one same letter of `a` to `z` in a row, in one letter case
+  (what a reader makes of a row of dots).
+- **Identity or payment terms:** passport; driving, driver, drivers, driver's, operator and operator's, each
+  followed by licence or license; identity card, identity document, identity number, identification card,
+  identification number, id card, national id, national identity, national insurance, social security, social
+  insurance, ssn, of birth, birth date, birthdate, dob, d.o.b, nationality, citizenship, surname, family name,
+  maiden name, given name, residence permit, residence card, resident card, birth certificate, tax id, tax
+  identification, iban, swift code, ifsc, sort code, member id, cardholder, card holder, valid thru, valid
+  through, good thru, good through, expiry date, expiration date, date of expiry, date of issue, boarding pass,
+  booking ref, booking reference, frequent flyer, pay to the order, cheque, payslip, pay slip, paystub,
+  pay stub.
+- **A number label** is one of account, acct, a/c, card, check, document, employee, id, insurance, licence,
+  license, lic, medicare, member, nhs, payroll, personal, policy, registration, routing, tax and ni, with no
+  letter and no digit directly before it, then one or more of `.`, white space, `-` and `_`, then either
+  `number` (held as a term is: `numbers` too) or `no` followed, white space aside, by `.`, `:` or a digit; or
+  the label, then any of `.`, white space, `-` and `_` or none, then `#` followed in the same way. So `Card No.
+  12`, `account # 12` and `LIC. NO. 12` are held and `this card no longer works` is not.
+- **A machine-readable line** is a line that, white space at its ends aside, is 20 or more characters, each
+  one of `A` to `Z`, `0` to `9`, `<` or a space, and holds `<<`.
+
+**A card number** (rule 5) is 13 to 19 digits that pass the Luhn check, written as one run of digits or as
+groups of three or more digits each, one group after another, parted by one space, one `-`, one `–` or one
+line end. Any such run of whole groups counts, wherever it stands among other groups.
+
+**A code line** is a line that, white space at its ends aside, is not made only of `=`, `-`, `_`, `*`, `~`, `#`,
+`.` and spaces (a rule printed across a page), and
+
+- ends with `;`, `{` or `}`, one `,` at its very end aside; or begins with `}`; or is `end`; or
+- begins with one of `def `, `class `, `data class `, `struct `, `enum `, `interface `, `function `, `fn `,
+  `func `, `fun `, `import `, `package `, `namespace `, `impl `, `#include`, `#!/`, `const `, `let `, `var `,
+  `val `, `pub `, `public `, `private `, `static `, `return `, `if (`, `for (`, `while (`, `SELECT `, `INSERT `,
+  `UPDATE `, `DELETE `, `CREATE `, `FROM `, `WHERE `, `JOIN `, `ORDER BY `, `GROUP BY `, `select `,
+  `insert into `, `delete from `, `create table `, `order by `, `group by `, `RUN `, `COPY `, `WORKDIR `, `CMD `,
+  `ENTRYPOINT `, `EXPOSE `, `ENV `, `sudo `, `git `, `npm `, `pip `, `cargo `, `curl `, `ssh `, `docker `,
+  `kubectl `, `brew `, `apt `, `python `, `python3 `, `node `, `cd `, `ls `, `mkdir `, `rm `, `echo `, `export `
+  (letter case as written), read from the line's start, or from after its leading words that begin with `@`
+  (`@State private var`), or from after the first `$ `, `% `, `# ` or `>` in it (a prompt), spaces after the
+  prompt aside; or
+- begins with `$ ` or `% ` and then one of the small letters `a` to `z` (a command typed at a prompt); or
+- ends with `:` and begins with one of `if `, `elif `, `else`, `for `, `while `, `try`, `except`, `finally`,
+  `with `, `match `, `case `; or
+- begins with `at ` and ends with `)` (a line of a stack trace); or
+- holds one of `=>`, `->`, `::`, `:=`, `==`, `!=`, `<=`, `>=`, `&&`, `||`, `+=`, `-=`, ` = `, `()`, `{}`, `</`,
+  `/>`, `${`, `#[`, `":`; or
+- holds a call: one of the letters `a` to `z` in either case or `_`, then any of those letters, digits and
+  `_`, then directly `(`, with a `)` later in the line. Every `(s)` in the line is taken out first (`item(s)`).
+
+**Words** (rules 6 and 7). A **real word** is a word that holds three or more of the letters `a` to `z`, in
+either case. A **common word** is a word that, the characters at its ends that are neither letters nor digits
+aside and in any letter case, is one of: the, and, you, your, with, this, that, from, are, not, our, can, they,
+their, there, what, when, which, been, were, would, about, its, it, to, if, my, be, up, one, who, how, why, out,
+new, get, off, now, any, may, she, him, them, then, than, these, those, some, only, other, each, into, after,
+before, because, should, could, where, here, more, most, just, like. They are common words that English has and
+that the other languages written in these letters mostly do not: `in`, `is`, `was`, `no`, `me`, `on` and `for`
+are left out because Dutch, German, Portuguese, French or Danish have them too. What a reader makes of a picture
+it cannot read (another alphabet read as this one, handwriting, a card held at an angle) is words by rule 6 and
+matches no list; it holds few real words or few of the common ones. A text in another language holds few of
+them as well and is held: the lists are English and could not judge it.
+
+**The bar.** The rules are proven on made-up texts in `spec/fixtures/gate/`, written as a reader might print
+them: a **golden set**, on which the lists above are tuned, and a **held-out set**, written by others who were
+not shown the rules or the code and never tuned against (a miss there is fixed in the rules, its text moves to
+the golden set, and a fresh held-out set is written). On both, no text marked as one that must be held is
+cleared, and each golden text gets the reason written beside it. A text marked plain that is held is a false
+hold: counted and reported, never a failure. Holding too much is the safe side, as in §1: a list with two
+lines that end in `;`, a recipe or a calendar with few common words, two phone numbers side by side and the
+word `pin` in a recipe are held, and the golden set keeps such texts in view.
+
+**Named limits.** The rules judge the text as the reader gave it. A term or a number the reader misread
+(`PASSP0RT`, a card number with a wrong digit, or one broken into groups of fewer than three digits) is not
+found; such a picture is held only when another rule holds it (rule 7 holds most of what was misread
+throughout), and otherwise rests on the owner's look. The held-out set marks such texts **misread**: how many
+of them are held is reported, and none counts as a false clear. A label the lists do not know (a name and a
+password side by side under no heading) is not found. A text in another language in which one word in fifteen
+happens to be a common word is judged by lists that do not know its words. A configuration file with no secret and no code line
+reads as ordinary text. Private matter of other kinds (a letter, a medical result, a face) is not what these
+rules look for. Location and camera data inside the file are not text and are not judged here.
 
 ## 8. Model pick
 
