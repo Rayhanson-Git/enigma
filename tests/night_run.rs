@@ -494,6 +494,22 @@ fn night_run_np_41() {
 }
 
 #[test]
+fn night_run_np_45() {
+    // the real hearing step and a names file that is no list of names: the night says so, by the line's number alone
+    if !tools() {
+        return;
+    }
+    let mut s = Sandbox::new();
+    s.hear = vec![];
+    s.put("state/switches.json", r#"{"transcripts": "on"}"#);
+    s.put("state/speech_names.txt", "Zorbix; rm\n");
+    assert_eq!(s.program(), 6, "{}", s.read("night/nightly.log"));
+    let log = s.read("night/nightly.log");
+    assert!(log.contains("speech_names.txt: line 1 is not a name") && !log.contains("Zorbix") && piece(&s, "log").ends_with("hearing step rc=2\n"), "{log}");
+    assert!(piece(&s, "alerts").contains("the hearing step needs attention"), "{}", piece(&s, "alerts"));
+}
+
+#[test]
 fn night_run_np_43() {
     // the night program's own hearing step, no stand-in: the setting is off, so it says so and reads no clip
     if !tools() {

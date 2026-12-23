@@ -795,3 +795,21 @@ fn night_embed_ne_29() {
         assert!(!rig.state.join(file).exists(), "{file}");
     }
 }
+
+#[test]
+fn night_embed_tr_45() {
+    // 36 §1.5: a stray copy of a transcript note is not embedded, and rows an older night gave it leave with the next
+    const COPY: &str = "Claude/Transcripts/Chats/c (transcript) 2.md";
+    let (rig, vault) = (Rig::new(), night_vault());
+    write_file(vault.path(), COPY, CHAT);
+    run(&rig, &vault);
+    assert!(anchors(&rig, COPY).is_empty(), "a stray copy is not embedded");
+    let mut store = Store::open(&rig.state).unwrap();
+    let rows = store.rows("Chats/c.md").unwrap();
+    store.replace(COPY, "as an older night left them", &rows).unwrap();
+    drop(store);
+    assert_eq!(anchors(&rig, COPY).len(), 3);
+    run(&rig, &vault);
+    assert!(anchors(&rig, COPY).is_empty(), "its old rows are forgotten");
+    assert_eq!(anchors(&rig, "Chats/c.md").len(), 3);
+}
