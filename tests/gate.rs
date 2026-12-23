@@ -1,4 +1,4 @@
-//! acceptance/gate.yaml: the upload gate's rules on made-up texts. No picture is read and nothing is sent.
+//! acceptance/gate.yaml, GT-01 to GT-10: the upload gate's rules on made-up texts. No picture is read and nothing is sent.
 use enigma_mcp::gate::{RULES, Reason, Verdict, unread, verdict, word_counts};
 
 const GOLDEN: &str = include_str!("../spec/fixtures/gate/golden.txt");

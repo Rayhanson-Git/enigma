@@ -1,11 +1,13 @@
 //! The upload gate (27 §7): a picture leaves the Mac only when cleared; a picture that was not judged is held.
 use crate::picture_text::words;
 use regex::Regex;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::LazyLock;
 
 pub const DIR: &str = "gate";
 pub const CLEARED: &str = "cleared.txt";
+pub const VERDICTS: &str = "verdicts.tsv";
 /// The number of the rules of 27 §7.1; any change to them raises it.
 pub const RULES: &str = "2";
 
@@ -46,6 +48,50 @@ impl Reason {
 pub enum Verdict {
     Clear,
     Held(Reason),
+}
+
+impl Verdict {
+    /// What the record holds for it (27 §7.2): `clear`, or the reason's fixed sentence.
+    pub fn word(self) -> &'static str {
+        match self {
+            Verdict::Clear => "clear",
+            Verdict::Held(why) => why.sentence(),
+        }
+    }
+
+    fn from_word(word: &str) -> Option<Verdict> {
+        if word == "clear" { Some(Verdict::Clear) } else { Reason::ALL.into_iter().find(|why| why.sentence() == word).map(Verdict::Held) }
+    }
+}
+
+/// The record's stamp (27 §7.2): everything a verdict depends on.
+pub fn stamp(reader: &crate::picture_text::Reader, version: &str) -> String {
+    format!("{RULES}|{}|{}|{}|{}|{version}", crate::redact::RULES, crate::picture_text::RULES, crate::picture_text::CAP, reader.langs)
+}
+
+/// The record (27 §7.2): the verdict of each picture judged under this stamp, by the hash of its bytes. A record
+/// with another stamp, one that cannot be read and a line that is no verdict hold nothing.
+pub fn verdicts(state: &Path, stamp: &str) -> HashMap<String, Verdict> {
+    let text = std::fs::read_to_string(state.join(DIR).join(VERDICTS)).unwrap_or_default();
+    let mut lines = text.lines();
+    if lines.next() != Some(stamp) {
+        return HashMap::new();
+    }
+    lines.filter_map(|line| line.split_once('\t')).filter_map(|(hash, word)| Some((hash.to_string(), Verdict::from_word(word)?))).collect()
+}
+
+/// Writes the record whole and owner-only (27 §7.2): the stamp, then a line for each hash.
+pub fn keep_verdicts(state: &Path, stamp: &str, verdicts: &HashMap<String, Verdict>) -> std::io::Result<()> {
+    let mut lines: Vec<String> = verdicts.iter().map(|(hash, verdict)| format!("{hash}\t{}\n", verdict.word())).collect();
+    lines.sort();
+    write_whole(&state.join(DIR).join(VERDICTS), format!("{stamp}\n{}", lines.concat()).as_bytes())
+}
+
+/// Writes a file of `gate/` whole (27 §7.2): through a file beside it that is owner-only before it holds a byte.
+pub fn write_whole(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = file.with_extension("tmp");
+    // emptied first: one left by a crash keeps the mode it had
+    std::fs::write(&tmp, b"").and_then(|_| crate::config::owner_only(&tmp, 0o600)).and_then(|_| std::fs::write(&tmp, bytes)).and_then(|_| std::fs::rename(&tmp, file))
 }
 
 const PASSWORD_TERMS: &[&str] = &[

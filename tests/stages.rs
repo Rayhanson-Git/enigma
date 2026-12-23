@@ -78,8 +78,9 @@ fn stages_sg_03() {
 
 #[test]
 fn stages_sg_04() {
-    let st = tempfile::tempdir().unwrap();
-    let line = enigma_mcp::stages::gate_lists(st.path(), &["files/a.png".into(), "files/b.jpg".into()]).unwrap();
+    let (d, st) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let reader = enigma_mcp::picture_text::Reader { program: "no reader is started with ocr off".into(), langs: "eng".into() };
+    let line = enigma_mcp::stages::gate_lists(&Vault::open(d.path()).unwrap(), st.path(), &["files/a.png".into(), "files/b.jpg".into()], &reader, later()).unwrap();
     assert!(line.starts_with("captions: 0 pictures cleared, 2 held (no text reader on this Mac)"), "{line}");
     let skip = std::fs::read_to_string(st.path().join("gate/skip.txt")).unwrap();
     assert_eq!(skip.lines().count(), 2);

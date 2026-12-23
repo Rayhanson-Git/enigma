@@ -9,6 +9,9 @@ Switches are 22 §1; the sealed command is 24 §1. Nothing here runs a real mode
 
 **Normative.** Acceptance: `acceptance/redact.yaml` (RD cases). Code: `src/redact.rs`.
 
+The rules of this section have a number, `3`; any change to them raises it. The upload gate's record is
+stamped with it (§7.2).
+
 `redact(text)` → (text, count). Each match below becomes `[redacted]`; a labelled value keeps its label:
 PEM private key blocks; `AKIA` + 16 capitals or digits; `gh[pousr]_` + 30 or more word characters; `sk-` (and
 `sk-ant-`) + 20 or more word characters or dashes; `xox[abprs]-` tokens; `AIza` + 35 characters; three
@@ -367,7 +370,9 @@ never starts the re-read or a backlog.
   in the same run stops the stage with `re-read stopped: {error}`, so a vault that cannot be written costs two calls.
 - **Keys** (switch `keys_stage`): per pack (whole exchanges joined up to 6,000 characters; a longer exchange is a
   pack of its own), one call returns the keys of §5 for each exchange; stored as §5.
-- **Captions** (switch `captions`): only pictures the upload gate cleared (§7); with none cleared it does nothing.
+- **Captions** (switch `captions`): writes the upload gate's lists and, with `ocr` on, reads the pictures on
+  this Mac and keeps their verdicts (§7.2). It sends nothing. It reads until the stages' stop or, when that has
+  passed (a stage ran up to it), within 2 minutes taken from the EG2 slice, never past the deadline.
 
 ## 7. The upload gate
 
@@ -380,16 +385,19 @@ of §7.1. Held pictures stay on the Mac for good, found by their local vector on
 list are written to `gate/` in the state folder and nothing is sent before the owner has seen them (switch
 `captions` stays off until then).
 
-**No part of the night applies the rules yet.** §7.1 is the judgement by itself. A picture is still cleared
-only when `gate/cleared.txt` names it, and no program writes that file, so with every switch on nothing is
-cleared (SG-04, MD-03).
+**A clear verdict releases nothing.** With `captions` and `ocr` on, the captions stage reads each picture and
+judges it by the rules (§7.2): the picture gets a **verdict**, clear or held. A picture is **cleared**, which
+alone lets it leave or lets a search name its file, only when `gate/cleared.txt` names it, and no program
+writes that file. So with every switch on, and whatever the verdicts are, nothing is cleared and nothing is
+sent (SG-04, MD-03, GT-11).
 
-**The reader of 33 is not the gate's reader.** With `picture_text` on, a program reads the words inside each
-picture at night so that a plain search can find it (33). The gate does not look at that text and is not
-opened by it: a picture is cleared only when `gate/cleared.txt` names it, no program writes that file, and the
-switch `ocr`, which only words the gate's reason for holding a picture, keeps its meaning. So with `picture_text`
-on and whatever was read, nothing is cleared, the captions stage (only with `captions` on) still writes its
-lists and sends nothing, and no picture and no picture's text reaches a cloud stage (33 §8, PT-25).
+**The reading of 33 is not the gate's reading.** With `picture_text` on, a program reads the words inside
+each picture at night so that a plain search can find it, and keeps them (33). The gate reads a picture by
+itself, with the same program and shaping and with no word minimum (§7.2), keeps no word of what it read, and
+never looks at the text 33 stored. Neither switch does the other's work: `picture_text` gives no verdict and
+`ocr` stores no text. So with `picture_text` on and whatever was read, nothing is cleared, the captions stage
+(only with `captions` on) writes its lists and sends nothing, and no picture and no picture's text reaches a
+cloud stage (33 §8, PT-25).
 
 ### 7.1 The rules
 
@@ -521,6 +529,67 @@ that could not be read, and whose letters fall into words all the same, is judge
 session or a build log in which fewer than two lines are code lines reads as ordinary text, and so does a
 configuration file with no secret and no code line. Private matter of other kinds (a letter, a medical result, a face) is not what these
 rules look for. Location and camera data inside the file are not text and are not judged here.
+
+### 7.2 The reading and the record
+
+**Normative.** Acceptance: `acceptance/gate.yaml` (GT-11 to GT-18), `acceptance/stages.yaml` (SG-04). Code:
+`stages::gate_lists`, `src/gate.rs`.
+
+The captions stage (§6, only with `captions` on) is given the pictures the passage store names. It writes two
+lists into `gate/` in the state folder: `send.txt`, one vault path a line, the pictures with a clear verdict;
+and `skip.txt`, one line `{path}\t{reason}` for every other picture. A list names no picture twice. A path that
+holds a line end or a tab would read as two lines, or as another picture's: such a picture is held, stands in
+neither list, and is counted in the report line as `a line end or a tab in its path`. The folder is
+owner-only, and each file in it is written whole: through a file beside it that is owner-only before it holds
+a byte, and a rename.
+
+With `ocr` off there is no reading. Every picture that `gate/cleared.txt` does not name is listed in
+`skip.txt` with `no text reader on this Mac`, `send.txt` is written empty, the reader is not started, and the
+record below is left as it is. The report line is `captions: {n} pictures cleared, {m} held (no text reader on
+this Mac); nothing is sent before the owner has seen the lists`.
+
+With `ocr` on, the reader is first asked its version. A reader that cannot be started, or that prints no
+version to its standard output (tesseract before 3.05 prints it elsewhere), holds every picture with `the
+text reader could not be started`, and the record is left as it is. Otherwise each picture, in the order of
+its path:
+
+1. A picture that is not downloaded to this Mac is held with `not downloaded to this Mac`. It is not fetched
+   and not hashed (24 §2).
+2. Its bytes are hashed (SHA-256). A path that leaves the vault and a file that is no regular file are not
+   opened; they, and a file that cannot be read, are held with `the file could not be read`.
+3. If the record holds a verdict for that hash, that is its verdict, and the picture is not read again.
+4. Otherwise, once the stage's stop (§6) has passed, it is held with `not checked yet`.
+5. Otherwise it is read with `read_all` (33 §1: the whole shaped text, with no word minimum), within the limit
+   of 32 §2 or the time left, whichever is shorter. A read the stop ended is `not checked yet`. A reader that
+   cannot be started for it holds it with `the text reader could not be started`. Any other failure (no
+   picture by its first bytes, a failed run, a time-out) holds it with `the reader failed on it`.
+6. Its bytes are hashed again. If they changed, it is held with `changed while it was read`.
+7. `verdict(text, cut)` (§7.1) is its verdict, written into the record under the hash. The text is dropped
+   there: no word of it is kept in any file, and none is printed.
+
+A reason is one of the fixed sentences of this section or of §7.1. What steps 1, 2 and 4 to 6 hold has no
+verdict and is not recorded: such a picture is tried again the next night. The reader never outlives the run
+(32 §2 step 6). Every picture that is downloaded is hashed on every night, before and after the stop.
+
+The report line is `captions: {n} pictures cleared; verdicts by rules {rules}: {a} clear, {b} held, {c} with
+no verdict ({d} read{why}); nothing is sent before the owner has seen the lists`: `{a}` and `{b}` count
+verdicts, `{c}` the pictures of the steps above that have none, `{d}` the pictures the reader read in this run,
+and `{why}` is `; {count} {sentence}` for each sentence that holds a picture with no verdict. It holds counts
+and fixed sentences only.
+
+**The record** is `gate/verdicts.tsv`, written when the reading ends: a first line, the **stamp**, then one
+line `{hash}\t{verdict}` for each picture judged, the verdict being `clear` or the reason's fixed sentence. The
+stamp names what a verdict depends on: the rules number of §7.1, the rules number of redaction (§1), the
+reader's shaping rules number and its cap (33 §1), the languages the reader is told to read, and the reader's
+version (the first line of what it prints for `--version`). A record with another stamp, one that cannot be
+read, or a line that is no verdict, holds nothing: such a picture is read again in its turn. A verdict belongs
+to bytes and not to a path: a picture whose bytes change has no verdict until it is read again, and the same
+bytes under two paths are read once. A run that is ended before the record is written loses that run's
+verdicts and nothing else: each of the three files is whole, this run's or the run before's.
+
+**Named limit.** The stamp does not see the reader's language files: after they are replaced under the same
+reader version and the same languages, the verdicts given before still stand, until `gate/verdicts.tsv` is
+removed by hand.
 
 ## 8. Model pick
 

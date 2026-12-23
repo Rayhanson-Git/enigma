@@ -482,3 +482,8 @@ fn redact_rd_14() {
     let glued = format!("AIza{}{}", "a1B2c".repeat(7), ["xoxb", "1234567890", "abcdefghij"].join("-"));
     check(&glued, "[redacted][redacted]", 2);
 }
+
+#[test]
+fn redact_rd_15() {
+    assert_eq!(enigma_mcp::redact::RULES, "3");
+}

@@ -378,7 +378,11 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
         let rows = enigma_mcp::lane::snapshot(&state).unwrap_or_default();
         let mut pictures: Vec<String> = rows.iter().filter(|r| r.kind == "image").map(|r| r.path.clone()).collect();
         pictures.dedup();
-        lines.push(enigma_mcp::stages::gate_lists(&state, &pictures).unwrap_or_else(|e| format!("captions: {}", e.msg)));
+        // the gate's reader leads a process group of its own: a signal to this run ends it too (32 §2 step 6)
+        enigma_mcp::documents::stop_on_signals();
+        // the stages' stop or, when a stage ran up to it, 2 minutes of the EG2 slice (27 §6)
+        let by = until.max(SystemTime::now() + PAST_STOP).min(deadline);
+        lines.push(enigma_mcp::stages::gate_lists(&v, &state, &pictures, &enigma_mcp::picture_text::Reader::from_env(), by).unwrap_or_else(|e| format!("captions: {}", e.msg)));
     }
     for l in &lines {
         println!("{l}");

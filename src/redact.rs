@@ -2,6 +2,8 @@
 use regex::{Captures, Regex};
 use std::sync::LazyLock;
 
+/// The number of the rules of 27 §1; any change to them raises it. The upload gate's record is stamped with it.
+pub const RULES: &str = "3";
 const MARK: &str = "[redacted]";
 
 static WHOLE: LazyLock<Regex> = LazyLock::new(|| {

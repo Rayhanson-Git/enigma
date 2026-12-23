@@ -1144,7 +1144,7 @@ struct Cloud {
 }
 
 /// The vault of PT-25, a night run, then the cloud stages and the index with a claude that records what it is given.
-fn cloud(picture_text: bool, captions: bool) -> Cloud {
+fn cloud(picture_text: bool, captions: bool, ocr: bool) -> Cloud {
     let f = Fix::new(&[
         ("Chats/sea.md", &chat(&[&format!("{NOTEMARK} here is my boarding pass [pass](../Pics/pass.png)"), "Have a good flight."])),
         ("Claude/Sessions/2026-11-18 log.md", &format!("# Log\n\n{NOTEMARK} we fixed the windlass.\n")),
@@ -1175,11 +1175,16 @@ fn cloud(picture_text: bool, captions: bool) -> Cloud {
     if captions {
         sw["captions"] = json!("on");
     }
+    if ocr {
+        sw["ocr"] = json!("on");
+    }
+    // the gate's reader (27 §7.2): it says its version, and for a picture what READER says
+    let gate_reader = stub_program(&dir, "gate-reader", &format!("#!/bin/sh\ncase \"$1\" in --version) echo 'reader 9.9';; *) echo '{PICMARK} gate four boards at nine tonight';; esac\n"), "");
     // under full, since the night's stages do nothing under lite (20 §4); focus_edits and documents keep lite's values
     (sw["focus_edits"], sw["documents"]) = (json!("off"), json!("off"));
     std::fs::write(f.rig.state.join("switches.json"), sw.to_string()).unwrap();
     let (vault, state) = (f.vault.path().to_str().unwrap(), f.rig.state.to_str().unwrap());
-    let stages = clean(env!("CARGO_BIN_EXE_enigma-night")).args(["stages", vault, "--state-dir", state, "--attended", "--minutes", "30"]).envs(f.rig.env()).output().unwrap();
+    let stages = clean(env!("CARGO_BIN_EXE_enigma-night")).args(["stages", vault, "--state-dir", state, "--attended", "--minutes", "30"]).envs(f.rig.env()).env("ENIGMA_TESSERACT", &gate_reader).output().unwrap();
     let said = format!("{}{}", String::from_utf8_lossy(&stages.stdout), String::from_utf8_lossy(&stages.stderr));
     assert!(stages.status.success() && said.contains("self-test: "), "{said}");
     let packs: usize = said.split("re-read: ").nth(1).and_then(|rest| rest.split(' ').next()).and_then(|n| n.parse().ok()).unwrap_or(0);
@@ -1200,7 +1205,7 @@ fn cloud(picture_text: bool, captions: bool) -> Cloud {
 
 #[test]
 fn picture_text_pt_25() {
-    let (off, on) = (cloud(false, false), cloud(true, false));
+    let (off, on) = (cloud(false, false, false), cloud(true, false, false));
     for run in [&off, &on] {
         assert!(!run.given.contains(PICMARK) && !run.given.contains(BYTEMARK), "no picture and no picture's text in any prompt or argument");
         assert!(!run.said.contains(PICMARK) && !run.said.contains("captions"), "{}", run.said);
@@ -1208,11 +1213,28 @@ fn picture_text_pt_25() {
     }
     assert_eq!(on.given, off.given, "the stand-in is given exactly what it is given with picture_text off");
     // the reader's presence clears nothing: with captions on, the stage still only writes its lists
-    let both = cloud(true, true);
+    let both = cloud(true, true, false);
     assert!(both.said.contains("captions: 0 pictures cleared, 1 held (no text reader on this Mac)"), "{}", both.said);
     let gate = both.fix.rig.state.join("gate");
     assert!(std::fs::read_to_string(gate.join("skip.txt")).unwrap().starts_with(&format!("{PASS}\t")) && !gate.join("cleared.txt").exists());
     assert_eq!(both.given, on.given, "and the stand-in is given nothing more");
+}
+
+/// acceptance/gate.yaml GT-18: the gate's reading in the night's own stages.
+#[test]
+fn gate_gt_18() {
+    let (off, on) = (cloud(true, true, false), cloud(true, true, true));
+    let line = format!("captions: 0 pictures cleared; verdicts by rules {}: 1 clear, 0 held, 0 with no verdict (1 read); nothing is sent", enigma_mcp::gate::RULES);
+    assert!(on.said.contains(&line), "{}", on.said);
+    let gate = on.fix.rig.state.join("gate");
+    assert_eq!(std::fs::read_to_string(gate.join("send.txt")).unwrap(), format!("{PASS}\n"));
+    assert!(!gate.join("cleared.txt").exists(), "a clear verdict releases nothing");
+    for entry in std::fs::read_dir(&gate).unwrap() {
+        let file = entry.unwrap().path();
+        assert!(!String::from_utf8_lossy(&std::fs::read(&file).unwrap()).contains(PICMARK), "{}", file.display());
+    }
+    assert!(!on.said.contains(PICMARK), "{}", on.said);
+    assert_eq!(on.given, off.given, "the stand-in is given exactly what it is given with ocr off");
 }
 
 // ------------------------------------------------------------------ the program and the tool

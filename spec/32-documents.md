@@ -63,6 +63,7 @@ this code does not control, so it is run as narrowly as `ffmpeg` is (20 §1):
    - when the conversion ends, however it ends: a program the converter left running does not stay. A program
      that still holds the output is first waited for, within the limit;
    - when the night's guard ends the night (19 §3.5: the deadline long past, or the script that started it gone);
+   - when `enigma-night stages` gets one of those signals while the gate reads pictures (27 §7.2);
    - when `enigma-night embed` gets an interrupt, a hang-up or a termination signal while `documents` is on:
      the converter is ended first, then the night dies of that same signal, as it would have without this.
      A signal the night was started to ignore (a hang-up under `nohup`) stays ignored: the night and its

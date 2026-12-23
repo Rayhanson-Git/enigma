@@ -30,6 +30,16 @@ impl Reader {
         let var = |name: &str, default: &str| crate::config::var(name).unwrap_or_else(|| default.into());
         Reader { program: var("ENIGMA_TESSERACT", "tesseract").into(), langs: var("ENIGMA_TESSERACT_LANGS", "eng") }
     }
+
+    /// The reader's version (27 §7.2): the first line of what it prints for `--version`. One that prints none cannot be used.
+    pub fn version(&self, limit: Duration) -> Result<String, Failure> {
+        // the flag stands where a conversion has its file
+        let said = convert(&self.program, &[], Path::new("--version"), &[], limit, 4096)?;
+        match String::from_utf8_lossy(&said).lines().next().map(str::trim) {
+            Some(line) if !line.is_empty() => Ok(line.to_string()),
+            _ => Err(Failure::Failed(format!("{} printed no version", self.program.display()))),
+        }
+    }
 }
 
 /// The threshold of a plain search (33 §6): the lowest score that counts and the model id it was measured on.

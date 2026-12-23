@@ -26,7 +26,8 @@ read, and a process group of its own that never outlives its night (32 §2 step 
 
 - **The program.** `tesseract {file} stdout -l {langs}`. `ENIGMA_TESSERACT` names it (default `tesseract` on
   `PATH`); `ENIGMA_TESSERACT_LANGS` is `{langs}` (default `eng`; several are joined by `+`, as the program
-  takes them). Both are read from the environment by `enigma-night embed`, and only while the switch is on.
+  takes them). Both are read from the environment by `enigma-night embed`, and only while the switch is on;
+  and by `enigma-night stages` with `captions` on, for the gate's own reading (27 §7.2).
 - **Only a picture is read.** The program knows a file by its content, not by its name, and takes a file it
   does not recognise as a list of other files to read, one path a line. A vault file named like a picture
   could so make it read pictures outside the vault, past the symlink rule (00 §7), and files that are not
@@ -58,19 +59,19 @@ read, and a process group of its own that never outlives its night (32 §2 step 
 only once a threshold is recorded beside the switch (§6).
 
 **It is not `ocr`.** `ocr` (22 §1, 27 §7) is the upload gate's own flag: it says that the gate has a text
-reader, and its one effect in code is the reason the gate gives for holding a picture. Using it here would
-tie a search feature to the one check that decides what may be sent to a cloud model. So this switch is a
-key of its own, and `ocr` keeps its meaning and its default.
+reader, and with it on the captions stage reads each picture and gives it a verdict (27 §7.2). Using it here
+would tie a search feature to the one check that decides what may be sent to a cloud model. So this switch is
+a key of its own, and `ocr` keeps its meaning and its default.
 
-**The gate stays shut** (27 §7). The reader of §1 is not the gate's reader, and its text is never used to
-clear a picture:
+**The gate stays shut** (27 §7). The text this switch stores is not the gate's reading, and it is never used
+to clear a picture or to give it a verdict:
 
 - the gate clears a picture only when `gate/cleared.txt` in the state folder names it, and no program writes
   that file. With `picture_text` on, and whatever the reader read, the gate clears exactly what it cleared
   before: nothing;
-- the captions stage runs only with `captions` on, as before, and then does what it did: it writes the list
-  of held pictures and its report line, and sends nothing. Its reason for holding a picture still depends on
-  `ocr` alone;
+- the captions stage runs only with `captions` on, as before: it writes its lists and its report line, and
+  sends nothing. What it does there depends on `ocr` alone (27 §7.2): with `ocr` on it reads each picture by
+  itself and keeps no word of it, whether `picture_text` is on or off;
 - no cloud stage is given a picture or a picture's text (§8).
 
 ## 3. Units and the store
@@ -317,7 +318,8 @@ Turning `picture_text` on lets no picture and no picture's text leave the Mac.
 - The text is kept in the state folder, owner-only (§3), and is removed from it when the switch is off (§4).
   A nightly snapshot holds what the state folder held when it was taken, a picture's text too (32 §4); 17 §3
   asks for a snapshot folder outside the vault and outside any synced folder.
-- The gate and the captions stage are unchanged (§2).
+- The gate and the captions stage do not use this switch or the text it stores (§2). The gate's own reading
+  (27 §7.2, with `ocr` on) keeps no word of a picture.
 - A search result holds the conversation, its exchange and `media`: never the picture's path and never a
   word of its text (§5 step 6). The text is compared with the question on this Mac and stays there.
 - The self-test (31 §7), which decides what the keys stage is asked again, leaves picture text rows out of
