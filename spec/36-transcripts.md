@@ -152,8 +152,10 @@ no speech model is in memory. The night of the program runs it as its last step 
    change. An `unreadable` file is not kept: it is tried at every run, because a converter may have been
    installed since.
    A model that cannot be loaded ends the run with one line that says why; every clip then waits. The step
-   exits 0 in all of these; it exits 2 only for a vault or state folder it cannot open, or a `transcripts.json`
-   it cannot read, which it leaves as it is.
+   exits 0 in all of these; it exits 2 only for a vault or state folder it cannot open, a names file that is
+   no list of names (§7.1), or a `transcripts.json` it cannot read, which it leaves as it is. That file's
+   fault is named by its place alone (`transcripts.json cannot be read (line {l}, column {c})`): the file
+   holds what was heard, and a word of it must not reach what the program prints.
 7. **Lines.** `transcripts: {heard} heard ({silent} silent), {left} left` and, each only when its count is not
    zero: `transcripts: not read: {n} {reason}` per reason, `transcripts: {n} waiting in iCloud`,
    `transcripts: {n} in no conversation`, `transcripts: {n} outside a numbered turn`,
@@ -163,8 +165,8 @@ no speech model is in memory. The night of the program runs it as its last step 
 ## 6. A word that was spelled out
 
 A speaker who spells a word aloud is heard letter by letter, and the model writes the letters with hyphens
-between them (`K-L-I-N-G 3.0`). With the setting `spelled_words` on, such a word is written in the note as one
-word (`KLING 3.0`). The setting is off by default, and off means every note is written exactly as §5.5 says.
+between them (`B-L-A-N-E 3.0`). With the setting `spelled_words` on, such a word is written in the note as one
+word (`BLANE 3.0`). The setting is off by default, and off means every note is written exactly as §5.5 says.
 
 1. **Where.** The rule is applied when the note is written (§5.5), to each heard paragraph and to nothing
    else: never a heading, a clip's link or the silence line. What is kept in `transcripts.json` stays what
@@ -173,20 +175,25 @@ word (`KLING 3.0`). The setting is off by default, and off means every note is w
 2. **The rule.** A paragraph is one line of pieces with single spaces between them. In a piece, a *run* is
    three or more single capital letters `A` to `Z`, each joined to the next by exactly one hyphen-minus. A run
    is written without its hyphens, its capitals kept, unless one of these holds; then it stays as heard:
-   - a hyphen-minus stands directly before or after the run in its piece (`K-L-I-N-G-3`, `K-L-I-`);
+   - a hyphen-minus stands directly before or after the run in its piece (`B-L-A-N-E-3`, `B-L-A-`);
    - all its letters are the same letter (`I-I-I`: a stutter);
    - each letter is the next letter of the alphabet after the one before (`A-B-C`, `X-Y-Z`);
-   - the piece before or after the run's piece is a left-over of a spelling that was cut by a pause: with
-     every character that is no letter, digit or hyphen taken off its ends, it is one or two single capitals
-     with a hyphen (`N-G`, `K-L-`, `-G`, `A-B`), or one single capital that is not the word `I` or `A` (`G`).
-   A half-joined word (`KLI N-G`) is worse than what was heard, so a spelling that was cut is left whole.
+   - the piece before or after the run's piece is a *left-over* of a spelling that was cut by a pause: with
+     every character that is no letter, digit or hyphen taken off its ends, it is single capitals joined by
+     hyphens with a hyphen at its start or its end, however many (`B-L-A-`, `-E`); or two single capitals
+     with a hyphen (`N-E`, `A-B`); or one single capital that is not the word `I` or `A` (`E`);
+   - the run's own piece holds a left-over beside the run, parted from it by a dash, dots or any other
+     character that is no letter, digit or hyphen (`B-L-A—N-E`, `B-L-A...N-E`).
+   A half-joined word (`BLA N-E`) is worse than what was heard, so a spelling that was cut is left whole.
    Applying the rule twice gives what applying it once gives.
 3. **What it does not do.** Lower-case letters, digits, and letters set apart by spaces, commas or full stops
-   are not touched (`k-l-i-n-g`, `G-P-T-4`, `K, L, I, N, G`). Other scripts are not touched (shortcut: `A` to
+   are not touched (`b-l-a-n-e`, `G-P-T-4`, `B, L, A, N, E`). Other scripts are not touched (shortcut: `A` to
    `Z` only; widen when a clip in another script shows a spelled word). Known limits, each a wrong or missed
    join that no rule on the text alone can settle: letters named one by one as a list are joined (`S-M-L`,
-   `B-D-A-C`); a word spelled so that it would be read letter by letter is joined (`W-A-L-K`); two short
-   spellings side by side, or a spelling beside a two-letter one, stay as heard (`K-L-I-N-G A-I`).
+   `B-D-A-C`); a word spelled so that it would be read letter by letter is joined (`W-A-L-K`); a spelling
+   beside a two-letter one stays as heard (`B-L-A-N-E A-I`); a spelling cut into two parts of three letters
+   or more is written as two words (`B-L-A N-E-S` as `BLA NES`), as two spellings side by side are; and a
+   spelling cut by words spoken in between is half joined (`B-L-A, uh, N-E`).
 4. **Its line.** A run that wrote notes adds `transcripts: {n} spelled word(s) written as one`, n being the
    runs joined in the notes it wrote, when n is not 0.
 5. **Before it is switched on for a vault** (the marks, set before measuring): on a copy of the kept
@@ -203,33 +210,50 @@ is decoded exactly as §4 says.
 
 1. **The list.** The file `speech_names.txt` in the state folder, written by the owner, one name a line, in his
    order. It is no setting: `enigma-mcp switch` prints the values of settings, and a name must not appear in
-   what a program prints. Lines are trimmed; an empty line is passed over; a name given twice (letter case
-   ignored) counts once. A name is 2 to 40 characters, each a letter, a digit, a space, `-`, `.` or `'`, with
-   at least two letters; any other line fails the load with `speech_names.txt: line {n} is not a name`. No
-   file, or one with no name, is no names. The step's lines gain `transcripts: {n} name(s) expected` when
-   there are names; a name itself is never printed.
+   what a program prints. A byte order mark at the start of the file is passed over. Lines are trimmed; an
+   empty line is passed over; a name given twice (letter case ignored) counts once. A name is at most 40
+   characters, each a letter, a digit, a space, `-`, `.` or `'`, with at least four letters and at most three
+   words; any other line is no name. Four letters, because a shorter name is one letter from too many
+   everyday words; three words, because no more are ever replaced (point 4). (shortcut: a letter is what
+   Unicode calls alphabetic, so a name written with combining marks cannot be listed; widen when one is
+   wanted.) A file with a line that is no name, or one that cannot be read as text, fails the step at once,
+   whether or not a clip waits, with `speech_names.txt: line {n} is not a name` or
+   `speech_names.txt cannot be read`, and nothing is heard until the file is put right. No file, or one with
+   no name, is no names. The step's lines gain `transcripts: {n} name(s) expected` when there are names; a
+   name itself is never printed. The step makes the file readable by its owner alone, as it does for the
+   other files of the state folder.
 2. **What the model is given.** The names as one text (a space, the names joined by a comma and a space, a
    full stop), as tokens after the token `<|startofprev|>` and before the start token of §4.3; a token that
    is no word token is left out. At most 64 tokens: a longer list fails the load with
    `the names are longer than the prompt holds: {n} tokens, 64 at most`, so the list that was measured is the
-   list that runs. Those tokens are never part of the text that is written.
+   list that runs. The tokens can only be counted with the model's tokenizer, so this one fault shows when
+   the model is first loaded, on a night with a clip to hear. Those tokens are never part of the text that
+   is written.
 3. **Two decodes of a window, and only where a name may have been missed.** The window is decoded without the
    names, exactly as §4.3, and the silence guard judges that text alone: a window that says nothing without
-   the names says nothing with them. Only when that text holds a *near miss* is the window decoded a second
-   time, with the names, from the same heard sound. A near miss is one to three words in a row that are not
-   a listed name as written but whose letters, joined and in lower case, are within the *likeness* of a
-   listed name's letters: an edit distance (letters put in, taken out or changed) of at most a third of the
-   name's letters, rounded down and at least 1 (`cloud` and `Claude`: 2 of 6; `cling` and `Kling`: 1 of 5,
-   while `thing`, at 2, is none). Rounded up, a name of five letters was within reach of words so common that
-   a fifth of the kept clips of one vault held a near miss of it.
+   the names says nothing with them, and a window that says something without them is never judged a second
+   time: what the second decode changes cannot make it silent. Only when that text holds a *near miss* is
+   the window decoded a second time, with the names, from the same heard sound. A near miss is one to three
+   words in a row, none of them part of a listed name *as written*, whose letters, joined and in lower case,
+   are within the *likeness* of a listed name's letters: an edit distance (letters put in, taken out or
+   changed) of at most a third of the name's letters, rounded down (`cloud` and `Claude`: 2 of 6; `blame`
+   and `Blane`: 1 of 5, while `place`, at 2, is none). Rounded up, a name of five letters was within reach
+   of words so common that a fifth of the kept clips of one vault held a near miss of it. Words are a
+   listed name as written when they are its words in order, letter case, the punctuation around each word
+   and a closing `'s` aside; and when letters are counted, a closing `'s` of a word is set aside too. So a
+   name that was heard right is never a near miss, of itself or of another listed name that is like it.
 4. **What the second decode may change.** The two texts are laid side by side word by word (their longest
    common run of equal words). Where they differ, the first text's words are kept, unless all of this holds:
-   one to three words of the first text stand against one to three of the second; every word of the second
-   is a word of one listed name (a closing `'s` aside); the first text's words are a near miss of that name;
-   and the difference is not one of letter case alone. Then the name is written, in the owner's spelling,
-   with the punctuation that stood before the first of the replaced words and after the last. So the only
-   text that can enter a transcript is what the model wrote without the names, or a listed name in place of
-   words that resemble it. A second decode that fails changes nothing.
+   the second text's words there are one listed name as written, by themselves or together with the equal
+   words directly beside them (`Marlow Vance` against `Marlowe Vance`: one word differs, and with its equal
+   neighbour the second text holds the name); the first text's words at that same place, one to three of
+   them, are a near miss of that name; and none of them is part of a listed name as written, which also
+   rules out a difference of letter case alone. Then the name is written, in the owner's spelling, with the
+   punctuation that stood before the first of the replaced words and after the last, and with the closing
+   `'s` of the last replaced word if it had one; nothing of the second text is written, its `'s` neither.
+   A word of the first text that is punctuation alone, at either end of the replaced words, stays where it
+   stood. So the only text that can enter a transcript is what the model wrote without the names, or a
+   listed name in place of words that resemble it. A second decode that fails changes nothing.
 5. **What it cannot do.** A common word that was really said, and that resembles a listed name, can be
    written as the name: no rule on the text can tell, so the list is short, holds no name that is also a
    word its owner uses, and the owner reads the changes before the names are used on his vault (the marks

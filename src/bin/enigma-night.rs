@@ -462,15 +462,15 @@ fn transcribe(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Res
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
         Err(_) => Err("speech_names.txt cannot be read".to_string()),
     };
-    if let Ok(names) = &listed
-        && !names.is_empty()
-    {
-        println!("transcripts: {} name(s) expected", names.len());
+    // a list that is no list fails the step at once, whether or not a clip waits: its owner should not learn of it on the night a clip arrives
+    let listed = listed.map_err(|why| enigma_mcp::error::Error::new(enigma_mcp::error::Kind::InvalidData, why))?;
+    if !listed.is_empty() {
+        println!("transcripts: {} name(s) expected", listed.len());
     }
     let mut load = || -> std::result::Result<Box<dyn Hear>, String> {
         let folder = folder.as_deref().ok_or("the setting speech_model is not set")?;
         let mut model = Whisper::load(folder)?;
-        model.expect(listed.clone()?)?;
+        model.expect(listed.clone())?;
         Ok(Box::new(model))
     };
     let options = enigma_mcp::transcripts::Options { deadline, critical: &pressure_critical, tools: Tools::from_env(&state), model: enigma_mcp::models::speech_id(), spelled: sw.on("spelled_words") };

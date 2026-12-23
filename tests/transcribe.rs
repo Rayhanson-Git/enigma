@@ -309,6 +309,17 @@ fn transcribe_tr_26() {
     assert!(v.path().join(path_of("Chats/Gone.md")).exists());
 }
 
+/// Twelve seconds of plucked notes at 16 kHz.
+fn melody() -> Vec<f32> {
+    let notes = [261.6, 329.6, 392.0, 523.3, 392.0, 329.6, 293.7, 349.2];
+    (0..16_000 * 12)
+        .map(|i| {
+            let t = i as f64 / 16_000.0;
+            (0.3 * (-3.0 * (t % 0.5)).exp() * (std::f64::consts::TAU * notes[(t / 0.5) as usize % 8] * t).sin()) as f32
+        })
+        .collect()
+}
+
 fn night(args: &[&str]) -> (i32, String, String) {
     let o = std::process::Command::new(env!("CARGO_BIN_EXE_enigma-night")).args(args).env_remove("ENIGMA_FFMPEG").output().unwrap();
     (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
@@ -363,12 +374,7 @@ fn transcribe_tr_30() {
     let tone16: Vec<f32> = tone(16_000, 440.0, 5.0, 0.4).iter().map(|s| f32::from(*s) / 32768.0).collect();
     assert_eq!(model.hear(&tone16).unwrap(), "");
     // a melody: the model writes two sure words for it, and the guard knows them by how few they are
-    let notes = [261.6, 329.6, 392.0, 523.3, 392.0, 329.6, 293.7, 349.2];
-    let melody: Vec<f32> = (0..16_000 * 12).map(|i| {
-        let t = i as f64 / 16_000.0;
-        (0.3 * (-3.0 * (t % 0.5)).exp() * (std::f64::consts::TAU * notes[(t / 0.5) as usize % 8] * t).sin()) as f32
-    }).collect();
-    assert_eq!(model.hear(&melody).unwrap(), "");
+    assert_eq!(model.hear(&melody()).unwrap(), "");
     assert_eq!(model.hear(&vec![0.02f32; 16_000 * 5]).unwrap(), "");
     // the shortest window the step ever gives it, a tenth of a second, is heard without an error; so short a
     // sound the model may take for a word, and the guard has nothing to tell it by
@@ -454,35 +460,42 @@ fn transcribe_tr_32() {
 fn transcribe_tr_33() {
     // 36 §6: a word that was spelled out, as a rule on one line
     let joined = [
-        ("K-L-I-N-G 3.0", "KLING 3.0"),
-        ("It is K-L-I-N-G.", "It is KLING."),
-        ("Check K-L-I-N-G's pricing on K-L-I-N-G.ai.", "Check KLING's pricing on KLING.ai."),
-        ("He called it \u{201c}K-L-I-N-G\u{201d}\u{2026}", "He called it \u{201c}KLING\u{201d}\u{2026}"),
-        ("(J-O-N), yes\u{2014}K-L-I-N-G", "(JON), yes\u{2014}KLING"),
-        ("Her name is S-A-R-A-H S-M-I-T-H.", "Her name is SARAH SMITH."),
-        ("K-L-I-N-G, K-L-I-N-G 3.0 against V-E-O 3", "KLING, KLING 3.0 against VEO 3"),
-        ("the U-S-A version and the A-P-I key", "the USA version and the API key"),
+        ("B-L-A-N-E 3.0", "BLANE 3.0", 1),
+        ("It is B-L-A-N-E.", "It is BLANE.", 1),
+        ("Check B-L-A-N-E's pricing on B-L-A-N-E.ai.", "Check BLANE's pricing on BLANE.ai.", 2),
+        ("He called it \u{201c}B-L-A-N-E\u{201d}\u{2026}", "He called it \u{201c}BLANE\u{201d}\u{2026}", 1),
+        ("(J-O-N), yes\u{2014}B-L-A-N-E", "(JON), yes\u{2014}BLANE", 2),
+        ("Her name is S-A-R-A-H S-M-I-T-H.", "Her name is SARAH SMITH.", 2),
+        ("B-L-A-N-E, B-L-A-N-E 3.0 against V-E-O 3", "BLANE, BLANE 3.0 against VEO 3", 3),
+        ("the U-S-A version and the A-P-I key", "the USA version and the API key", 2),
+        ("B-L-A-N-E/V-E-O and (J-O-N)", "BLANE/VEO and (JON)", 3),
     ];
-    for (heard, want) in joined {
+    for (heard, want, runs) in joined {
         let (text, n) = transcripts::spelled(heard);
-        assert_eq!(text, want, "{heard}");
-        assert!(n >= 1, "{heard}");
+        assert_eq!((text.as_str(), n), (want, runs), "{heard}");
         assert_eq!(transcripts::spelled(&text), (text.clone(), 0), "{heard}: once more changes nothing");
     }
-    assert_eq!(transcripts::spelled("K-L-I-N-G, K-L-I-N-G 3.0 against V-E-O 3").1, 3);
     let kept = [
         "I-I-I think so",
         "options A-B-C and the X-Y-Z axes",
-        "The name is K-L-I- N-G 3.0.",
-        "K-L-I-N-G-3 and G-P-T-4 and K-L-I-N-G-style",
+        "The name is B-L-A- N-E 3.0.",
+        "B-L-A-N-E-3 and G-P-T-4 and B-L-A-N-E-style",
         "an A-B test on the X-Y axis",
-        "It's spelled k-l-i-n-g, or K, L, I, N, G, or K.L.I.N.G.",
+        "It's spelled b-l-a-n-e, or B, L, A, N, E, or B.L.A.N.E.",
         "a T-shirt, an e-mail, an x-ray and a U-turn",
         "call 1-800-555-0100 about part A-1-B",
-        "The name is K-L-I N-G 3.0, write that down.",
-        "It's K-L-I, N-G, I think.",
-        "The name is K-L-I-N G 3.0.",
-        "The product is called K-L-I-N-G A-I, not that.",
+        "The name is B-L-A N-E 3.0, write that down.",
+        "It's B-L-A, N-E, I think.",
+        "The name is B-L-A-N E 3.0.",
+        "The product is called B-L-A-N-E A-I, not that.",
+        // a cut spelling in the forms a review found half joined
+        "The name is B-L-A- N-E-S, I think.",
+        "It is B-L-A\u{2014}N-E, yes.",
+        "It is B-L-A...N-E, yes.",
+        // a hyphen before the run, and a left-over before the run's piece
+        "a non-B-L-A-N-E tool and part 3-B-L-A",
+        "E B-L-A-N-E is the name",
+        "N-E B-L-A is the name",
         "nothing spelled here at all",
         "",
     ];
@@ -490,7 +503,7 @@ fn transcribe_tr_33() {
         assert_eq!(transcripts::spelled(heard), (heard.to_string(), 0), "{heard}");
     }
     // the words I and A beside a spelling are words, not a left-over letter
-    assert_eq!(transcripts::spelled("This is A K-L-I-N-G video, and V-E-O I like less").0, "This is A KLING video, and VEO I like less");
+    assert_eq!(transcripts::spelled("This is A B-L-A-N-E video, and V-E-O I like less").0, "This is A BLANE video, and VEO I like less");
 }
 
 /// A listener whose n-th clip says the n-th of these lines.
@@ -513,7 +526,7 @@ fn transcribe_tr_34() {
     let asked = Rc::new(Cell::new(0));
     let pass = |spelled: bool| {
         let asked = asked.clone();
-        let mut load = move || -> Result<Box<dyn Hear>, String> { Ok(Box::new(Lines { said: vec!["It is K-L-I-N-G 3.0, I-I-I think.", "# K-L-I-N-G is the name", "plain words"], asked: asked.clone() })) };
+        let mut load = move || -> Result<Box<dyn Hear>, String> { Ok(Box::new(Lines { said: vec!["It is B-L-A-N-E 3.0, I-I-I think.", "# B-L-A-N-E is the name", "plain words"], asked: asked.clone() })) };
         let tools = Tools { ffmpeg: "/nonexistent/ffmpeg".into(), ffprobe: "/nonexistent/ffprobe".into(), scratch: st.path().to_path_buf() };
         let o = Options { deadline: SystemTime::now() + Duration::from_secs(600), critical: &|| false, tools, model: "stand-in", spelled };
         transcripts::run(&Vault::open(v.path()).unwrap(), st.path(), &mut load, &o).unwrap()
@@ -527,13 +540,13 @@ fn transcribe_tr_34() {
     let first = pass(false);
     assert!(first.heard >= 2 && first.written >= 1, "{first:?}");
     let (as_heard, kept_bytes, heard) = (notes(), std::fs::read(st.path().join(transcripts::STATE)).unwrap(), asked.get());
-    assert!(as_heard.contains("It is K-L-I-N-G 3.0, I-I-I think.") && as_heard.contains("\\# K-L-I-N-G is the name"), "{as_heard}");
+    assert!(as_heard.contains("It is B-L-A-N-E 3.0, I-I-I think.") && as_heard.contains("\\# B-L-A-N-E is the name"), "{as_heard}");
     assert!(!first.lines().iter().any(|l| l.contains("spelled")));
     // on: the notes that hold a spelled word are written again, from what is kept
     let on = pass(true);
     let joined = notes();
-    assert!(joined.contains("It is KLING 3.0, I-I-I think.") && joined.contains("\\# KLING is the name"), "{joined}");
-    assert_eq!(joined.replace("KLING", "K-L-I-N-G"), as_heard, "nothing else moved");
+    assert!(joined.contains("It is BLANE 3.0, I-I-I think.") && joined.contains("\\# BLANE is the name"), "{joined}");
+    assert_eq!(joined.replace("BLANE", "B-L-A-N-E"), as_heard, "nothing else moved");
     assert!(on.written >= 1 && on.heard == 0 && asked.get() == heard, "{on:?}");
     assert!(on.lines().contains(&"transcripts: 2 spelled word(s) written as one".to_string()), "{:?}", on.lines());
     assert_eq!(std::fs::read(st.path().join(transcripts::STATE)).unwrap(), kept_bytes, "what is kept stays what was heard");
@@ -552,14 +565,18 @@ fn list(names: &[&str]) -> Vec<String> {
 #[test]
 fn transcribe_tr_35() {
     // 36 §7.1: the owner's file of names
-    assert_eq!(speech::names("  Claude \n\nKling\nclaude\nMarlowe Vance\nO'Neil-Smith Jr.\n"), Ok(list(&["Claude", "Kling", "Marlowe Vance", "O'Neil-Smith Jr."])));
+    assert_eq!(speech::names("  Claude \n\nBlane\nclaude\nMarlowe Vance\nO'Neil-Smith Jr.\n"), Ok(list(&["Claude", "Blane", "Marlowe Vance", "O'Neil-Smith Jr."])));
     assert_eq!(speech::names(""), Ok(vec![]));
     assert_eq!(speech::names("\n \n"), Ok(vec![]));
-    for (text, line) in [("Claude\nKling; rm\n", 2), ("X\n", 1), ("Claude\n\n<|endoftext|>\n", 3), ("12\n", 1)] {
+    assert_eq!(speech::names("\u{feff}Claude\r\nBlane\r\n"), Ok(list(&["Claude", "Blane"])), "a byte order mark and Windows line ends");
+    // no name: a character that is none of a name's, fewer than four letters, more than three words, more than 40 characters
+    for (text, line) in [("Claude\nBlane; rm\n", 2), ("X\n", 1), ("Claude\n\n<|endoftext|>\n", 3), ("12\n", 1), ("Ann\n", 1), ("A1 B2 C3\n", 1), ("Claude\nJo Li\nAl\n", 3), ("Anna Maria van Dyke\n", 1)] {
         assert_eq!(speech::names(text), Err(format!("speech_names.txt: line {line} is not a name")), "{text:?}");
     }
+    assert_eq!(speech::names("Anna\nJo Li\nAnna Maria Dyke\n").map(|n| n.len()), Ok(3), "four letters and three words are a name");
     assert_eq!(speech::names(&"a".repeat(41)), Err("speech_names.txt: line 1 is not a name".into()));
     assert_eq!(speech::names(&"a".repeat(40)).map(|n| n.len()), Ok(1));
+    assert_eq!(speech::names(&"\u{e9}".repeat(40)).map(|n| n.len()), Ok(1), "40 characters, not 40 bytes");
 }
 
 #[test]
@@ -569,13 +586,16 @@ fn transcribe_tr_36() {
     let encode = |text: &str| -> Option<Vec<u32>> { Some(text.chars().map(|c| if c == 'X' { 301 } else { c as u32 }).collect()) };
     let (prev, eot) = (400, 300);
     assert_eq!(speech::opening(&[], &encode, prev, eot), Ok(vec![]));
-    let want: Vec<u32> = std::iter::once(prev).chain(" Claude, Kling.".chars().map(|c| c as u32)).collect();
-    assert_eq!(speech::opening(&list(&["Claude", "Kling"]), &encode, prev, eot), Ok(want));
+    let want: Vec<u32> = std::iter::once(prev).chain(" Claude, Blane.".chars().map(|c| c as u32)).collect();
+    assert_eq!(speech::opening(&list(&["Claude", "Blane"]), &encode, prev, eot), Ok(want));
     // a token that is no word token is left out
     assert_eq!(speech::opening(&list(&["aXb"]), &encode, prev, eot), Ok(vec![prev, ' ' as u32, 'a' as u32, 'b' as u32, '.' as u32]));
     let long = list(&["abcdefghij abcdefghij abcdefghij", "abcdefghij abcdefghij abcdefghij"]);
     assert_eq!(speech::opening(&long, &encode, prev, eot), Err("the names are longer than the prompt holds: 68 tokens, 64 at most".into()));
     assert_eq!(speech::opening(&list(&["Claude"]), &|_| None, prev, eot), Err("the names cannot be written as tokens".into()));
+    // " {62 letters}." is 64 tokens and fits; one letter more does not
+    assert_eq!(speech::opening(&list(&[&"a".repeat(62)]), &encode, prev, eot).map(|t| t.len()), Ok(65));
+    assert_eq!(speech::opening(&list(&[&"a".repeat(63)]), &encode, prev, eot), Err("the names are longer than the prompt holds: 65 tokens, 64 at most".into()));
     // what is written is what was decoded after the beginning, below the end token
     let sequence = [prev, 67, 108, 300 + 5, 300 + 6, 300 + 7, 104, 105, 399, 33];
     assert_eq!(speech::written(&sequence, 6, eot), [104, 105, 33]);
@@ -585,27 +605,57 @@ fn transcribe_tr_36() {
 #[test]
 fn transcribe_tr_37() {
     // 36 §7.3: a near miss of a listed name
-    let names = list(&["Claude", "Kling", "Marlowe Vance"]);
+    let names = list(&["Claude", "Blane", "Marlowe Vance"]);
     // one letter from a short name is a near miss even when it is a common word: the second decode decides
-    for text in ["I asked the cloud about it", "Cloud, are you there?", "it will cling to that", "ask Marlow Vans tomorrow", "the (cloud's) answer", "the king said so"] {
+    for text in ["I asked the cloud about it", "Cloud, are you there?", "we will blame it on that", "ask Marlow Vans tomorrow", "the (cloud's) answer", "the lane was closed"] {
         assert!(speech::near_miss(text, &names), "{text}");
     }
-    for text in ["I asked Claude about it", "Kling 3.0 and Marlowe Vance", "a clean room, thank you", "the door is allowed", "", "nothing like a name here", "the thing is, they can link it"] {
+    for text in ["I asked Claude about it", "Blane 3.0 and Marlowe Vance", "a clean room, thank you", "the door is allowed", "", "nothing like a name here", "the place is black, they said"] {
         assert!(!speech::near_miss(text, &names), "{text}");
     }
     assert!(!speech::near_miss("I asked the cloud about it", &[]));
+    // a name that was written right is no near miss: of itself, with a neighbour, or of another listed name like it
+    let close = list(&["Marc", "Mark", "Blane AI", "O'Neil-Smith Jr.", "Macy's", "St. John"]);
+    for text in ["I met Mark today", "I met Marc.", "we use Blane AI daily", "ask O'Neil-Smith Jr. about it", "we ate at Macy's today", "I met St. John, and MARK's friend", "a claude and CLAUDE a lot"] {
+        assert!(!speech::near_miss(text, &close) && !speech::near_miss(text, &names), "{text}");
+    }
+    for text in ["I met Marx today", "we ate at Macys today", "ask O'Neal Smith Jr about it", "Mar lowe Vance said"] {
+        assert!(speech::near_miss(text, &close) || speech::near_miss(text, &names), "{text}");
+    }
+    // a closing 's is set aside when letters are counted
+    assert!(speech::near_miss("the lane's end", &names) && !speech::near_miss("the places' end", &names));
+    // a list that the file would refuse does no harm here
+    assert!(!speech::near_miss("any text at all", &list(&["", " ", "..."])));
 }
 
 #[test]
 fn transcribe_tr_38() {
     // 36 §7.4: what the second decode may change
-    let names = list(&["Claude", "Kling", "Marlowe Vance"]);
+    let names = list(&["Claude", "Blane", "Marlowe Vance"]);
     let merge = |plain: &str, prompted: &str| speech::named(plain, prompted, &names);
     assert_eq!(merge("I asked the cloud agent, and it said yes.", "I asked the Claude agent, and it said yes."), "I asked the Claude agent, and it said yes.");
     assert_eq!(merge("Is that cloud?", "Is that claude?"), "Is that Claude?", "the owner's spelling, the first text's punctuation");
     assert_eq!(merge("the cloud's answer", "the Claude's answer"), "the Claude's answer");
+    // the ending is the first text's: kept as it was written, and never taken from the second text
+    assert_eq!(merge("the cloud's answer", "the Claude answer"), "the Claude's answer");
+    assert_eq!(merge("the cloud answer", "the Claude's answer"), "the Claude answer");
+    assert_eq!(merge("the cloud\u{2019}s answer, then", "the Claude\u{2019}s answer then"), "the Claude\u{2019}s answer, then");
+    // a word that is punctuation alone stays where it stood
+    assert_eq!(merge("yes \u{2014} cloud said so", "yes Claude said so"), "yes \u{2014} Claude said so");
+    assert_eq!(merge("the cloud \u{2014} yes", "the Claude yes"), "the Claude \u{2014} yes");
+    // one word of a name of two was heard right: with its equal neighbour the second text holds the name
+    assert_eq!(merge("ask Marlow Vance tomorrow", "ask Marlowe Vance tomorrow"), "ask Marlowe Vance tomorrow");
+    assert_eq!(merge("so Marlowe Vans said", "so Marlowe Vance said"), "so Marlowe Vance said");
+    assert_eq!(merge("Mar lowe Vance said", "Marlowe Vance said"), "Marlowe Vance said");
+    // names with punctuation of their own, and a name that ends in 's
+    let more = list(&["O'Neil-Smith Jr.", "Macy's", "Marc", "Mark"]);
+    assert_eq!(speech::named("ask O'Neal Smith Jr about it", "ask O'Neil-Smith Jr. about it", &more), "ask O'Neil-Smith Jr. about it");
+    assert_eq!(speech::named("at Macys today.", "at Macy's today.", &more), "at Macy's today.");
+    assert_eq!(speech::named("at Macey's today.", "at Macy's today.", &more), "at Macy's today.", "a name that ends in 's takes no second one");
+    // a listed name that was written right is never replaced by another listed name
+    assert_eq!(speech::named("I met Mark today", "I met Marc today", &more), "I met Mark today");
     assert_eq!(merge("ask Marlow Vans, then go", "ask Marlowe Vance then go"), "ask Marlowe Vance, then go");
-    assert_eq!(merge("we use cling and cloud", "we use Kling and Claude"), "we use Kling and Claude");
+    assert_eq!(merge("we use blame and cloud", "we use Blane and Claude"), "we use Blane and Claude");
     // nothing else of the second decode is taken
     for (plain, prompted) in [
         ("the answer was yes", "The answer was yes"),
@@ -614,18 +664,89 @@ fn transcribe_tr_38() {
         ("so we went home", "so, we went home."),
         ("hello there", "hello there Claude"),
         ("thank you", "Claude"),
-        ("we went up", "Claude, Kling, Marlowe Vance."),
-        ("the cloud", "the Claude Kling Marlowe Vance"),
+        ("we went up", "Claude, Blane, Marlowe Vance."),
+        ("the cloud", "the Claude Blane Marlowe Vance"),
         ("I like Claude", "I like claude"),
         ("I like CLAUDE a lot", "I like Claude a lot"),
         ("ask claude then", "ask Claude then"),
-        ("a clean room", "a Kling room"),
+        ("I like CLAUDE a lot", "I like Claude lot"),
+        ("I saw a claude today", "I saw Claude today"),
+        ("ask Marlow Vans now", "ask Marlowe now"),
+        ("ask Mark about it", "ask Marlowe Vance about it"),
+        ("a clean room", "a Blane room"),
     ] {
         assert_eq!(merge(plain, prompted), plain, "{plain} | {prompted}");
     }
     assert_eq!(merge("the cloud agent", "the cloud agent"), "the cloud agent");
     assert_eq!(speech::named("the cloud agent", "the Claude agent", &[]), "the cloud agent");
     assert_eq!(merge("", "Claude"), "");
+    assert_eq!(speech::named("the cloud agent", "the Claude agent", &list(&["", " "])), "the cloud agent");
+}
+
+#[test]
+fn transcribe_tr_40() {
+    // 36 §7.3: the two decodes of a window, with a stand-in for the second
+    let names = list(&["Claude", "Marlowe"]);
+    let heard = |seconds: f64, language: f32| speech::Heard { seconds, no_speech: 0.1, sure: -0.2, language };
+    let asked = Cell::new(0);
+    let again = |text: &'static str| {
+        let asked = &asked;
+        move || {
+            asked.set(asked.get() + 1);
+            Some(text.to_string())
+        }
+    };
+    // a near miss in a window that says something: decoded again, and the name is written
+    assert_eq!(speech::with_names(" I asked the cloud. ", &heard(5.0, 0.99), &names, again("I asked the Claude.")), "I asked the Claude.");
+    assert_eq!(asked.get(), 1);
+    // no near miss, or no names: the second decode is never asked
+    assert_eq!(speech::with_names("I asked the agent.", &heard(5.0, 0.99), &names, again("Claude Claude Claude.")), "I asked the agent.");
+    assert_eq!(speech::with_names("I asked the cloud.", &heard(5.0, 0.99), &[], again("I asked the Claude.")), "I asked the cloud.");
+    // a window the guard calls silent stays silent, whatever a second decode would write; it is not asked
+    assert_eq!(speech::with_names("the cloud", &heard(30.0, 0.5), &names, again("the Claude said a great many words here")), "");
+    assert_eq!(speech::with_names("the cloud is here", &speech::Heard { seconds: 5.0, no_speech: 0.9, sure: -0.2, language: 0.99 }, &names, again("the Claude is here")), "");
+    assert_eq!(asked.get(), 1);
+    // a window that says something is not judged a second time: three words in five seconds stand, and so do the two they become
+    assert_eq!(speech::with_names("Mar low said", &heard(5.0, 0.90), &names, again("Marlowe said")), "Marlowe said");
+    assert_eq!(speech::said("Marlowe said", &heard(5.0, 0.90)), "", "the guard alone would call the merged text sparse");
+    // a second decode that fails changes nothing
+    assert_eq!(speech::with_names("I asked the cloud.", &heard(5.0, 0.99), &names, || None), "I asked the cloud.");
+}
+
+#[test]
+fn transcribe_tr_42() {
+    // 36 §7.1: a names file that is no list of names fails the step at once, with the line's number and never its text
+    let (v, st) = (vault(), tempfile::tempdir().unwrap());
+    let (vault, state) = (v.path().to_str().unwrap(), st.path().to_str().unwrap());
+    std::fs::write(st.path().join("switches.json"), r#"{"transcripts": "on"}"#).unwrap();
+    let run = || night(&["transcribe", vault, "--state-dir", state, "--attended", "--minutes", "5"]);
+    let names = st.path().join("speech_names.txt");
+    std::fs::write(&names, "Claude\nZorbix; rm\n").unwrap();
+    let (code, out, err) = run();
+    assert_eq!((code, out.as_str()), (2, ""), "{err}");
+    assert!(err.contains("speech_names.txt: line 2 is not a name") && !err.contains("Zorbix") && !err.contains("Claude"), "{err}");
+    assert!(!st.path().join(transcripts::STATE).exists(), "nothing was heard or kept");
+    std::fs::write(&names, [0xff, 0xfe, 0x43, 0x00]).unwrap();
+    let (code, _, err) = run();
+    assert_eq!(code, 2);
+    assert!(err.contains("speech_names.txt cannot be read"), "{err}");
+    // a good list: its count and never a name; with no model named the clips wait as before
+    std::fs::write(&names, "\u{feff}Claude\nZorbix\n").unwrap();
+    let (code, out, err) = run();
+    assert_eq!(code, 0, "{err}");
+    assert!(out.starts_with("transcripts: 2 name(s) expected\n") && out.contains("the setting speech_model is not set") && !out.contains("Zorbix") && !err.contains("Zorbix"), "{out}{err}");
+}
+
+#[test]
+fn transcribe_tr_41() {
+    // a kept file that was damaged by hand: the fault is named by its place, never by what the file holds
+    let (v, st) = (vault(), tempfile::tempdir().unwrap());
+    std::fs::write(st.path().join(transcripts::STATE), r#"{"rules":"2","model":"stand-in","clips":{"a":"the words that were heard"}}"#).unwrap();
+    let mut load = || -> Result<Box<dyn Hear>, String> { Err("not needed".into()) };
+    let tools = Tools { ffmpeg: "/nonexistent/ffmpeg".into(), ffprobe: "/nonexistent/ffprobe".into(), scratch: st.path().to_path_buf() };
+    let o = Options { deadline: SystemTime::now() + Duration::from_secs(600), critical: &|| false, tools, model: "stand-in", spelled: false };
+    let e = transcripts::run(&Vault::open(v.path()).unwrap(), st.path(), &mut load, &o).unwrap_err().to_string();
+    assert!(e.contains("transcripts.json cannot be read (line 1, column ") && !e.contains("heard") && !e.contains("words"), "{e}");
 }
 
 #[test]
@@ -633,9 +754,10 @@ fn transcribe_tr_39() {
     // the real model, only where its folder is named: names cannot make silence speak
     let Some(folder) = std::env::var_os("ENIGMA_TEST_SPEECH_MODEL") else { return };
     let mut model = speech::Whisper::load(Path::new(&folder)).unwrap();
-    assert_eq!(model.expect(list(&["Claude", "Kling", "Marlowe Vance"])), Ok(3));
+    assert_eq!(model.expect(list(&["Claude", "Blane", "Marlowe Vance"])), Ok(3));
     let tone16: Vec<f32> = tone(16_000, 440.0, 5.0, 0.4).iter().map(|s| f32::from(*s) / 32768.0).collect();
     assert_eq!(model.hear(&tone16).unwrap(), "");
+    assert_eq!(model.hear(&melody()).unwrap(), "");
     assert_eq!(model.hear(&vec![0.02f32; 16_000 * 5]).unwrap(), "");
 }
 

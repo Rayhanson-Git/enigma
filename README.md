@@ -902,8 +902,9 @@ folder makes the second one stop instead of writing at the same time.
   what an agent reads when it opens that note. The night's graph step never reads transcript notes.
   Two things can be added, both off until you set them. A file `speech_names.txt` in the state folder, one name
   a line, tells the model which names to expect, so that a name it does not know is not written as a word that
-  sounds like it; the names stay in that file and are never printed. And `spelled_words` writes a word you
-  spelled out letter by letter as one word.
+  sounds like it; the names stay in that file and are never printed. A name needs at least four letters and
+  has at most three words, and a file with a line that is no name stops the hearing until it is put right.
+  And `spelled_words` writes a word you spelled out letter by letter as one word.
 - Enigma does not sync or back up your vault. Use whatever you already trust for that.
 
 ## Retrieval quality

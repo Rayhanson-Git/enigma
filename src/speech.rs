@@ -143,16 +143,25 @@ fn mel_filters(n_mels: usize) -> Vec<f32> {
 
 /// The most tokens the names may take (36 §7.2).
 pub const NAME_TOKENS: usize = 64;
+/// A listed name has at least this many letters: a shorter one is one letter from too many everyday words (36 §7.1).
+const NAME_LETTERS: usize = 4;
+/// A listed name has at most this many words, and as many words at most are replaced by one (36 §7.1, §7.4).
+const NAME_WORDS: usize = 3;
 
 /// names(list) (36 §7.1): the owner's names, one a line.
 pub fn names(list: &str) -> Result<Vec<String>, String> {
     let mut out: Vec<String> = Vec::new();
-    for (n, line) in list.lines().enumerate() {
+    // an editor on Windows may put a byte order mark before the first name
+    for (n, line) in list.strip_prefix('\u{feff}').unwrap_or(list).lines().enumerate() {
         let name = line.trim();
         if name.is_empty() {
             continue;
         }
-        let fits = (2..=40).contains(&name.chars().count()) && name.chars().all(|c| c.is_alphanumeric() || " -.'".contains(c)) && name.chars().filter(|c| c.is_alphabetic()).count() >= 2;
+        // shortcut: a letter is what Unicode calls alphabetic, so a name with combining marks is refused; widen when one is wanted
+        let fits = name.chars().count() <= 40
+            && name.chars().all(|c| c.is_alphanumeric() || " -.'".contains(c))
+            && name.chars().filter(|c| c.is_alphabetic()).count() >= NAME_LETTERS
+            && (1..=NAME_WORDS).contains(&name_words(name).len());
         if !fits {
             // the line's number and never its text: a name must not reach what the program prints
             return Err(format!("speech_names.txt: line {} is not a name", n + 1));
@@ -212,33 +221,46 @@ fn distance(a: &[char], b: &[char]) -> usize {
     row[b.len()]
 }
 
-/// Are these words the name as it is written, letter case aside?
-fn is_name(words: &[&str], name: &str) -> bool {
-    let of_name: Vec<String> = name.split_whitespace().map(str::to_lowercase).collect();
-    words.len() == of_name.len() && words.iter().zip(&of_name).all(|(w, n)| plain_form(core(w)).to_lowercase() == *n)
+/// The words of a listed name as they are compared: lower case, without the punctuation around each.
+fn name_words(name: &str) -> Vec<String> {
+    name.split_whitespace().map(|word| core(word).to_lowercase()).filter(|word| !word.is_empty()).collect()
 }
 
-/// The likeness of 36 §7.3: the words are not the name, and their letters are within a third of the name's letters,
-/// rounded down and at least one. Rounded up, a name of five letters was within reach of words as common as
-/// `thing`, and a fifth of all kept clips held a near miss of it.
+/// Are these words the name as it is written? Letter case, the punctuation around a word and a closing 's aside.
+fn is_name(words: &[&str], name: &str) -> bool {
+    let of_name = name_words(name);
+    !of_name.is_empty() && words.len() == of_name.len() && words.iter().zip(&of_name).all(|(w, n)| core(w).to_lowercase() == *n || plain_form(core(w)).to_lowercase() == *n)
+}
+
+/// Which words of a text are part of a listed name as it is written (36 §7.3). Such a word is never part of a
+/// near miss and never replaced: a name that was heard right stays, whatever other name is like it.
+fn written_names(words: &[&str], names: &[String]) -> Vec<bool> {
+    let mut held = vec![false; words.len()];
+    for name in names {
+        let k = name_words(name).len();
+        for at in 0..(words.len() + 1).saturating_sub(k.max(1)) {
+            if is_name(&words[at..at + k], name) {
+                held[at..at + k].fill(true);
+            }
+        }
+    }
+    held
+}
+
+/// The likeness of 36 §7.3: the letters of the words are within a third of the name's letters, rounded down.
+/// Rounded up, a name of five letters was within reach of words as common as `place` beside `Blane`, and a fifth
+/// of all kept clips held a near miss of it.
 fn resembles(words: &[&str], name: &str) -> bool {
     let (have, want) = (letters(words), letters(&[name]));
-    !have.is_empty() && !is_name(words, name) && distance(&have, &want) <= (want.len() / 3).max(1)
+    !have.is_empty() && !want.is_empty() && distance(&have, &want) <= want.len() / 3
 }
 
-/// near_miss(text, names) (36 §7.3): does the text hold words that resemble a listed name without being it?
+/// near_miss(text, names) (36 §7.3): does the text hold words that resemble a listed name, none of them part of a
+/// listed name as written?
 pub fn near_miss(text: &str, names: &[String]) -> bool {
     let words: Vec<&str> = text.split_whitespace().collect();
-    names.iter().any(|name| {
-        let of_name = name.split_whitespace().count();
-        (1..=3).any(|n| {
-            words.windows(n).any(|run| {
-                // a run that holds the name as written is the name with a neighbour, not a miss of it
-                let holds_it = of_name <= n && run.windows(of_name).any(|part| is_name(part, name));
-                !holds_it && resembles(run, name)
-            })
-        })
-    })
+    let held = written_names(&words, names);
+    names.iter().any(|name| (1..=NAME_WORDS).any(|n| (0..(words.len() + 1).saturating_sub(n)).any(|at| !held[at..at + n].contains(&true) && resembles(&words[at..at + n], name))))
 }
 
 /// named(plain, prompted, names) (36 §7.4): the first text, with a listed name where the second decode heard one
@@ -248,45 +270,86 @@ pub fn named(plain: &str, prompted: &str, names: &[String]) -> String {
     if names.is_empty() || ours.is_empty() || theirs.is_empty() {
         return plain.to_string();
     }
+    let same = |i: usize, j: usize| core(ours[i]) == core(theirs[j]);
     // the longest common run of equal words, by their cores
     let mut common = vec![vec![0usize; theirs.len() + 1]; ours.len() + 1];
     for i in (0..ours.len()).rev() {
         for j in (0..theirs.len()).rev() {
-            common[i][j] = if core(ours[i]) == core(theirs[j]) { common[i + 1][j + 1] + 1 } else { common[i + 1][j].max(common[i][j + 1]) };
+            common[i][j] = if same(i, j) { common[i + 1][j + 1] + 1 } else { common[i + 1][j].max(common[i][j + 1]) };
         }
     }
-    let (mut out, mut taken, mut i, mut j): (Vec<String>, usize, usize, usize) = (vec![], 0, 0, 0);
+    // the places where the two differ: (from, to) in the first text and in the second
+    let (mut runs, mut i, mut j): (Vec<[usize; 4]>, usize, usize) = (vec![], 0, 0);
     while i < ours.len() || j < theirs.len() {
-        if i < ours.len() && j < theirs.len() && core(ours[i]) == core(theirs[j]) {
-            out.push(ours[i].to_string());
+        if i < ours.len() && j < theirs.len() && same(i, j) {
             (i, j) = (i + 1, j + 1);
             continue;
         }
-        // a run where the two differ: up to the next pair of equal words on the common run
         let (from_i, from_j) = (i, j);
-        while i < ours.len() && j < theirs.len() && core(ours[i]) != core(theirs[j]) {
+        while i < ours.len() && j < theirs.len() && !same(i, j) {
             if common[i + 1][j] >= common[i][j + 1] { i += 1 } else { j += 1 }
         }
         // one text has ended: nothing is equal after this, so the rest of both is the run
         if i == ours.len() || j == theirs.len() {
             (i, j) = (ours.len(), theirs.len());
         }
-        let (gone, came) = (&ours[from_i..i], &theirs[from_j..j]);
-        let name = names.iter().find(|name| (1..=3).contains(&gone.len()) && (1..=3).contains(&came.len()) && is_name(came, name) && resembles(gone, name));
-        match name {
-            Some(name) => {
-                let (first, last) = (gone[0], gone[gone.len() - 1]);
-                let lead = &first[..first.len() - first.trim_start_matches(|c: char| !c.is_alphanumeric()).len()];
-                let tail = &last[last.trim_end_matches(|c: char| !c.is_alphanumeric()).len()..];
-                let ending = came.last().map(|w| core(w)).filter(|c| plain_form(c).len() != c.len()).map_or("", |_| "'s");
-                out.push(format!("{lead}{name}{ending}{tail}"));
-                taken += 1;
-            }
-            None => out.extend(gone.iter().map(|w| w.to_string())),
-        }
+        runs.push([from_i, i, from_j, j]);
+    }
+    let held = written_names(&ours, names);
+    // what is written in place of which words of the first text: (from, to, the name)
+    let mut put: Vec<(usize, usize, &String)> = vec![];
+    for [i1, i2, j1, j2] in runs {
+        let found = names.iter().find_map(|name| {
+            let k = name_words(name).len();
+            // the name in the second text: the run itself, or the run with the equal words beside it that complete the name
+            (j2.saturating_sub(k)..=j1).filter(|at| j2 > j1 && (1..=NAME_WORDS).contains(&k) && at + k <= theirs.len() && at + k >= j2).find_map(|at| {
+                let (left, right) = (j1 - at, at + k - j2);
+                let beside = i1 >= left && i2 + right <= ours.len() && (1..=left).all(|d| same(i1 - d, j1 - d)) && (0..right).all(|d| same(i2 + d, j2 + d));
+                if !beside || !is_name(&theirs[at..at + k], name) {
+                    return None;
+                }
+                // a word of punctuation alone at either end stays where it stood
+                let (mut from, mut to) = (i1 - left, i2 + right);
+                while from < to && core(ours[from]).is_empty() {
+                    from += 1;
+                }
+                while from < to && core(ours[to - 1]).is_empty() {
+                    to -= 1;
+                }
+                let free = put.last().is_none_or(|(_, done, _)| *done <= from);
+                (free && (1..=NAME_WORDS).contains(&(to - from)) && !held[from..to].contains(&true) && resembles(&ours[from..to], name)).then_some((from, to, name))
+            })
+        });
+        put.extend(found);
     }
     // with nothing taken the first text is returned as it stands, its spaces included
-    if taken == 0 { plain.to_string() } else { out.join(" ") }
+    if put.is_empty() {
+        return plain.to_string();
+    }
+    let (mut out, mut at): (Vec<String>, usize) = (vec![], 0);
+    for (from, to, name) in put {
+        out.extend(ours[at..from].iter().map(|word| word.to_string()));
+        let (first, last) = (ours[from], ours[to - 1]);
+        let lead = &first[..first.len() - first.trim_start_matches(|c: char| !c.is_alphanumeric()).len()];
+        let tail = &last[last.trim_end_matches(|c: char| !c.is_alphanumeric()).len()..];
+        // the closing 's is the first text's, as it was written; a name that ends in one takes no second
+        let ending = if plain_form(name) == name.as_str() { &core(last)[plain_form(core(last)).len()..] } else { "" };
+        out.push(format!("{lead}{name}{ending}{tail}"));
+        at = to;
+    }
+    out.extend(ours[at..].iter().map(|word| word.to_string()));
+    out.join(" ")
+}
+
+/// with_names(first, heard, names, again) (36 §7.3): what a window says. The guard judges the first text, once;
+/// only a text that says something and holds a near miss is decoded again (`again`), and of that second text
+/// nothing is taken but a listed name. A second decode that fails changes nothing.
+pub fn with_names(first: &str, heard: &Heard, names: &[String], again: impl FnOnce() -> Option<String>) -> String {
+    let plain = said(first, heard);
+    if plain.is_empty() || !near_miss(&plain, names) {
+        return plain;
+    }
+    again().map_or(plain.clone(), |prompted| named(&plain, &prompted, names))
 }
 
 /// Whisper, loaded (36 §4.5).
@@ -366,7 +429,8 @@ impl Whisper {
         Ok((text, sure / steps.max(1) as f64))
     }
 
-    fn window(&mut self, pcm: &[f32]) -> candle_core::Result<(String, Heard)> {
+    /// What one window says (36 §4.3, §7.3).
+    fn window(&mut self, pcm: &[f32]) -> candle_core::Result<String> {
         let device = Device::Cpu;
         let mel = audio::pcm_to_mel(&self.config, pcm, &self.filters);
         let frames = mel.len() / self.config.num_mel_bins;
@@ -378,23 +442,16 @@ impl Whisper {
         let detected = self.languages.clone().max_by(|a, b| probs[*a as usize].total_cmp(&probs[*b as usize])).unwrap_or(self.languages.start);
         let among = probs[detected as usize] / self.languages.clone().map(|t| probs[t as usize]).sum::<f32>().max(f32::MIN_POSITIVE);
         let spoken = language(detected, among, &mut self.spoken);
-        let (mut text, sure) = self.decode(&features, spoken, &[])?;
+        let (text, sure) = self.decode(&features, spoken, &[])?;
         let heard = Heard { seconds: pcm.len() as f64 / m::SAMPLE_RATE as f64, no_speech: probs[self.no_speech as usize], sure, language: among };
-        // 36 §7.3: a second decode with the names, only where the first text says something and holds a near miss
-        // of one; the guard has judged the first text alone, and a second decode that fails changes nothing
-        if !self.prompt.is_empty() && !said(&text, &heard).is_empty() && near_miss(&text, &self.names) {
-            let before = self.prompt.clone();
-            if let Ok((prompted, _)) = self.decode(&features, spoken, &before) {
-                text = named(&text, &prompted, &self.names);
-            }
-        }
-        Ok((text, heard))
+        // 36 §7.3: the second decode is given the names; it is asked only where with_names says so
+        let (names, before) = (self.names.clone(), self.prompt.clone());
+        Ok(with_names(&text, &heard, &names, || self.decode(&features, spoken, &before).ok().map(|(prompted, _)| prompted)))
     }
 }
 
 impl Hear for Whisper {
     fn hear(&mut self, pcm: &[f32]) -> Result<String, String> {
-        let (text, heard) = self.window(pcm).map_err(|e| e.to_string())?;
-        Ok(said(&text, &heard))
+        self.window(pcm).map_err(|e| e.to_string())
     }
 }

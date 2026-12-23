@@ -76,7 +76,7 @@ impl Kept {
         let fresh = || Kept { rules: RULES.into(), model: model.into(), ..Default::default() };
         match std::fs::read(&file) {
             Ok(bytes) => {
-                let kept: Kept = serde_json::from_slice(&bytes).map_err(|e| Error::new(Kind::InvalidData, format!("{STATE} cannot be read ({e}); nothing is changed and the file is left as it is")))?;
+                let kept: Kept = serde_json::from_slice(&bytes).map_err(|e| Error::new(Kind::InvalidData, format!("{STATE} cannot be read (line {}, column {}); nothing is changed and the file is left as it is", e.line(), e.column())))?;
                 Ok(if kept.rules == RULES && kept.model == model { kept } else { fresh() })
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(fresh()),
@@ -193,12 +193,13 @@ fn hear(bytes: &[u8], file: &Path, model: &mut Option<Box<dyn Hear>>, load: &mut
 pub fn spelled(said: &str) -> (String, usize) {
     // shortcut: A to Z only, widen when a clip in another script shows a spelled word
     static RUN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"\b[A-Z](?:-[A-Z]){2,}\b").expect("a fixed pattern"));
-    // what a pause left of a spelling: one or two single capitals with a hyphen, or one that is no word
+    // what a pause left of a spelling: single capitals with a hyphen left hanging, two with a hyphen, or one that is no word
     let left_over = |piece: &str| {
         let core = piece.trim_matches(|c: char| !(c.is_alphanumeric() || c == '-'));
         let letters = core.split('-').filter(|part| !part.is_empty()).count();
-        let capitals = (1..=2).contains(&letters) && core.split('-').all(|part| part.is_empty() || (part.len() == 1 && part.as_bytes()[0].is_ascii_uppercase()));
-        capitals && (core.contains('-') || !matches!(core, "I" | "A"))
+        let capitals = letters >= 1 && core.split('-').all(|part| part.is_empty() || (part.len() == 1 && part.as_bytes()[0].is_ascii_uppercase()));
+        let hanging = core.starts_with('-') || core.ends_with('-');
+        capitals && (hanging || (letters == 2 && core.contains('-')) || (letters == 1 && !matches!(core, "I" | "A")))
     };
     let pieces: Vec<&str> = said.split(' ').collect();
     let mut joined = 0;
@@ -207,7 +208,9 @@ pub fn spelled(said: &str) -> (String, usize) {
         .enumerate()
         .map(|(at, piece)| {
             // a spelling that was cut is left whole: half a word joined is worse than what was heard
-            if (at > 0 && left_over(pieces[at - 1])) || pieces.get(at + 1).is_some_and(|next| left_over(next)) {
+            // the left-over may stand in the run's own piece, parted from the run by a dash or dots
+            let beside = RUN.split(piece).flat_map(|rest| rest.split(|c: char| !(c.is_alphanumeric() || c == '-'))).any(left_over);
+            if beside || (at > 0 && left_over(pieces[at - 1])) || pieces.get(at + 1).is_some_and(|next| left_over(next)) {
                 return piece.to_string();
             }
             RUN.replace_all(piece, |found: &regex::Captures| {
