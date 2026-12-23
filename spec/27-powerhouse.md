@@ -12,13 +12,98 @@ Switches are 22 §1; the sealed command is 24 §1. Nothing here runs a real mode
 `redact(text)` → (text, count). Each match below becomes `[redacted]`; a labelled value keeps its label:
 PEM private key blocks; `AKIA` + 16 capitals or digits; `gh[pousr]_` + 30 or more word characters; `sk-` (and
 `sk-ant-`) + 20 or more word characters or dashes; `xox[abprs]-` tokens; `AIza` + 35 characters; three
-dot-joined base64url parts starting `eyJ` (a JWT); `Bearer` + 20 or more token characters; a label
+dot-joined base64url parts starting `eyJ` (a JWT); `Bearer` + 20 or more token characters (these are the whole
+matches); a link's password, an `Authorization` value and a cookie (each below); a label
 `password`, `passwd`, `pwd`, `secret`, `token` or `api key` (any case, `_`/`-`/space between words), alone, at
 the end of a longer word (`clientSecret`, `dbpassword`) or as one part of a name joined by `_` or `-`
 (`DB_PASSWORD`, `SECRET_KEY`), the name maybe in quotes (a JSON key), followed by `:` or `=` and a value of 6 or
 more characters (the value only; a value in quotes is taken whole, spaces included, with whatever is glued to its
 end; quotes that hold fewer than 6 characters, or an opening quote with no closing one, are read as part of a plain
-value, so `password="abcde"` counts: a short quoted value is over-redacted rather than a secret let through). A note is **sensitive** when its count is above 0.
+value, so `password="abcde"` counts: a short quoted value is over-redacted rather than a secret let through).
+Any white space may stand around the `:` or `=` of these labels, a line end too: the value may be the first run
+of the next line.
+
+**A value that is itself a name.** A run of 6 or more characters that ends in `:` or `=`, with white space and
+more after it on its line, is a name,
+and its own value follows: everything to the end of that line goes with it (`secret: {token: …}` loses both, and
+so does `pw: password: …`). What is glued to the end of a quoted value is read the same way. This holds for
+every label. For the labels of the first paragraph the rule is read in its first form too, where the value is
+the first run and nothing more, and what either reading takes is replaced, as one mark (counted once) where the two
+overlap. So
+a second label that such a line takes with it still loses its value, on the next line as well (`API key: status:
+revoked. New password:` with `hunter22` below it loses both and counts 2).
+
+**The labels `pw` and `pass`.** `pw` (any case) is a label where no letter stands directly before it (`wifi pw:
+…`, `DB_PW=…`; not `WPW:`). `pass` (any case) is a label directly after `_` (`DB_PASS=…`, `smtp_pass: …`). At
+the end of any name, both are a label when their value is in quotes (`pass: '…'`, `dbPass = "…"`). They take the
+same `:` or `=` and the same value as the labels above, with three differences. The value stands on the label's
+own line: around the `:` or `=` any white space but a line end may stand, and a line ends at CR or LF only (a
+no-break space and a wide space count as space on the line, and so do a line separator U+2028, a vertical tab
+and a form feed), so an empty `DB_PASS=` takes nothing from the next line. No further part follows them
+(`DB_PASS_PROD` is no label). And the quotes that make `pass` a label hold 6 or more characters and close on that
+line: before shorter quotes, or an opening quote with no closing one, `pass` is no label (`"pass":"admin"`
+stays), while `pw` and `_pass` read such quotes as part of a plain value (`pw: "1234"` counts). The word `pass`
+alone before a plain value is no label, by choice: it is an everyday word (`First pass: outline`, `--- PASS:
+TestLogin`), so `pass: hunter22` is let through.
+
+**A link's password.** In `scheme://name:password@` the scheme is a letter and then letters, digits, `+`, `.` or
+`-` (any case); the name has no white space, `/`, `:` or `@` and may be missing; the password runs to the last
+`@` before the next white space, and it alone is replaced (`postgres://app:[redacted]@db/x`). It has no
+shortest length. When 1 to 5 digits and then `/`, `?` or `#` follow the colon, that is a port: the link stays
+(`http://host:8080/@name`), and what follows the port is read on, so a second link in the same run is read by
+itself. A link with a name and no password stays too (`https://name@host`).
+
+**An `Authorization` value.** The word `authorization` (any case, also as the end of a longer name such as
+`Proxy-Authorization`), maybe in quotes, then `:` or `=`, maybe a quote, then `Basic`, `Bearer`, `Negotiate`,
+`NTLM` or `Token` (any case), white space, and a run of 6 or more characters with no white space, quote, `,` or
+`;`: the run is replaced and the scheme word stays. All of it stands on one line (white space as for `pw`).
+Two runs are no value: one that begins with `<`, `$` or `{`, a placeholder (`Bearer <token>`, `Bearer
+$API_TOKEN`); and one of the small letters a to z only, a word (`Basic coverage`). A `Bearer` value of 20 or
+more characters was replaced by the whole-match rule above, the word `Bearer` with it, and counts once.
+
+**A cookie.** The word `cookie` (any case, also as the end of a longer name: `Set-Cookie`, `XSRF_COOKIE`), maybe
+in quotes, then `:` or `=`, maybe a quote, then a name of letters, digits, `_`, `.` and `-` directly followed by
+`=`: everything from that name to the end of the line is replaced. The word, the `:` or `=` and the name stand
+on one line (white space and line ends as for `pw`). `Cookie: chocolate chip` has no `name=` and stays; a link
+is no name, and the name is never empty (`cookie == null` stays).
+
+**Order.** The whole matches; the labels of the first paragraph; `pw` and `_pass`; `pass` and `pw` before a
+quoted value; links; `Authorization`; cookies. Each rule reads what the rules before it left, so a label inside
+a link, a header or a cookie is cut out before these are read. A value that is already `[redacted]`, maybe in
+quotes, is left and not counted. A mark can complete a shape that an earlier rule reads
+(`https://token:ab,cdefgh@host` becomes `https://token:[redacted]@host`, and `token:` then has a value of 6 or
+more characters), so the rules run again on their own output until a run replaces nothing, 16 runs at most.
+Redacting a redacted text therefore changes nothing and counts 0 (RD-12 holds this for every two shapes side by
+side, RD-14 for the texts that need a second run). Each replacement counts, so a secret that two rules or two
+runs reach counts twice (`Cookie: token=…` counts 2).
+
+**Named limits.** Over-redacted, as the safe side: a name ending in `_pass` that is no password (`last_pass =
+…`); an everyday word ending in `pass` before a quoted value (`compass: "northwest"`); a port with no `/`, `?`
+or `#` after it and an `@` further on in the same run (`"http://localhost:8080","me@host.example"`); the word
+`cookie` in a sentence before `name=` (`Third-party cookie: blocked=true`); a made-up password in an example
+link (`postgres://user:password@host`); the host of a link whose name is a label, when the second run reads the
+mark and what follows it as that label's value (`https://token:ab,cdefgh@host` ends as
+`https://token:[redacted]`); what follows a line separator, a vertical tab or a form feed on a cookie's or a
+name's line. Let through: `pass` alone before a plain value (above); `pass` after `-`
+or run together with a name, before a plain value (`db-pass=…`, `DBPASS=…`, `dbPass = …`); a link's password
+that begins with 1 to 5 digits and then `/`, `?` or `#` (`:2024#Winter@`); `Authorization` with another scheme
+word or none (`Digest`, `ApiKey`), with a value of small letters only, or as the start of a longer name
+(`AUTHORIZATION_HEADER`); what follows, in a `Bearer` value, the first character that is no letter, digit, `_`,
+`.`, `~`, `+`, `/` or `-`; a cookie handed to a command, or written as a list or a table; a label in another
+language; a value under 6 characters; two keys of known makers with no character between them, unless the first
+is an `AIza` key (two `AKIA` keys in one run). Under an empty label of the first paragraph, the value of the
+next line when that line's own name is taken for the empty label's value: the name has 6 or more characters and
+white space before its `:` or `=` (`token =` above `password = hunter22` leaves `[redacted] = hunter22`), or
+its value is in quotes and holds spaces (`SECRET_KEY=` above `DB_PASSWORD="correct horse battery"` leaves
+`horse battery"`). `pass` before quotes that hold a quote in their first 6 characters (`"pass": "ab\"cdefgh12"`).
+The front of a link's password, or of a quoted value after `pass`, when a label and its `:` or `=` stand inside
+it (`postgres://app:Xy9secret=abcdefgh@db` leaves `Xy9secret=`, `dbPass = "Mk7xQ2pw=marker9"` leaves
+`"Mk7xQ2pw=`). After a name that ends in `cookie` or `authorization` and also holds a label of the first
+paragraph, what the label rule leaves: the pairs after the first `;` (`SECRET_COOKIE: sid=…; csrf=…`) and the
+value after the scheme word (`Token-Authorization: Bearer abc123def` leaves `abc123def`). Of a labelled value: what follows a `,` or `;` in a plain value, what
+follows a quote inside a quoted one, and every word after the first of a plain value of several words.
+
+A note is **sensitive** when its count is above 0.
 Text sent to Codex is always redacted first; a sensitive note goes to the Claude lane only (§2).
 
 ## 2. Lanes, allowance and budgets
@@ -332,7 +417,8 @@ be missing, and the password runs to the last `@` before the next white space); 
 `cookie` (so `Set-Cookie` too), with no letter and no digit directly before it, followed by `:` and a
 character that is not white space; `pass` or `pw` with no letter directly before it, followed by `:` or `=`
 and six or more characters with no white space (`DB_PASS=…`). White space around the `:` or `=` is set aside
-and letter case is ignored. These are the gate's own; they are not part of `redact`.
+and letter case is ignored. These are the gate's own and wider than what `redact` replaces (§1): the gate only
+has to notice a shape, `redact` has to cut the value out and leave a sentence alone.
 
 Before any rule is asked, the ligatures `ﬀ`, `ﬁ`, `ﬂ`, `ﬃ` and `ﬄ` are written as their letters: a reader prints
 them as one character, which no list knows.
