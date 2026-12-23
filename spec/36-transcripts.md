@@ -32,6 +32,13 @@ answer and every file is exactly as before this file.
 4. **Passages.** A transcript note is split as a chat is (18 §2, §4). Its base roles are the chat's, so an
    exchange of the transcript has the anchor and the date of the same exchange of its chat, and its text is the
    words heard, each turn under `User:` or `Assistant:`.
+5. **Any other note in the folder.** A note under `Claude/Transcripts/` whose path is no transcript note's (the
+   copy a sync client leaves after a conflict, `... (transcript) 2.md`; a note that was renamed) holds what a
+   transcript holds and has no chat to stand for. Its kind is `derived` (18 §1 rule 1b): it is not embedded,
+   and the graph step, the search keys and the re-read never read it, so nothing that was heard goes to an
+   agent through a stray copy. It stays the owner's file, found by its words like any derived note, and his to
+   delete. (The passage rules keep their number: a vault with no such note is unchanged, and the night drops
+   the rows of a note that is no longer embedded.)
 
 ## 2. Search
 
@@ -62,8 +69,8 @@ No hit's `path` is ever a transcript note: what a clip said is found as the conv
 
 ## 3. The night's other readers
 
-- **The graph step** never reads a transcript note (06 §3, 24 §4 rule 1): its conversation is read already,
-  and nothing a clip said goes to an agent a second time.
+- **The graph step** never reads a transcript note, nor any other note under `Claude/Transcripts/` (§1.5; 06 §3,
+  24 §4 rule 1): its conversation is read already, and nothing a clip said goes to an agent a second time.
 - **Search keys** (27 §5), **code memory** (30 §5) and **the archive's list** (29 §1) read chats, sessions and
   notes as before. A transcript note is none of these.
 - **The self-test** (31 §7) probes chats only, and in its ranking a transcript's row counts as its chat's, as

@@ -51,7 +51,7 @@ fn transcripts_tr_01() {
     assert_eq!(kind(T, None), Kind::Transcript);
     assert_eq!(kind(T, Some(&transcript())), Kind::Transcript);
     assert_eq!(kind("Claude/Transcripts/x/skills/a (transcript).md", Some("text")), Kind::Transcript);
-    assert_eq!(kind("Claude/Transcripts/x.md", Some("text")), Kind::Note);
+    assert_eq!(kind("Claude/Transcripts/x.md", Some("text")), Kind::Derived);
     assert!(embedded(Kind::Transcript));
     assert_eq!(Kind::Transcript.name(), "transcript");
 }
@@ -237,4 +237,19 @@ fn transcripts_tr_43() {
             assert_eq!(hits[0]["media"], json!("audio"));
         }
     }
+}
+
+#[test]
+fn transcripts_tr_44() {
+    // 36 §1.5: a stray copy of a transcript note is read by no step that sends text to an agent
+    const COPY: &str = "Claude/Transcripts/Chats/Sea (transcript) 2.md";
+    let f = Fix::new(&[(SEA, &three_chat()), (T, &transcript()), (COPY, &transcript())]);
+    assert_eq!(chat_of(COPY), None);
+    assert_eq!((kind(COPY, Some(&transcript())), kind(COPY, None)), (Kind::Derived, Kind::Derived));
+    assert!(!embedded(kind(COPY, Some(&transcript()))));
+    let v = Vault::open(f.vault.path()).unwrap();
+    let scan = enigma_mcp::indexer::scan_notes(&v).unwrap();
+    assert!(scan.contains_key(SEA) && !scan.contains_key(T) && !scan.contains_key(COPY), "{:?}", scan.keys());
+    let packs = enigma_mcp::stages::packs(&v).unwrap();
+    assert!(packs.iter().any(|(_, note, _)| note == SEA) && packs.iter().all(|(_, note, text)| note != COPY && !text.contains("zebra quantum crossing")), "{:?}", packs.iter().map(|p| &p.1).collect::<Vec<_>>());
 }

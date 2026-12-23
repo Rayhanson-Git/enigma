@@ -86,6 +86,10 @@ pub fn kind(path: &str, text: Option<&str>) -> Kind {
     if crate::transcripts::chat_of(path).is_some() {
         return Kind::Transcript;
     }
+    // 36 §1.5: a stray copy in the transcripts' folder holds heard words and has no chat to stand for
+    if path.starts_with(crate::transcripts::FOLDER) {
+        return Kind::Derived;
+    }
     let parts: Vec<&str> = path.split('/').collect();
     let (name, folders) = parts.split_last().map_or(("", &[][..]), |(n, f)| (*n, f));
     let generated = name == "DREAMS.md" || name.starts_with("Attachment Inventory");
