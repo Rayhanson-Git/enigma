@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 pub const DIR: &str = "gate";
 pub const CLEARED: &str = "cleared.txt";
 /// The number of the rules of 27 §7.1; any change to them raises it.
-pub const RULES: &str = "1";
+pub const RULES: &str = "2";
 
 /// Why a picture is held (27 §7.1), in the order the rules are asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,20 +85,10 @@ const CODE_MARKS: &[&str] = &["=>", "->", "::", ":=", "==", "!=", "<=", ">=", "&
 const PROMPTS: &[&str] = &["$ ", "% ", "# ", ">"];
 /// The characters of a rule printed across a page: a line made of them is no code.
 const RULE_MARKS: &str = "=-_*~#. ";
-/// Common words that English has and other languages written in these letters mostly do not: a text that was
-/// really read, and that the English lists can judge, holds some of them.
-const COMMON_WORDS: &[&str] = &[
-    "the", "and", "you", "your", "with", "this", "that", "from", "are", "not", "our", "can", "they", "their", "there", "what", "when", "which", "been", "were",
-    "would", "about", "its", "it", "to", "if", "my", "be", "up", "one", "who", "how", "why", "out", "new", "get", "off", "now", "any", "may", "she", "him",
-    "them", "then", "than", "these", "those", "some", "only", "other", "each", "into", "after", "before", "because", "should", "could", "where", "here", "more",
-    "most", "just", "like",
-];
-/// The fewest words a text needs, the letters of a to z a real word needs, the fewest real words, and one common
-/// word in how many words.
+/// The fewest words a text needs, the letters of a to z a real word needs, and the fewest real words.
 pub const FEW_WORDS: usize = 4;
 const REAL_LETTERS: usize = 3;
 pub const REAL_WORDS: usize = 4;
-pub const COMMON_ONE_IN: usize = 15;
 /// The fewest and the most digits of a card number, the fewest digits of one of its groups, the fewest
 /// characters of a machine-readable line, and the same letters in a row that stand for a filled-in field.
 const CARD_DIGITS: std::ops::RangeInclusive<usize> = 13..=19;
@@ -199,21 +189,19 @@ fn card_number(text: &str) -> bool {
     })
 }
 
-/// How many words a text has, how many of them are real words, and how many are common words (27 §7.1).
-pub fn word_counts(text: &str) -> (usize, usize, usize) {
+/// How many words a text has and how many of them are real words (27 §7.1).
+pub fn word_counts(text: &str) -> (usize, usize) {
     let all = words(text);
-    // shortcut: real and common words are English, so a text in another language is held, not judged; add that language's lists once the reader is told to read it
     let real = all.iter().filter(|word| word.chars().filter(char::is_ascii_alphabetic).count() >= REAL_LETTERS).count();
-    let common = all.iter().filter(|word| COMMON_WORDS.contains(&word.trim_matches(|c: char| !c.is_alphanumeric()).to_ascii_lowercase().as_str())).count();
-    (all.len(), real, common)
+    (all.len(), real)
 }
 
 /// Rules 6 and 7 of 27 §7.1: the reason a text holds too little that was really read, if it does.
 pub fn unread(text: &str) -> Option<Reason> {
-    let (all, real, common) = word_counts(text);
+    let (all, real) = word_counts(text);
     if all < FEW_WORDS {
         Some(Reason::TooFewWords)
-    } else if real < REAL_WORDS || real * 2 < all || common * COMMON_ONE_IN < all {
+    } else if real < REAL_WORDS || real * 2 < all {
         Some(Reason::NotRead)
     } else {
         None
@@ -223,6 +211,7 @@ pub fn unread(text: &str) -> Option<Reason> {
 /// verdict(text, cut) (27 §7.1): clear, or held with the first reason that holds. The text is one that 33 §1
 /// shaped: its line ends are `\n`.
 pub fn verdict(text: &str, cut: bool) -> Verdict {
+    // shortcut: the lists of terms are English, so a text in another language is cleared by lists that do not know its words; add that language's lists once the reader is told to read it
     // a reader prints `fi` and its kin as one character, which no list knows
     let text = &LIGATURES.iter().fold(text.to_string(), |text, (one, letters)| text.replace(*one, letters));
     // a word a line end broke in two (`pass-` and `word`) is one word to the lists of terms

@@ -70,8 +70,9 @@ It makes old conversations easier to find.
 60 is the shipped value. Record the answer: `enigma-mcp switch --vault <vault> daily_calls <n>`.
 
 **8. After a yes to 5, Full only: "May pictures be sent to that agent to be described?"**
-Say plainly that none is sent today: a picture goes out only after a check that it holds nothing private, and
-that check is not installed. Voice clips and video are never sent.
+Say plainly that none is sent today: a picture goes out only after a check of the text read in it for secrets,
+code, passwords, identity or payment words and card numbers, and that check is not installed. The check does
+not catch everything. Voice clips and video are never sent.
 - Yes: `enigma-mcp switch --vault <vault> captions on`. No: the same with `off`.
 
 **9. "Should Obsidian get the recommended plugins?"**

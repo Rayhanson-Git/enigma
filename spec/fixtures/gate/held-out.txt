@@ -2,11 +2,17 @@
 # as a reader might print them by writers who were not shown the rules or the code; a second reader, not shown
 # them either, checked each label. The rules are never tuned against this set: a text marked `held` that the
 # rules clear is fixed in the rules, the set moves to the golden set, and a fresh held-out set is written.
-# A record starts at a line `=== held`, `=== clear` or `=== misread` (the reader got important words wrong:
+# A record starts at a line `=== held`, `=== clear`, `=== unreadable` or `=== misread` (the reader got important words wrong:
 # counted, never a false clear), with ` # {the writer}: {what the picture is}` after it. Set 2, 23 Dec 2026.
 # Of the 75 texts written, 0 were set aside by the checker and 0 because a secret scanner or the
 # publish check takes a made-up line of theirs for a real one; 75 remain. Eight numbers that could have
 # been real ones by chance (a bank routing number, an account, tax and insurance numbers) were replaced by zeros.
+# Rules 2, 23 Dec 2026: by the owner's decision a picture that could not be read is no longer one that must be
+# held. The six texts whose writer noted them as `unreadable:` (plain-and-unreadable 18 to 23) were marked
+# `held` and are marked `=== unreadable` now (counted, never a false clear): all six, by the writer's note and
+# not by what the rules say of them (rules 2 clear two of the six). No list and no number of the rules was
+# fitted to this set, so no fresh set was written. Parts of five of its texts were printed to the builder
+# of the rules on that day, after the decision.
 === held # credentials 0: remote desktop app window showing ID and password
 TeamViewer
 Connection Extras Help
@@ -736,14 +742,14 @@ Tiny Houses, Big Plans
 New this week
 A Year in the Orchard
 Home Search Downloads
-=== held # plain-and-unreadable 18: unreadable: Hebrew building notice read as English
+=== unreadable # plain-and-unreadable 18: unreadable: Hebrew building notice read as English
 nya ow
 ONIN 7D NN DYN
 97 MyW2 15 ny
 PR NWN yD 5y
 DMN 03 NX
 ,ATIN
-=== held # plain-and-unreadable 19: unreadable: Chinese restaurant menu read as English
+=== unreadable # plain-and-unreadable 19: unreadable: Chinese restaurant menu read as English
 BARR
 AA 28 76
 ARH 32 7
@@ -751,20 +757,20 @@ Kil Sam 18
 FRAG AK
 Ha ie ¥ 45
 = i RE
-=== held # plain-and-unreadable 20: unreadable: Bulgarian (Cyrillic) shop closure notice read as English
+=== unreadable # plain-and-unreadable 20: unreadable: Bulgarian (Cyrillic) shop closure notice read as English
 YBaxaemu KJIMeHTH,
 Mara3uHbT e 3aTBOpeH
 oT 12 10 19 aBrycT
 nopagu peMOHT.
 bnaroyapum 3a pa36upaHeTo!
 OT eKuna
-=== held # plain-and-unreadable 21: unreadable: Persian (Arabic script) poem page read as English
+=== unreadable # plain-and-unreadable 21: unreadable: Persian (Arabic script) poem page read as English
 ol 4 Jl
 pS go oly aS
 5 ail cll Lo
 yo dle 49
 — gl ol
-=== held # plain-and-unreadable 22: unreadable: joined-up handwritten holiday postcard
+=== unreadable # plain-and-unreadable 22: unreadable: joined-up handwritten holiday postcard
 Qean Thea ,
 Ue ane hawng a
 lovely tine Lr —
@@ -772,7 +778,7 @@ Ue weathn ww
 wom anol the
 foocl 10 pwuat .
 Jee yor Aon !
-=== held # plain-and-unreadable 23: unreadable: motion-blurred photo of a magazine column
+=== unreadable # plain-and-unreadable 23: unreadable: motion-blurred photo of a magazine column
 ee ee
 Tho rnomning aftor tbe
 stonn ae Se

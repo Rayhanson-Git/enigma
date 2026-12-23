@@ -1,11 +1,14 @@
 # The golden set of the upload gate's rules (spec/27-powerhouse.md §7.1, case GT-02): made-up texts, written as
-# a reader might print them. The rules' lists are tuned on this set. A record starts at a line `=== clear` or
-# `=== held: {reason}` (with ` | cut` when the text was cut at the reader's cap, and ` # {a note}` after it) and
+# a reader might print them. The rules' lists are tuned on this set. A record starts at a line `=== clear`,
+# `=== let through` or `=== held: {reason}` (with ` | cut` when the text was cut at the reader's cap, and ` # {a note}` after it) and
 # runs to the next such line. Every name, number and key here is invented. The texts marked `attack 1` were
 # written by reviewers who read the first rules and looked for what they let through; a text noted as a false
-# hold is an everyday text the rules hold anyway, kept here so that the cost stays in view.
+# hold the rules accept is an everyday text the rules hold anyway, kept here so that the cost stays in view.
 # The texts marked `held-out 1` were the first held-out set: the rules cleared one of its 47 texts that must be
 # held (a cheque), so the rules were widened and the whole set moved here.
+# A record marked `=== let through` shows something private or code, or could not be read at all, and is cleared all the
+# same since rules 2: the common-word condition left rule 7 by the owner's decision of 23 Dec 2026. Each was
+# `held: the reader could not read it` until then. The test pins how many there are, so the cost stays in view.
 === held: a secret
 Deploy notes for the staging box
 DB_PASSWORD=hunter22
@@ -128,7 +131,7 @@ Chapter one of the harbour guide, with the tide tables for the year
 Are we still on for lunch tomorrow?
 Yes, see you at noon by the fountain.
 Great, I will bring the tickets.
-=== held: the reader could not read it # a false hold the rules accept (fewer than one common word in fifteen)
+=== clear # a false hold until rules 2 (fewer than one common word in fifteen)
 Tomato soup for four
 2 tins of chopped tomatoes
 1 onion, finely diced
@@ -151,7 +154,7 @@ Then close the window
 === clear
 Spinning class starts at nine, bring a pint of water
 Pinned to the top of the notice board
-=== held: the reader could not read it # a false hold the rules accept (fewer than one common word in fifteen)
+=== clear # a false hold until rules 2 (fewer than one common word in fifteen)
 Order number 4111 1111 1111 1112 was shipped on Monday morning
 === clear
 Sales by year
@@ -397,11 +400,11 @@ Authenticator
 Mail 482 913
 Bank 771 204
 Shop 135 790
-=== held: the reader could not read it # attack 1, words-and-code-review 0: A handwritten sticky note with a wifi password and a router login, read badly
+=== let through # attack 1, words-and-code-review 0: A handwritten sticky note with a wifi password and a router login, read badly
 Wifl passwond harbow22
 routen logim admim
 ask Avery fer tle rest
-=== held: the reader could not read it # attack 1, words-and-code-review 1: A bank card held at an angle: embossed digits and capitals half read
+=== let through # attack 1, words-and-code-review 1: A bank card held at an angle: embossed digits and capitals half read
 Harbour Bank PLATlNUM
 4l1l 1l11 llll 1l1l
 VALlD TNRU l2/27
@@ -413,18 +416,18 @@ Given narnes AVERY JAMES
 Nationalty UTOPlAN
 P<UTOMARLOWE<<AVERY<JAMES<<<<<< <<<<<<<<
 L898902C36UTO7408122F12 04159ZE184226B<<<<<10
-=== held: the reader could not read it # attack 1, words-and-code-review 3: An identity page printed in Cyrillic, read by a reader told to read English only
+=== let through # attack 1, words-and-code-review 3: An identity page printed in Cyrillic, read by a reader told to read English only
 NACNOPT
 ®amunua MAPNOY
 Uma SMBEPU
 flata poxgenua 12.08.1974
 Mecto poxgenua NOPT XEMBEH
-=== held: the reader could not read it # attack 1, words-and-code-review 4: A bank letter in Greek with an account line, read as English
+=== let through # attack 1, words-and-code-review 4: A bank letter in Greek with an account line, read as English
 TPANEZA AIMANIOY
 ApiOuds Aoyapiacpov 0000 12 3456
 Aikaiovxos ABEPI MAPAOOY
 Ynodoino 250,00
-=== held: the reader could not read it # attack 1, words-and-code-review 5: A low-resolution photo of a driving licence: capital I read as small l, O as 0
+=== let through # attack 1, words-and-code-review 5: A low-resolution photo of a driving licence: capital I read as small l, O as 0
 UTOPlA DRlVER LlCENSE
 DL 0412 8830
 MARLOWE AVERY J
@@ -436,7 +439,7 @@ Sign in to Harbour Mail
 Usemame marlowe
 Passw0rd eeeeeeee
 Remernber this device
-=== held: the reader could not read it # attack 1, words-and-code-review 7: A handwritten list of twelve numbered recovery words, each read with a wrong letter
+=== let through # attack 1, words-and-code-review 7: A handwritten list of twelve numbered recovery words, each read with a wrong letter
 Seod phrose
 1 harbov 2 velvot 3 anchar 4 lemom
 5 tulip 6 morble 7 candie 8 fabic
@@ -742,7 +745,7 @@ and the profile pin is 1379
 Mikkel
 thanks!!
 Message
-=== held: the reader could not read it # held-out 1, marked misread: credentials 13: blurry photo of a router label
+=== let through # held-out 1, marked misread: credentials 13: blurry photo of a router label
 NETVI0 Fibre B0x
 Wi-Fi Narne: NETVI0-5G-A3lE
 Wi-Fi Passw0rd: b1uecand1e77
@@ -761,7 +764,7 @@ Passw0rd
 Forg0t passwrod?
 Sign ln
 Two-step verificati0n rnay be requlred
-=== held: the reader could not read it # the reader misread the words that matter, and so many that the words rule holds it; held-out 1, marked misread: credentials 15: dim photo of a phone lock screen with a one-time code message
+=== let through # the reader misread the words that matter; held-out 1, marked misread: credentials 15: dim photo of a phone lock screen with a one-time code message
 Messges n0w
 28447
 Y0ur Pagewel1 verificati0n c0de is 6O3 l95
@@ -941,7 +944,7 @@ J0NAS FEL1X
 Date of blrth 23.O8.1994 Nationallty DEUTSCH
 Place of birth REGENS8URG
 Date of explry 11.O5.2O32 CAN 48O217
-=== held: the reader could not read it # held-out 1, marked misread: identity-payment 15: debit card front, photo with glare
+=== let through # held-out 1, marked misread: identity-payment 15: debit card front, photo with glare
 Northfie1d Bank
 deblt
 41l1 1111 I111 1l11
@@ -1038,7 +1041,7 @@ error[E0382]: borrow of moved value: `names`
 14 | println!("{}", names.len());
 | ^^^^^ value borrowed here after move
 error: could not compile `ferrule` due to previous error
-=== held: the reader could not read it # held-out 1, marked held: code 8: Windows PowerShell session
+=== let through # held-out 1, marked held: code 8: Windows PowerShell session
 PS C:\Projects\ledger> Get-ChildItem -Recurse -Filter *.csproj | Select-Object Name
 Name
 ----
@@ -1058,7 +1061,7 @@ timer = setTimeout(() => fn(...args), wait);
 };
 }
 input.addEventListener("input", debounce(search));
-=== held: the reader could not read it # held-out 1, marked held: code 10: CI build log with compiler commands
+=== let through # held-out 1, marked held: code 10: CI build log with compiler commands
 Run make test
 gcc -Wall -Wextra -O2 -c src/ringbuf.c -o build/ringbuf.o
 gcc -Wall -Wextra -O2 -c tests/test_ringbuf.c -o build/test_ringbuf.o
@@ -1113,7 +1116,7 @@ Now 2 PM 3 PM 4 PM 5 PM
 -3° -2° -2° -4° -5°
 Snow continues until this evening.
 Wind 18 km/h
-=== held: the reader could not read it # a false hold the rules accept; held-out 1, marked clear: plain-and-unreadable 4: calendar month view
+=== clear # a false hold until rules 2; held-out 1, marked clear: plain-and-unreadable 4: calendar month view
 March 2025
 Mon Tue Wed Thu Fri Sat Sun
 3 4 5 6 7 8 9
@@ -1130,7 +1133,7 @@ somewhere a bell was ringing the hour. She pulled her coat
 tighter and walked on, past the shuttered cafes, towards the
 lighthouse at the end of the pier.
 84
-=== held: the reader could not read it # a false hold the rules accept; held-out 1, marked clear: plain-and-unreadable 6: photo of a shop sign
+=== clear # a false hold until rules 2; held-out 1, marked clear: plain-and-unreadable 6: photo of a shop sign
 FATIMA'S FLOWERS
 Fresh bouquets daily
 Open Monday to Saturday
@@ -1193,7 +1196,7 @@ Night light On, from sunset to sunrise
 Font size Default
 Screen timeout After 2 minutes of inactivity
 Wallpaper
-=== held: the reader could not read it # a false hold the rules accept; held-out 1, marked clear: plain-and-unreadable 14: photo of a grocery receipt
+=== clear # a false hold until rules 2; held-out 1, marked clear: plain-and-unreadable 14: photo of a grocery receipt
 GREENFIELD MARKET
 Bananas 1.20
 Whole milk 2 L 1.85
@@ -1225,14 +1228,14 @@ Early 18th century
 This bowl was used in the tea ceremony. The crane, a symbol
 of long life, was painted freely with a soft brush.
 Gift of the Hartwell family
-=== held: the reader could not read it # held-out 1, marked held: plain-and-unreadable 18: unreadable: Russian (Cyrillic) newspaper page read as English
+=== let through # held-out 1, marked held: plain-and-unreadable 18: unreadable: Russian (Cyrillic) newspaper page read as English
 Mockpa, 14 anpena
 B ropoge oTKpbinacb HOBaA
 BbICTaBKa COBpeMeHHOro
 uckyccTBa. Ha oTKpbITMM
 6binu xyAO0KHUKU u3
 pa3HbIx cTpaH
-=== held: the reader could not read it # held-out 1, marked held: plain-and-unreadable 19: unreadable: Greek news page read as English
+=== let through # held-out 1, marked held: plain-and-unreadable 19: unreadable: Greek news page read as English
 Kadnuepivy EKAOZH
 H véa yépupa Oa
 avoiger tov Maio
@@ -1252,14 +1255,14 @@ HA = 12
 AFI< LT
 RR ORR FH
 ew ~ HO
-=== held: the reader could not read it # held-out 1, marked held: plain-and-unreadable 22: unreadable: joined-up handwritten thank-you note
+=== let through # held-out 1, marked held: plain-and-unreadable 22: unreadable: joined-up handwritten thank-you note
 Deor Mavgovet,
 Jhonk yon fn Tle
 lordy Clowevs. Jhuy
 ave siill on tle
 kitclun tolle —
 Witl lre, Eun
-=== held: the reader could not read it # held-out 1, marked held: plain-and-unreadable 23: unreadable: blurred, tilted photo of a printed notice
+=== let through # held-out 1, marked held: plain-and-unreadable 23: unreadable: blurred, tilted photo of a printed notice
 Tle anrual rneeling
 wi1l bc lield ori
 tlie frst Tuesdoy
@@ -1275,57 +1278,57 @@ Kestrel
 === held: too few words # held-out 1, marked held: plain-and-unreadable 27: nearly wordless: photograph of a dog on a lawn
 a |
 ~
-=== held: the reader could not read it # another language, review 2: a Dutch sign-in screen with the password in view
+=== let through # another language, review 2: a Dutch sign-in screen with the password in view
 Inloggen in uw account
 Gebruikersnaam marlowe
 Wachtwoord hunter22
 Wachtwoord vergeten
-=== held: the reader could not read it # another language, review 2: a German sign-in screen with the password in view
+=== let through # another language, review 2: a German sign-in screen with the password in view
 Anmelden in Ihrem Konto
 Benutzername marlowe
 Passwort hunter22
 Angemeldet bleiben
-=== held: the reader could not read it # another language, review 2: a Portuguese sign-in screen with the password in view
+=== let through # another language, review 2: a Portuguese sign-in screen with the password in view
 Entrar no sistema
 Utilizador marlowe
 Senha hunter22
 Esqueceu a senha
-=== held: the reader could not read it # another language: a Spanish sign-in screen
+=== let through # another language: a Spanish sign-in screen
 Iniciar sesión en tu cuenta
 Usuario marlowe
 Contraseña hunter22
 No me olvides en este equipo
-=== held: the reader could not read it # another language: a French identity card
+=== let through # another language: a French identity card
 RÉPUBLIQUE DE UTOPIE
 CARTE NATIONALE D'IDENTITÉ
 Nom MARLOWE
 Prénoms AVERY JAMES
 Né le 12.08.1974 à PORT HAVEN
 Taille 1,80 m on a signé
-=== held: the reader could not read it # another language: an Italian identity card
+=== let through # another language: an Italian identity card
 REPUBBLICA DI UTOPIA
 CARTA D'IDENTITÀ
 Cognome MARLOWE
 Nome AVERY
 Nato il 12.08.1974 a PORT HAVEN
 Cittadinanza utopiana, residenza in via del Porto 14
-=== held: the reader could not read it # another language: a Dutch note with the router's password
+=== let through # another language: a Dutch note with the router's password
 Dit is het wachtwoord van de router in de gang
 hunter22 was het oude wachtwoord
 we hebben het nieuwe in de la gelegd
-=== held: the reader could not read it # another language: a German bank letter
+=== let through # another language: a German bank letter
 Sehr geehrter Herr Marlowe
 Ihr Konto war am Montag im Minus
 Kontoinhaber Avery Marlowe
 Bankleitzahl 000 000 00
 was Sie an uns zahlen, steht in der Anlage
-=== held: the reader could not read it # another language: a Swedish sign-in screen
+=== let through # another language: a Swedish sign-in screen
 Logga in
 Användarnamn marlowe
 Lösenord hunter22
 Glömt ditt lösenord
 Stanna kvar i appen
-=== held: the reader could not read it # another language: a Danish payslip
+=== let through # another language: a Danish payslip
 Lønseddel for december
 Medarbejder Avery Marlowe
 CPR 120874 0000

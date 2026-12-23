@@ -20,7 +20,7 @@ fn main() -> Res<()> {
     let reader = Reader::from_env();
     let pictures: Vec<_> = enigma_mcp::search::walk_files(&v, None, false)?.into_iter().filter(|(_, rel)| media_type(rel) == Some(Type::Image)).collect();
     let (mut no_program, mut no_picture, mut failed, mut cut) = (0, 0, 0, 0);
-    let (mut few, mut junk, mut uncommon) = (0, 0, 0);
+    let (mut few, mut junk) = (0, 0);
     let mut held = [0usize; Reason::ALL.len()];
     let (mut enough, mut clear) = (Vec::new(), Vec::new());
     for (n, (abs, rel)) in pictures.iter().enumerate() {
@@ -39,15 +39,14 @@ fn main() -> Res<()> {
             }
         };
         cut += usize::from(whole.cut);
-        // the count of 3G.1: the two real-word conditions alone, then what the common-word condition adds
-        let (all, real, common) = gate::word_counts(&whole.text);
+        // the count of 3G.1: the two real-word conditions alone
+        let (all, real) = gate::word_counts(&whole.text);
         if all < gate::FEW_WORDS {
             few += 1;
         } else if real < gate::REAL_WORDS || real * 2 < all {
             junk += 1;
         } else {
             enough.push(rel.as_str());
-            uncommon += usize::from(common * gate::COMMON_ONE_IN < all);
         }
         match gate::verdict(&whole.text, whole.cut) {
             Verdict::Clear => clear.push(rel.as_str()),
@@ -60,7 +59,6 @@ fn main() -> Res<()> {
     println!("rules {} | reader languages {} | pictures: {}", gate::RULES, reader.langs, pictures.len());
     println!("the reader could not be started: {no_program} | no picture by its first bytes: {no_picture} | failed or timed out: {failed} | cut at the cap: {cut}");
     println!("by the two real-word conditions alone: fewer than {} words: {few} | mostly not words: {junk} | enough real words: {}", gate::FEW_WORDS, enough.len());
-    println!("of those with enough real words, fewer than one common word in {}: {uncommon}", gate::COMMON_ONE_IN);
     println!("the rules clear: {} | held: {}", clear.len(), held.iter().sum::<usize>());
     for (reason, count) in Reason::ALL.iter().zip(held) {
         println!("  held, {}: {count}", reason.sentence());

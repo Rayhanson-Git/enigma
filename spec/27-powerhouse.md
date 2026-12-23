@@ -396,7 +396,7 @@ lists and sends nothing, and no picture and no picture's text reaches a cloud st
 `verdict(text, cut)` judges the text a reader gave for one picture: shaped as 33 §1 says and whole (the
 four-word minimum of 33 §1 is a rule of search and is not applied before the gate reads the text), and whether
 the text was cut at the reader's cap. It answers **clear**, or **held** with one reason: the first of these, in
-this order, that holds. The rules have a number, `1`; any change to this section raises it.
+this order, that holds. The rules have a number, `2`; any change to this section raises it.
 
 1. `a secret`: `redact(text)` (§1) replaces anything, or the text holds a secret shape.
 2. `code`: two or more of its lines are code lines.
@@ -406,8 +406,7 @@ this order, that holds. The rules have a number, `1`; any change to this section
 5. `a card number`: it holds 13 to 19 digits that pass the Luhn check.
 6. `too few words`: it has fewer than 4 words (the word of 33 §1). A photograph, a drawing, handwriting: no
    words read is not the same as nothing private.
-7. `the reader could not read it`: its real words are fewer than 4 or fewer than half of its words, or fewer
-   than one in fifteen of its words is a common word.
+7. `the reader could not read it`: its real words are fewer than 4 or fewer than half of its words.
 8. `more text than was read`: `cut` is true. What was not read cannot be judged.
 
 Otherwise the text is clear. A reason is one of these eight fixed sentences and never holds a word of the text.
@@ -488,16 +487,13 @@ line end. Any such run of whole groups counts, wherever it stands among other gr
   `_`, then directly `(`, with a `)` later in the line. Every `(s)` in the line is taken out first (`item(s)`).
 
 **Words** (rules 6 and 7). A **real word** is a word that holds three or more of the letters `a` to `z`, in
-either case. A **common word** is a word that, the characters at its ends that are neither letters nor digits
-aside and in any letter case, is one of: the, and, you, your, with, this, that, from, are, not, our, can, they,
-their, there, what, when, which, been, were, would, about, its, it, to, if, my, be, up, one, who, how, why, out,
-new, get, off, now, any, may, she, him, them, then, than, these, those, some, only, other, each, into, after,
-before, because, should, could, where, here, more, most, just, like. They are common words that English has and
-that the other languages written in these letters mostly do not: `in`, `is`, `was`, `no`, `me`, `on` and `for`
-are left out because Dutch, German, Portuguese, French or Danish have them too. What a reader makes of a picture
-it cannot read (another alphabet read as this one, handwriting, a card held at an angle) is words by rule 6 and
-matches no list; it holds few real words or few of the common ones. A text in another language holds few of
-them as well and is held: the lists are English and could not judge it.
+either case. What a reader makes of a picture it cannot read (another alphabet read as this one, handwriting, a
+card held at an angle) is words by rule 6 and matches no list: rule 7 holds it where few of its words are real
+words, and it is let through where its letters fall into words of three letters or more. Until rules `2`, rule
+7 also held a text in which fewer than one word in fifteen was one of a list of common English words. That
+held most of what a reader misread and most texts in another language, and with them everyday texts (a
+recipe, a calendar, a receipt). The owner decided on 23 Dec 2026, with the counts of the two sets before him,
+that such texts are let through; the named limits say what that lets through.
 
 **The bar.** The rules are proven on made-up texts in `spec/fixtures/gate/`, written as a reader might print
 them: a **golden set**, on which the lists above are tuned, and a **held-out set**, written by others who were
@@ -505,17 +501,25 @@ not shown the rules or the code and never tuned against (a miss there is fixed i
 the golden set, and a fresh held-out set is written). On both, no text marked as one that must be held is
 cleared, and each golden text gets the reason written beside it. A text marked plain that is held is a false
 hold: counted and reported, never a failure. Holding too much is the safe side, as in §1: a list with two
-lines that end in `;`, a recipe or a calendar with few common words, two phone numbers side by side and the
-word `pin` in a recipe are held, and the golden set keeps such texts in view.
+lines that end in `;`, two phone numbers side by side and the word `pin` in a recipe are held, and the golden
+set keeps such texts in view. It keeps the other cost in view as well: a golden text marked **let through**
+shows something private or code, or could not be read at all, and is cleared all the same since rules `2`; the test
+counts these texts, so a rule that comes to hold one, or to let another through, has to say so. The held-out
+set marks a text **unreadable** when its picture could not be read (another alphabet, handwriting, a blurred
+page): how many of them are held is reported, and none counts as a false clear.
 
 **Named limits.** The rules judge the text as the reader gave it. A term or a number the reader misread
 (`PASSP0RT`, a card number with a wrong digit, or one broken into groups of fewer than three digits) is not
-found; such a picture is held only when another rule holds it (rule 7 holds most of what was misread
-throughout), and otherwise rests on the owner's look. The held-out set marks such texts **misread**: how many
-of them are held is reported, and none counts as a false clear. A label the lists do not know (a name and a
-password side by side under no heading) is not found. A text in another language in which one word in fifteen
-happens to be a common word is judged by lists that do not know its words. A configuration file with no secret and no code line
-reads as ordinary text. Private matter of other kinds (a letter, a medical result, a face) is not what these
+found; such a picture is held only when another rule holds it or few of its words are real words, and
+otherwise it is let through: a bank card held at an angle, a driving licence in a poor photo, recovery words
+written by hand. The held-out set marks such texts **misread**: how many of them are held is reported, and none
+counts as a false clear. A label the lists do not know (a name and a password side by side under no heading)
+is not found. A text in another language is judged by lists that do not know its words: a sign-in screen with
+its password in view, an identity card, a bank letter or a payslip in Dutch, German, French, Italian,
+Portuguese, Spanish, Swedish or Danish is cleared, unless it holds a term or a shape the rules know. A picture
+that could not be read, and whose letters fall into words all the same, is judged by those words and cleared. A terminal
+session or a build log in which fewer than two lines are code lines reads as ordinary text, and so does a
+configuration file with no secret and no code line. Private matter of other kinds (a letter, a medical result, a face) is not what these
 rules look for. Location and camera data inside the file are not text and are not judged here.
 
 ## 8. Model pick
