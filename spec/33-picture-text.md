@@ -48,6 +48,9 @@ read, and a process group of its own that never outlives its night (32 §2 step 
 - **Words.** A **word** is a run of characters between white space that holds at least one letter or digit;
   a run of marks alone (`|`, `~`, `—`) is not one. A picture whose text has fewer than **4** words **has no
   text**: a photograph, a drawing, a logo. Its text is the empty text.
+- **The whole text.** **read_all(file, reader, limit)** → the shaped text as it was read, with whether it was
+  cut at the cap, or the same failure: `read` is `read_all` with the word rule applied and the cut mark
+  dropped. It is for the upload gate (27 §7.1), which judges a short text and a cut one too.
 
 ## 2. The switch, and what it does not open
 

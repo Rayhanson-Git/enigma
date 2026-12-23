@@ -4,7 +4,7 @@ mod common;
 use common::fake_server::{Rig, alive};
 use common::lane_rig::{AWAY, Fix, NEAR, Q, chat};
 use common::{stub_program, write_file};
-use enigma_mcp::documents::Failure;
+use enigma_mcp::documents::{Failure, Text};
 use enigma_mcp::faults::{self, Fault};
 use enigma_mcp::night_embed::{self, Cover, Health, Options, Pictures, Report, conclude};
 use enigma_mcp::picture_text::{self, CAP, Reader};
@@ -1442,4 +1442,25 @@ fn picture_text_pt_35() {
     let rep = night(&rig, &vault, Some(reader(&by_name(rig.dir.path()))));
     assert_eq!(store(&rig).picture_read(SHOT).unwrap(), Some(sha256_hex(&std::fs::read(&shot).unwrap())), "read again the next night");
     assert_eq!(pictures(&rep).failed, 0);
+}
+
+#[test]
+fn picture_text_pt_37() {
+    let (_d, dir) = folder();
+    let shot = file(&dir, "shot.png", PICTURE);
+    // three words: no text for the search, the whole text for the gate
+    let short = reader(&reader_program(&dir, "printf 'Gate 4\\r\\ntonight\\f'"));
+    assert_eq!(picture_text::read(&shot, &short, LIMIT).unwrap(), "");
+    assert_eq!(picture_text::read_all(&shot, &short, LIMIT).unwrap(), Text { text: "Gate 4\ntonight".into(), cut: false });
+    // more than the cap: the first 20,000 characters, and the cut is said
+    let long = reader(&reader_program(&dir, "yes 'tide table' | head -c 20001"));
+    let whole = picture_text::read_all(&shot, &long, LIMIT).unwrap();
+    assert_eq!((whole.text.len(), whole.cut), (picture_text::CAP, true));
+    assert_eq!(picture_text::read(&shot, &long, LIMIT).unwrap(), whole.text);
+    // no picture: the same failure from both, and the reader is not started for it
+    let before = runs(&dir).len();
+    let list = file(&dir, "list.png", b"/etc/hosts\n/etc/passwd\n");
+    assert_eq!(picture_text::read_all(&list, &short, LIMIT), picture_text::read(&list, &short, LIMIT).map(|text| Text { text, cut: false }));
+    assert!(picture_text::read_all(&list, &short, LIMIT).is_err());
+    assert_eq!(runs(&dir).len(), before);
 }

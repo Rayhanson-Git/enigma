@@ -1,5 +1,5 @@
 //! Picture text (33): the words inside a picture, read on this Mac by a program, and the units made of them.
-use crate::documents::{Failure, convert, shaped};
+use crate::documents::{Failure, Text, convert, shaped};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -56,6 +56,12 @@ const HEAD: usize = 12;
 
 /// read(file, reader, limit) (33 §1): the picture's text; the empty text for a picture that has none.
 pub fn read(file: &Path, reader: &Reader, limit: Duration) -> Result<String, Failure> {
+    let text = read_all(file, reader, limit)?.text;
+    Ok(if words(&text).len() < MIN_WORDS { String::new() } else { text })
+}
+
+/// read_all(file, reader, limit) (33 §1): the shaped text as it was read and whether it was cut at the cap.
+pub fn read_all(file: &Path, reader: &Reader, limit: Duration) -> Result<Text, Failure> {
     let mut head = Vec::new();
     std::fs::File::open(file).and_then(|f| f.take(HEAD as u64).read_to_end(&mut head)).map_err(|e| Failure::Failed(format!("{e}: {}", file.display())))?;
     if head.len() < HEAD || !is_picture(&head) {
@@ -63,8 +69,7 @@ pub fn read(file: &Path, reader: &Reader, limit: Duration) -> Result<String, Fai
         return Err(Failure::Failed(format!("{} is not a picture", file.display())));
     }
     let bytes = convert(&reader.program, &[], file, &["stdout", "-l", &reader.langs], limit, CAP * 4)?;
-    let text = shaped(&bytes, CAP).text;
-    Ok(if words(&text).len() < MIN_WORDS { String::new() } else { text })
+    Ok(shaped(&bytes, CAP))
 }
 
 /// The units of a picture's text (33 §3): (anchor, text).

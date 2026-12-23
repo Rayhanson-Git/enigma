@@ -95,10 +95,10 @@ const COMMON_WORDS: &[&str] = &[
 ];
 /// The fewest words a text needs, the letters of a to z a real word needs, the fewest real words, and one common
 /// word in how many words.
-const FEW_WORDS: usize = 4;
+pub const FEW_WORDS: usize = 4;
 const REAL_LETTERS: usize = 3;
-const REAL_WORDS: usize = 4;
-const COMMON_ONE_IN: usize = 15;
+pub const REAL_WORDS: usize = 4;
+pub const COMMON_ONE_IN: usize = 15;
 /// The fewest and the most digits of a card number, the fewest digits of one of its groups, the fewest
 /// characters of a machine-readable line, and the same letters in a row that stand for a filled-in field.
 const CARD_DIGITS: std::ops::RangeInclusive<usize> = 13..=19;
