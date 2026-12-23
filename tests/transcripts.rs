@@ -220,3 +220,21 @@ fn transcripts_tr_13() {
     enigma_mcp::selftest::run(&v, &f.rig.state, f.helper.as_ref().unwrap(), std::time::SystemTime::now() + std::time::Duration::from_secs(60), "2026-11-19").unwrap();
     assert!(!enigma_mcp::selftest::queue(&f.rig.state).iter().any(|at| at.starts_with("Chats/Z.md")), "{:?}", enigma_mcp::selftest::queue(&f.rig.state));
 }
+
+#[test]
+fn transcripts_tr_43() {
+    // 36 §2.5: under a media scope a transcript's links are not read; the clip is found through its chat
+    let talk = chat(&["hello", "hi", "hm", "ok", "listen ![clip](../files/clip.wav)", "nice"]);
+    let note = "---\ntype: transcript\n---\n\n### 5. User ([clip](../../../files/clip.wav), 4 s) - 2026-01-03 10:00:00\n\nwords that were said\n";
+    let mut f = Fix::new(&[("Chats/A.md", &talk), (&path_of("Chats/A.md"), note), ("files/clip.wav", "wav")]);
+    f.media_row("files/clip.wav", "audio", &Q);
+    f.serve();
+    for files in ["off", "on"] {
+        std::fs::write(f.rig.state.join("switches.json"), json!({"search_lane": "on", "media_files": files}).to_string()).unwrap();
+        for scope in ["clips", "media"] {
+            let hits = f.search_with("a boat at sea", &scoped(Some(scope), None, None)).unwrap();
+            assert_eq!(paths(&hits), ["Chats/A.md"], "media_files {files}, scope {scope}: {hits:?}");
+            assert_eq!(hits[0]["media"], json!("audio"));
+        }
+    }
+}

@@ -625,7 +625,8 @@ pub fn media(
         let score: HashMap<&str, f32> = files.iter().map(|f| (f.path.as_str(), f.score)).collect();
         let wanted: HashSet<String> = files.iter().map(|f| f.path.clone()).collect();
         let mut found: Vec<(f32, String, String, &str)> = vec![]; // (score, chat, anchor, kind)
-        for (rel, text) in chats {
+        // 36 §2.5: a transcript links its clips and is no hit; the file is found through its chat
+        for (rel, text) in chats.iter().filter(|(rel, _)| crate::transcripts::chat_of(rel).is_none()) {
             let links = crate::attachments::links_in(rel, text, &wanted);
             if links.is_empty() {
                 continue;

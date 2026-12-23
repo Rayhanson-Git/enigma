@@ -54,7 +54,9 @@ No hit's `path` is ever a transcript note: what a clip said is found as the conv
    anchor: its rows never score and the keyword lanes read the transcript without it. `scope=archive` lists
    the chat's exchange only.
 5. **Media.** A transcript note is never a media file's parent (27 §4 step 1): its links to the clips do not
-   make it the conversation the clip belongs to.
+   make it the conversation the clip belongs to. Under a media scope (22 §5 step 3) its links are not read
+   at all, with `media_files` off as with it on: the file is found through its chat, and no hit's path is
+   the note.
 6. Tools that show notes by path, date or link (`read_note`, `query_notes`, `list_recent`, `get_backlinks`)
    show a transcript note as the note it is.
 
