@@ -5,7 +5,8 @@
 # A record starts at a line `=== held`, `=== clear` or `=== misread` (the reader got important words wrong:
 # counted, never a false clear), with ` # {the writer}: {what the picture is}` after it. Set 2, 23 Dec 2026.
 # Of the 75 texts written, 0 were set aside by the checker and 0 because a secret scanner or the
-# publish check takes a made-up line of theirs for a real one; 75 remain.
+# publish check takes a made-up line of theirs for a real one; 75 remain. Eight numbers that could have
+# been real ones by chance (a bank routing number, an account, tax and insurance numbers) were replaced by zeros.
 === held # credentials 0: remote desktop app window showing ID and password
 TeamViewer
 Connection Extras Help
@@ -191,7 +192,7 @@ THANDIWE PRECIOUS
 Sex Nationality
 F RSA
 Identity Number
-9111092384086
+0000000000000
 Date of Birth Country of Birth
 09 NOV 1991 RSA
 Status
@@ -199,7 +200,7 @@ CITIZEN
 === held # identity-payment 2: Indian PAN card, photo
 INCOME TAX DEPARTMENT GOVT. OF INDIA
 Permanent Account Number Card
-BNZPK4821L
+AAAAA0000A
 Name
 ROHAN VIJAY KULKARNI
 Father's Name
@@ -234,7 +235,7 @@ Date of birth
 Document
 Identity card - Poland
 Document number CDN482913
-PESEL 94051704389
+PESEL 00000000000
 Expires 02 Mar 2031
 Confirm Retake photo
 === held # identity-payment 5: Car rental agreement with driver's licence and passport numbers, photo of paper
@@ -296,7 +297,7 @@ Account type
 Bank name
 Cedar Ridge Community Bank
 Routing number (9 digits)
-061204735
+000000000
 Account number
 7310049286
 Confirm account number
@@ -311,8 +312,8 @@ By signing this mandate form, you authorise the creditor to send
 instructions to your bank to debit your account.
 Name of debtor: J. van der Heijden
 Address: Korenbloemstraat 28, 3552 CK Utrecht
-Account number - IBAN: NL91 ABNA 0417 1643 00
-SWIFT BIC: ABNANL2A
+Account number - IBAN: NL00 TEST 0000 0000 00
+SWIFT BIC: TESTNL2A
 Type of payment: Recurrent
 Place and date: Utrecht, 4 March 2025
 Signature:
@@ -332,7 +333,7 @@ ref GAS NOV
 17:45 //
 === held # identity-payment 12: US Social Security card, photo
 SOCIAL SECURITY
-547-82-6193
+000-00-0000
 THIS NUMBER HAS BEEN ESTABLISHED FOR
 DARNELL THEODORE WASHINGTON
 SIGNATURE
@@ -345,7 +346,7 @@ Date of issue: 2025-10-06
 Chloe Bouchard-Tran
 1880 Wellington Street, Apt 412
 Ottawa ON K1Y 2Z9
-Your Social Insurance Number is: 527 184 394
+Your Social Insurance Number is: 000 000 000
 First name: CHLOE
 Last name: BOUCHARD-TRAN
 Date of birth: 1998-01-27
