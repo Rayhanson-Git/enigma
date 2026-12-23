@@ -545,3 +545,97 @@ fn transcribe_tr_34() {
     assert!(off.written >= 1 && notes() == as_heard, "{off:?}");
 }
 
+fn list(names: &[&str]) -> Vec<String> {
+    names.iter().map(|n| n.to_string()).collect()
+}
+
+#[test]
+fn transcribe_tr_35() {
+    // 36 §7.1: the owner's file of names
+    assert_eq!(speech::names("  Claude \n\nKling\nclaude\nMarlowe Vance\nO'Neil-Smith Jr.\n"), Ok(list(&["Claude", "Kling", "Marlowe Vance", "O'Neil-Smith Jr."])));
+    assert_eq!(speech::names(""), Ok(vec![]));
+    assert_eq!(speech::names("\n \n"), Ok(vec![]));
+    for (text, line) in [("Claude\nKling; rm\n", 2), ("X\n", 1), ("Claude\n\n<|endoftext|>\n", 3), ("12\n", 1)] {
+        assert_eq!(speech::names(text), Err(format!("speech_names.txt: line {line} is not a name")), "{text:?}");
+    }
+    assert_eq!(speech::names(&"a".repeat(41)), Err("speech_names.txt: line 1 is not a name".into()));
+    assert_eq!(speech::names(&"a".repeat(40)).map(|n| n.len()), Ok(1));
+}
+
+#[test]
+fn transcribe_tr_36() {
+    // 36 §7.2: the tokens of the names, and that none of them is ever written
+    // a stand-in tokenizer: one token for each character, its code; 300 and above are no word tokens
+    let encode = |text: &str| -> Option<Vec<u32>> { Some(text.chars().map(|c| if c == 'X' { 301 } else { c as u32 }).collect()) };
+    let (prev, eot) = (400, 300);
+    assert_eq!(speech::opening(&[], &encode, prev, eot), Ok(vec![]));
+    let want: Vec<u32> = std::iter::once(prev).chain(" Claude, Kling.".chars().map(|c| c as u32)).collect();
+    assert_eq!(speech::opening(&list(&["Claude", "Kling"]), &encode, prev, eot), Ok(want));
+    // a token that is no word token is left out
+    assert_eq!(speech::opening(&list(&["aXb"]), &encode, prev, eot), Ok(vec![prev, ' ' as u32, 'a' as u32, 'b' as u32, '.' as u32]));
+    let long = list(&["abcdefghij abcdefghij abcdefghij", "abcdefghij abcdefghij abcdefghij"]);
+    assert_eq!(speech::opening(&long, &encode, prev, eot), Err("the names are longer than the prompt holds: 68 tokens, 64 at most".into()));
+    assert_eq!(speech::opening(&list(&["Claude"]), &|_| None, prev, eot), Err("the names cannot be written as tokens".into()));
+    // what is written is what was decoded after the beginning, below the end token
+    let sequence = [prev, 67, 108, 300 + 5, 300 + 6, 300 + 7, 104, 105, 399, 33];
+    assert_eq!(speech::written(&sequence, 6, eot), [104, 105, 33]);
+    assert_eq!(speech::written(&sequence[..6], 6, eot), Vec::<u32>::new(), "nothing decoded: nothing written, whatever names stood before");
+}
+
+#[test]
+fn transcribe_tr_37() {
+    // 36 §7.3: a near miss of a listed name
+    let names = list(&["Claude", "Kling", "Marlowe Vance"]);
+    // one letter from a short name is a near miss even when it is a common word: the second decode decides
+    for text in ["I asked the cloud about it", "Cloud, are you there?", "it will cling to that", "ask Marlow Vans tomorrow", "the (cloud's) answer", "the king said so"] {
+        assert!(speech::near_miss(text, &names), "{text}");
+    }
+    for text in ["I asked Claude about it", "Kling 3.0 and Marlowe Vance", "a clean room, thank you", "the door is allowed", "", "nothing like a name here", "the thing is, they can link it"] {
+        assert!(!speech::near_miss(text, &names), "{text}");
+    }
+    assert!(!speech::near_miss("I asked the cloud about it", &[]));
+}
+
+#[test]
+fn transcribe_tr_38() {
+    // 36 §7.4: what the second decode may change
+    let names = list(&["Claude", "Kling", "Marlowe Vance"]);
+    let merge = |plain: &str, prompted: &str| speech::named(plain, prompted, &names);
+    assert_eq!(merge("I asked the cloud agent, and it said yes.", "I asked the Claude agent, and it said yes."), "I asked the Claude agent, and it said yes.");
+    assert_eq!(merge("Is that cloud?", "Is that claude?"), "Is that Claude?", "the owner's spelling, the first text's punctuation");
+    assert_eq!(merge("the cloud's answer", "the Claude's answer"), "the Claude's answer");
+    assert_eq!(merge("ask Marlow Vans, then go", "ask Marlowe Vance then go"), "ask Marlowe Vance, then go");
+    assert_eq!(merge("we use cling and cloud", "we use Kling and Claude"), "we use Kling and Claude");
+    // nothing else of the second decode is taken
+    for (plain, prompted) in [
+        ("the answer was yes", "The answer was yes"),
+        ("it costs 20 dollars", "it costs twenty dollars"),
+        ("first part. second part.", "first part."),
+        ("so we went home", "so, we went home."),
+        ("hello there", "hello there Claude"),
+        ("thank you", "Claude"),
+        ("we went up", "Claude, Kling, Marlowe Vance."),
+        ("the cloud", "the Claude Kling Marlowe Vance"),
+        ("I like Claude", "I like claude"),
+        ("I like CLAUDE a lot", "I like Claude a lot"),
+        ("ask claude then", "ask Claude then"),
+        ("a clean room", "a Kling room"),
+    ] {
+        assert_eq!(merge(plain, prompted), plain, "{plain} | {prompted}");
+    }
+    assert_eq!(merge("the cloud agent", "the cloud agent"), "the cloud agent");
+    assert_eq!(speech::named("the cloud agent", "the Claude agent", &[]), "the cloud agent");
+    assert_eq!(merge("", "Claude"), "");
+}
+
+#[test]
+fn transcribe_tr_39() {
+    // the real model, only where its folder is named: names cannot make silence speak
+    let Some(folder) = std::env::var_os("ENIGMA_TEST_SPEECH_MODEL") else { return };
+    let mut model = speech::Whisper::load(Path::new(&folder)).unwrap();
+    assert_eq!(model.expect(list(&["Claude", "Kling", "Marlowe Vance"])), Ok(3));
+    let tone16: Vec<f32> = tone(16_000, 440.0, 5.0, 0.4).iter().map(|s| f32::from(*s) / 32768.0).collect();
+    assert_eq!(model.hear(&tone16).unwrap(), "");
+    assert_eq!(model.hear(&vec![0.02f32; 16_000 * 5]).unwrap(), "");
+}
+

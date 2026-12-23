@@ -900,6 +900,10 @@ folder makes the second one stop instead of writing at the same time.
   under `Claude/Transcripts/`, one per conversation, and nothing is left out: a password spoken in a clip
   stands in its transcript. From there it travels as any note does, to wherever your vault is synced and into
   what an agent reads when it opens that note. The night's graph step never reads transcript notes.
+  Two things can be added, both off until you set them. A file `speech_names.txt` in the state folder, one name
+  a line, tells the model which names to expect, so that a name it does not know is not written as a word that
+  sounds like it; the names stay in that file and are never printed. And `spelled_words` writes a word you
+  spelled out letter by letter as one word.
 - Enigma does not sync or back up your vault. Use whatever you already trust for that.
 
 ## Retrieval quality

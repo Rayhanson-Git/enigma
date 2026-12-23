@@ -195,3 +195,50 @@ word (`KLING 3.0`). The setting is off by default, and off means every note is w
    in those notes every line that holds no run is byte for byte as before. The owner reads every joined run
    before the setting is switched on in his own vault.
 
+## 7. Names the model is told to expect
+
+A name the model does not know is heard as a common word that sounds like it (`Claude` as `cloud`). The owner
+can tell the model which names to expect. Nothing here hears a kept clip again, and with no names every window
+is decoded exactly as §4 says.
+
+1. **The list.** The file `speech_names.txt` in the state folder, written by the owner, one name a line, in his
+   order. It is no setting: `enigma-mcp switch` prints the values of settings, and a name must not appear in
+   what a program prints. Lines are trimmed; an empty line is passed over; a name given twice (letter case
+   ignored) counts once. A name is 2 to 40 characters, each a letter, a digit, a space, `-`, `.` or `'`, with
+   at least two letters; any other line fails the load with `speech_names.txt: line {n} is not a name`. No
+   file, or one with no name, is no names. The step's lines gain `transcripts: {n} name(s) expected` when
+   there are names; a name itself is never printed.
+2. **What the model is given.** The names as one text (a space, the names joined by a comma and a space, a
+   full stop), as tokens after the token `<|startofprev|>` and before the start token of §4.3; a token that
+   is no word token is left out. At most 64 tokens: a longer list fails the load with
+   `the names are longer than the prompt holds: {n} tokens, 64 at most`, so the list that was measured is the
+   list that runs. Those tokens are never part of the text that is written.
+3. **Two decodes of a window, and only where a name may have been missed.** The window is decoded without the
+   names, exactly as §4.3, and the silence guard judges that text alone: a window that says nothing without
+   the names says nothing with them. Only when that text holds a *near miss* is the window decoded a second
+   time, with the names, from the same heard sound. A near miss is one to three words in a row that are not
+   a listed name as written but whose letters, joined and in lower case, are within the *likeness* of a
+   listed name's letters: an edit distance (letters put in, taken out or changed) of at most a third of the
+   name's letters, rounded down and at least 1 (`cloud` and `Claude`: 2 of 6; `cling` and `Kling`: 1 of 5,
+   while `thing`, at 2, is none). Rounded up, a name of five letters was within reach of words so common that
+   a fifth of the kept clips of one vault held a near miss of it.
+4. **What the second decode may change.** The two texts are laid side by side word by word (their longest
+   common run of equal words). Where they differ, the first text's words are kept, unless all of this holds:
+   one to three words of the first text stand against one to three of the second; every word of the second
+   is a word of one listed name (a closing `'s` aside); the first text's words are a near miss of that name;
+   and the difference is not one of letter case alone. Then the name is written, in the owner's spelling,
+   with the punctuation that stood before the first of the replaced words and after the last. So the only
+   text that can enter a transcript is what the model wrote without the names, or a listed name in place of
+   words that resemble it. A second decode that fails changes nothing.
+5. **What it cannot do.** A common word that was really said, and that resembles a listed name, can be
+   written as the name: no rule on the text can tell, so the list is short, holds no name that is also a
+   word its owner uses, and the owner reads the changes before the names are used on his vault (the marks
+   below). A clip that is kept is not heard again: the names reach clips heard from then on, and a kept clip
+   changes only when its owner takes its entry out of `transcripts.json`.
+6. **Before the names are used on a vault** (the marks, set before measuring): on a copy, every kept clip
+   whose text holds a near miss of a listed name is heard twice, without and with the names. (a) A clip that
+   says nothing without the names says nothing with them. (b) In every clip, the two texts differ only in
+   words replaced by a listed name: 0 other words differ. (c) The owner reads every replaced word, and no
+   replacement of a word he meant is accepted: one such replacement takes its name off the list. (d) The
+   time the second decodes add is counted and stated.
+

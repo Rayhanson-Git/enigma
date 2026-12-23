@@ -141,6 +141,154 @@ fn mel_filters(n_mels: usize) -> Vec<f32> {
     out
 }
 
+/// The most tokens the names may take (36 §7.2).
+pub const NAME_TOKENS: usize = 64;
+
+/// names(list) (36 §7.1): the owner's names, one a line.
+pub fn names(list: &str) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    for (n, line) in list.lines().enumerate() {
+        let name = line.trim();
+        if name.is_empty() {
+            continue;
+        }
+        let fits = (2..=40).contains(&name.chars().count()) && name.chars().all(|c| c.is_alphanumeric() || " -.'".contains(c)) && name.chars().filter(|c| c.is_alphabetic()).count() >= 2;
+        if !fits {
+            // the line's number and never its text: a name must not reach what the program prints
+            return Err(format!("speech_names.txt: line {} is not a name", n + 1));
+        }
+        if !out.iter().any(|have| have.to_lowercase() == name.to_lowercase()) {
+            out.push(name.to_string());
+        }
+    }
+    Ok(out)
+}
+
+/// opening(names, encode, startofprev, eot) (36 §7.2): the tokens the names are given as, before the start token.
+pub fn opening(names: &[String], encode: &dyn Fn(&str) -> Option<Vec<u32>>, startofprev: u32, eot: u32) -> Result<Vec<u32>, String> {
+    if names.is_empty() {
+        return Ok(vec![]);
+    }
+    // a name that spells a special token adds none: only word tokens are kept
+    let ids: Vec<u32> = encode(&format!(" {}.", names.join(", "))).ok_or("the names cannot be written as tokens")?.into_iter().filter(|id| *id < eot).collect();
+    if ids.len() > NAME_TOKENS {
+        return Err(format!("the names are longer than the prompt holds: {} tokens, {NAME_TOKENS} at most", ids.len()));
+    }
+    Ok(std::iter::once(startofprev).chain(ids).collect())
+}
+
+/// written(tokens, begin, eot): the word tokens that were decoded, which is all that is ever written. What stood
+/// before `begin` (the names, the start tokens) never is.
+pub fn written(tokens: &[u32], begin: usize, eot: u32) -> Vec<u32> {
+    tokens.iter().skip(begin).copied().filter(|t| *t < eot).collect()
+}
+
+/// A word without the punctuation around it.
+fn core(word: &str) -> &str {
+    word.trim_matches(|c: char| !c.is_alphanumeric())
+}
+
+/// A core without a closing 's.
+fn plain_form(core: &str) -> &str {
+    core.strip_suffix("'s").or_else(|| core.strip_suffix("\u{2019}s")).unwrap_or(core)
+}
+
+fn letters(words: &[&str]) -> Vec<char> {
+    words.iter().flat_map(|w| plain_form(core(w)).chars()).filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// How many letters must be put in, taken out or changed to make one row of letters the other.
+fn distance(a: &[char], b: &[char]) -> usize {
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.iter().enumerate() {
+        let mut last = row[0];
+        row[0] = i + 1;
+        for (j, y) in b.iter().enumerate() {
+            let next = (last + usize::from(x != y)).min(row[j] + 1).min(row[j + 1] + 1);
+            last = row[j + 1];
+            row[j + 1] = next;
+        }
+    }
+    row[b.len()]
+}
+
+/// Are these words the name as it is written, letter case aside?
+fn is_name(words: &[&str], name: &str) -> bool {
+    let of_name: Vec<String> = name.split_whitespace().map(str::to_lowercase).collect();
+    words.len() == of_name.len() && words.iter().zip(&of_name).all(|(w, n)| plain_form(core(w)).to_lowercase() == *n)
+}
+
+/// The likeness of 36 §7.3: the words are not the name, and their letters are within a third of the name's letters,
+/// rounded down and at least one. Rounded up, a name of five letters was within reach of words as common as
+/// `thing`, and a fifth of all kept clips held a near miss of it.
+fn resembles(words: &[&str], name: &str) -> bool {
+    let (have, want) = (letters(words), letters(&[name]));
+    !have.is_empty() && !is_name(words, name) && distance(&have, &want) <= (want.len() / 3).max(1)
+}
+
+/// near_miss(text, names) (36 §7.3): does the text hold words that resemble a listed name without being it?
+pub fn near_miss(text: &str, names: &[String]) -> bool {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    names.iter().any(|name| {
+        let of_name = name.split_whitespace().count();
+        (1..=3).any(|n| {
+            words.windows(n).any(|run| {
+                // a run that holds the name as written is the name with a neighbour, not a miss of it
+                let holds_it = of_name <= n && run.windows(of_name).any(|part| is_name(part, name));
+                !holds_it && resembles(run, name)
+            })
+        })
+    })
+}
+
+/// named(plain, prompted, names) (36 §7.4): the first text, with a listed name where the second decode heard one
+/// in place of words that resemble it. Nothing else of the second text is taken.
+pub fn named(plain: &str, prompted: &str, names: &[String]) -> String {
+    let (ours, theirs): (Vec<&str>, Vec<&str>) = (plain.split_whitespace().collect(), prompted.split_whitespace().collect());
+    if names.is_empty() || ours.is_empty() || theirs.is_empty() {
+        return plain.to_string();
+    }
+    // the longest common run of equal words, by their cores
+    let mut common = vec![vec![0usize; theirs.len() + 1]; ours.len() + 1];
+    for i in (0..ours.len()).rev() {
+        for j in (0..theirs.len()).rev() {
+            common[i][j] = if core(ours[i]) == core(theirs[j]) { common[i + 1][j + 1] + 1 } else { common[i + 1][j].max(common[i][j + 1]) };
+        }
+    }
+    let (mut out, mut taken, mut i, mut j): (Vec<String>, usize, usize, usize) = (vec![], 0, 0, 0);
+    while i < ours.len() || j < theirs.len() {
+        if i < ours.len() && j < theirs.len() && core(ours[i]) == core(theirs[j]) {
+            out.push(ours[i].to_string());
+            (i, j) = (i + 1, j + 1);
+            continue;
+        }
+        // a run where the two differ: up to the next pair of equal words on the common run
+        let (from_i, from_j) = (i, j);
+        while i < ours.len() && j < theirs.len() && core(ours[i]) != core(theirs[j]) {
+            if common[i + 1][j] >= common[i][j + 1] { i += 1 } else { j += 1 }
+        }
+        // one text has ended: nothing is equal after this, so the rest of both is the run
+        if i == ours.len() || j == theirs.len() {
+            (i, j) = (ours.len(), theirs.len());
+        }
+        let (gone, came) = (&ours[from_i..i], &theirs[from_j..j]);
+        let name = names.iter().find(|name| (1..=3).contains(&gone.len()) && (1..=3).contains(&came.len()) && is_name(came, name) && resembles(gone, name));
+        match name {
+            Some(name) => {
+                let (first, last) = (gone[0], gone[gone.len() - 1]);
+                let lead = &first[..first.len() - first.trim_start_matches(|c: char| !c.is_alphanumeric()).len()];
+                let tail = &last[last.trim_end_matches(|c: char| !c.is_alphanumeric()).len()..];
+                let ending = came.last().map(|w| core(w)).filter(|c| plain_form(c).len() != c.len()).map_or("", |_| "'s");
+                out.push(format!("{lead}{name}{ending}{tail}"));
+                taken += 1;
+            }
+            None => out.extend(gone.iter().map(|w| w.to_string())),
+        }
+    }
+    // with nothing taken the first text is returned as it stands, its spaces included
+    if taken == 0 { plain.to_string() } else { out.join(" ") }
+}
+
 /// Whisper, loaded (36 §4.5).
 pub struct Whisper {
     model: Model,
@@ -157,6 +305,9 @@ pub struct Whisper {
     no_speech: u32,
     /// the language of the last window the model was sure of
     spoken: Option<u32>,
+    /// the names the model is told to expect, and their tokens (36 §7); none unless `expect` gave some
+    names: Vec<String>,
+    prompt: Vec<u32>,
 }
 
 impl Whisper {
@@ -173,25 +324,28 @@ impl Whisper {
         let (sot, eot, transcribe, plain, translate) = (id(m::SOT_TOKEN)?, id(m::EOT_TOKEN)?, id(m::TRANSCRIBE_TOKEN)?, id(m::NO_TIMESTAMPS_TOKEN)?, id(m::TRANSLATE_TOKEN)?);
         let no_speech = m::NO_SPEECH_TOKENS.iter().find_map(|t| tokenizer.token_to_id(t)).ok_or("the tokenizer has no no-speech token")?;
         let (filters, languages) = (mel_filters(config.num_mel_bins), id("<|en|>")?..translate);
-        Ok(Whisper { model, config, tokenizer, filters, sot, eot, transcribe, plain, languages, no_speech, spoken: None })
+        Ok(Whisper { model, config, tokenizer, filters, sot, eot, transcribe, plain, languages, no_speech, spoken: None, names: vec![], prompt: vec![] })
     }
 
-    fn window(&mut self, pcm: &[f32]) -> candle_core::Result<(String, Heard)> {
+    /// expect(names) (36 §7): the names the model is told to expect from now on; how many.
+    pub fn expect(&mut self, names: Vec<String>) -> Result<usize, String> {
+        let startofprev = if names.is_empty() { 0 } else { self.tokenizer.token_to_id("<|startofprev|>").ok_or("the tokenizer has no token <|startofprev|>")? };
+        let tokenizer = &self.tokenizer;
+        let encode = |text: &str| tokenizer.encode(text, false).ok().map(|written| written.get_ids().to_vec());
+        self.prompt = opening(&names, &encode, startofprev, self.eot)?;
+        self.names = names;
+        Ok(self.names.len())
+    }
+
+    /// One greedy decode of a heard window in `language`, after `before` (the names' tokens, or nothing): its text
+    /// and how sure the model was of it.
+    fn decode(&mut self, features: &Tensor, language: u32, before: &[u32]) -> candle_core::Result<(String, f64)> {
         let device = Device::Cpu;
-        let mel = audio::pcm_to_mel(&self.config, pcm, &self.filters);
-        let frames = mel.len() / self.config.num_mel_bins;
-        let mel = Tensor::from_vec(mel, (1, self.config.num_mel_bins, frames), &device)?;
-        let features = self.model.encoder.forward(&mel.narrow(2, 0, frames.min(m::N_FRAMES))?, true)?;
-        // one step from the start token: how likely no speech at all, and which language
-        let first = self.model.decoder.forward(&Tensor::new(&[[self.sot]], &device)?, &features, true)?;
-        let probs: Vec<f32> = candle_nn::ops::softmax(&self.model.decoder.final_linear(&first.i(..1)?)?.i(0)?.i(0)?, D::Minus1)?.to_vec1()?;
-        let detected = self.languages.clone().max_by(|a, b| probs[*a as usize].total_cmp(&probs[*b as usize])).unwrap_or(self.languages.start);
-        let among = probs[detected as usize] / self.languages.clone().map(|t| probs[t as usize]).sum::<f32>().max(f32::MIN_POSITIVE);
         // with time stamps: without them the model often ends a window at its first pause
-        let mut tokens = vec![self.sot, language(detected, among, &mut self.spoken), self.transcribe];
+        let mut tokens: Vec<u32> = before.iter().copied().chain([self.sot, language, self.transcribe]).collect();
         let (begin, mut sure, mut steps) = (tokens.len(), 0f64, 0usize);
         for i in 0..self.config.max_target_positions / 2 {
-            let ys = self.model.decoder.forward(&Tensor::new(tokens.as_slice(), &device)?.unsqueeze(0)?, &features, i == 0)?;
+            let ys = self.model.decoder.forward(&Tensor::new(tokens.as_slice(), &device)?.unsqueeze(0)?, features, i == 0)?;
             let (_, len, _) = ys.dims3()?;
             let mut logits: Vec<f32> = self.model.decoder.final_linear(&ys.i((..1, len - 1..))?)?.i(0)?.i(0)?.to_vec1()?;
             for token in &self.config.suppress_tokens {
@@ -208,9 +362,32 @@ impl Whisper {
             }
             tokens.push(next as u32);
         }
-        let words: Vec<u32> = tokens[begin..].iter().copied().filter(|t| *t < self.eot).collect();
-        let text = self.tokenizer.decode(&words, true).map_err(candle_core::Error::msg)?;
-        let heard = Heard { seconds: pcm.len() as f64 / m::SAMPLE_RATE as f64, no_speech: probs[self.no_speech as usize], sure: sure / steps.max(1) as f64, language: among };
+        let text = self.tokenizer.decode(&written(&tokens, begin, self.eot), true).map_err(candle_core::Error::msg)?;
+        Ok((text, sure / steps.max(1) as f64))
+    }
+
+    fn window(&mut self, pcm: &[f32]) -> candle_core::Result<(String, Heard)> {
+        let device = Device::Cpu;
+        let mel = audio::pcm_to_mel(&self.config, pcm, &self.filters);
+        let frames = mel.len() / self.config.num_mel_bins;
+        let mel = Tensor::from_vec(mel, (1, self.config.num_mel_bins, frames), &device)?;
+        let features = self.model.encoder.forward(&mel.narrow(2, 0, frames.min(m::N_FRAMES))?, true)?;
+        // one step from the start token: how likely no speech at all, and which language
+        let first = self.model.decoder.forward(&Tensor::new(&[[self.sot]], &device)?, &features, true)?;
+        let probs: Vec<f32> = candle_nn::ops::softmax(&self.model.decoder.final_linear(&first.i(..1)?)?.i(0)?.i(0)?, D::Minus1)?.to_vec1()?;
+        let detected = self.languages.clone().max_by(|a, b| probs[*a as usize].total_cmp(&probs[*b as usize])).unwrap_or(self.languages.start);
+        let among = probs[detected as usize] / self.languages.clone().map(|t| probs[t as usize]).sum::<f32>().max(f32::MIN_POSITIVE);
+        let spoken = language(detected, among, &mut self.spoken);
+        let (mut text, sure) = self.decode(&features, spoken, &[])?;
+        let heard = Heard { seconds: pcm.len() as f64 / m::SAMPLE_RATE as f64, no_speech: probs[self.no_speech as usize], sure, language: among };
+        // 36 §7.3: a second decode with the names, only where the first text says something and holds a near miss
+        // of one; the guard has judged the first text alone, and a second decode that fails changes nothing
+        if !self.prompt.is_empty() && !said(&text, &heard).is_empty() && near_miss(&text, &self.names) {
+            let before = self.prompt.clone();
+            if let Ok((prompted, _)) = self.decode(&features, spoken, &before) {
+                text = named(&text, &prompted, &self.names);
+            }
+        }
         Ok((text, heard))
     }
 }

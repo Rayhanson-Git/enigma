@@ -452,9 +452,26 @@ fn transcribe(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Res
     }
     helper::guard(&state, deadline);
     let folder = sw.path("speech_model");
+    // 36 §7: the owner's names, from his own file; a name is never printed, only how many there are
+    let names_file = state.join("speech_names.txt");
+    let listed = match std::fs::read_to_string(&names_file) {
+        Ok(list) => {
+            let _ = enigma_mcp::config::owner_only(&names_file, 0o600);
+            enigma_mcp::speech::names(&list)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+        Err(_) => Err("speech_names.txt cannot be read".to_string()),
+    };
+    if let Ok(names) = &listed
+        && !names.is_empty()
+    {
+        println!("transcripts: {} name(s) expected", names.len());
+    }
     let mut load = || -> std::result::Result<Box<dyn Hear>, String> {
         let folder = folder.as_deref().ok_or("the setting speech_model is not set")?;
-        Ok(Box::new(Whisper::load(folder)?))
+        let mut model = Whisper::load(folder)?;
+        model.expect(listed.clone()?)?;
+        Ok(Box::new(model))
     };
     let options = enigma_mcp::transcripts::Options { deadline, critical: &pressure_critical, tools: Tools::from_env(&state), model: enigma_mcp::models::speech_id(), spelled: sw.on("spelled_words") };
     for line in enigma_mcp::transcripts::run(&v, &state, &mut load, &options)?.lines() {
