@@ -463,6 +463,10 @@ for other in 75 3 137; do
   t NW-13 "the step exiting $other leaves the night at exit 0, no alert" '[ $rc -eq 0 ] && [ ! -e "$N/alerts" ] && grep -q "embedding step rc=$other" "$N/night/nightly.log"'
 done
 fresh
+embed_stub 3
+run_night
+t NW-31 "the step exiting 3: another run holds the lock, so its model server is not stopped" '[ $rc -eq 0 ] && grep -q "^embed " "$N/embed.calls" && ! grep -q "^stop " "$N/embed.calls"'
+fresh
 embed_stub 12
 result 5 0 '{"index": "boom"}'
 run_night

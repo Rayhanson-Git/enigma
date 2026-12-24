@@ -516,6 +516,9 @@ pub fn rrf(lanes: &[Vec<String>]) -> Vec<String> {
 /// Entity notes are generated from other notes, so a hit on one counts half:
 /// the note someone wrote should come before the entity that was extracted from it.
 const DERIVED_WEIGHT: f64 = 0.5;
+/// The keys lane in the fusion (27 §5), measured: from 0.1 to 0.25 the 2.1 mark holds however the questions are
+/// counted; from 0.3 up top-3 places are lost.
+const KEYS_WEIGHT: f64 = 0.15;
 
 fn hit_weight(rel: &str) -> f64 {
     if crate::switches::call_on("drawers") {
@@ -528,14 +531,19 @@ fn hit_weight(rel: &str) -> f64 {
 
 /// RRF with each item's fused score multiplied by weight(item) before sorting.
 pub fn rrf_weighted(lanes: &[Vec<String>], weight: impl Fn(&str) -> f64) -> Vec<String> {
+    rrf_lanes(&lanes.iter().map(|l| (1.0, l)).collect::<Vec<_>>(), weight)
+}
+
+/// RRF over lanes that each have a weight of their own (27 §5: the keys lane counts half).
+pub fn rrf_lanes(lanes: &[(f64, &Vec<String>)], weight: impl Fn(&str) -> f64) -> Vec<String> {
     rrf_scored(lanes, weight).into_iter().map(|(item, _)| item).collect()
 }
 
-fn rrf_scored(lanes: &[Vec<String>], weight: impl Fn(&str) -> f64) -> Vec<(String, f64)> {
+fn rrf_scored(lanes: &[(f64, &Vec<String>)], weight: impl Fn(&str) -> f64) -> Vec<(String, f64)> {
     let mut scores: IndexMap<&str, f64> = IndexMap::new();
-    for lane in lanes {
+    for (lane_weight, lane) in lanes {
         for (i, item) in lane.iter().enumerate() {
-            *scores.entry(item.as_str()).or_insert(0.0) += 1.0 / (60.0 + (i + 1) as f64);
+            *scores.entry(item.as_str()).or_insert(0.0) += lane_weight / (60.0 + (i + 1) as f64);
         }
     }
     let mut items: Vec<(&str, f64)> = scores.into_iter().map(|(k, s)| (k, s * weight(k))).collect();
@@ -558,11 +566,15 @@ fn with_documents(notes: Vec<(String, f64)>, placed: &[(usize, String)], weight:
     out
 }
 
-/// The hit a notice goes on: the first note, so a document above it changes no note's fields (32 §6 step 3), nor
-/// does a conversation a picture `placed` above it (33 §5 step 7); the first hit of a list that holds nothing else.
-pub fn notice_hit<'h>(hits: &'h mut [Value], placed: &HashSet<String>) -> Option<&'h mut Value> {
+/// The item a notice goes on: the first note, so a document above it changes no note's fields (32 §6 step 3), nor
+/// does a conversation a picture `placed` above it (33 §5 step 7); the first hit of a list that holds nothing else;
+/// and in a result with no hit an item of its own, or the notice would be lost (22 §2 step 7).
+pub fn notice_item<'h>(hits: &'h mut Vec<Value>, placed: &HashSet<String>) -> &'h mut Value {
+    if hits.is_empty() {
+        hits.push(json!({}));
+    }
     let at = hits.iter().position(|h| h["kind"] != crate::documents::KIND && !h["path"].as_str().is_some_and(|path| placed.contains(path))).unwrap_or(0);
-    hits.get_mut(at)
+    &mut hits[at]
 }
 
 /// A conversation found through a picture (33 §5 step 3): its picture place, its best picture's score, and the
@@ -640,10 +652,14 @@ pub(crate) fn stem_of(rel: &str) -> &str {
     &last[..cut]
 }
 
+/// How many of `len` hits a slice-style limit keeps (edge case Q7).
+pub fn kept(len: usize, limit: i64) -> usize {
+    if limit >= 0 { (limit as usize).min(len) } else { len.saturating_sub(limit.unsigned_abs() as usize) }
+}
+
 /// Slice-style limit (edge case Q7).
 pub fn slice<T>(mut v: Vec<T>, limit: i64) -> Vec<T> {
-    let keep = if limit >= 0 { (limit as usize).min(v.len()) } else { v.len().saturating_sub(limit.unsigned_abs() as usize) };
-    v.truncate(keep);
+    v.truncate(kept(v.len(), limit));
     v
 }
 
@@ -691,6 +707,55 @@ fn substring_lane_kept(root: &Path, corpus: &[(String, String)], query: &str, de
         .collect()
 }
 
+/// The kinds a scope may name (22 §5 step 5): the note kinds and documents, then the media kinds and `media`.
+const KINDS: [&str; 9] = ["chats", "notes", "sessions", "entities", "documents", "pictures", "clips", "videos", "media"];
+const NOTE_KINDS: [(&str, crate::passages::Kind); 4] = [
+    ("chats", crate::passages::Kind::Chat),
+    ("notes", crate::passages::Kind::Note),
+    ("sessions", crate::passages::Kind::Session),
+    ("entities", crate::passages::Kind::Entity),
+];
+const MEDIA_KINDS: [(&str, &str); 3] = [("pictures", "image"), ("clips", "audio"), ("videos", "video")];
+
+/// The note family's and the media family's values of a kind list, in the order given (22 §5 step 9).
+fn families<'a>(kinds: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
+    let media = |k: &str| k == "media" || MEDIA_KINDS.iter().any(|(m, _)| *m == k);
+    (kinds.iter().filter(|k| !media(k)).copied().collect(), kinds.iter().filter(|k| media(k)).copied().collect())
+}
+
+/// Two families' hits merged by place, the first family first; a note keeps its first place and any notice of its
+/// later copy; notices alone go last (22 §5 step 9).
+fn merged(first: Vec<Value>, second: Vec<Value>, limit: i64) -> Vec<Value> {
+    let (mut out, mut notices, mut seen) = (vec![], vec![], HashSet::new());
+    let (mut a, mut b) = (first.into_iter(), second.into_iter());
+    loop {
+        let (x, y) = (a.next(), b.next());
+        if x.is_none() && y.is_none() {
+            break;
+        }
+        for item in x.into_iter().chain(y) {
+            let Some(p) = item["path"].as_str() else {
+                notices.push(item);
+                continue;
+            };
+            if seen.insert(p.to_string()) {
+                out.push(item);
+            } else if let Some(n) = item["notice"].as_str() {
+                // the hit both families found keeps the other family's notice, each part said once
+                let kept: &mut Value = out.iter_mut().find(|h| h["path"] == p).expect("seen");
+                let mut parts: Vec<&str> = kept["notice"].as_str().map(|k| k.split("; ").collect()).unwrap_or_default();
+                parts.extend(n.split("; ").filter(|part| !parts.contains(part)).collect::<Vec<_>>());
+                kept["notice"] = json!(parts.join("; "));
+            }
+        }
+    }
+    // a notice whose hit the limit cuts is still given, as an item of its own
+    let kept = slice((0..out.len()).collect::<Vec<_>>(), limit).len();
+    notices.extend(out.drain(kept..).filter_map(|h| h.get("notice").cloned()).map(|n| json!({"notice": n})));
+    out.extend(notices);
+    out
+}
+
 /// The optional hints of search_brain (22 §5).
 #[derive(Debug, Clone, Default)]
 pub struct Hints {
@@ -704,11 +769,26 @@ impl Hints {
         (self.after.is_some() || self.before.is_some()).then(|| (self.after.as_deref().unwrap_or("0000-00-00"), self.before.as_deref().unwrap_or("9999-99-99")))
     }
 
+    /// The values of a kind list (22 §5 step 5), trimmed, each once, in the order given; `archive` and `code` are not kinds.
+    fn kinds(&self) -> Option<Vec<&str>> {
+        let s = self.scope.as_deref().filter(|s| !matches!(*s, "archive" | "code"))?;
+        let mut out: Vec<&str> = vec![];
+        for k in s.split(',').map(str::trim) {
+            if !out.contains(&k) {
+                out.push(k);
+            }
+        }
+        Some(out)
+    }
+
     /// `code` is a scope only while code memory is on (30 §5); otherwise it is refused like any unknown scope.
     fn check(&self, code: bool) -> Result<()> {
-        if let Some(s) = self.scope.as_deref().filter(|s| !(matches!(*s, "chats" | "media" | "archive") || (code && *s == "code"))) {
-            let allowed = if code { "'chats', 'media', 'archive' or 'code'" } else { "'chats', 'media' or 'archive'" };
-            return Err(Error::vault(format!("scope must be {allowed}, got {}", crate::text::quote_str(s))));
+        let alone = |s: &str| s == "archive" || (code && s == "code");
+        let bad = self.scope.as_deref().filter(|s| !alone(s)).is_some() && self.kinds().is_none_or(|k| k.iter().any(|k| !KINDS.contains(k)));
+        if let Some(s) = self.scope.as_deref().filter(|_| bad) {
+            let views = if code { "'archive' or 'code'" } else { "'archive'" };
+            let kinds = KINDS.map(|k| format!("'{k}'")).join(", ");
+            return Err(Error::vault(format!("scope must be one or more of {kinds} joined by commas, or {views} alone, got {}", crate::text::quote_str(s))));
         }
         for (name, d) in [("after", &self.after), ("before", &self.before)] {
             let shaped = |d: &str| d.len() == 10 && d.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() });
@@ -731,7 +811,7 @@ pub fn in_window(date: Option<&str>, window: Option<(&str, &str)>) -> bool {
 
 /// A note's dates for the window (22 §5 step 2).
 fn dated(rel: &str, text: &str, window: (&str, &str)) -> bool {
-    if crate::passages::kind(rel, Some(text)) == crate::passages::Kind::Chat {
+    if matches!(crate::passages::kind(rel, Some(text)), crate::passages::Kind::Chat | crate::passages::Kind::Transcript) {
         return crate::passages::turn_dates(text).into_iter().any(|d| in_window(Some(d), Some(window)));
     }
     in_window(crate::night_embed::note_date(rel, text).as_deref(), Some(window))
@@ -829,14 +909,38 @@ fn searched(
             .collect();
         return Ok((hits, HashSet::new()));
     }
+    let kinds = hints.kinds();
+    // 22 §5 step 9: a list of both families is two searches, merged by place
+    // shortcut: each family walks the vault again; fold the two walks into one if a mixed scope proves slow.
+    if let Some((notes, media)) = kinds.as_deref().map(families).filter(|(n, m)| !n.is_empty() && !m.is_empty()) {
+        let one = |family: &[&str]| Hints { scope: Some(family.join(",")), ..hints.clone() };
+        let first_is_notes = kinds.as_deref().and_then(|k| k.first()).is_some_and(|k| notes.contains(k));
+        // a negative limit leaves out the last hits of the merged list, so each family gives all it has
+        let each = if limit < 0 { i64::MAX } else { limit };
+        let (n, n_placed) = searched(v, state_dir, emb, query, tags, folder, each, &one(&notes), documents, meaning)?;
+        let (m, m_placed) = searched(v, state_dir, emb, query, tags, folder, each, &one(&media), documents, meaning)?;
+        let hits = if first_is_notes { merged(n, m, limit) } else { merged(m, n, limit) };
+        return Ok((hits, n_placed.into_iter().chain(m_placed).collect()));
+    }
+    // one family: the note kinds named (chats for the media kinds, whose hits are chats), documents, the media kinds
+    let (note_kinds, media_kinds) = kinds.as_deref().map(families).unwrap_or_default();
+    let named_documents = note_kinds.contains(&"documents");
+    let media_kinds: Vec<&str> = MEDIA_KINDS.iter().filter(|(k, _)| media_kinds.contains(k) || media_kinds.contains(&"media")).map(|(_, m)| *m).collect();
+    let keep: Vec<crate::passages::Kind> = if media_kinds.is_empty() {
+        NOTE_KINDS.iter().filter(|(k, _)| note_kinds.contains(k)).map(|(_, kind)| *kind).collect()
+    } else {
+        vec![crate::passages::Kind::Chat]
+    };
     let mut corpus = if sw.on("search_cache") { candidates_kept(v, tags, folder)? } else { candidates(v, tags, folder)? };
     let window = hints.window();
     // 30 §5: the notes that mention a listed repository's files
     let code = (hints.scope.as_deref() == Some("code")).then(|| crate::code::by_note(state_dir, &archived));
     if let Some(c) = &code {
         corpus.retain(|(r, _)| c.contains_key(r));
-    } else if hints.scope.is_some() {
-        corpus.retain(|(r, t)| crate::passages::kind(r, Some(t)) == crate::passages::Kind::Chat);
+    } else if kinds.is_some() {
+        // 36 §2.1: a transcript is kept exactly where chats are
+        let as_chat = |k| if k == crate::passages::Kind::Transcript { crate::passages::Kind::Chat } else { k };
+        corpus.retain(|(r, t)| keep.contains(&as_chat(crate::passages::kind(r, Some(t)))));
     }
     if let Some(w) = window {
         corpus.retain(|(r, t)| dated(r, t, w));
@@ -858,30 +962,47 @@ fn searched(
             .collect()
     });
     let corpus: &[(String, String)] = seen.as_deref().unwrap_or(&raw);
-    if corpus.is_empty() {
+    if corpus.is_empty() && !named_documents {
         return Ok(Default::default());
     }
     let unfiltered = tags.is_none_or(|t| t.is_empty()) && folder.is_none_or(|f| f.is_empty()) && hints.scope.is_none() && window.is_none();
-    if hints.scope.as_deref() == Some("media") {
-        let reason = match crate::lane::media(state_dir, &sw, query, corpus, &raw, window, &archived) {
+    if !media_kinds.is_empty() {
+        let reason = match crate::lane::media(v, state_dir, &sw, query, corpus, &raw, window, &archived, &media_kinds, limit) {
             Ok(hits) => return Ok((slice(hits, limit), HashSet::new())),
             Err(reason) => reason,
         };
         let (mut hits, placed) = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, false, &archived, None, None, meaning)?;
-        if let Some(first) = hits.first_mut() {
-            // 35 §1 step 5: the note lane's notice stays beside this one
-            let meaning = first.get("notice").and_then(Value::as_str).filter(|_| sw.on("note_lane")).map(|n| format!("; {n}")).unwrap_or_default();
-            first["notice"] = json!(format!("media search was not used: {reason}{meaning}"));
-        }
+        // no document and no picture stands in this result: the item is its first hit, or one of its own
+        let first = notice_item(&mut hits, &placed);
+        // 35 §1 step 5: the note lane's notice stays beside this one
+        let meaning = first.get("notice").and_then(Value::as_str).filter(|_| sw.on("note_lane")).map(|n| format!("; {n}")).unwrap_or_default();
+        first["notice"] = json!(format!("media search was not used: {reason}{meaning}"));
         return Ok((hits, placed));
     }
-    // 32 §6: a document has no kind for a scope, no date and no tags; a folder keeps the documents below it
+    // 32 §6: a document has no date and no tags, and comes under a scope only when `documents` is named; a folder keeps the documents below it
     let below = match folder.filter(|f| !f.is_empty()) {
         Some(f) => Some(v.rel_of(&v.resolve(f)?)).filter(|rel| !rel.is_empty()).map(|rel| format!("{rel}/")),
         None => None,
     };
     let in_folder = |rel: &str| below.as_deref().is_none_or(|prefix| rel.starts_with(prefix));
-    let may = documents && sw.on("documents") && hints.scope.is_none() && window.is_none() && tags.is_none_or(|t| t.is_empty());
+    let may = documents && sw.on("documents") && (hints.scope.is_none() || named_documents) && window.is_none() && tags.is_none_or(|t| t.is_empty());
+    // 22 §5 step 7: documents alone, when they cannot be searched, say why
+    if named_documents && note_kinds.len() == 1 {
+        let reason = if !sw.on("documents") {
+            "the documents setting is off".to_string()
+        } else if sw.mode("search_lane") != "on" {
+            format!("the passage lane is {}", sw.mode("search_lane"))
+        } else if window.is_some() {
+            "a document has no date".to_string()
+        } else if !tags.is_none_or(|t| t.is_empty()) {
+            "a document has no tags".to_string()
+        } else {
+            String::new()
+        };
+        if !reason.is_empty() {
+            return Ok((vec![json!({"notice": format!("documents were not searched: {reason}")})], HashSet::new()));
+        }
+    }
     // 33 §5: picture text in search_brain's plain search only, and only with its threshold recorded
     let pictures = if documents && hints.scope.is_none() && window.is_none() { crate::picture_text::threshold(&sw) } else { None };
     let (mut hits, placed) = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, true, &archived, may.then_some(&in_folder), pictures.as_ref(), meaning)?;
@@ -968,6 +1089,9 @@ fn fused(
     }
     if let Some(lane) = passages {
         lanes.push(("passages", lane));
+        if let Some(keys) = used.map(|o| &o.keys).filter(|keys| !keys.is_empty()) {
+            lanes.push(("keys", keys.clone())); // 27 §5
+        }
     }
     // bar 2b: the phrase lane is in path order, so the router opens it only when it is short
     let lane = |depth: usize| if kept { substring_lane_kept(&v.root, corpus, query, depth) } else { substring_lane(corpus, query, depth) };
@@ -981,7 +1105,9 @@ fn fused(
     if let Some(lane) = phrase {
         lanes.push(("phrase", lane));
     }
-    let fusion: Vec<Vec<String>> = lanes.iter().map(|(_, l)| l.clone()).collect();
+    // 36 §2.2: in every lane a transcript stands as its conversation
+    let lanes: Vec<(&str, Vec<String>)> = lanes.into_iter().map(|(name, lane)| (name, crate::transcripts::folded(lane, &in_corpus))).collect();
+    let fusion: Vec<(f64, &Vec<String>)> = lanes.iter().map(|(name, l)| (if *name == "keys" { KEYS_WEIGHT } else { 1.0 }, l)).collect();
     let texts: HashMap<&str, &str> = corpus.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
     // the anchors were numbered on the notes whole (29 §1)
     let whole: HashMap<&str, &str> = raw.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
@@ -1040,8 +1166,8 @@ fn fused(
     // 35 §1 step 5: with the note lane, one notice says meaning search was not used; the passage lane's has its reason
     let lane_notice = passage.filter(|o| o.mode == "on" && !(note_lane && small_notice.is_some())).and_then(|o| o.reason).map(|r| format!("meaning search over passages was not used: {r}"));
     let notices: Vec<String> = [small_notice, lane_notice].into_iter().flatten().collect();
-    if let (false, Some(first)) = (notices.is_empty(), notice_hit(&mut hits, &put)) {
-        first["notice"] = json!(notices.join("; "));
+    if !notices.is_empty() {
+        notice_item(&mut hits, &put)["notice"] = json!(notices.join("; "));
     }
     Ok((hits, put))
 }
@@ -1058,13 +1184,16 @@ pub fn lanes_line(state: &Path) -> String {
     }
     if sw.mode("search_lane") == "on" {
         // 32 §6, 33 §5: documents and picture text are found inside the passage lane
-        let inside = [("keys", sw.on("search_keys")), ("documents", sw.on("documents")), ("picture text", crate::picture_text::threshold(&sw).is_some())];
+        let inside = [("documents", sw.on("documents")), ("picture text", crate::picture_text::threshold(&sw).is_some())];
         let inside: Vec<&str> = inside.into_iter().filter(|(_, on)| *on).map(|(name, _)| name).collect();
         on.push(match inside.split_last() {
             None => "passages".into(),
             Some((one, [])) => format!("passages with {one}"),
             Some((last, others)) => format!("passages with {} and {last}", others.join(", ")),
         });
+        if sw.on("search_keys") {
+            on.push("keys".into()); // 27 §5: a lane of their own
+        }
     }
     if sw.mode("router") == "all" {
         on.push("phrase".into());
@@ -1165,9 +1294,9 @@ pub fn list_recent(v: &Vault, n: i64) -> Result<Vec<Value>> {
     Ok(slice(items, n)
         .into_iter()
         .map(|(secs, rel)| {
-            let t = chrono::DateTime::from_timestamp(secs.floor() as i64, 0)
-                .map(|d| d.with_timezone(&chrono::Local).naive_local())
-                .unwrap_or_default();
+            // chrono's default for a time it could not hold was 1970-01-01 00:00, not jiff's year 0
+            let t = jiff::Timestamp::from_second(secs.floor() as i64)
+                .map_or(jiff::civil::datetime(1970, 1, 1, 0, 0, 0, 0), |d| d.to_zoned_datetime(jiff::tz::TimeZone::system()).datetime());
             json!({"path": rel, "modified": minute_stamp(&t)})
         })
         .collect())

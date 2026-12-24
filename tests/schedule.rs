@@ -200,7 +200,7 @@ fn schedule_sc_08() {
     assert!(!err(&o).contains("no Librarian sweep"), "{}", err(&o));
 }
 
-const EMBEDS_NOTHING: &str = "warning: the librarian job runs the Librarian only, not the night's embedding and stages (enigma-night); under mode full, schedule dev/night/librarian-nightly.sh to run them\n";
+const EMBEDS_NOTHING: &str = "warning: the librarian job runs the Librarian only, not the night's snapshot, stages and embedding; the night job runs them all: enigma-mcp schedule install --job night VAULT\n";
 
 #[test]
 fn schedule_sc_10() {
@@ -287,4 +287,11 @@ fn night_windows_commands_wn_02() {
         assert_eq!((sub.as_str(), *code), (w_sub, Some(w_code)), "{text}");
         assert!(text.contains(w_text), "{sub}: {text}");
     }
+    // 17 §3.4 step 5: embed's exit code is kept, and after 3 the script jumps past stop
+    let lines: Vec<&str> = script.lines().map(str::trim).collect();
+    let at = |start: &str| lines.iter().position(|l| l.starts_with(start)).unwrap_or_else(|| panic!("no line starts with {start}"));
+    let embed = at(r#""%ENIGMA_NIGHT_BIN%" embed"#);
+    assert_eq!(lines[embed + 1], r#"set "erc=%errorlevel%""#);
+    let (skip, stop, done) = (at(r#"if %erc%==3 if exist "%ENIGMA_NIGHT_BIN%" goto done"#), at(r#""%ENIGMA_NIGHT_BIN%" stop"#), at(":done"));
+    assert!(embed < skip && skip < stop && stop < done, "{embed} {skip} {stop} {done}");
 }

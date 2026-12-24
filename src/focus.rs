@@ -3,7 +3,8 @@ use crate::error::{Error, Kind, Result};
 use crate::extractor::Complete;
 use crate::switches::Switches;
 use crate::vault::Vault;
-use chrono::{Duration, NaiveDate};
+use jiff::ToSpan;
+use jiff::civil::{Date, DateTime};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -27,10 +28,10 @@ fn dir(state: &Path) -> std::path::PathBuf {
     state.join("profile")
 }
 
-fn keep_history(state: &Path, old: &str, now: &chrono::NaiveDateTime) -> Result<()> {
+fn keep_history(state: &Path, old: &str, now: &DateTime) -> Result<()> {
     let h = dir(state).join("history");
     std::fs::create_dir_all(&h).map_err(|e| Error::io(&e, &h))?;
-    let stamp = now.format("%Y%m%d-%H%M%S");
+    let stamp = now.strftime("%Y%m%d-%H%M%S");
     let mut f = h.join(format!("personal-{stamp}.md"));
     // 28 §1: a refresh and an apply on the same night share `now`; each keeps its own build
     for n in 2.. {
@@ -120,7 +121,7 @@ pub fn pin_reference(state: &Path, text: &str) -> Result<()> {
 
 /// The checked edits of one night applied to the focus (31 §5) → (the new profile, one notice per applied edit).
 /// Untouched lines keep their bytes; an added or replacing line is written `- {new}`.
-fn checked_edits(v: &Vault, profile: &str, edits: &[Value], today: NaiveDate) -> (String, Vec<String>) {
+fn checked_edits(v: &Vault, profile: &str, edits: &[Value], today: Date) -> (String, Vec<String>) {
     let Some((start, end, mut lines)) = focus_body(profile) else { return (profile.to_string(), vec![]) };
     let mut notices = vec![];
     let size = |l: &[String]| {
@@ -165,11 +166,11 @@ fn checked_edits(v: &Vault, profile: &str, edits: &[Value], today: NaiveDate) ->
 }
 
 /// The sources of the focus (28 §1): this fortnight's sessions, open tasks, this fortnight's decisions.
-pub fn sources(v: &Vault, today: NaiveDate) -> String {
-    let since = today - Duration::days(14);
+pub fn sources(v: &Vault, today: Date) -> String {
+    let since = today - 14.days();
     let mut out = String::new();
     for (abs, rel) in crate::search::walk(v, Some("Claude/Sessions")).unwrap_or_default() {
-        let fresh = std::fs::metadata(&abs).and_then(|m| m.modified()).is_ok_and(|t| chrono::DateTime::<chrono::Local>::from(t).date_naive() >= since);
+        let fresh = std::fs::metadata(&abs).and_then(|m| m.modified()).is_ok_and(|t| jiff::Timestamp::try_from(t).is_ok_and(|t| t.to_zoned_datetime(jiff::tz::TimeZone::system()).date() >= since));
         if fresh && let Ok(t) = crate::vault::read_lenient(&abs) {
             out.push_str(&format!("\n--- {rel} ---\n{}\n", t.chars().take(1500).collect::<String>()));
         }
@@ -179,7 +180,7 @@ pub fn sources(v: &Vault, today: NaiveDate) -> String {
         out.push_str(&format!("\n--- open tasks ---\n{}\n", open.join("\n")));
     }
     if let Ok(t) = v.read("Claude/Decisions.md") {
-        let recent: Vec<&str> = t.lines().filter(|l| l.get(2..12).and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()).is_some_and(|d| d >= since)).collect();
+        let recent: Vec<&str> = t.lines().filter(|l| l.get(2..12).and_then(crate::text::parse_day).is_some_and(|d| d >= since)).collect();
         out.push_str(&format!("\n--- recent decisions ---\n{}\n", recent.join("\n")));
     }
     out
@@ -239,7 +240,7 @@ fn save(state: &Path, all: &[Value]) -> Result<()> {
 }
 
 /// refresh(v, state, complete, now) (28 §1-2): one sealed call; the focus replaced; proposals kept → its line.
-pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &chrono::NaiveDateTime) -> Result<String> {
+pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &DateTime) -> Result<String> {
     let sw = Switches::load(state);
     // the backend's own seal, fixed when it was built: the switch may have changed since (24 §1)
     if !sw.on("seal") || !complete.sealed() {
@@ -248,10 +249,16 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &chrono::N
     let Some(profile) = crate::profile::published(state) else { return Ok("focus: no profile is published".into()) };
     // a ledger that cannot be read stops the night here, before a call is counted or made
     load(state)?;
-    crate::lanes::reserve(state, "claude")?;
     let edits_on = sw.on("focus_edits");
     let prompt = if edits_on { EDITS_PROMPT } else { PROMPT };
-    let reply = complete.complete_json(&format!("{prompt}\n--- the profile ---\n{profile}\n{}", sources(v, now.date())))?;
+    let text = format!("{prompt}\n--- the profile ---\n{profile}\n{}", sources(v, now.date()));
+    // 27 §9 step 7: an agent that gets no sensitive note gets no sensitive profile either
+    let lane = complete.lane();
+    if crate::agents::get(lane).is_some_and(|a| a.redacted) && crate::redact::sensitive(&text) {
+        return Ok(format!("focus: not sent to {lane}: the text is sensitive"));
+    }
+    crate::lanes::reserve(state, lane)?;
+    let reply = complete.complete_json(&text)?;
     // the owner may have withdrawn the profile, or published another, while the model answered: his act stands,
     // and nothing of this reply is kept: no proposal, no pinned reference, no profile (28 §1)
     if crate::profile::published(state).as_deref() != Some(profile.as_str()) {
@@ -322,7 +329,7 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &chrono::N
 }
 
 /// apply(state, now) (28 §2): time-bound proposals after 7 nights, ticked ones at once → notice lines.
-pub fn apply(v: &Vault, state: &Path, now: &chrono::NaiveDateTime) -> Result<Vec<String>> {
+pub fn apply(v: &Vault, state: &Path, now: &DateTime) -> Result<Vec<String>> {
     let Some(mut profile) = crate::profile::published(state) else { return Ok(vec![]) };
     let sw = Switches::load(state);
     let listed = sw.list("timebound_sections");
@@ -337,9 +344,9 @@ pub fn apply(v: &Vault, state: &Path, now: &chrono::NaiveDateTime) -> Result<Vec
         let (old, new, source) = (text("old"), text("new"), text("source"));
         // 28 §2: the line and its section are found again tonight; a stored proposal that breaks the line rule never applies
         let Some((at, section)) = line_at(&profile, &old).filter(|_| one_line(&old) && one_line(&new)) else { continue };
-        let created = p["created"].as_str().and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()).unwrap_or(now.date());
+        let created = p["created"].as_str().and_then(crate::text::parse_day).unwrap_or(now.date());
         let timed = section.is_some_and(|s| timebound.contains(&s));
-        let due = p["status"] == "ticked" || (timed && now.date() >= created + Duration::days(WAIT_DAYS));
+        let due = p["status"] == "ticked" || (timed && created.checked_add(WAIT_DAYS.days()).is_ok_and(|due| now.date() >= due));
         if !due || !approved(v, &source) {
             continue;
         }

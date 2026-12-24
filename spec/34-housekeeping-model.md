@@ -115,7 +115,11 @@ is a setting in `switches.json` beside its switch, with the model id it was meas
 A job uses the new space only when its settings are present, readable (as the table says) and its recorded model
 id equals the store's (§2). The switch file only checks that each is a non-empty string (22 §1); the job reads
 them at the start of each run. A setting not recorded has its built-in value under `full` and is unset under `lite` (22 §1); one that is unreadable makes
-the job not ready (§6), naming the setting. The harness prints the values to record; recording them is the
+the job not ready (§6), naming the setting. A recorded value that the switch file itself does not allow (anything
+but a non-empty string: `0.7` typed as a JSON number without quotes, or an empty string) is not read at all. It
+counts as not recorded, so under `full` the setting takes its built-in value, and the effective switches carry the
+problem line `switch {name}: {value} is not allowed; it stays at its default` (22 §1). Only a recorded non-empty
+string that cannot be read as the table says (`abc`, or `1.5` for a minimum) makes the job not ready. The harness prints the values to record; recording them is the
 owner's act, and the only record that a bar passed.
 
 A minimum (`organizer_model_min`, `merge_model_min`) is read as a decimal number, with or without an exponent and

@@ -32,8 +32,8 @@ fn setup() -> (tempfile::TempDir, tempfile::TempDir) {
     (d, st)
 }
 
-fn day(offset: i64) -> chrono::NaiveDateTime {
-    common::now() + chrono::Duration::days(offset)
+fn day(offset: i64) -> common::At {
+    common::plus_days(&common::now(), offset)
 }
 
 fn published(st: &tempfile::TempDir) -> String {
@@ -49,7 +49,7 @@ fn focus_fc_01() {
     write_file(d.path(), "Claude/Sessions/2026-01-01 Old work.md", "Old work on Atlantis.");
     std::fs::File::options().write(true).open(&old).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60 * 86400)).unwrap();
     let stub = Stub { reply: json!({"focus": ["Project Lighthouse, started this week"]}), seen: Mutex::new(String::new()) };
-    let now = chrono::Local::now().naive_local();
+    let now = common::local_now();
     let line = focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &now).unwrap();
     assert!(line.starts_with("focus: refreshed"), "{line}");
     let seen = stub.seen.lock().unwrap().clone();
@@ -151,7 +151,7 @@ fn focus_fc_07() {
     assert_eq!(all.len(), 2);
     let moved = all[1]["id"].as_str().unwrap().to_string();
     // a proposal kept before the line rule: it spans a heading
-    let legacy = json!({"id": "legacy01", "section": "What he is building", "old": "- He builds Lanternfish.\n\n## Rules", "new": "- He builds Lanternfish.\n\n## Old rules", "source": src, "created": day(0).date().to_string(), "status": "pending"});
+    let legacy = json!({"id": "legacy01", "section": "What he is building", "old": "- He builds Lanternfish.\n\n## Rules", "new": "- He builds Lanternfish.\n\n## Old rules", "source": src, "created": common::day_of(&day(0)), "status": "pending"});
     all.insert(0, legacy);
     std::fs::write(st.path().join("profile/proposals.json"), serde_json::to_string(&all).unwrap()).unwrap();
     // before day 7 the owner moves the rule into Rules
@@ -246,11 +246,11 @@ fn focus_fc_11() {
 fn lanes_ln_32() {
     // 27 §2, LN-32: no counted call is made on a resting lane. The focus waits like every other night job.
     let (d, st) = setup();
-    let tomorrow = (chrono::Local::now().date_naive() + chrono::Duration::days(1)).to_string();
+    let tomorrow = common::today_plus(1);
     std::fs::write(st.path().join("allowance.json"), json!({"halts": {"claude": tomorrow}}).to_string()).unwrap();
     let stub = Stub { reply: json!({"focus": ["never asked for"]}), seen: Mutex::new(String::new()) };
     let before = published(&st);
-    let e = focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &chrono::Local::now().naive_local()).unwrap_err();
+    let e = focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &common::local_now()).unwrap_err();
     assert_eq!(e.msg, format!("the claude lane rests until {tomorrow} after a usage limit"));
     assert!(stub.seen.lock().unwrap().is_empty(), "the model was asked on a resting lane");
     assert_eq!(published(&st), before);
@@ -258,7 +258,7 @@ fn lanes_ln_32() {
     assert_eq!(a.get("used").and_then(Value::as_u64).unwrap_or(0), 0, "a refused reservation counts nothing: {a}");
     // the other lane is not resting, and a rest that is over no longer holds
     enigma_mcp::lanes::reserve(st.path(), "codex").unwrap();
-    let today = chrono::Local::now().date_naive().to_string();
+    let today = common::today();
     std::fs::write(st.path().join("allowance.json"), json!({"halts": {"claude": today}}).to_string()).unwrap();
     enigma_mcp::lanes::reserve(st.path(), "claude").unwrap();
 }
@@ -300,7 +300,7 @@ fn focus_fc_13() {
     let model = Meanwhile(reply.clone(), move || {
         enigma_mcp::profile::withdraw(&state).unwrap();
     });
-    let line = focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &model, &chrono::Local::now().naive_local()).unwrap();
+    let line = focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &model, &common::local_now()).unwrap();
     assert_eq!(enigma_mcp::profile::published(st.path()), None, "a withdrawn profile was published again: {line}");
     assert_eq!(line, "focus: the profile changed during the call; nothing was written");
     // nothing means nothing: a proposal against the profile that was withdrawn is not kept either
@@ -311,7 +311,7 @@ fn focus_fc_13() {
     let model = Meanwhile(proposing, move || {
         enigma_mcp::profile::withdraw(&state).unwrap();
     });
-    let line = focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &model, &chrono::Local::now().naive_local()).unwrap();
+    let line = focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &model, &common::local_now()).unwrap();
     assert_eq!(line, "focus: the profile changed during the call; nothing was written");
     assert!(!st.path().join("profile/proposals.json").exists(), "a proposal was kept");
     // with checked edits on and no reference pinned yet, the withdrawn profile is not pinned as one either
@@ -322,7 +322,7 @@ fn focus_fc_13() {
     let model = Meanwhile(json!({"edits": []}), move || {
         enigma_mcp::profile::withdraw(&state).unwrap();
     });
-    let line = focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &model, &chrono::Local::now().naive_local()).unwrap();
+    let line = focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &model, &common::local_now()).unwrap();
     assert_eq!(line, "focus: the profile changed during the call; nothing was written");
     assert!(!st.path().join("profile/reference.md").exists(), "the withdrawn profile was pinned as the reference");
     let (d, st) = setup();
@@ -331,7 +331,7 @@ fn focus_fc_13() {
     let model = Meanwhile(reply, move || {
         enigma_mcp::profile::publish(&state, newer).unwrap();
     });
-    focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &model, &chrono::Local::now().naive_local()).unwrap();
+    focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &model, &common::local_now()).unwrap();
     assert_eq!(published(&st), newer, "the owner's newer profile was written over");
 }
 
@@ -343,7 +343,7 @@ fn focus_fc_14() {
     let profile = "# Profile\n\n## Who he is\n- He lives in New York.\n\n## Current focus\n- Existing";
     enigma_mcp::profile::publish(st.path(), profile).unwrap();
     let stub = Stub { reply: json!({"edits": [{"op": "add", "new": "New", "source": "Daily.md"}]}), seen: Mutex::new(String::new()) };
-    focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &chrono::Local::now().naive_local()).unwrap();
+    focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &common::local_now()).unwrap();
     assert_eq!(published(&st), format!("{profile}\n- New\n"));
 }
 
@@ -413,7 +413,7 @@ fn focus_fc_17() {
     let profile = "# Profile\n\n## Who he is\n- He lives in New York.\n\n## Current focus";
     enigma_mcp::profile::publish(st.path(), profile).unwrap();
     let stub = Stub { reply: json!({"edits": [{"op": "add", "new": "New", "source": "Daily.md"}]}), seen: Mutex::new(String::new()) };
-    focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &chrono::Local::now().naive_local()).unwrap();
+    focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &common::local_now()).unwrap();
     assert_eq!(published(&st), format!("{profile}\n- New\n"));
 }
 

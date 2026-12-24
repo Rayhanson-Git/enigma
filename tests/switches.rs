@@ -390,7 +390,7 @@ fn switches_sw_23() {
     let d = tempfile::tempdir().unwrap();
     let r = Switches::load(d.path()).report();
     let m = r.as_object().unwrap();
-    assert_eq!(m.len(), 72, "71 keys and problems");
+    assert_eq!(m.len(), 77, "76 keys and problems");
     let id = "embeddinggemma-2-BF16:68bae29d62fb8c7d";
     let built_in = json!({
         "mode": "full",
@@ -556,9 +556,7 @@ organizer and merge: the small model's vote and candidates; the Librarian's appl
 const LITE_CLOUD: &str = "cloud: with no lane or cap, waiting notes go to codex (or ENIGMA_EXTRACTOR) unsealed with no daily limit;
   enigma-mcp switch extractor_lane claude and daily_calls N limit it
 ";
-const LITE_NEXT: &str = "next: the small model must be in the Hugging Face cache:
-  hf download TaylorAI/bge-micro-v2 config.json tokenizer.json model.safetensors
-";
+const LITE_NEXT: &str = "next: the small model (34 MB), fetched and checked into the Hugging Face cache: enigma-mcp fetch small\n";
 const FULL_HEAD: &str = "mode: full (was lite)
 search: words, passages and meaning from the store; until the store is built each search says why meaning was not used
 next: enigma-mcp switch eg2_model PATH; enigma-mcp switch eg2_model_sha256 HEX; then enigma-night embed VAULT --attended

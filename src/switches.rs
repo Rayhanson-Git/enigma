@@ -21,7 +21,7 @@ const ON_FIRST: &[&str] = &["on", "off"];
 const HOUSEKEEPING: &[&str] = &["propose", "off", "on"];
 
 /// Every key, in the order of 22 §1; the first value of a mode is its default under `full`.
-const KEYS: [(&str, Shape); 71] = [
+const KEYS: [(&str, Shape); 76] = [
     ("mode", Shape::Mode(&["full", "lite"])),
     ("search_lane", Shape::Mode(&["on", "off", "shadow"])),
     ("query_server", Shape::Mode(ON_FIRST)),
@@ -37,6 +37,7 @@ const KEYS: [(&str, Shape); 71] = [
     ("delegation", Shape::Mode(ON_OFF)),
     ("codex", Shape::Mode(ON_OFF)),
     ("canary", Shape::Mode(ON_OFF)),
+    ("agent_check", Shape::Mode(ON_OFF)),
     ("eg2_server", Shape::Path),
     ("eg2_model", Shape::Path),
     ("eg2_model_sha256", Shape::Path),
@@ -77,6 +78,10 @@ const KEYS: [(&str, Shape); 71] = [
     ("search_cache", Shape::Mode(ON_FIRST)),
     ("documents", Shape::Mode(ON_FIRST)),
     ("picture_text", Shape::Mode(ON_OFF)),
+    ("picture_notes", Shape::Mode(ON_OFF)),
+    ("spelled_words", Shape::Mode(ON_OFF)),
+    ("transcripts", Shape::Mode(ON_OFF)),
+    ("speech_model", Shape::Path),
     ("picture_text_min", Shape::Path),
     ("picture_text_model", Shape::Path),
     ("organizer_model", Shape::Mode(HOUSEKEEPING)),
@@ -139,6 +144,9 @@ fn valid(s: &Shape, v: &Value) -> bool {
 pub struct Switches {
     values: Map<String, Value>,
     pub problems: Vec<String>,
+    /// `extractor_lane` stands in the file with a value that is no lane at all (a number, a list): it is read as
+    /// the owner's no, because under `lite` "no lane" would send notes to the default agent (27 §2).
+    lane_unreadable: bool,
 }
 
 fn read_file(state: &Path) -> std::result::Result<Map<String, Value>, String> {
@@ -174,6 +182,9 @@ fn put(state: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
     res
 }
 
+/// The value of `extractor_lane` that is the owner's no to every cloud call (27 §2).
+pub const NO_CLOUD: &str = "none";
+
 impl Switches {
     /// load(state) (22 §1): read now, nothing cached, nothing written.
     pub fn load(state: &Path) -> Switches {
@@ -185,7 +196,7 @@ impl Switches {
                     out.problems.push(format!("{}: damaged; the last good copy ({GOOD}) is in use", state.join(FILE).display()));
                     m
                 }
-                None => return Switches { values: Map::new(), problems: vec![p] },
+                None => return Switches { values: Map::new(), problems: vec![p], lane_unreadable: false },
             },
         };
         for (name, s) in &KEYS {
@@ -197,6 +208,10 @@ impl Switches {
                 }
                 Some(v) if valid(s, v) => {
                     out.values.insert((*name).into(), v.clone());
+                }
+                Some(v) if *name == "extractor_lane" => {
+                    out.lane_unreadable = true;
+                    out.problems.push(format!("switch {name}: {v} is not allowed; no cloud call is made until it is set again"));
                 }
                 Some(v) => out.problems.push(format!("switch {name}: {v} is not allowed; it stays at its default")),
             }
@@ -232,6 +247,17 @@ impl Switches {
         self.values.get(name).and_then(Value::as_str).or_else(built_in).map(PathBuf::from)
     }
 
+    /// The recorded cloud lane (27 §2): nothing while none is recorded, and nothing after the owner's recorded no.
+    pub fn lane(&self) -> Option<String> {
+        self.path("extractor_lane").map(|p| p.to_string_lossy().into_owned()).filter(|_| !self.no_cloud())
+    }
+
+    /// The owner's recorded no (27 §2): `extractor_lane none`. No cloud call is made, under either mode. A near
+    /// miss written into the file by hand (`None`, ` none`) and a value that is no lane at all are read as the no.
+    pub fn no_cloud(&self) -> bool {
+        self.lane_unreadable || self.values.get("extractor_lane").and_then(Value::as_str).is_some_and(|lane| lane.trim().eq_ignore_ascii_case(NO_CLOUD))
+    }
+
     /// The effective switches as one object (22 §1, `enigma-mcp switch`).
     pub fn report(&self) -> Value {
         let mut m = Map::new();
@@ -257,6 +283,14 @@ pub fn set(state: &Path, name: &str, value: &str) -> std::result::Result<(), Str
     let v = match s {
         Shape::List => Value::from(value.split(',').map(str::trim).filter(|x| !x.is_empty()).collect::<Vec<_>>()),
         Shape::Path | Shape::Number if value == "unset" => Value::Null,
+        // a lane is one of a few words: a slip of the hand must not be taken for a lane, or for no answer (27 §2)
+        _ if name == "extractor_lane" => {
+            let lane = value.trim().to_ascii_lowercase();
+            if lane != NO_CLOUD && lane != "both" && crate::agents::get(&lane).is_none() {
+                return Err(format!("switch {name}: {value} is not allowed; it is {}, both or {NO_CLOUD}", crate::agents::names().replace(" or ", ", ")));
+            }
+            Value::String(lane)
+        }
         _ => Value::String(value.into()),
     };
     if !v.is_null() && !valid(s, &v) {
@@ -322,7 +356,7 @@ pub fn restore(state: &Path) -> std::result::Result<Restore, String> {
     // read before anything is written: what cannot be kept is never replaced
     let damaged = std::fs::read(&file).map_err(|e| format!("{}: {e}; it cannot be kept, so nothing was changed", file.display()))?;
     // shortcut: two restores in one second share a name and the later copy wins, upgrade if restores ever run in a loop
-    let kept = format!("switches.damaged-{}.json", crate::text::now().format("%Y%m%d-%H%M%S"));
+    let kept = format!("switches.damaged-{}.json", crate::text::now().strftime("%Y%m%d-%H%M%S"));
     put(state, &kept, &damaged).and_then(|_| put(state, FILE, &good)).map_err(|e| format!("{}: {e}", file.display()))?;
     Ok(Restore::Restored)
 }

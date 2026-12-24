@@ -69,10 +69,15 @@ pub struct Window {
 
 /// The samples of a PCM WAV file that already is mono, 16 kHz and 16-bit; nothing for any other file.
 pub fn plain_wav(bytes: &[u8]) -> Option<Vec<i16>> {
+    pcm_wav(bytes).filter(|(rate, channels, _)| *rate == RATE && *channels == 1).map(|(_, _, samples)| samples)
+}
+
+/// A 16-bit PCM WAV file's rate, channel count and samples as they lie in the file; nothing for any other file.
+pub fn pcm_wav(bytes: &[u8]) -> Option<(u32, u16, Vec<i16>)> {
     if bytes.get(..4)? != b"RIFF" || bytes.get(8..12)? != b"WAVE" {
         return None;
     }
-    let (mut at, mut plain) = (12, false);
+    let (mut at, mut shape) = (12, None);
     loop {
         let id = bytes.get(at..at + 4)?;
         let size = u32::from_le_bytes(bytes.get(at + 4..at + 8)?.try_into().ok()?) as usize;
@@ -80,11 +85,11 @@ pub fn plain_wav(bytes: &[u8]) -> Option<Vec<i16>> {
         if id == b"fmt " {
             let field = |i: usize| body.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
             let rate = u32::from_le_bytes(body.get(4..8)?.try_into().ok()?);
-            plain = field(0)? == 1 && field(2)? == 1 && rate == RATE && field(14)? == 16;
+            shape = (field(0)? == 1 && field(2)? > 0 && rate > 0 && field(14)? == 16).then_some((rate, field(2)?));
         } else if id == b"data" {
             // a streamed file may declare more than it holds
             let data = &body[..size.min(body.len())];
-            return plain.then(|| data.as_chunks::<2>().0.iter().map(|s| i16::from_le_bytes(*s)).collect());
+            return shape.map(|(rate, channels)| (rate, channels, data.as_chunks::<2>().0.iter().map(|s| i16::from_le_bytes(*s)).collect()));
         }
         at += 8 + size + size % 2;
     }
@@ -122,7 +127,7 @@ fn run(cmd: &mut Command) -> Result<Vec<u8>, String> {
 }
 
 /// The file's sound as mono 16 kHz samples, through the converter.
-fn convert(file: &Path, tools: &Tools) -> Result<Vec<i16>, String> {
+pub(crate) fn convert(file: &Path, tools: &Tools) -> Result<Vec<i16>, String> {
     let raw = run(Command::new(&tools.ffmpeg).args(["-v", "error", "-nostdin", "-i"]).arg(file).args(["-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"]))?;
     Ok(raw.as_chunks::<2>().0.iter().map(|s| i16::from_le_bytes(*s)).collect())
 }

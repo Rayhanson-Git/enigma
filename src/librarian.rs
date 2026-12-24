@@ -9,7 +9,7 @@ use crate::indexer::{self, Manifest, Options};
 use crate::mover::second_stamp;
 use crate::text::{minute_stamp, quoted};
 use crate::vault::Vault;
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -83,7 +83,7 @@ fn n(v: &Value, k: &str) -> i64 {
     v.get(k).and_then(Value::as_i64).unwrap_or(0)
 }
 
-fn index_step(v: &Vault, st: &Path, deps: &Deps, apply: bool, now: &NaiveDateTime) -> Result<Value> {
+fn index_step(v: &Vault, st: &Path, deps: &Deps, apply: bool, now: &DateTime) -> Result<Value> {
     if !apply {
         let pending = indexer::pending_notes(&Manifest::load(st)?, &indexer::scan_notes(v)?).0.len();
         return Ok(json!({"pending": pending}));
@@ -139,7 +139,7 @@ fn cache_step(v: &Vault, st: &Path, apply: bool, index: Option<&Value>, organize
     Ok(json!({"rebuilt": false, "by": "none"}))
 }
 
-fn pending_repairs(v: &Vault, st: &Path, now: &NaiveDateTime) -> Result<Value> {
+fn pending_repairs(v: &Vault, st: &Path, now: &DateTime) -> Result<Value> {
     let (deleted, tracked) = cleanup::deleted_notes(v, st)?;
     let (f, r) = cleanup::repair_relations(v, cleanup::MAX_RELATION_FIXES, true)?;
     let (fl, rs) = cleanup::flatten_stubs(v, now, true)?;
@@ -157,7 +157,7 @@ fn obj_mut<'a>(state: &'a mut Map<String, Value>, key: &str) -> &'a mut Map<Stri
     slot.as_object_mut().expect("just made an object")
 }
 
-fn cleanup_step(v: &Vault, st: &Path, state: &mut Map<String, Value>, apply: bool, auto: bool, now: &NaiveDateTime) -> Result<Value> {
+fn cleanup_step(v: &Vault, st: &Path, state: &mut Map<String, Value>, apply: bool, auto: bool, now: &DateTime) -> Result<Value> {
     if !apply {
         let deleted = cleanup::deleted_notes(v, st)?.0.len();
         let orphans = cleanup::find_orphans(v)?.len();
@@ -211,14 +211,14 @@ fn cleanup_step(v: &Vault, st: &Path, state: &mut Map<String, Value>, apply: boo
     }))
 }
 
-pub fn backstop_due(marker: Option<&Value>, now: &NaiveDateTime) -> Result<bool> {
+pub fn backstop_due(marker: Option<&Value>, now: &DateTime) -> Result<bool> {
     let Some(m) = marker.and_then(Value::as_str).filter(|m| !m.is_empty()) else { return Ok(false) };
-    let then = NaiveDateTime::parse_from_str(m, "%Y-%m-%d %H:%M:%S")
-        .map_err(|_| Error::invalid(format!("{} is not a time in the form YYYY-MM-DD HH:MM:SS", crate::text::quote_str(m))))?;
-    Ok((*now - then).num_days() >= BACKSTOP_MIN_INTERVAL_DAYS)
+    let then = crate::text::parse_stamp(m)
+        .ok_or_else(|| Error::invalid(format!("{} is not a time in the form YYYY-MM-DD HH:MM:SS", crate::text::quote_str(m))))?;
+    Ok(now.duration_since(then).as_secs() / 86400 >= BACKSTOP_MIN_INTERVAL_DAYS)
 }
 
-fn consolidate_step(v: &Vault, st: &Path, state: &mut Map<String, Value>, deps: &Deps, apply: bool, now: &NaiveDateTime) -> Result<Value> {
+fn consolidate_step(v: &Vault, st: &Path, state: &mut Map<String, Value>, deps: &Deps, apply: bool, now: &DateTime) -> Result<Value> {
     let ents = consolidate::gather(v)?;
     if ents.is_empty() {
         return Ok(json!({"ran": false, "reason": "no entities", "proposed": [], "skipped_batches": 0}));
@@ -285,7 +285,7 @@ fn consolidation_pass<F: Fn(&[consolidate::Ent]) -> Vec<Vec<consolidate::Ent>>>(
     mut block: Map<String, Value>,
     deps: &Deps,
     apply: bool,
-    now: &NaiveDateTime,
+    now: &DateTime,
     key: &str,
     prepare: impl FnOnce() -> Result<F>,
 ) -> Result<(Value, Option<Map<String, Value>>)> {
@@ -515,7 +515,7 @@ pub fn summary(steps: &Map<String, Value>) -> Map<String, Value> {
 }
 
 /// run_sweep(apply, max_moves, now, auto_cleanup) (08 §5).
-pub fn run_sweep(v: &Vault, st: &Path, deps: &Deps, apply: bool, max_moves: Option<i64>, now: &NaiveDateTime, auto_cleanup: bool) -> Result<Value> {
+pub fn run_sweep(v: &Vault, st: &Path, deps: &Deps, apply: bool, max_moves: Option<i64>, now: &DateTime, auto_cleanup: bool) -> Result<Value> {
     let mut state = load_state(st)?;
     let mut steps = Map::new();
     let mut errors = Map::new();
@@ -563,7 +563,7 @@ fn as_stored(v: Option<&Value>) -> String {
 }
 
 /// The report section (08 §7.1).
-pub fn report_section(result: &Value, now: &NaiveDateTime) -> String {
+pub fn report_section(result: &Value, now: &DateTime) -> String {
     let s = &result["steps"];
     let mut out = vec![format!("## Sweep {}", minute_stamp(now))];
     out.push(match &s["index"] {

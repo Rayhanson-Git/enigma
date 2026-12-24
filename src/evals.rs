@@ -290,10 +290,10 @@ fn git_head() -> Option<String> {
 }
 
 /// Appends one history line (13 §6.3).
-pub fn append_history(state_dir: &Path, vault: &Path, golden: &Path, result: &Value, now: &chrono::NaiveDateTime) -> std::io::Result<()> {
+pub fn append_history(state_dir: &Path, vault: &Path, golden: &Path, result: &Value, now: &jiff::civil::DateTime) -> std::io::Result<()> {
     std::fs::create_dir_all(state_dir)?;
     let mut line = json!({
-        "ts": now.format("%Y-%m-%dT%H:%M:%S").to_string(), "git": git_head(), "vault": tidy(vault), "golden": tidy(golden),
+        "ts": now.strftime("%Y-%m-%dT%H:%M:%S").to_string(), "git": git_head(), "vault": tidy(vault), "golden": tidy(golden),
     });
     if let (Some(m), Some(r)) = (line.as_object_mut(), result.as_object()) {
         m.extend(r.clone());

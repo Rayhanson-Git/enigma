@@ -4,7 +4,7 @@ use crate::extractor::json_to_y;
 use crate::text::{casefold, collapse_ws, display, minute_stamp, quoted, split_lines, strip};
 use crate::vault::{Vault, get, json_safe, parse, read_lenient};
 use crate::yaml::{Y, dump_block};
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::sync::LazyLock;
@@ -272,8 +272,8 @@ pub fn normalize(v: &Y) -> Y {
     match v {
         Y::Date(d) => Y::Str(crate::text::date_display(d)),
         Y::DateTime(dt, off) => {
-            let mut t = dt.format("%Y-%m-%dT%H:%M:%S").to_string();
-            let us = chrono::Timelike::nanosecond(dt) / 1000;
+            let mut t = dt.strftime("%Y-%m-%dT%H:%M:%S").to_string();
+            let us = dt.subsec_nanosecond() / 1000;
             if us != 0 {
                 t.push_str(&format!(".{us:06}"));
             }
@@ -515,7 +515,7 @@ pub fn append_log(body: &str, line: &str) -> String {
     format!("{}{mid}{}", &body[..start], &body[end..])
 }
 
-fn log_line(now: &NaiveDateTime, col: &str, from: Option<&Y>, to: &Y, agent: &str) -> String {
+fn log_line(now: &DateTime, col: &str, from: Option<&Y>, to: &Y, agent: &str) -> String {
     let from = from.filter(|f| !matches!(f, Y::Null)).map_or("(new)".to_string(), display);
     format!("- {} {col}: {from} \u{2192} {} (agent: {agent})", crate::text::day(now), display(to))
 }
@@ -524,7 +524,7 @@ fn set(meta: &mut Vec<(Y, Y)>, k: &str, v: Y) {
     crate::graph::set_key(meta, k, v);
 }
 
-fn create(v: &Vault, sc: &Schema, merged: &[(Y, Y)], body: Option<&str>, agent: &str, now: &NaiveDateTime, suffixed: bool) -> Result<Value> {
+fn create(v: &Vault, sc: &Schema, merged: &[(Y, Y)], body: Option<&str>, agent: &str, now: &DateTime, suffixed: bool) -> Result<Value> {
     validate_fields(sc, merged, true)?;
     let mut meta = merged.to_vec();
     set(&mut meta, "created", s(&minute_stamp(now)));
@@ -555,7 +555,7 @@ fn create(v: &Vault, sc: &Schema, merged: &[(Y, Y)], body: Option<&str>, agent: 
 }
 
 /// sheet_upsert (10 §6).
-pub fn upsert(v: &Vault, sheet: &str, fields: &[(Y, Y)], body: Option<&str>, agent: &str, now: &NaiveDateTime) -> Result<Value> {
+pub fn upsert(v: &Vault, sheet: &str, fields: &[(Y, Y)], body: Option<&str>, agent: &str, now: &DateTime) -> Result<Value> {
     let sc = get_schema(v, sheet)?;
     let (mut row, mut backfill) = match_row(v, &sc, fields)?;
     if row.is_none() {

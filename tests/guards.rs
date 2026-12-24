@@ -55,6 +55,20 @@ fn guards_gd_01() {
 }
 
 #[test]
+fn guards_gd_11() {
+    // 22 §2 step 7: with no hit the notice is an item of its own
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let d = mini_vault();
+    let st = tempfile::tempdir().unwrap();
+    let _l = lock(d.path(), "Locked.md", "quagga secret");
+    switch(st.path(), true);
+    let hits = guards::with_notice(search::hybrid(&open(&d), st.path(), &common::FnEmb(common::keyword_vec), "quagga", None, None, 20).unwrap());
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    let item = hits[0].as_object().unwrap();
+    assert!(item.len() == 1 && item["notice"].as_str().unwrap().starts_with("1 note(s) could not be read"), "{hits:?}");
+}
+
+#[test]
 fn guards_gd_02() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let d = mini_vault();

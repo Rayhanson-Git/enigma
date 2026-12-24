@@ -15,6 +15,7 @@ pub enum Kind {
     Derived,
     Media,
     Note,
+    Transcript,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,6 +83,13 @@ pub fn kind(path: &str, text: Option<&str>) -> Kind {
     if !crate::vault::is_md(path) {
         return Kind::Media;
     }
+    if crate::transcripts::chat_of(path).is_some() {
+        return Kind::Transcript;
+    }
+    // 36 §1.5: a stray copy in the transcripts' folder holds heard words and has no chat to stand for
+    if path.starts_with(crate::transcripts::FOLDER) {
+        return Kind::Derived;
+    }
     let parts: Vec<&str> = path.split('/').collect();
     let (name, folders) = parts.split_last().map_or(("", &[][..]), |(n, f)| (*n, f));
     let generated = name == "DREAMS.md" || name.starts_with("Attachment Inventory");
@@ -114,6 +122,7 @@ impl Kind {
             Kind::Derived => "derived",
             Kind::Media => "media",
             Kind::Note => "note",
+            Kind::Transcript => "transcript",
         }
     }
 }
@@ -232,6 +241,13 @@ pub fn windows(text: &str, max: usize) -> Vec<String> {
     cut(strip(text), max.max(1), &["\n\n", "\n"]).iter().map(|p| strip(p).to_string()).filter(|p| !p.is_empty()).collect()
 }
 
+/// A chat's turn headings (18 §2), in order: (byte start, number, base role, date).
+pub fn turn_heads(text: &str) -> Vec<(usize, &str, &str, &str)> {
+    TURN.captures_iter(text)
+        .filter_map(|c| Some((c.get(0)?.start(), c.get(1)?.as_str(), c.get(2)?.as_str().split(" (").next().unwrap_or_default(), c.get(3)?.as_str())))
+        .collect()
+}
+
 /// The dates of a chat's turn headings (18 §2), in order.
 pub fn turn_dates(text: &str) -> Vec<&str> {
     TURN.captures_iter(text).filter_map(|c| c.get(3).map(|m| m.as_str())).collect()
@@ -246,7 +262,7 @@ pub fn raw_units(path: &str, text: &str, max_chars: usize) -> Vec<(String, usize
     let body = crate::vault::body(text);
     let base = body.as_ptr() as usize - text.as_ptr() as usize;
     let mut units: Vec<(String, usize, usize)> = vec![];
-    if k == Kind::Chat {
+    if matches!(k, Kind::Chat | Kind::Transcript) {
         let turns: Vec<regex::Captures> = TURN.captures_iter(text).collect();
         let first = turns.first().and_then(|c| c.get(0)).map_or(text.len(), |m| m.start());
         if base < first && !strip(&text[base..first]).is_empty() {
@@ -316,7 +332,7 @@ pub fn split(path: &str, text: &str, max_chars: usize) -> Vec<Passage> {
         return vec![];
     }
     let max = max_chars.max(1);
-    let units = if k == Kind::Chat { chat_units(text) } else { section_units(crate::vault::body(text), max) };
+    let units = if matches!(k, Kind::Chat | Kind::Transcript) { chat_units(text) } else { section_units(crate::vault::body(text), max) };
     let mut out: Vec<Passage> = vec![];
     let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for (anchor, date, text) in units {

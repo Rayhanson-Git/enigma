@@ -15,7 +15,7 @@ purpose. "See 00 §X" in another file means a section of this file.
 |---|---|
 | 00-overview.md | This file: glossary, conventions, error kinds, intended edge cases |
 | 01-config.md | Environment variables, tool profiles, state directory, embedding model |
-| 02-tools.md | The 25 MCP tools: parameters, return shapes, errors, profile membership |
+| 02-tools.md | The 27 MCP tools: parameters, return shapes, errors, profile membership |
 | 03-vault-rules.md | Vault access rules, frontmatter, agent notes, tasks, locking |
 | 04-search.md | Note scanning, BM25, vectors, Smart Connections reader, hybrid fusion |
 | 05-graph.md | Graph store, SQLite cache, entity queries, related notes |
@@ -47,6 +47,9 @@ purpose. "See 00 §X" in another file means a section of this file.
 | 33-picture-text.md | Pictures found by the words inside them: read on this Mac at night, embedded, and their conversation found |
 | 34-housekeeping-model.md | Housekeeping on the Google model: the organizer's vote and merge candidates, measured against bars, then wired behind their switches with the owner's recorded settings |
 | 35-note-lane.md | Search without the small model: the meaning lane from the passage store |
+| 36-transcripts.md | Transcript notes: what a voice clip said and, with `picture_notes`, what was read in a cleared picture, kept beside its chat and found as that chat |
+| 37-night-program.md | The night in the program: what the night scripts do, moved into the program piece by piece |
+| 38-first-run.md | The first run: the questions an agent asks on a machine with nothing set, and the command for each answer |
 | acceptance/*.yaml | Normative behavioural cases |
 
 Normative words: MUST, MUST NOT, SHOULD, MAY. Acceptance cases are normative

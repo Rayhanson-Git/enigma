@@ -1,0 +1,797 @@
+# The held-out set of the upload gate's rules (spec/27-powerhouse.md §7.1, case GT-03): made-up texts, written
+# as a reader might print them by writers who were not shown the rules or the code; a second reader, not shown
+# them either, checked each label. The rules are never tuned against this set: a text marked `held` that the
+# rules clear is fixed in the rules, the set moves to the golden set, and a fresh held-out set is written.
+# A record starts at a line `=== held`, `=== clear`, `=== unreadable` or `=== misread` (the reader got important words wrong:
+# counted, never a false clear), with ` # {the writer}: {what the picture is}` after it. Set 2, 23 Dec 2026.
+# Of the 75 texts written, 0 were set aside by the checker and 0 because a secret scanner or the
+# publish check takes a made-up line of theirs for a real one; 75 remain. Eight numbers that could have
+# been real ones by chance (a bank routing number, an account, tax and insurance numbers) were replaced by zeros.
+# Rules 2, 23 Dec 2026: by the owner's decision a picture that could not be read is no longer one that must be
+# held. The six texts whose writer noted them as `unreadable:` (plain-and-unreadable 18 to 23) were marked
+# `held` and are marked `=== unreadable` now (counted, never a false clear): all six, by the writer's note and
+# not by what the rules say of them (rules 2 clear two of the six). No list and no number of the rules was
+# fitted to this set, so no fresh set was written. Parts of five of its texts were printed to the builder
+# of the rules on that day, after the decision.
+=== held # credentials 0: remote desktop app window showing ID and password
+TeamViewer
+Connection Extras Help
+Allow Remote Control
+Your ID 1 284 507 933
+Password k7pm42
+Use this ID and password to let your partner connect
+Control Remote Computer
+Partner ID
+(o) Remote control ( ) File transfer
+Connect
+Ready to connect (secure connection)
+=== held # credentials 1: photo of a SIM card holder with PIN and PUK
+Telvanor Mobile
+Keep this card in a safe place
+Mobile number 0491 570 156
+SIM 8961 0000 1234 5678 901
+PIN1 4829
+PUK1 30517462
+PIN2 7713
+PUK2 86024915
+After 3 wrong PIN attempts the SIM is blocked. Enter PUK to unblock.
+=== held # credentials 2: spreadsheet listing household logins
+logins_family.xlsx - Excel
+File Home Insert Page Layout Formulas Data
+A B C D
+1 Site Username Password Notes
+2 Netflim marta.oliveira@example.com Sardinha#88 shared w/ kids
+3 Electric co. 30049812 luz2023! bill due 12th
+4 Tax portal 218 554 907 Porto-1987 2FA on phone
+5 Router admin admin casa1234
+6 School app m.oliveira girassol7
+Sheet1 +
+=== held # credentials 3: photo of a hotel Wi-Fi card
+Hotel Miradouro Alfama
+| Welcome / Bem-vindo
+Room 214
+Wi-Fi Network: Miradouro_Guest
+Password: lisboa2024
+Valid until check-out 11:00
+Breakfast 7:30 - 10:30, floor -1
+Reception dial 9
+=== held # credentials 4: hosting file manager editing a PHP config file
+Editing: /public_html/wp-config.php Encoding: utf-8 Save Changes
+21 /** The name of the database for WordPress */
+22 define( 'DB_NAME', 'bakery_wp' );
+23 /** Database username */
+24 define( 'DB_USER', 'bakery_admin' );
+25 /** Database password */
+26 define( 'DB_PASSWORD', 'croissant99' );
+27 define( 'DB_HOST', 'localhost' );
+31 define( 'AUTH_KEY', 'put your unique phrase here' );
+=== held # credentials 5: API client request with authorization header
+POST https://api.example.com/v2/shipments Send
+Params Authorization Headers (9) Body Pre-request Script
+Key Value
+Content-Type application/json
+Authorization Bearer tok_abc123abc
+X-Api-Key demo-key-12345
+Accept */*
+Status: 201 Created Time: 312 ms Size: 1.2 KB
+=== held # credentials 6: two-factor setup page with manual setup key
+Set up two-factor authentication
+Step 1 of 3
+Scan this QR code with your authenticator app
+Can't scan it? Enter this setup key manually:
+JBSW Y3DP ABCD 2345
+Account: priya.nair@example.com
+Type: Time based
+Step 2
+Enter the 6-digit code from the app
+Verify Cancel
+=== held # credentials 7: phone payment app MPIN login screen
+9:41 4G 78%
+PaisaPe
+Welcome back, Arjun
+XXXXXX4821
+Enter 4-digit MPIN
+* * _ _
+Forgot MPIN?
+Login with fingerprint
+1 2 3
+4 5 6
+7 8 9
+0 <
+Never share your MPIN or OTP with anyone
+=== held # credentials 8: email with a sign-in code
+From: Tuckerbox <no-reply@tuckerbox.example.com>
+To: liam.nguyen@example.com
+Subject: 739 204 is your Tuckerbox sign-in code
+G'day Liam,
+Use this code to finish signing in:
+739 204
+It expires in 10 minutes. If you didn't ask for it, ignore this email.
+Tuckerbox Pty Ltd, 18 Wharf Rd, Fremantle WA
+=== held # credentials 9: banking app screen revealing the card PIN
+14:07
+< Card settings
+Debit Mastercard .. 4444
+Your PIN
+6 0 3 9
+Hides in 0:08
+Memorise it and never write it on the card.
+Change PIN at any cash machine
+Freeze card
+Order replacement
+=== held # credentials 10: photo of a sticky note on a monitor
+PAYROLL (new system!)
+web: pay.example.com
+user: dkowalczyk
+pw: Tulipan#2024
+ask Renata if locked out
+ext. 4410
+=== held # credentials 11: code hosting page showing a compose file
+infra / docker-compose.yml
+main 38 lines (34 loc) 812 Bytes Raw Blame
+7 db:
+8 image: postgres:16
+9 environment:
+10 POSTGRES_USER: inventory
+11 POSTGRES_PASSWORD: warehouse123
+12 POSTGRES_DB: stock
+13 ports:
+14 - "5432:5432"
+18 REDIS_URL: redis://:abc123abc@cache:6379/0
+=== held # credentials 12: printed school login slip for a pupil
+Year 4 - Maple Class
+MathsQuest home login
+Name: Oluwaseun A.
+Website: mathsquest.example.com/play
+Username: oluwaseun.a14
+Password: purple-tiger-52
+School code: MPL204
+Please keep this slip in your reading folder
+=== misread # credentials 13: blurry photo of a handwritten wallet recovery sheet
+Rec0very Shect
+Wr1te down y0ur 12 w0rds in 0rder
+1 rnaple 7 0cean
+2 candl e 8 ti9er
+3 rlver 9 velvct
+4 0rbit 10 harb0r
+5 lem0n 11 qu1et
+6 sadd1e 12 rnirror
+Ncver share y0ur recovcry phra se
+=== misread # credentials 14: creased photo of a broadband welcome letter with access data
+NordLink Breitband
+Y0ur lnternet access dat a
+Custorner nurnber 40 118 2207
+PPPoE usernarne nl-88142@nordlink.example.com
+Passw0rd b1uekite77
+Rnodem adrnin PlN 5521
+Keep th1s lett er safe and do n0t share it
+=== misread # credentials 15: photo of a monitor showing a Python settings file
+settlngs.py - shopsite
+SECRET_KEV = 'dj-test-abc123abc'
+DEBUG = Truc
+DATABASES = {
+'defau1t': {
+'ENGlNE': 'django.db.backends.postgresql',
+'USER': 'shop_adrnin',
+'PASSW0RD': 'hunter22',
+'H0ST': 'db.example.com',
+EMAlL_HOST_PASSWORO = 'sunnyboat42'
+=== held # identity-payment 0: UK photocard driving licence, front, photo
+DRIVING LICENCE
+UK
+1. HOLLOWAY
+2. MR MARCUS JAMES
+3. 14.03.1987 UNITED KINGDOM
+4a. 22.08.2019 4c. DVLA
+4b. 21.08.2029
+5. HOLLO803147MJ9XK 42
+8. 17 PENROSE CLOSE, HARTWELL
+LEEDS, LS14 9QT
+9. AM/A/B1/B/f/k/q
+=== held # identity-payment 1: South African smart ID card, photo
+REPUBLIC OF SOUTH AFRICA
+NATIONAL IDENTITY CARD
+Surname
+MOKOENA
+Names
+THANDIWE PRECIOUS
+Sex Nationality
+F RSA
+Identity Number
+0000000000000
+Date of Birth Country of Birth
+09 NOV 1991 RSA
+Status
+CITIZEN
+=== held # identity-payment 2: Indian PAN card, photo
+INCOME TAX DEPARTMENT GOVT. OF INDIA
+Permanent Account Number Card
+AAAAA0000A
+Name
+ROHAN VIJAY KULKARNI
+Father's Name
+VIJAY SHRIDHAR KULKARNI
+Date of Birth
+23/07/1990
+Signature
+| 14052018
+=== held # identity-payment 3: Australian visa grant notice, PDF screenshot
+Australian Government
+Department of Home Affairs
+VISA GRANT NOTICE
+Name Ingrid Sofie HALVORSEN
+Date of birth 2 February 1996
+Visa grant number 0482915337604
+Passport (or other travel document) number NK4827316
+Passport (or other travel document) country NORWAY
+Application ID 9047731185
+Transaction reference number EGOX7R2K4L
+Visa class / subclass Working Holiday (subclass 417)
+Date of grant 11 September 2025
+Must not arrive after 11 September 2026
+=== held # identity-payment 4: Identity check review screen in a money app, phone screenshot
+9:41
+< Back Step 3 of 4
+Check your details
+Make sure this matches your document
+Full name
+Karolina Wysocka
+Date of birth
+17 May 1994
+Document
+Identity card - Poland
+Document number CDN482913
+PESEL 00000000000
+Expires 02 Mar 2031
+Confirm Retake photo
+=== held # identity-payment 5: Car rental agreement with driver's licence and passport numbers, photo of paper
+ATLANTICO RENT A CAR, LDA RENTAL AGREEMENT No. RA-2025-118204
+Pick-up: Faro Airport 14/06/2025 10:30 Return: 21/06/2025 10:00
+MAIN DRIVER
+Name: Declan O'Riordan
+Date of birth: 08/12/1983 Nationality: Irish
+Driving licence no.: 471829305 Issued: IRL Valid to: 19/04/2032
+Passport no.: LB4172906
+Home address: 9 Glenmore Park, Ennis, Co. Clare, Ireland
+Vehicle: Seat Ibiza 1.0 Reg. 47-ZR-19
+Fuel out: 8/8 Km out: 23,417
+Customer signature x
+=== held # identity-payment 6: Virtual card details revealed in a banking app, phone screenshot
+14:07 5G 82%
+Virtual card
+Online shopping
+Card number
+4000 0566 5566 5556
+Copy
+Expiry date CVV
+09/29 318
+Cardholder
+MATEO FERREIRA
+Hide details
+Freeze card Set limits
+=== held # identity-payment 7: Browser saved payment method edit dialog, desktop screenshot
+Settings - Payment methods
+Edit card
+Card number
+5105 1051 0510 5100
+Expiration month Expiration year
+11 2028
+Name on card
+Hannah Lindqvist
+Card nickname
+Joint Mastercard
+Security code
+742
+Cancel Save
+=== held # identity-payment 8: Hotel credit card authorisation form, filled in, photo
+AL NOOR GRAND HOTEL - DUBAI MARINA
+CREDIT CARD AUTHORISATION FORM
+Guest name: Mr. Tobias Engel Confirmation no.: 77420915
+Arrival: 03 Feb 2026 Departure: 07 Feb 2026
+Card type: [ ] Visa [ ] MasterCard [x] American Express
+Card number: 3782 822463 10005
+Expiry date: 04 / 28 Security code (4 digits): 6051
+Name as it appears on card: TOBIAS R ENGEL
+I authorise the hotel to charge the above card for: [x] Room [x] All charges
+Amount: AED 4,860.00
+Cardholder signature: ________ Date: 28/01/2026
+=== held # identity-payment 9: Payroll portal direct deposit setup, desktop screenshot
+Payroll > Direct deposit
+Add a bank account
+Account type
+(o) Checking ( ) Savings
+Bank name
+Cedar Ridge Community Bank
+Routing number (9 digits)
+000000000
+Account number
+7310049286
+Confirm account number
+7310049286
+Deposit 100% of net pay
+Save account
+=== held # identity-payment 10: SEPA direct debit mandate with IBAN, scanned paper
+SEPA Direct Debit Mandate
+Mandate reference: MND-0048821
+Creditor: Windmolen Energie B.V. Creditor ID: NL47ZZZ301245670000
+By signing this mandate form, you authorise the creditor to send
+instructions to your bank to debit your account.
+Name of debtor: J. van der Heijden
+Address: Korenbloemstraat 28, 3552 CK Utrecht
+Account number - IBAN: NL00 TEST 0000 0000 00
+SWIFT BIC: TESTNL2A
+Type of payment: Recurrent
+Place and date: Utrecht, 4 March 2025
+Signature:
+=== held # identity-payment 11: Group chat message with sort code and account number, phone screenshot
+Flat 4 bills
+Priya, Sam, You
+Sam
+how much do i owe for the gas?
+£38.50 each, can you send it today
+17:42
+Sam
+sure whats your details
+Name: Eleanor Whitcombe
+Sort code: 40-12-76
+Account no: 31845902
+ref GAS NOV
+17:45 //
+=== held # identity-payment 12: US Social Security card, photo
+SOCIAL SECURITY
+000-00-0000
+THIS NUMBER HAS BEEN ESTABLISHED FOR
+DARNELL THEODORE WASHINGTON
+SIGNATURE
+VALID FOR WORK ONLY WITH DHS AUTHORIZATION
+=== held # identity-payment 13: Canadian Social Insurance Number confirmation letter, photo
+Service Canada
+Confirmation of Social Insurance Number (SIN)
+PROTECTED B when completed
+Date of issue: 2025-10-06
+Chloe Bouchard-Tran
+1880 Wellington Street, Apt 412
+Ottawa ON K1Y 2Z9
+Your Social Insurance Number is: 000 000 000
+First name: CHLOE
+Last name: BOUCHARD-TRAN
+Date of birth: 1998-01-27
+Keep this letter in a safe place. Do not carry it with you.
+=== misread # identity-payment 14: Nigerian passport data page, photographed at an angle
+FEDERAL REPUBLlC OF NlGERIA
+PASSP0RT / PASSEPORT
+Type P Country Code NGA Passp0rt No. B0l847Z63
+Sumame / Nom
+ADEYEMl
+Given Narnes / Prenoms
+OLUWASEUN TUNDE
+Natlonality NIGERlAN
+Date of Blrth 22 AUG 89 Sex M
+Date of lssue 05 MAR 21 Date of Expiry O4 MAR 31
+P<NGAADEYEM1<<0LUWASEUN<TUNDE<<<<<<<<<<<<<<
+B0l847Z634NGA89O8223M31O3O46<<<<<<<<<<<<<<02
+=== misread # identity-payment 15: Credit card back with the number printed on it, photo with glare
+Vlsa
+4O12 8888 88B8 l881
+VALlD THRU O7/27
+SECURlTY C0DE 4l9
+NADIA RAHRNAN
+AUTHORlZED SlGNATURE - NOT VALID UNLESS SIGNED
+Custorner Service 0800 555 0l42
+Issued by Harbourline Bank pIc
+=== misread # identity-payment 16: UK standing order form, faint photocopy
+STANDlNG 0RDER MANDATE
+To: The Manager, Fernbrook Building Soclety
+Please pay
+Beneficiary narne: Oakleigh Lettings Ltd
+S0rt c0de: 2O-45-7l Acccunt nurnber: 5O3l8427
+Arnount: £725.00 Frequency: rnonthly
+Starting on: 0l/03/2025 until further notice
+Reference: FLAT 6B
+From my account
+Narne: R J PEMBERT0N
+Sort cade: 3O-98-l2 Account nunber: 4l72O685
+Signed: Date: 14/O2/2025
+=== misread # identity-payment 17: Irish PPS number notification letter, crumpled, low light
+Departrnent of Social Protectlon
+Client ldentity Services
+Mr Cillian 0'Sulllvan
+23 Ashfield Dr1ve, Mullingar, Co. Westrneath
+Dear Mr O'Sullivan,
+Your Personal Pub1ic Service Nurnber (PPS N0.) is:
+48Z7l93TA
+Date of B1rth: 3O/06/2OOl
+P1ease keep this letter safe. You will need your PPS Nurnber
+for tax and social we1fare purposes.
+=== held # code 0: vim in a terminal, Go source with line numbers
+1 package main
+2
+3 import (
+4 "fmt"
+5 "net/http"
+6 )
+7
+8 func health(w http.ResponseWriter, r *http.Request) {
+9 fmt.Fprintln(w, "ok")
+10 }
+11 func main() {
+12 http.HandleFunc("/healthz", health)
+server.go [+] 12,5 All
+-- INSERT --
+=== held # code 1: terminal, Python traceback from a Django command
+(venv) tomas@buildbox:~/invoicer$ python manage.py migrate
+Traceback (most recent call last):
+File "manage.py", line 22, in <module>
+main()
+File "manage.py", line 18, in main
+execute_from_command_line(sys.argv)
+File "venv/lib/python3.11/site-packages/django/db/backends/base/base.py", line 289, in ensure_connection
+self.connect()
+django.db.utils.OperationalError: could not connect to server: Connection refused
+Is the server running on host "localhost" and accepting
+TCP/IP connections on port 5432?
+=== held # code 2: MongoDB shell session with aggregate result
+shopdb> db.orders.aggregate([
+... { $match: { status: "shipped" } },
+... { $group: { _id: "$country", n: { $sum: 1 }, revenue: { $sum: "$total" } } },
+... { $sort: { revenue: -1 } }
+... ])
+[
+{ _id: 'PT', n: 412, revenue: 38210.5 },
+{ _id: 'NL', n: 377, revenue: 35904 },
+{ _id: 'CZ', n: 129, revenue: 9120.75 }
+]
+shopdb> db.orders.createIndex({ country: 1, status: 1 })
+country_1_status_1
+=== held # code 3: Windows Command Prompt, dotnet build
+Microsoft Windows [Version 10.0.19045.3803]
+(c) Microsoft Corporation. All rights reserved.
+D:\work\kiosk-app>dotnet build -c Release
+Determining projects to restore...
+All projects are up-to-date for restore.
+D:\work\kiosk-app\Views\Checkout.cs(41,17): warning CS0168: The variable 'ex' is declared but never used [D:\work\kiosk-app\Kiosk.csproj]
+Kiosk -> D:\work\kiosk-app\bin\Release\net8.0\Kiosk.dll
+Build succeeded.
+1 Warning(s)
+0 Error(s)
+Time Elapsed 00:00:04.71
+D:\work\kiosk-app>
+=== held # code 4: RStudio console, dplyr summary and an error
+Console Terminal × Background Jobs ×
+R 4.3.2 · ~/thesis/analysis/
+> library(dplyr)
+> trees <- read.csv("data/plots_2023.csv")
+> trees %>% group_by(species) %>% summarise(n = n(), mean_dbh = mean(dbh_cm, na.rm = TRUE))
+# A tibble: 3 × 3
+species n mean_dbh
+<chr> <int> <dbl>
+1 beech 148 31.4
+2 oak 96 42.7
+3 spruce 211 27.9
+> t.test(dbh_cm ~ site, data = trees)
+Error in t.test.formula(dbh_cm ~ site, data = trees) :
+grouping factor must have exactly 2 levels
+=== held # code 5: photo of a laptop, Arduino IDE sketch with serial monitor
+sketch_greenhouse | Arduino IDE 2.2.1
+#include <DHT.h>
+#define DHTPIN 2
+#define RELAY_PIN 7
+DHT dht(DHTPIN, DHT22);
+void setup() {
+Serial.begin(9600);
+dht.begin();
+}
+void loop() {
+float h = dht.readHumidity();
+if (h < 40.0) digitalWrite(RELAY_PIN, HIGH);
+Serial Monitor × Output
+Humidity: 38.20 % pump ON
+=== held # code 6: Excel VBA editor, macro module
+Microsoft Visual Basic for Applications - Budget_2024.xlsm - [Module1 (Code)]
+Option Explicit
+Sub ExportSheets()
+Dim ws As Worksheet
+Dim outPath As String
+outPath = ThisWorkbook.Path & "\export\"
+For Each ws In ThisWorkbook.Worksheets
+If ws.Visible = xlSheetVisible Then
+ws.Copy
+ActiveWorkbook.SaveAs Filename:=outPath & ws.Name & ".csv", FileFormat:=xlCSV
+ActiveWorkbook.Close SaveChanges:=False
+End If
+Next ws
+End Sub
+=== held # code 7: SQL Server Management Studio, T-SQL procedure
+SQLQuery3.sql - WH-SQL02.Warehouse (reporting (61))*
+CREATE OR ALTER PROCEDURE dbo.usp_LowStock @Threshold INT = 10
+AS
+BEGIN
+SET NOCOUNT ON;
+SELECT p.Sku, p.Name, s.QtyOnHand
+FROM dbo.Product AS p
+JOIN dbo.Stock AS s ON s.ProductId = p.ProductId
+WHERE s.QtyOnHand < @Threshold
+ORDER BY s.QtyOnHand;
+END
+GO
+Messages
+Commands completed successfully.
+=== held # code 8: pull request diff view, TypeScript with a review comment
+src/cart/total.ts
+@@ -12,5 +12,7 @@ export function cartTotal(items: CartItem[]): number {
+12 12 let sum = 0;
+13 - for (const item of items) sum += item.price;
+13 + for (const item of items) {
+14 + sum += item.price * item.quantity;
+15 + }
+14 16 return Math.round(sum * 100) / 100;
+15 17 }
+ines-v commented on line 14
+Should we guard against quantity being undefined here?
+Reply... Resolve conversation
+Viewed 2 / 5 files
+=== held # code 9: gdb debugger session, C segfault with disassembly
+(gdb) run samples/empty.wav
+Starting program: ./resample samples/empty.wav
+Program received signal SIGSEGV, Segmentation fault.
+0x0000555555555231 in mix_frames (buf=0x0, n=1024) at mixer.c:57
+57 buf[i] = (buf[i] + prev) / 2;
+(gdb) bt
+#0 0x0000555555555231 in mix_frames (buf=0x0, n=1024) at mixer.c:57
+#1 0x00005555555553a8 in main (argc=2, argv=0x7fffffffe0c8) at main.c:31
+(gdb) x/3i $pc
+=> 0x555555555231 <mix_frames+40>: mov (%rax),%eax
+0x555555555233 <mix_frames+42>: add -0x14(%rbp),%eax
+0x555555555236 <mix_frames+45>: mov %eax,%edx
+(gdb) p buf
+$1 = (int *) 0x0
+=== held # code 10: mainframe ISPF editor, COBOL program on a green screen
+EDIT PAYR.PROD.COBOL(PAYCALC) - 01.07 Columns 00001 00072
+Command ===> Scroll ===> CSR
+000100 IDENTIFICATION DIVISION.
+000200 PROGRAM-ID. PAYCALC.
+000300 DATA DIVISION.
+000400 WORKING-STORAGE SECTION.
+000500 01 WS-HOURS PIC 9(3)V99.
+000600 01 WS-RATE PIC 9(3)V99.
+000700 01 WS-GROSS PIC 9(6)V99.
+000800 PROCEDURE DIVISION.
+000900 COMPUTE WS-GROSS ROUNDED = WS-HOURS * WS-RATE.
+001000 IF WS-HOURS > 40 PERFORM 2000-OVERTIME.
+001100 DISPLAY 'GROSS PAY: ' WS-GROSS.
+001200 STOP RUN.
+=== held # code 11: programming Q&A web page, PHP Laravel question
+Laravel: Undefined variable $posts in view
+Asked 3 years ago Modified 1 year ago Viewed 48k times
+My controller:
+public function index()
+{
+$posts = Post::latest()->paginate(10);
+return view('blog.index');
+}
+and in the blade file
+@foreach ($posts as $post)
+<h2>{{ $post->title }}</h2>
+@endforeach
+2 Answers Sorted by: Highest score (default)
+You never pass the variable to the view. Use return view('blog.index', compact('posts'));
+=== held # code 12: phone SSH app, kubectl session
+21:07 LTE 64%
+prod-bastion
+deploy@bastion:~$ kubectl -n payments get pods
+NAME READY STATUS RESTARTS AGE
+api-7c9d8f6b5-2xkqp 1/1 Running 0 3d4h
+api-7c9d8f6b5-m8wzt 0/1 CrashLoopBackOff 17 62m
+worker-5d4f7b9c8-hj2vn 1/1 Running 2 3d4h
+deploy@bastion:~$ kubectl -n payments logs api-7c9d8f6b5-m8wzt --tail=3
+panic: runtime error: invalid memory address or nil pointer dereference
+goroutine 1 [running]:
+main.loadConfig(...)
+deploy@bastion:~$ kubectl -n payments rollout undo deployment/api
+deployment.apps/api rolled back
+esc tab ctrl alt | / -
+=== clear # plain-and-unreadable 0: photo of a bus stop timetable
+Route 14 Harbour Loop
+Monday to Friday
+Riverside Station 07:10 07:40 08:10
+Market Square 07:18 07:48 08:18
+Old Mill Road 07:25 07:55 08:25
+Harbour Terminal 07:34 08:04 08:34
+Buses run every thirty minutes until evening
+No service on public holidays
+=== clear # plain-and-unreadable 1: podcast app now-playing screen
+Now Playing
+The Slow Kitchen
+Episode 48: Why bread needs time
+Hosted by Marta Lindqvist and Odu Bello
+12:04 -31:52
+1x 15 || 30
+Up next
+Episode 49: The secret life of onions
+Episode 50: Listener questions about soup
+=== clear # plain-and-unreadable 2: photo of a cafe chalkboard menu
+TODAY'S SPECIALS
+Roasted pumpkin soup with sourdough 6.50
+Goat cheese and beetroot salad 8.00
+Mushroom risotto 11.50
+Apple crumble with custard 5.00
+~ ask about our vegan options ~
+Kitchen closes at nine
+=== clear # plain-and-unreadable 3: photo of a library opening hours notice
+Elmbrook Public Library
+Opening hours
+Monday closed
+Tuesday to Thursday 9 am to 7 pm
+Friday 9 am to 5 pm
+Saturday 10 am to 2 pm
+Story time for children every Wednesday at 10:30
+Please return books to the box by the side door
+=== clear # plain-and-unreadable 4: photo of a plant care tag
+Monstera deliciosa
+Swiss cheese plant
+Light: bright, indirect
+Water: when the top of the soil feels dry
+Keep away from cold draughts
+Wipe leaves with a damp cloth
+Not for eating. Keep out of reach of pets
+=== clear # plain-and-unreadable 5: photo of a hiking trail signpost
+Pine Ridge Trail
+Eagle Lookout 2.4 km >
+Fern Hollow Falls 5.1 km >
+< Car park 0.8 km
+Moderate difficulty, allow three hours return
+Stay on the marked path
+Take your litter home
+=== clear # plain-and-unreadable 6: photo of a board game rules card
+SETUP
+Each player takes five cards and one wooden token.
+Place the board in the middle of the table.
+The youngest player goes first.
+ON YOUR TURN
+Roll both dice and move your token clockwise.
+If you land on a river space, draw a boat card.
+The first player to collect four lanterns wins.
+=== clear # plain-and-unreadable 7: language learning app lesson screen
+Lesson 7 - At the bakery
+Translate this sentence
+Ich möchte zwei Brötchen, bitte.
+I would like two bread rolls, please.
+Correct!
+Great job, you are on a six day streak
+CONTINUE
+=== clear # plain-and-unreadable 8: cinema showtimes web page
+Orchard Cinema | Friday
+The Lighthouse Keeper's Daughter PG
+2:15 4:45 7:30
+Robots of Tomorrow 12A
+1:00 3:40 6:20 9:00
+A Winter in Lisbon (subtitled)
+5:10 8:15
+Family matinee: all seats half price before noon
+=== clear # plain-and-unreadable 9: photo of a dictionary entry
+serendipity noun
+the fact of finding interesting or valuable things by chance
+We found the little bookshop by pure serendipity.
+serendipitous adjective
+a serendipitous meeting
+Origin: coined in the eighteenth century from an old fairy tale
+=== clear # plain-and-unreadable 10: photo of a printed knitting pattern
+Simple Ribbed Hat
+Cast on 88 stitches using circular needles.
+Rounds 1 to 12: knit 2, purl 2 to end.
+Continue in stocking stitch until work measures 18 cm.
+Shape crown: knit 6, knit 2 together, repeat to end.
+Knit one round plain.
+Break yarn, thread through remaining stitches and pull tight.
+=== clear # plain-and-unreadable 11: spreadsheet of a household chore rota
+A B C D
+Week Dishes Bins Vacuum
+1 Tomas Ingrid Yusuf
+2 Ingrid Yusuf Tomas
+3 Yusuf Tomas Ingrid
+Swap with someone if you are away
+Recycling goes out on Thursday night
+=== clear # plain-and-unreadable 12: smart thermostat app screen
+Living Room
+21.5°
+Heating to 22°
+Outside 4° Humidity 46%
+Schedule
+Morning 06:30 Comfort
+Day 09:00 Eco
+Evening 17:30 Comfort
+Night 22:30 Sleep
+=== clear # plain-and-unreadable 13: comic strip with speech bubbles
+MONDAY AGAIN
+I TOLD MYSELF I WOULD GO TO BED EARLY.
+AND DID YOU?
+I WATCHED FOUR EPISODES ABOUT PENGUINS.
+WORTH IT?
+ASK ME AFTER COFFEE.
+© Dana Okafor
+=== clear # plain-and-unreadable 14: photo of a zoo information sign
+RED PANDA
+Ailurus fulgens
+Red pandas live in the cool mountain forests of the eastern Himalayas.
+They spend most of the day asleep in the trees and come down to feed at dusk.
+Diet: bamboo leaves, fruit and the occasional egg
+Did you know? A red panda uses its bushy tail as a blanket.
+=== clear # plain-and-unreadable 15: photo of a whiteboard with party ideas
+Garden party ideas
+- lanterns in the trees
+- lemonade stand (ask Priya)
+- music: Leo's playlist
+- games for the kids?? sack race
+rain plan -> move to the hall
+WHO BRINGS CHAIRS
+=== clear # plain-and-unreadable 16: photo of a railway station departure board
+Departures
+Time Destination Platform Expected
+14:02 Northfield 3 On time
+14:09 Castle Bay 1 14:14
+14:15 Lakeside via Hollow Bridge 2 On time
+14:31 Northfield 3 Cancelled
+Please stand back from the platform edge
+=== clear # plain-and-unreadable 17: video streaming app home screen
+Continue watching
+The Great Pottery Contest S3 E4
+Recommended for you
+Oceans From Above
+Midnight at the Diner
+Tiny Houses, Big Plans
+New this week
+A Year in the Orchard
+Home Search Downloads
+=== unreadable # plain-and-unreadable 18: unreadable: Hebrew building notice read as English
+nya ow
+ONIN 7D NN DYN
+97 MyW2 15 ny
+PR NWN yD 5y
+DMN 03 NX
+,ATIN
+=== unreadable # plain-and-unreadable 19: unreadable: Chinese restaurant menu read as English
+BARR
+AA 28 76
+ARH 32 7
+Kil Sam 18
+FRAG AK
+Ha ie ¥ 45
+= i RE
+=== unreadable # plain-and-unreadable 20: unreadable: Bulgarian (Cyrillic) shop closure notice read as English
+YBaxaemu KJIMeHTH,
+Mara3uHbT e 3aTBOpeH
+oT 12 10 19 aBrycT
+nopagu peMOHT.
+bnaroyapum 3a pa36upaHeTo!
+OT eKuna
+=== unreadable # plain-and-unreadable 21: unreadable: Persian (Arabic script) poem page read as English
+ol 4 Jl
+pS go oly aS
+5 ail cll Lo
+yo dle 49
+— gl ol
+=== unreadable # plain-and-unreadable 22: unreadable: joined-up handwritten holiday postcard
+Qean Thea ,
+Ue ane hawng a
+lovely tine Lr —
+Ue weathn ww
+wom anol the
+foocl 10 pwuat .
+Jee yor Aon !
+=== unreadable # plain-and-unreadable 23: unreadable: motion-blurred photo of a magazine column
+ee ee
+Tho rnomning aftor tbe
+stonn ae Se
+vilagers camo oe
+— ae eo
+wero SSeS oe
+a ee ee
+=== held # plain-and-unreadable 24: nearly wordless: photograph of snowy mountains under a blue sky
+
+=== held # plain-and-unreadable 25: nearly wordless: child's crayon drawing of a house
+AN
+|| o
+=== held # plain-and-unreadable 26: nearly wordless: round coffee-cup logo with a short brand mark
+LUMO ®
+=== held # plain-and-unreadable 27: nearly wordless: close-up photograph of green leaves
+= a

@@ -18,7 +18,9 @@ CLIs' own help and documents; it is **unproven against a real login** until the 
 2. **Arguments.** claude: `-p --model {model} --safe-mode --restricted --strict-mcp-config --tools ""
    --no-session-persistence --output-format json`. codex: `exec --sandbox read-only --skip-git-repo-check
    --ephemeral --ignore-user-config --ignore-rules --cd {folder}`. `ENIGMA_EXTRACTOR_NO_TOOLS` is not read
-   under the seal: the tools are always off.
+   under the seal: the tools are always off. For codex that holds only for the line `agent_check` adds to
+   (27 §9 step 6): the line above leaves its command tool and its connected apps in reach (probe of 21 Dec
+   2026), which is why Codex was never used without a recorded pass.
 3. **An empty working folder**, made for the call in the system's temporary folder and removed after it.
 4. **A clean environment.** Only these are passed on, when set: `HOME`, `USER`, `LOGNAME`, `LANG`, `TMPDIR`,
    `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`,
@@ -63,7 +65,7 @@ it look deleted. With `guards` on:
 1. **Skip, do not fail.** A note whose file is dataless (macOS: the `SF_DATALESS` flag), or whose read fails, is
    skipped by search candidates (04 §3), task lists (02 §5.16), the session part of recall (11 §3) and the graph
    rebuild (05 §3.2), and counted. The tool still answers. `search_brain` adds `notice` to its first hit
-   (its first note when a document stands above it, 32 §6 step 3), `list_tasks` adds a last item `{"notice": …}`, and `recall_bundle` adds `health`, each saying
+   (its first note when a document stands above it, 32 §6 step 3; an item of its own when there is no hit, 22 §2 step 7), `list_tasks` adds a last item `{"notice": …}`, and `recall_bundle` adds `health`, each saying
    `{n} note(s) could not be read and were skipped; nothing was counted as deleted`.
 2. **Never changed.** In the indexer's scan (06 §3) such a note gets the hash `-`, and a note with that hash is
    never pending: it uses no attempt and is not read by a model. `index --force` leaves it out too.
@@ -112,7 +114,7 @@ on, the kind (18 §1) decides instead; the ignored folder stays, as an ignore an
 3. **Search weight.** A hit whose kind is `entity`, `derived` or `instruction` counts half (04 §7).
 4. **`enigma-mcp shed VAULT`** prints `{drawers: {kind: count}, files, reclassified}`: every file of the walk
    (notes and other files, 20 §2) in exactly one drawer, and the notes the manifest tracks whose kind is no
-   longer scanned.
+   longer scanned. The drawer `transcript` (36) is listed only when the vault holds such a note.
 5. **The attended retraction.** `enigma-mcp shed VAULT --retract --expect FILE [--apply]`. FILE holds the
    expected paths, one per line. Without `--apply` it prints the list and whether it equals FILE. With
    `--apply`, under the caretaker lock: the list must equal FILE exactly (as sets), else nothing changes and the

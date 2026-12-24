@@ -85,6 +85,14 @@ enum Cmd {
         #[arg(long, required = true)]
         check: bool,
     },
+    /// One search, as the tool search_brain gives it (38 §3)
+    Search {
+        #[arg(long)]
+        vault: PathBuf,
+        query: String,
+        #[arg(long, default_value_t = 5)]
+        limit: u32,
+    },
     /// Recall context block
     Recall {
         #[arg(long)]
@@ -157,17 +165,23 @@ enum Cmd {
         #[arg(long)]
         apply: bool,
     },
-    /// Install, remove or print the nightly launchd job
+    /// Install, remove or print a scheduled job: the night on any system, or a macOS launchd job
     Schedule {
         #[arg(value_parser = ["install", "uninstall", "print"])]
         action: String,
-        #[arg(long, required = true, value_parser = ["index", "librarian"])]
+        #[arg(long, required = true, value_parser = ["index", "librarian", "night"])]
         job: String,
         vault: Option<PathBuf>,
         #[arg(long)]
         force: bool,
         #[arg(long)]
         dry_run: bool,
+        /// The night job's time of day, HH:MM; 03:30 without it
+        #[arg(long)]
+        at: Option<String>,
+        /// After --, arguments of `enigma-night run` for the night job
+        #[arg(last = true)]
+        night_args: Vec<String>,
     },
     /// Provision Obsidian plugins
     Provision {
@@ -216,12 +230,30 @@ enum Cmd {
         #[arg(value_parser = ["full", "lite"])]
         value: Option<String>,
     },
+    /// Run the safety check of a night agent, or of every agent of the recorded lane (27 §9)
+    AgentCheck {
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        name: Option<String>,
+    },
+    /// Fetch the model files of the built-in table, each accepted only by its size and SHA-256 (15 §11)
+    Fetch {
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        /// The folder the files go to (default: models in the state folder)
+        #[arg(long)]
+        to: Option<PathBuf>,
+        /// Only say which files are there; ask for nothing and write nothing
+        #[arg(long)]
+        check: bool,
+        names: Vec<String>,
+    },
 }
 
-const SUBCOMMANDS: [&str; 22] = [
+const SUBCOMMANDS: [&str; 24] = [
     "index", "consolidate", "organize", "librarian", "cleanup", "sheets", "recall", "evals", "index-nightly",
     "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "schedule", "provision", "switch", "profile", "shed", "reach", "archive",
-    "mode",
+    "mode", "agent-check", "fetch",
 ];
 
 fn usage_error(e: clap::Error) -> ExitCode {
@@ -465,6 +497,90 @@ fn profile(action: &str, file: Option<PathBuf>) -> ExitCode {
     }
 }
 
+/// enigma-mcp agent-check (27 §9): one line per agent; exit 1 unless every one passed.
+fn agent_check(vault: Option<PathBuf>, name: Option<String>) -> ExitCode {
+    use enigma_mcp::agents;
+    let state = match config::state_dir(vault.as_deref()) {
+        Ok(s) => s,
+        Err(e) => return fail(e, 1),
+    };
+    let sw = switches::Switches::load(&state);
+    // a check is a cloud call: after the owner's recorded no there is none, for a named agent either
+    if sw.no_cloud() {
+        eprintln!("enigma-mcp agent-check: extractor_lane is none: no cloud call is made (enigma-mcp switch extractor_lane claude records a yes)");
+        return ExitCode::from(2);
+    }
+    let lane = name.or_else(|| sw.lane());
+    let chosen: Vec<&agents::Agent> = match lane.as_deref() {
+        Some("both") => agents::AGENTS.iter().collect(),
+        Some(n) => agents::get(n).into_iter().collect(),
+        None => vec![],
+    };
+    if chosen.is_empty() {
+        eprintln!("enigma-mcp agent-check: name an agent ({}), or record extractor_lane", agents::names());
+        return ExitCode::from(2);
+    }
+    let mut all_passed = true;
+    for agent in chosen {
+        let line = match enigma_mcp::extractor::Cli::for_lane(agent.name, &state).and_then(|cli| agents::check(&state, agent, &cli)) {
+            Ok(Ok(())) => format!("agents: {} passed its safety check", agent.name),
+            Ok(Err(why)) => agents::failed_line(agent.name, why),
+            Err(e) => agents::unchecked_line(agent.name, &e),
+        };
+        all_passed &= line.ends_with("passed its safety check");
+        println!("{line}");
+    }
+    ExitCode::from(u8::from(!all_passed))
+}
+
+/// enigma-mcp search (38 §3): the tool search_brain, once, as a connected agent would call it.
+fn search(vault: &Path, query: &str, limit: u32) -> ExitCode {
+    // the tool reads the vault from the environment, as the server does. SAFETY: nothing else runs yet.
+    unsafe { std::env::set_var("ENIGMA_VAULT_PATH", vault) };
+    let server = server::Server::new(config::profile(), Arc::new(embed::Lazy::new()));
+    let args = serde_json::json!({"query": query, "limit": limit});
+    let result = server.call("search_brain", args.as_object().expect("an object"));
+    let reply = serde_json::to_value(&result).unwrap_or_default();
+    let text: Vec<&str> = reply["content"].as_array().into_iter().flatten().filter_map(|block| block["text"].as_str()).collect();
+    if reply["isError"].as_bool() == Some(true) {
+        eprintln!("{}", text.join("\n"));
+        return ExitCode::from(1);
+    }
+    println!("{}", text.join("\n"));
+    ExitCode::SUCCESS
+}
+
+/// enigma-mcp fetch (15 §11).
+fn fetch(vault: Option<PathBuf>, to: Option<PathBuf>, check: bool, names: Vec<String>) -> ExitCode {
+    use enigma_mcp::models;
+    if let Some(unknown) = names.iter().find(|n| !models::TABLE.iter().any(|r| r.name == n.as_str())) {
+        eprintln!("fetch: unknown model {unknown}; known: {}", models::names());
+        return ExitCode::from(2);
+    }
+    let given = to.clone();
+    let dir = match to {
+        Some(dir) => dir,
+        None => match config::state_dir(vault.as_deref()) {
+            Ok(state) => state.join("models"),
+            Err(e) => return fail(e, 1),
+        },
+    };
+    let rows: Vec<&models::Row> = models::TABLE.iter().filter(|r| names.is_empty() || names.iter().any(|n| n == r.name)).collect();
+    let base = std::env::var("ENIGMA_MODELS_BASE").ok().filter(|b| !b.is_empty()).unwrap_or_else(|| models::BASE.into());
+    // the small model goes where its loader reads it; under --to it lies in DIR in the same layout
+    let hub = given.unwrap_or_else(embed::hub_dir);
+    if rows.iter().any(|r| r.name == models::SMALL)
+        && let Err(e) = config::refuse_live(&hub)
+    {
+        return fail(e, 1);
+    }
+    let (lines, all) = models::fetch_all(&rows, &dir, &hub, &base, check);
+    for line in lines {
+        println!("{line}");
+    }
+    ExitCode::from(u8::from(!all))
+}
+
 /// enigma-mcp switch (22 §1).
 fn switch(vault: Option<PathBuf>, restore: bool, name: Option<String>, value: Option<String>) -> ExitCode {
     let state = match config::state_dir(vault.as_deref()) {
@@ -519,8 +635,11 @@ fn mode(vault: Option<PathBuf>, value: Option<String>) -> ExitCode {
         return ExitCode::from(2);
     }
     let sw = switches::Switches::load(&state);
-    let no_lane = sw.path("extractor_lane").is_none();
+    let no_lane = sw.lane().is_none() && !sw.no_cloud();
     println!("mode: {value} (was {was})");
+    if sw.no_cloud() {
+        println!("cloud: extractor_lane is none: nothing is sent and notes wait (enigma-mcp switch extractor_lane claude records a yes)");
+    }
     if value == "lite" {
         println!("search: words and the small model; the passage store is kept and not used");
         println!("night: enigma-night embed and stages do nothing in lite");
@@ -529,8 +648,7 @@ fn mode(vault: Option<PathBuf>, value: Option<String>) -> ExitCode {
             println!("cloud: with no lane or cap, waiting notes go to codex (or ENIGMA_EXTRACTOR) unsealed with no daily limit;");
             println!("  enigma-mcp switch extractor_lane claude and daily_calls N limit it");
         }
-        println!("next: the small model must be in the Hugging Face cache:");
-        println!("  hf download TaylorAI/bge-micro-v2 config.json tokenizer.json model.safetensors");
+        println!("next: the small model (34 MB), fetched and checked into the Hugging Face cache: enigma-mcp fetch small");
     } else {
         println!("search: words, passages and meaning from the store; until the store is built each search says why meaning was not used");
         println!("next: enigma-mcp switch eg2_model PATH; enigma-mcp switch eg2_model_sha256 HEX; then enigma-night embed VAULT --attended");
@@ -636,6 +754,7 @@ fn main() -> ExitCode {
         Some(Cmd::Librarian { vault, dry_run, max_moves, auto_cleanup, confirm_first_run }) => {
             librarian(&vault, dry_run, max_moves, auto_cleanup, confirm_first_run)
         }
+        Some(Cmd::Search { vault, query, limit }) => search(&vault, &query, limit),
         Some(Cmd::Recall { vault, context, project, budget }) => {
             // every runtime failure is swallowed: the session-start hook relies on it (11 §5)
             if context
@@ -717,12 +836,14 @@ fn main() -> ExitCode {
         }
         Some(Cmd::Switch { vault, restore, name, value }) => switch(vault, restore, name, value),
         Some(Cmd::Mode { vault, value }) => mode(vault, value),
+        Some(Cmd::AgentCheck { vault, name }) => agent_check(vault, name),
+        Some(Cmd::Fetch { vault, to, check, names }) => fetch(vault, to, check, names),
         Some(Cmd::Profile { action, file }) => profile(&action, file),
         Some(Cmd::Archive { vault, apply }) => {
             let run = || -> Result<Vec<String>> {
                 let v = Vault::open(&vault)?;
                 let st = guarded_state(&v)?;
-                enigma_mcp::archive::propose(&v, &st, apply, &text::now().format("%Y-%m-%d").to_string())
+                enigma_mcp::archive::propose(&v, &st, apply, &text::now().strftime("%Y-%m-%d").to_string())
             };
             match run() {
                 Ok(lines) => {
@@ -750,9 +871,24 @@ fn main() -> ExitCode {
             }
             Err(e) => fail(e, 1),
         },
-        Some(Cmd::Schedule { action, job, vault, force, dry_run }) => {
+        Some(Cmd::Schedule { action, job, vault, force, dry_run, at, night_args }) => {
             let exe = hooks::exe();
             let j = schedule::Job { name: &job, force, dry_run: dry_run || action == "print", exe: &exe };
+            if job != "night" && (at.is_some() || !night_args.is_empty()) {
+                return usage_fail("schedule", "--at and the words after -- belong to --job night");
+            }
+            if job == "night" {
+                // two digits, a colon, two digits, within a day
+                let digits = |t: &&str| t.len() == 2 && t.bytes().all(|b| b.is_ascii_digit());
+                let at = at.as_deref().unwrap_or("03:30");
+                let time = at.split_once(':').filter(|(h, m)| digits(h) && digits(m)).and_then(|(h, m)| Some((h.parse::<u32>().ok()?, m.parse::<u32>().ok()?))).filter(|(h, m)| *h < 24 && *m < 60);
+                let Some(time) = time else { return usage_fail("schedule", "--at is a time of day as HH:MM") };
+                return match (action.as_str(), vault) {
+                    ("uninstall", _) => ExitCode::from(schedule::uninstall_night(&j)),
+                    (_, Some(vault)) => ExitCode::from(schedule::install_night(&j, &vault, time, &night_args)),
+                    (_, None) => usage_fail("schedule", "the following required arguments were not provided: <VAULT>"),
+                };
+            }
             match (action.as_str(), vault) {
                 _ if let Err(e) = ["Library/LaunchAgents", ".enigma-mcp"].iter().try_for_each(|d| config::refuse_live(&config::home().join(d))) => fail(e, 1),
                 ("uninstall", _) => ExitCode::from(schedule::uninstall(&j)),

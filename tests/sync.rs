@@ -557,6 +557,60 @@ fn sync_hs_09() {
     assert!(s.p("home/.claude/settings.json").is_file());
 }
 
+#[test]
+fn sync_hs_10() {
+    // 15 §5: the command hook-sync writes is one a shell runs as it stands, also from a folder with a space in its name
+    let s = Sandbox::new();
+    let dir = s.p("pro grams");
+    fs::create_dir_all(&dir).unwrap();
+    let copy = dir.join(std::path::Path::new(bin()).file_name().unwrap());
+    fs::copy(bin(), &copy).unwrap();
+    let clean = |c: &mut Command| {
+        for (k, _) in std::env::vars() {
+            if k.starts_with("ENIGMA_") || k.starts_with("CLAUDE") {
+                c.env_remove(k);
+            }
+        }
+        c.env("HOME", s.p("home")).env("CLAUDE_SETTINGS_PATH", s.settings()).stdin(Stdio::null());
+    };
+    let mut install = Command::new(&copy);
+    install.args(["hook-sync", "--install"]);
+    clean(&mut install);
+    assert_eq!(code(&install.output().unwrap()), 0);
+    let command = settings(&s)["hooks"]["SessionStart"][0]["hooks"][0]["command"].as_str().unwrap().to_string();
+    assert!(command.contains("pro grams") && command.ends_with(" hook session-start"), "{command}");
+    let mut shells: Vec<Command> = vec![];
+    #[cfg(unix)]
+    {
+        let mut sh = Command::new("sh");
+        sh.args(["-c", &command]);
+        shells.push(sh);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // /S: cmd.exe takes off the outer quotes and runs the rest as typed
+        let mut cmd = Command::new("cmd");
+        cmd.raw_arg(format!("/S /C \"{command}\""));
+        shells.push(cmd);
+        let bash = std::path::Path::new(r"C:\Program Files\Git\bin\bash.exe");
+        if bash.is_file() {
+            let mut git_bash = Command::new(bash);
+            git_bash.args(["-c", &command]);
+            shells.push(git_bash);
+        }
+    }
+    for mut shell in shells {
+        clean(&mut shell);
+        // the hook reads what Claude Code sends it; with a project and no vault it says so (HK-05)
+        let mut child = shell.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(br#"{"cwd": "/tmp/t/gravel-bike"}"#).unwrap();
+        let o = child.wait_with_output().unwrap();
+        assert_eq!(code(&o), 0, "{shell:?}: {}", err(&o));
+        assert!(err(&o).contains("enigma session-start: ENIGMA_VAULT_PATH is not set"), "{shell:?}: {}", err(&o));
+    }
+}
+
 // ---------------------------------------------------------------- skill-sync
 
 fn skills(s: &Sandbox, args: &[&str]) -> (Value, i32) {

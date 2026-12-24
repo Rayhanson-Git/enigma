@@ -343,6 +343,39 @@ one character to the end of the line. For each match emit
 `{"path": rel, "text": strip(rest), "done": state is x or X}`, skipping done
 tasks unless include_done is true. Order: walk order, then line order.
 
+**finish_task(content)**: ticks one open task of the tasks file and deletes nothing.
+
+1. want = collapse_whitespace(content); empty → InvalidArgument `a task's text is needed to finish it`.
+2. Read the tasks file strictly; an absent file holds no task. Its **open tasks** are the lines that match the
+   pattern of list_tasks with a space in the box. A task's **text** is strip(rest), white space collapsed; its
+   **name** is that text without a due marker at its end (` 📅 ` and the rest of the line).
+3. The task meant: the open tasks whose text or name equals want; when there is none, the open tasks whose text
+   contains want. Exactly one → that task. None → NotFound
+   `no open task in Claude/Tasks.md matches {quoted(content)}`. More than one → InvalidArgument
+   `{n} open tasks match {quoted(content)}: give more of the task's text`. A finished task is never matched.
+4. Its line changes in two places and nowhere else: the space in its box becomes `x`, and ` ✅ {today}` (space,
+   U+2705, space, the local date as YYYY-MM-DD) is added at the end of the line, before its line break. Every
+   other line of the file, and every line break, is byte for byte what it was, in the same order.
+5. The file is written whole (03 §5.2, replacing). Right before writing it is read again; when it is no longer
+   what step 2 read (another agent added a task), the call starts over from step 2, at most 3 times, then fails
+   with VaultError `Claude/Tasks.md kept changing; nothing was written`. Return the task's new line without
+   its line break.
+
+**One writer of the tasks file at a time.** finish_task is not an append: it replaces the file. So the server
+takes the **tasks lock** around add_task and around finish_task: an exclusive OS lock on `tasks.lock` in the
+state folder, waited for, given up when the call ends. Between servers of this version no added task is ever
+lost to a finish. Known limit: a writer that takes no lock (a server older than 2.1, or the owner's editor) can
+still write in the instant between finish_task's second read and its write, and that write is then lost; step
+5's second read is what keeps this to an instant. Without a state folder the lock is skipped.
+
+**add_decision(content)**: one line at the end of `Claude/Decisions.md`, a file that is only ever added to.
+
+1. text = collapse_whitespace(content); empty → InvalidArgument `a decision's text is needed to record it`.
+2. If the file does not exist, create-only write its seed (15 §2 step 4, byte for byte); ignore NoteExists.
+3. line = `- {today} — {text}` (the local date as YYYY-MM-DD, then space, U+2014, space). Append line + `\n`;
+   when the file does not end with a line break, a `\n` goes before the line. Nothing else is written: the
+   file before the call is the unchanged start of the file after it. Return line.
+
 ## 9. Multi-agent guarantees
 
 Several agents run separate Enigma processes on one vault at once. With the
@@ -357,6 +390,9 @@ rules above:
 - Concurrent appends (16 agents × 25 lines): every line present exactly once.
 - 8 concurrent first `add_task` calls: the seed appears once; all 8 lines
   present.
+- 8 concurrent `add_decision` calls: all 8 lines present, each whole.
+- 8 `add_task` calls and 8 `finish_task` calls at once, each under the tasks lock (§8): all 8 new tasks
+  present, all 8 named tasks ticked once, no other line changed.
 - Each note records its writer in `agent:` (01 §5).
 
 ## 10. Caretaker lock
@@ -376,9 +412,13 @@ this vault is being written by another maintenance run (Librarian, indexer, orga
 ```
 
   where path is the lock file's absolute path.
-- Release: when the guarded work ends, successfully or not (explicit unlock on
-  Windows; closing the file on POSIX). The OS also releases it when the
-  process dies, so a killed caretaker never leaves a stale lock.
+- Release: when the guarded work ends, successfully or not, by an explicit
+  unlock on every system, and then the file is closed. Closing alone is not
+  enough: the lock belongs to the open file, and a child process that another
+  thread is starting at that moment holds a copy of every open file until its
+  own program begins. With no unlock the lock would stay held for that moment
+  and the next caretaker would be told the vault is busy. The OS also releases
+  the lock when the process dies, so a killed caretaker never leaves a stale lock.
 
 Who takes the lock:
 

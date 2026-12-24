@@ -1,7 +1,6 @@
 //! acceptance/cleanup.yaml (NOW = 2026-07-13 12:00)
 mod common;
 use common::*;
-use chrono::{NaiveDate, NaiveDateTime};
 use enigma_mcp::cleanup::*;
 use enigma_mcp::graph::{self, Entity, Extraction, Graph, resolve_redirect};
 use enigma_mcp::indexer::{Failure, Manifest};
@@ -11,8 +10,8 @@ use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-fn now13() -> NaiveDateTime {
-    NaiveDate::from_ymd_opt(2026, 7, 13).unwrap().and_hms_opt(12, 0, 0).unwrap()
+fn now13() -> At {
+    at(2026, 7, 13, 12, 0, 0)
 }
 
 fn org(name: &str) -> Entity {

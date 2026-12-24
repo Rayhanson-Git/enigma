@@ -1,6 +1,6 @@
 # 02b — MCP tools (continued)
 
-Continuation of [02-tools.md](02-tools.md): tools 5.13 to 5.25. Sections 1–4
+Continuation of [02-tools.md](02-tools.md): tools 5.13 to 5.27. Sections 1–4
 of that file (registration, instructions, result and error encoding,
 profiles) apply here unchanged.
 
@@ -181,7 +181,8 @@ read_note(path) / write_note(path, content) — writes stay inside Claude/ unles
 log_session(title, content, project, tags) — file a work log when work ends
 capture(content) — one line into today's Inbox note
 upsert_concept(name, content) — lasting topic notes; search before calling
-add_task(content, due?) / list_tasks(include_done?, folder?) — checkbox tasks
+add_task(content, due?) / finish_task(content) / list_tasks(include_done?, folder?) — checkbox tasks
+add_decision(content) — one dated line at the end of the decision log
 get_backlinks(path) / list_recent(n) — who links here; what changed lately
 index_brain(force?) — add new and changed notes to the graph
 find_entity(query, type?) / related_notes(path, hops?) / graph_stats() — read the graph
@@ -236,7 +237,7 @@ is not valid UTF-8, is counted in `failed`, not raised. Side effects: entity not
 
 ### 5.22 find_entity
 
-Description: `Search the graph's entities by part of a name or alias, ignoring case. type optionally limits the result to person, organization, domain, topic, project or source.`
+Description: `Search the graph's entities by part of a name or alias, ignoring case. type optionally limits the result to person, organization, domain, topic, project, source or tool.`
 
 | Parameter | Type | Default |
 |---|---|---|
@@ -335,3 +336,31 @@ Errors: refused apply; LockBusy; ExtractorError while building the extractor.
 Side effects (apply): canonical notes gain mentions, relations and aliases;
 duplicates become redirect stubs; `graph.db` rebuilt; entity vector cache
 written (07).
+
+### 5.26 finish_task
+
+Description: `Tick one open task in Claude/Tasks.md as done and add today's date to it. content names the task by its text: the whole text, or a part that only one open task holds. Nothing else in the file changes; a task that matches none, or more than one, is an error.`
+
+| Parameter | Type | Default |
+|---|---|---|
+| content | string | required |
+
+Behaviour: 03 §8. Returns the task's line as it now stands, for example
+`- [x] deploy VM 📅 2026-07-10 ✅ 2026-12-14`. Errors: InvalidArgument for an
+empty content; NotFound when no open task matches, e.g.
+`Error executing tool finish_task: no open task in Claude/Tasks.md matches 'deploy VN'`;
+InvalidArgument when more than one does, e.g. `3 open tasks match 'deploy': give more of the task's text`.
+After any error the file is byte for byte what it was.
+
+### 5.27 add_decision
+
+Description: `Add one dated line to the end of Claude/Decisions.md, the decision log that is only ever added to. content is the decision with its reason, in one line. Earlier lines are never changed, so read the log first when a decision might replace an earlier one, and say which.`
+
+| Parameter | Type | Default |
+|---|---|---|
+| content | string | required |
+
+Behaviour: 03 §8. Returns the line it added, for example
+`- 2026-12-14 — keys rank in a lane of their own; measured`. Errors:
+InvalidArgument for an empty content. The file before the call is the
+unchanged start of the file after it.

@@ -57,6 +57,43 @@ enum Cmd {
         #[arg(long)]
         minutes: Option<u64>,
     },
+    /// The owner's look at the pictures that wait (27 §7.4): with no code, where the page is; with the page's code, the answers
+    Look {
+        vault: PathBuf,
+        /// The code that stands on the page
+        code: Option<String>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+    },
+    /// Hear the voice clips that have no transcript yet (36 §5)
+    Transcribe {
+        vault: PathBuf,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        deadline: Option<u64>,
+        #[arg(long)]
+        attended: bool,
+        #[arg(long)]
+        minutes: Option<u64>,
+    },
+    /// The night: snapshot, sweep, stages, embedding (37 §3)
+    Run {
+        vault: PathBuf,
+        #[command(flatten)]
+        args: enigma_mcp::night_run::Args,
+    },
+    /// The morning check: did the night finish, and was a note set aside (37 §3)
+    Morning {
+        vault: PathBuf,
+        #[command(flatten)]
+        night: enigma_mcp::night_run::Shared,
+    },
+    /// Back up the vault, the state folder and named agent settings files (37 §2)
+    Snapshot {
+        #[command(subcommand)]
+        action: Snap,
+    },
     /// Stop a leftover model server
     Stop {
         vault: PathBuf,
@@ -87,6 +124,129 @@ enum Cmd {
         #[arg(long)]
         list: bool,
     },
+}
+
+/// The settings of a night run or a morning check (37 §3). A vault that cannot be read still gets its lines.
+fn night_settings(vault: PathBuf, args: enigma_mcp::night_run::Args) -> enigma_mcp::night_run::Run {
+    use enigma_mcp::{config, night_run, snapshot::Settings};
+    let night_run::Args { night, lock, root, keep, snapshot_home: home, file: files, max_moves, no_stages, no_embed, minutes, hear_minutes, no_hear } = args;
+    let me = std::env::current_exe().unwrap_or_default();
+    // no state folder is derived for a vault that cannot be read: the night says so and exits 2 before using one
+    let state = night.state_dir.or_else(|| Vault::open(&vault).ok().and_then(|v| state_dir(&v, None).ok())).unwrap_or_default();
+    let snapshot = Settings {
+        vault: vault.clone(),
+        state: state.clone(),
+        root: root.unwrap_or_else(|| config::home().join(".enigma-snapshots")),
+        keep,
+        home: home.unwrap_or_else(config::home),
+        files: if files.is_empty() { enigma_mcp::snapshot::FILES.map(String::from).to_vec() } else { files },
+    };
+    night_run::Run {
+        home: night.home.unwrap_or_else(|| state.join("night")),
+        lock: lock.unwrap_or_else(night_run::default_lock),
+        bin: night.bin.unwrap_or_else(|| me.with_file_name(if cfg!(windows) { "enigma-mcp.exe" } else { "enigma-mcp" })),
+        night_bin: config::var("ENIGMA_NIGHT_BIN").map_or(me, PathBuf::from),
+        alert: night.alert,
+        vault,
+        state,
+        snapshot,
+        max_moves,
+        stages: !no_stages,
+        embed: !no_embed,
+        minutes,
+        hear: (!no_hear).then_some(hear_minutes),
+    }
+}
+
+#[derive(Subcommand)]
+enum Snap {
+    /// Take a snapshot and print its path
+    Take {
+        vault: PathBuf,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        /// The snapshot folder: outside the vault and outside any synced folder
+        #[arg(long)]
+        root: Option<PathBuf>,
+        /// How many dated days of snapshots to keep
+        #[arg(long, default_value_t = 14)]
+        keep: usize,
+        /// The folder the agent settings files are relative to
+        #[arg(long)]
+        home: Option<PathBuf>,
+        /// An agent settings file to copy, relative to the home; login and credential files are refused
+        #[arg(long)]
+        file: Vec<String>,
+    },
+    /// Put one file or folder of a snapshot back; without --apply it only shows what differs
+    Restore {
+        vault: PathBuf,
+        /// A name printed by list, or latest
+        name: String,
+        /// vault, state or harness
+        kind: String,
+        /// The path inside that part
+        rel: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        root: Option<PathBuf>,
+        /// The folder the agent settings files are relative to
+        #[arg(long)]
+        home: Option<PathBuf>,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Print the whole snapshots, oldest first
+    List {
+        #[arg(long)]
+        root: Option<PathBuf>,
+    },
+    /// Keep a snapshot whatever its age
+    Pin {
+        /// A name printed by list, or latest
+        name: String,
+        #[arg(long)]
+        root: Option<PathBuf>,
+    },
+}
+
+/// enigma-night snapshot (37 §2).
+fn snapshot(action: Snap) -> Result<i32> {
+    use enigma_mcp::snapshot::{self, Done, Settings};
+    let root = |given: Option<PathBuf>| given.unwrap_or_else(|| enigma_mcp::config::home().join(".enigma-snapshots"));
+    let Done { out, err, code } = match action {
+        Snap::Take { vault, state_dir: given, root: at, keep, home, file } => {
+            // the vault may be gone: the snapshot then says so itself, as the script does
+            let state = match (given, Vault::open(&vault)) {
+                (Some(dir), _) => dir,
+                (None, Ok(v)) => state_dir(&v, None)?,
+                (None, Err(_)) => PathBuf::new(),
+            };
+            let files = if file.is_empty() { snapshot::FILES.map(String::from).to_vec() } else { file };
+            let settings = Settings { vault, state, root: root(at), keep, home: home.unwrap_or_else(enigma_mcp::config::home), files };
+            snapshot::take(&settings, &enigma_mcp::text::now())
+        }
+        Snap::Restore { vault, name, kind, rel, state_dir: given, root: at, home, apply } => {
+            // the vault may be gone, which is when a copy is wanted back; the state folder is then the one given
+            let state = match (given, Vault::open(&vault)) {
+                (Some(dir), _) => dir,
+                (None, Ok(v)) => state_dir(&v, None)?,
+                (None, Err(_)) => PathBuf::new(),
+            };
+            let settings = Settings { vault, state, root: root(at), keep: 1, home: home.unwrap_or_else(enigma_mcp::config::home), files: vec![] };
+            snapshot::restore(&settings, &snapshot::Restore { name: &name, kind: &kind, rel: &rel, apply }, &enigma_mcp::text::now())
+        }
+        Snap::List { root: at } => Done { out: Some(snapshot::list(&root(at)).join("\n")).filter(|names| !names.is_empty()), err: vec![], code: 0 },
+        Snap::Pin { name, root: at } => snapshot::pin(&root(at), &name),
+    };
+    for line in err {
+        eprintln!("{line}");
+    }
+    if let Some(out) = out {
+        println!("{out}");
+    }
+    Ok(i32::from(code))
 }
 
 fn attachments(vault: &Path, export: &str, catalogs: &[String], given: Vec<PathBuf>, apply: bool, undo: bool) -> Result<i32> {
@@ -128,6 +288,24 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
     let v = Vault::open(vault)?;
     let state = state_dir(&v, state)?;
     let sw = Switches::load(&state);
+    let words_on = enigma_mcp::picture_words::on(&sw);
+    // 36 §8.5: the pass that writes the pictures into the transcript notes or takes them out, as lines
+    let picture_pass = |stop: SystemTime| match enigma_mcp::transcripts::picture_pass(&v, &state, enigma_mcp::models::speech_id(), stop) {
+        Ok(Some(passed)) => (passed.lines(true), passed.odd + passed.unwritten == 0),
+        Ok(None) => (vec!["picture notes: not written: the transcribe step is running".to_string()], false),
+        Err(e) => (vec![format!("picture notes: {}", e.msg)], false),
+    };
+    // 27 §7.5: with the words of pictures switched off, they leave the notes and then none is kept; also under
+    // lite and with `captions` off
+    if !words_on {
+        let (said, clean) = picture_pass(deadline.min(SystemTime::now() + PAST_STOP));
+        for line in said {
+            println!("{line}");
+        }
+        if clean && enigma_mcp::picture_words::forget(&state) {
+            println!("picture words: the kept words were removed (they are switched off)");
+        }
+    }
     if sw.mode("mode") == "lite" {
         println!("{LITE}");
         return Ok(0);
@@ -150,7 +328,7 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
     let mut lines = vec![];
     if sw.on("profile_refresh") {
         // 28: the nightly focus, then the proposals that are due; first, so the re-read can never starve it (27 §6)
-        let focus = enigma_mcp::lanes::stage_claude(&state).and_then(|c| enigma_mcp::focus::refresh(&v, &state, &c, &now));
+        let focus = enigma_mcp::lanes::stage_agent(&state).and_then(|c| enigma_mcp::focus::refresh(&v, &state, &c, &now));
         lines.push(focus.unwrap_or_else(|e| format!("focus: {}", e.msg)));
         match enigma_mcp::focus::apply(&v, &state, &now) {
             Ok(notices) => lines.extend(notices),
@@ -166,7 +344,7 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
             Err(f) => format!("keys: no model settings ({})", f.msg),
             Ok(s) => {
                 let model = helper::model_id(&s);
-                match enigma_mcp::lanes::stage_claude(&state).and_then(|c| enigma_mcp::keys::stage(&v, &state, &model, &c, until)) {
+                match enigma_mcp::lanes::stage_agent(&state).and_then(|c| enigma_mcp::keys::stage(&v, &state, &model, &c, until)) {
                     Ok(p) => format!("keys: {} calls, {} exchanges keyed, {} left{}", p.calls, p.keyed, p.left, p.stopped.map_or(String::new(), |s| format!(" ({s})"))),
                     Err(e) => format!("keys: {}", e.msg),
                 }
@@ -212,7 +390,9 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
         lines.push(enigma_mcp::focus::second_ratings(&state).unwrap_or_else(|e| format!("second ratings: {}", e.msg)));
     }
     if sw.on("repo_briefs") {
-        lines.push(format!("briefs: {} written", enigma_mcp::briefs::build(&state)));
+        let (written, failed) = enigma_mcp::briefs::build(&state);
+        lines.push(format!("briefs: {written} written"));
+        lines.extend(failed.into_iter().map(|why| format!("briefs: not written: {why}")));
     }
     if sw.on("code_memory") {
         lines.push(match enigma_mcp::code::build(&v, &state) {
@@ -224,7 +404,15 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
         let rows = enigma_mcp::lane::snapshot(&state).unwrap_or_default();
         let mut pictures: Vec<String> = rows.iter().filter(|r| r.kind == "image").map(|r| r.path.clone()).collect();
         pictures.dedup();
-        lines.push(enigma_mcp::stages::gate_lists(&state, &pictures).unwrap_or_else(|e| format!("captions: {}", e.msg)));
+        // the gate's reader leads a process group of its own: a signal to this run ends it too (32 §2 step 6)
+        enigma_mcp::documents::stop_on_signals();
+        // the stages' stop or, when a stage ran up to it, 2 minutes of the EG2 slice (27 §6)
+        let by = until.max(SystemTime::now() + PAST_STOP).min(deadline);
+        lines.push(enigma_mcp::stages::gate_lists(&v, &state, &pictures, &enigma_mcp::picture_text::Reader::from_env(), by).unwrap_or_else(|e| format!("captions: {}", e.msg)));
+    }
+    if words_on {
+        // after the gate: the words that stand tonight, into the notes (36 §8.5)
+        lines.extend(picture_pass(until.max(SystemTime::now() + PAST_STOP).min(deadline)).0);
     }
     for l in &lines {
         println!("{l}");
@@ -269,8 +457,143 @@ fn embed(vault: &Path, state: Option<PathBuf>, deadline: SystemTime, text_only: 
     Ok(code)
 }
 
+/// enigma-night transcribe (36 §5): its lines hold counts, never a word that was heard.
+fn transcribe(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<i32> {
+    use enigma_mcp::speech::{Hear, Whisper};
+    let v = Vault::open(vault)?;
+    let state = state_dir(&v, state)?;
+    let sw = enigma_mcp::switches::Switches::load(&state);
+    let idle = if sw.mode("mode") == "lite" {
+        Some(LITE)
+    } else if !sw.on("transcripts") {
+        Some("transcripts: switched off")
+    } else if helper::running(&state) {
+        // the speech model needs the memory the model server holds
+        Some("transcripts: not started: the model server is running")
+    } else {
+        None
+    };
+    if let Some(line) = idle {
+        println!("{line}");
+        return Ok(0);
+    }
+    // two runs would each load the model and write over each other's record
+    let lock = state.join(enigma_mcp::transcripts::LOCK);
+    let lock = enigma_mcp::lock::Held(std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&lock).map_err(|e| enigma_mcp::error::Error::io(&e, &lock))?);
+    if lock.0.try_lock().is_err() {
+        println!("transcripts: not started: another run is hearing clips");
+        return Ok(0);
+    }
+    helper::guard(&state, deadline);
+    let folder = sw.path("speech_model");
+    // 36 §7: the owner's names, from his own file; a name is never printed, only how many there are
+    let names_file = state.join("speech_names.txt");
+    let listed = match std::fs::read_to_string(&names_file) {
+        Ok(list) => {
+            let _ = enigma_mcp::config::owner_only(&names_file, 0o600);
+            enigma_mcp::speech::names(&list)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+        Err(_) => Err("speech_names.txt cannot be read".to_string()),
+    };
+    // a list that is no list fails the step at once, whether or not a clip waits: its owner should not learn of it on the night a clip arrives
+    let listed = listed.map_err(|why| enigma_mcp::error::Error::new(enigma_mcp::error::Kind::InvalidData, why))?;
+    if !listed.is_empty() {
+        println!("transcripts: {} name(s) expected", listed.len());
+    }
+    let mut load = || -> std::result::Result<Box<dyn Hear>, String> {
+        let folder = folder.as_deref().ok_or("the setting speech_model is not set")?;
+        let mut model = Whisper::load(folder)?;
+        model.expect(listed.clone())?;
+        Ok(Box::new(model))
+    };
+    let options = enigma_mcp::transcripts::Options { deadline, critical: &pressure_critical, tools: Tools::from_env(&state), model: enigma_mcp::models::speech_id(), spelled: sw.on("spelled_words") };
+    for line in enigma_mcp::transcripts::run(&v, &state, &mut load, &options)?.lines() {
+        println!("{line}");
+    }
+    Ok(0)
+}
+
+/// enigma-night look (27 §7.4): the owner's answers at the page. It prints counts, fixed sentences and the page's path.
+fn look(vault: &Path, code: Option<String>, state: Option<PathBuf>) -> Result<i32> {
+    use enigma_mcp::look;
+    use std::io::IsTerminal;
+    let v = Vault::open(vault)?;
+    let state = state_dir(&v, state)?;
+    // no tool of the server and no piped run gives the look
+    if code.is_some() && !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
+        println!("{}", look::NO_TERMINAL);
+        return Ok(2);
+    }
+    if code.is_none() {
+        // a no that was written by hand holds from here on
+        look::hold(&state).map_err(|e| enigma_mcp::error::Error::io(&e, &state))?;
+    }
+    let (wait, looks) = match look::page_now(&state) {
+        Ok(page) => page,
+        Err(why) => {
+            println!("{why}");
+            return Ok(2);
+        }
+    };
+    let shown = look::shown(&wait, &looks);
+    let Some(code) = code.map(|code| code.trim().to_ascii_lowercase()) else {
+        println!("the page: {}", state.join(enigma_mcp::gate::DIR).join(look::PAGE_FILE).display());
+        println!("{} pictures wait for your look", look::waits(&wait, &looks));
+        return Ok(0);
+    };
+    let refusal = if shown.is_empty() { Some(look::NONE_WAIT) } else { (look::code(&shown) != code).then_some(look::OTHER_PAGE) };
+    if let Some(why) = refusal {
+        println!("{why}");
+        return Ok(2);
+    }
+    // a line that cannot be read is no answer: an empty one would keep no picture back
+    let typed = |question: String| {
+        println!("{question}");
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).ok().map(|_| line)
+    };
+    println!("The page shows {} of {} pictures that wait.", shown.len(), look::waits(&wait, &looks));
+    let Some(numbers) = typed("Numbers of the pictures you keep back, with spaces between (Return for none):".into()) else {
+        println!("nothing recorded");
+        return Ok(1);
+    };
+    let kept = match look::kept_back(&numbers, shown.len()) {
+        Ok(kept) => kept.len(),
+        Err(why) => {
+            println!("{why}");
+            return Ok(2);
+        }
+    };
+    if !typed(format!("{kept} kept back for good. Type yes to release the other {} at the next night's run:", shown.len() - kept)).is_some_and(|answer| look::said_yes(&answer)) {
+        println!("nothing recorded");
+        return Ok(1);
+    }
+    Ok(match look::record(&v, &state, &code, &numbers) {
+        Ok(done) => {
+            println!("recorded: {} yes, {} no; {} changed since the page was written and wait; {} still wait; a yes releases at the next night's run", done.yes, done.no, done.changed, done.waits);
+            0
+        }
+        Err((why, exit)) => {
+            println!("{why}");
+            exit
+        }
+    })
+}
+
 fn main() -> ExitCode {
     let done = match Cli::parse().cmd {
+        Cmd::Transcribe { vault, state_dir, deadline, attended, minutes } => {
+            let deadline = match (deadline, attended) {
+                (Some(epoch), _) => SystemTime::UNIX_EPOCH + Duration::from_secs(epoch),
+                (None, true) => SystemTime::now() + Duration::from_secs(60 * minutes.unwrap_or(ATTENDED_MINUTES)),
+                (None, false) => {
+                    eprintln!("enigma-night: transcribe runs only for the scheduled night (--deadline) or by hand with --attended");
+                    return ExitCode::from(2);
+                }
+            };
+            transcribe(&vault, state_dir, deadline)
+        }
         Cmd::Embed { vault, state_dir, deadline, attended, minutes, text_only } => {
             let deadline = match (deadline, attended) {
                 (Some(epoch), _) => SystemTime::UNIX_EPOCH + Duration::from_secs(epoch),
@@ -295,6 +618,10 @@ fn main() -> ExitCode {
         }
         Cmd::Attachments { vault, export, catalog, state_dir, apply, undo } => attachments(&vault, &export, &catalog, state_dir, apply, undo),
         Cmd::Links { vault, list } => links(&vault, list),
+        Cmd::Run { vault, args } => return ExitCode::from(enigma_mcp::night_run::run(&night_settings(vault, args))),
+        Cmd::Morning { vault, night } => return ExitCode::from(enigma_mcp::night_run::morning(&night_settings(vault, enigma_mcp::night_run::Args::of(night)))),
+        Cmd::Look { vault, code, state_dir } => look(&vault, code, state_dir),
+        Cmd::Snapshot { action } => snapshot(action),
         Cmd::Stop { vault, state_dir: given } => Vault::open(&vault).and_then(|v| state_dir(&v, given)).map(|state| {
             println!("{}", if helper::stop_leftover(&state) { "stopped a leftover model server" } else { "no model server was left" });
             0

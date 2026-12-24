@@ -166,7 +166,7 @@ file stems; aliases do not count). For each element of the reply's `merges`
    iterated by character) as display(), trimmed, empties dropped, and those whose
    casefold equals the canonical's casefold dropped.
 4. Keep the merge only if canonical and duplicates are non-empty, type is one
-   of the six entity types, (type, canonical casefold) is known and every
+   of the seven entity types, (type, canonical casefold) is known and every
    (type, duplicate casefold) is known. Result `{type, canonical, duplicates}`.
 
 ### 3.3 adjudicate_batches(backend, batches, all entities) → (merges, skipped, stop)

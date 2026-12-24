@@ -21,8 +21,8 @@ flowchart TB
   end
 
   subgraph bin["enigma-mcp, one Rust binary"]
-    server["MCP server<br/>25 tools over stdio"]
-    cli["22 commands"]
+    server["MCP server<br/>27 tools over stdio"]
+    cli["24 commands"]
     lib["Librarian<br/>the nightly run"]
     subgraph core["Modules"]
       notes["Notes and tasks<br/>notes.rs"]
@@ -145,6 +145,7 @@ a confirmed first run again. Nothing in the folder needs to be synced.
 | `organizer_suggestions.json` | Open and dismissed filing suggestions | the next organize run |
 | `eval_history.jsonl` | Past benchmark results | optional |
 | `caretaker.lock` | The lock that makes maintenance runs take turns | created on demand |
+| `tasks.lock` | The lock that lets one server at a time add or finish a task | created on demand |
 | `switches.json` | The mode, `full` or `lite`, and the settings the owner chose | not rebuildable: it holds the owner's choices; without it Enigma runs Full with its built-in settings |
 | `passages.db` | The passage store of Full: the night's passages and their EmbeddingGemma 2 vectors | `enigma-night embed`, over the next nights; search keys, when that stage is on, by the night's cloud stage again |
 
@@ -225,7 +226,7 @@ never asked.
 reads back JSON: entities and relations. Each entity becomes a Markdown note under `Claude/Graph/<Type>/`, with
 its aliases, a summary, the notes that mention it and its relations. `graph.db` mirrors those notes.
 
-- Entity types: person, organization, domain, topic, project, source.
+- Entity types: person, organization, domain, topic, project, source, tool.
 - Relation types: mentions, works_at, part_of, operates_in, about, related_to.
 - The run processes 25 notes at a time and keeps a manifest of content hashes, so unchanged notes are skipped.
 - A note that fails (unreadable, model error, bad reply) is recorded and retried on later runs, up to 3 attempts.
@@ -316,8 +317,8 @@ setting in its first section, and the changelog's 2.0.0 section says what each p
 
 - **A second program.** `enigma-night` is built beside `enigma-mcp`. `enigma-night embed` cuts the notes into
   passages, one per chat exchange and by section for other notes, and embeds them, with pictures, sound and
-  video, into `passages.db` in the state folder. `enigma-night stages` runs the night stages. In Lite both
-  commands do nothing.
+  video, into `passages.db` in the state folder. `enigma-night stages` runs the night stages. In Lite neither
+  embeds nor runs a stage.
 - **A second embedding model.** The night embeds with EmbeddingGemma 2, run on this machine by a `llama-server`
   that Enigma starts and stops; the model files are pinned by SHA-256. The day's query is embedded by the same
   model server. `bge-micro-v2` stays the model of Lite.
@@ -342,7 +343,7 @@ since, for Full.
 
 | Module | Role |
 |---|---|
-| `main.rs` | Command-line entry point for the server and the 22 commands |
+| `main.rs` | Command-line entry point for the server and the 24 commands |
 | `server.rs` | The MCP surface: tool table, profiles, argument handling, results |
 | `vault.rs` | Path resolution, the write rules, atomic writes, frontmatter |
 | `search.rs` | Note walk, BM25L, vectors, fusion, and the scan tools |

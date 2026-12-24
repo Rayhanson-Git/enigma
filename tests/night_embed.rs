@@ -768,6 +768,19 @@ fn night_embed_ne_28() {
 }
 
 #[test]
+fn night_embed_ne_31() {
+    // 19 §3.1: a night without a model says which setting to record
+    let (rig, vault) = (Rig::new(), night_vault());
+    let mut cmd = night_bin(&rig, &["embed", vault.path().to_str().unwrap(), "--attended"]);
+    for (name, _) in rig.env() {
+        cmd.env_remove(name);
+    }
+    let (_, said) = output(&mut cmd);
+    assert!(said.contains("eg2_model is not set (the switch eg2_model, or the variable ENIGMA_EG2_MODEL)"), "{said}");
+    assert!(rig.starts().is_empty());
+}
+
+#[test]
 fn night_embed_ne_29() {
     // 20 §4: under lite the night's two steps start nothing and change nothing
     let (rig, vault) = (Rig::new(), night_vault());
@@ -781,4 +794,54 @@ fn night_embed_ne_29() {
     for file in ["embed.lock", "stages.lock", "passages.db"] {
         assert!(!rig.state.join(file).exists(), "{file}");
     }
+}
+
+#[test]
+fn night_embed_tr_45() {
+    // 36 §1.5: a stray copy of a transcript note is not embedded, and rows an older night gave it leave with the next
+    const COPY: &str = "Claude/Transcripts/Chats/c (transcript) 2.md";
+    let (rig, vault) = (Rig::new(), night_vault());
+    write_file(vault.path(), COPY, CHAT);
+    run(&rig, &vault);
+    assert!(anchors(&rig, COPY).is_empty(), "a stray copy is not embedded");
+    let mut store = Store::open(&rig.state).unwrap();
+    let rows = store.rows("Chats/c.md").unwrap();
+    store.replace(COPY, "as an older night left them", &rows).unwrap();
+    drop(store);
+    assert_eq!(anchors(&rig, COPY).len(), 3);
+    run(&rig, &vault);
+    assert!(anchors(&rig, COPY).is_empty(), "its old rows are forgotten");
+    assert_eq!(anchors(&rig, "Chats/c.md").len(), 3);
+}
+
+#[test]
+fn night_embed_tr_54() {
+    // 36 §8: a note's picture lines are embedded with their exchange, and leave the store when they leave the note
+    const NOTE: &str = "Claude/Transcripts/Chats/c (transcript).md";
+    const HEAD: &str = "---\ntype: transcript\n---\n\n";
+    let (rig, vault) = (Rig::new(), night_vault());
+    run(&rig, &vault);
+    assert!(anchors(&rig, NOTE).is_empty());
+    let with = format!("{HEAD}### 2. User ([picture](../../../Media/pic.png), 1 lines) - 2026-01-02 10:00:05\n\n> PICMARK zebra crossing words\n");
+    write_file(vault.path(), NOTE, &with);
+    run(&rig, &vault);
+    assert_eq!(anchors(&rig, NOTE), ["t2"], "the exchange of the picture's turn is embedded");
+    let hash = Store::open(&rig.state).unwrap().rows(NOTE).unwrap()[0].hash.clone();
+    // other words in the picture's lines are another text: the row is embedded anew
+    write_file(vault.path(), NOTE, &with.replace("PICMARK zebra", "another"));
+    run(&rig, &vault);
+    assert_ne!(Store::open(&rig.state).unwrap().rows(NOTE).unwrap()[0].hash, hash);
+    // the pictures taken out of a note of pictures alone: its frontmatter alone, and no row of it is left
+    write_file(vault.path(), NOTE, HEAD);
+    run(&rig, &vault);
+    assert!(anchors(&rig, NOTE).is_empty(), "no row of a note that holds nothing");
+    assert_eq!(anchors(&rig, "Chats/c.md").len(), 3);
+    // and of a note with a clip, the picture's turn leaves and the clip's stays
+    let clip = "### 12. User ([clip](../../../Media/clip.wav), 1 s) - 2026-01-03 08:00:00\n\nheard words\n";
+    write_file(vault.path(), NOTE, &format!("{with}\n{clip}"));
+    run(&rig, &vault);
+    assert_eq!(anchors(&rig, NOTE), ["t2", "t12"]);
+    write_file(vault.path(), NOTE, &format!("{HEAD}{clip}"));
+    run(&rig, &vault);
+    assert_eq!(anchors(&rig, NOTE), ["t12"]);
 }

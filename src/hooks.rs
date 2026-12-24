@@ -88,7 +88,7 @@ pub fn session_start_codex() -> String {
         return String::new();
     }
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let date = format!("Today is {}.", crate::text::now().format("%Y-%m-%d"));
+    let date = format!("Today is {}.", crate::text::now().strftime("%Y-%m-%d"));
     let health = crate::pulse::health_line(&sw, 0, now).map_or(date.clone(), |h| format!("{date}\n{h}"));
     let names: Vec<String> = std::env::vars_os().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
     let interactive = crate::profile::ancestors().is_some_and(|a| !a.iter().any(|l| codex_batch(l)));

@@ -192,7 +192,8 @@ SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that 
    sweep's result line are written, as `ENIGMA_NIGHT_BIN embed VAULT --state-dir STATE --deadline D` where D
    is the start time of step 1 plus `EMBED_DEADLINE_MINUTES`. Its output goes to `nightly.log`, followed by
    a line `embedding step rc={n}`, and then `ENIGMA_NIGHT_BIN stop VAULT --state-dir STATE` is run, whatever
-   the step's exit. When steps 6–7 gave exit 0 and the step exits 10 to 14, this script exits 6;
+   the step's exit, with one exception: after exit 3 another embedding run holds the lock (20 §4), the model
+   server is that run's, and `stop` is not run. When steps 6–7 gave exit 0 and the step exits 10 to 14, this script exits 6;
    no other exit of the step changes this script's exit code. When steps 6–7 gave exit 6 for a finding of
    step 6, the exit stays 6: a step that is not a program, or that exits 10 to 14, then adds its clause to
    that alert (step 7). When they gave exit 1 or 4, the step changes neither the exit nor the alert, whatever
@@ -236,7 +237,9 @@ Otherwise, with `ENIGMA_VAULT_PATH` set to VAULT and `ENIGMA_EXTRACTOR` and `ENI
 2. `ENIGMA_BIN librarian VAULT --max-moves 0`;
 3. `ENIGMA_NIGHT_BIN stages VAULT --attended --minutes 20`;
 4. `ENIGMA_NIGHT_BIN embed VAULT --attended --minutes 45`;
-5. `ENIGMA_NIGHT_BIN stop VAULT`.
+5. `ENIGMA_NIGHT_BIN stop VAULT`, unless step 4's program ran and exited 3: another embedding run then holds the
+   lock and the model server is that run's. (`cmd.exe` also gives 3 when the program's folder does not exist;
+   the script tells the two apart by whether the program is there, and tries `stop` as before when it is not.)
 
 The state folder is `ENIGMA_STATE_DIR` when set, else the one derived from the vault (01 §4); the model settings
 come from the settings file (19 §3.1). All output goes to `NIGHT_HOME\nightly.log`, after a line
@@ -249,7 +252,7 @@ with `cmd.exe`'s 9009, or 3 when its folder does not exist.
 It has none of the other parts of §3.1 and §3.2: no snapshot, no night lock and no indexer check, no failure
 records put back after an outage, no stamps or history, no finding of step 6 and no exit 6, no `ALERT_CMD`. Back the
 vault up some other way. The first `librarian` refuses (exit 2) until the Librarian has run once by hand with
-`--confirm-first-run` (14 §2). Under `lite` steps 3 and 4 print `lite: nothing to do` and exit 0 (20 §5).
+`--confirm-first-run` (14 §2). Under `lite` steps 3 and 4 run no embedding and no stage, print `lite: nothing to do` and exit 0 (20 §5; the stages step first takes pictures' words out of the transcript notes, if any were written under `full`: 27 §6).
 
 ## 4. Acceptance map
 

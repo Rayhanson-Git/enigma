@@ -4,7 +4,7 @@ use crate::error::{Error, Kind, Result};
 use crate::extractor::Extract;
 use crate::graph::{self, Graph};
 use crate::vault::Vault;
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 use indexmap::IndexMap;
 use serde::Serialize;
 use serde_json::Value;
@@ -100,7 +100,8 @@ pub fn scan_notes(v: &Vault) -> Result<IndexMap<String, String>> {
             use crate::passages::Kind;
             !matches!(crate::passages::kind(&rel, None), Kind::Note | Kind::Session | Kind::Chat)
         } else {
-            rel.starts_with("Claude/Graph/") || CARETAKER_NOTES.contains(&rel.as_str())
+            // 36 §3: a transcript's conversation is read already
+            rel.starts_with("Claude/Graph/") || CARETAKER_NOTES.contains(&rel.as_str()) || rel.starts_with(crate::transcripts::FOLDER)
         };
         if skip || DEFAULT_IGNORE.contains(&first) {
             continue;
@@ -159,6 +160,9 @@ pub struct Counts {
     /// Why the batch ended early: a spent allowance or a resting lane (27 §2).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stopped: Option<String>,
+    /// Agents this run found it may not use, while another read the notes (27 §9 step 5).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub alerts: Vec<String>,
 }
 
 fn is_zero(n: &i64) -> bool {
@@ -180,7 +184,7 @@ impl Default for Options {
 }
 
 /// The per-note work of run (06 §4): read, extract, retract stale mentions, apply.
-fn index_note(v: &Vault, path: &str, ex: &dyn Extract, cache: Option<&Graph>, now: &NaiveDateTime) -> Result<(graph::ApplyCounts, i64)> {
+fn index_note(v: &Vault, path: &str, ex: &dyn Extract, cache: Option<&Graph>, now: &DateTime) -> Result<(graph::ApplyCounts, i64)> {
     let text = v.read(path)?;
     let x = ex.extract(path, &text)?;
     let mut retracted = 0;
@@ -196,7 +200,7 @@ fn index_note(v: &Vault, path: &str, ex: &dyn Extract, cache: Option<&Graph>, no
 }
 
 /// run (06 §4); emb None skips the embedding precompute.
-pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embedder>, o: &Options, now: &NaiveDateTime) -> Result<Counts> {
+pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embedder>, o: &Options, now: &DateTime) -> Result<Counts> {
     let mut m = Manifest::load(state_dir)?;
     if o.retry_failures {
         m.failures.clear();
@@ -206,9 +210,9 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
     let forced = || scan.iter().filter(|(_, h)| h.as_str() != crate::guards::SKIPPED_HASH).map(|(p, _)| p.clone()).collect();
     let (mut pending, skipped) = if o.force { (forced(), 0) } else { pending_notes(&m, &scan) };
     if o.changed_today {
-        let today = chrono::Local::now().date_naive();
+        let today = jiff::ZonedDateTime::now().date();
         let changed = |rel: &String| {
-            std::fs::metadata(v.root.join(rel)).and_then(|m| m.modified()).is_ok_and(|t| chrono::DateTime::<chrono::Local>::from(t).date_naive() == today)
+            std::fs::metadata(v.root.join(rel)).and_then(|m| m.modified()).is_ok_and(|t| jiff::Timestamp::try_from(t).is_ok_and(|t| t.to_zoned_datetime(jiff::tz::TimeZone::system()).date() == today))
         };
         pending.retain(changed);
     }
@@ -297,5 +301,7 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
         let msg = format!("index outage: all {} notes tried failed ({first}); no attempt was counted", c.failed);
         return Err(Error::new(Kind::ExtractorError, msg));
     }
+    // an agent that may not be used while another read the notes; the line that stopped the run stands in `stopped`
+    c.alerts = ex.alerts().into_iter().filter(|a| !c.stopped.as_deref().is_some_and(|s| s.starts_with(a.as_str()))).collect();
     Ok(c)
 }

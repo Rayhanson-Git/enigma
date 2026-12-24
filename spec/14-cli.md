@@ -99,6 +99,11 @@ values retires nothing. Exit 0.
 indented File JSON with non-ASCII characters written literally (16 §3.5) + LF. Exit 0 when
 clean, 1 otherwise. A duplicate sheet name is SheetError (exit 1).
 
+### search
+
+`enigma-mcp search --vault V QUERY [--limit N]`: one call of the tool `search_brain`, printed as the tool returns it
+(38 §3). `--limit` is 5 when it is not given. Exit 0; exit 1 with the tool's error line when the tool fails.
+
 ### recall
 
 `enigma-mcp recall --vault V [--context] [--project P] [--budget N]`
@@ -213,8 +218,7 @@ night: enigma-night embed and stages do nothing in lite
 organizer and merge: the small model's vote and candidates; the Librarian's applying run moves notes, as before there were modes
 cloud: with no lane or cap, waiting notes go to codex (or ENIGMA_EXTRACTOR) unsealed with no daily limit;
   enigma-mcp switch extractor_lane claude and daily_calls N limit it
-next: the small model must be in the Hugging Face cache:
-  hf download TaylorAI/bge-micro-v2 config.json tokenizer.json model.safetensors
+next: the small model (34 MB), fetched and checked into the Hugging Face cache: enigma-mcp fetch small
 ```
 `enigma-mcp mode full` prints:
 ```
@@ -241,3 +245,19 @@ under `full`, are printed only when the switch `extractor_lane` is unset.
 `enigma-mcp 2.0.3` + LF and exits 0 (SN-01, SN-04). It is the first check of
 every build and replaces the reference's import smoke test; the handshake and
 smoke call of SN-05/SN-06 replace its probe script.
+
+### fetch
+
+`enigma-mcp fetch [--vault V] [--to DIR] [--check] [NAME…]` — 15 §11; acceptance `acceptance/models.yaml`. It
+fetches the model files of the compiled-in table (`embed`, `media`, `speech`) into `{state}/models` or DIR, each accepted
+only when its size and SHA-256 are the table's, and prints one line per file and the `switch` lines that put a
+file to use. It sets no switch. Exit 0 when every file is there and checked, 1 when one is not, 2 for an
+unknown name.
+
+### agent-check
+
+`enigma-mcp agent-check [--vault V] [NAME]` — 27 §9; acceptance `acceptance/agents.yaml`. It runs the safety check
+of the named night agent, or without a name of every agent of the recorded `extractor_lane`, and prints one line
+per agent: `agents: {name} passed its safety check`, or the line of a fail or of a check that could not be made
+(27 §9 steps 4 and 5). Exit 0 when every one passed, else 1; 2 with no name and no recorded lane. Each check is
+one counted cloud call.

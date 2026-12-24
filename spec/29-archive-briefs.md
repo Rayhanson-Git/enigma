@@ -26,7 +26,8 @@ normal search, at read time.
 - **The filter.** An archived exchange's passage rows, key rows and media whose parent it is never score in the
   passage lane; the keyword and substring lanes and excerpts read the note without its archived exchanges. The
   note's own small-model vector still carries the whole note (it is keyed by the note's bytes); a note that is
-  only archived exchanges is left out of search altogether.
+  only archived exchanges is left out of search altogether. An exchange archived in a chat is archived in the
+  chat's transcript note under the same anchor (36 §2.4).
 - **`scope=archive`** finds archived exchanges on purpose, by their words: each hit is the note, the anchor and an
   excerpt, with `archived: true`.
 - Entity lookup, related notes and context bundles count mentions per note, not per exchange: an archived
@@ -44,7 +45,9 @@ With the switch `repo_briefs` on, for each repository in the switch `repos` (abs
 (`enigma-night stages`) writes `briefs/{name}-{key}.md` in the state folder, at most 1,200 characters, with no
 model call: name, path, branch, last commit subject, the README's opening lines and the top-level names. `{key}`
 is the first 8 hex digits of the SHA-256 of the listed path, so two repositories with the same folder name (or
-names that differ only by case) keep separate briefs; the first-touch stamp uses the same key.
+names that differ only by case) keep separate briefs; the first-touch stamp uses the same key. The stage's line is
+`briefs: N written`. A brief that cannot be written is not counted and gets a line of its own after it,
+`briefs: not written: {file}: {reason}`; the other briefs are still written.
 
 - **First touch.** The hook `enigma-mcp hook first-touch` (a tool hook, after a read or edit) reads the payload's
   `tool_input.file_path` (or `path`). A path in no listed repository → no output, before anything else is read.

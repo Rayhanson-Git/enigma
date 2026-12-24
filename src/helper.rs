@@ -16,6 +16,8 @@ const READY_WITHIN: Duration = Duration::from_secs(120);
 const HEALTH_WITHIN: Duration = Duration::from_secs(2);
 const REQUEST_CAP: Duration = Duration::from_secs(600);
 const TERM_GRACE: Duration = Duration::from_secs(5);
+/// How often a stop makes a check that cannot be made (19 §3.4).
+const STOP_READS: usize = 5;
 const GUARD_GRACE: Duration = Duration::from_secs(15);
 const DEFAULT_IDLE_SECONDS: u64 = 30;
 const REPLY_LIMIT: u64 = 64 << 20;
@@ -70,9 +72,16 @@ pub struct Settings {
     pub idle_seconds: u64,
 }
 
+/// The switch that holds a setting's value (22 §1): `ENIGMA_EG2_MODEL` → `eg2_model`.
+pub fn switch_of(variable: &str) -> String {
+    variable.trim_start_matches("ENIGMA_").to_ascii_lowercase()
+}
+
 impl Settings {
     pub fn from(var: impl Fn(&str) -> Option<String>) -> Res<Settings> {
-        let need = |name: &str| var(name).ok_or_else(|| Failure { fault: Fault::Pin, msg: format!("{name} is not set") });
+        // the switch first: it is where a setup records the value, and what the night's reader can act on
+        let unset = |name: &str| Failure { fault: Fault::Pin, msg: format!("{0} is not set (the switch {0}, or the variable {name})", switch_of(name)) };
+        let need = |name: &str| var(name).ok_or_else(|| unset(name));
         Ok(Settings {
             server: var("ENIGMA_EG2_SERVER").unwrap_or_else(|| "llama-server".into()).into(),
             model: need("ENIGMA_EG2_MODEL")?.into(),
@@ -125,6 +134,9 @@ struct Lock {
     load: String,
     model: String,
     server: String,
+    /// The server's creation time as the system reports it; a lock of an older build has none (19 §3.2 step 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    started: Option<u64>,
 }
 
 fn read_lock(state: &Path) -> Option<Lock> {
@@ -141,13 +153,59 @@ pub fn names_server(line: &str, server: &str, port: u16, windows: bool) -> bool 
     line.contains(&server) && line.contains(&format!("--port {port} "))
 }
 
-/// Is the lock's process alive and still the server it recorded, on the port it recorded? None: alive, but its
-/// command line could not be read within the time given (Windows only).
+/// The check of 19 §3.2 step 2 for a live process, over what was read of it: the recorded and the present creation
+/// time, and its command line (None: not read). None: unchecked.
+pub fn is_server(recorded: Option<u64>, now: Option<u64>, line: impl FnOnce() -> Option<String>, server: &str, port: u16, windows: bool) -> Option<bool> {
+    let same = match (recorded, now) {
+        // the pid went to another process: nothing of it is read
+        (Some(recorded), Some(now)) if recorded != now => return Some(false),
+        (recorded, now) => recorded.is_some() && now.is_some(),
+    };
+    match line() {
+        Some(line) if !line.is_empty() => Some(names_server(&line, server, port, windows)),
+        // the recorded process by its creation time, whose command line cannot be read: it keeps its lock
+        Some(_) if !same => Some(false),
+        _ => None,
+    }
+}
+
+/// Is the lock's process alive and still the server it recorded, on the port it recorded? None: unchecked.
 fn check_server(lock: &Lock, within: Duration) -> Option<bool> {
     if !os::alive(lock.pid) {
         return Some(false);
     }
-    os::command_line(lock.pid, within.min(READ_WITHIN)).map(|line| names_server(&line, &lock.server, lock.port, cfg!(windows)))
+    let now = lock.started.and_then(|_| os::started(lock.pid));
+    is_server(lock.started, now, || os::command_line(lock.pid, within.min(READ_WITHIN)), &lock.server, lock.port, cfg!(windows))
+}
+
+/// What a child wrote to its output, when it ended well and its output reached its end within the time given.
+#[cfg(any(windows, test))]
+fn read_within(mut child: std::process::Child, within: Duration) -> Option<String> {
+    use std::io::Read;
+    let mut out = child.stdout.take()?;
+    let (done, text) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = out.read_to_string(&mut text);
+        let _ = done.send(text);
+    });
+    let until = std::time::Instant::now() + within;
+    let read = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.success(),
+            Ok(None) if std::time::Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break false;
+            }
+        }
+    };
+    if !read {
+        return None;
+    }
+    // never joined: what the child left behind can hold the pipe open, and the reader then ends with it (19 §3)
+    text.recv_timeout(until.saturating_duration_since(std::time::Instant::now()).max(Duration::from_millis(100))).ok()
 }
 
 #[cfg(unix)]
@@ -170,8 +228,33 @@ mod os {
     }
 
     pub fn command_line(pid: u32, _within: Duration) -> Option<String> {
-        let out = Command::new("ps").args(["-o", "command=", "-p", &pid.to_string()]).output();
-        Some(out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default())
+        let out = Command::new("ps").args(["-o", "command=", "-p", &pid.to_string()]).output().ok()?;
+        Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    }
+
+    /// The creation time of a process, where this system reports it: with it a pid names one process even after the
+    /// pid is given out again.
+    #[cfg(target_os = "macos")]
+    pub fn started(pid: u32) -> Option<u64> {
+        let pid = libc::pid_t::try_from(pid).ok()?;
+        let size = libc::c_int::try_from(std::mem::size_of::<libc::proc_bsdinfo>()).ok()?;
+        // SAFETY: proc_bsdinfo is plain numbers and byte arrays, for which all zeros is a value.
+        let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+        // SAFETY: `info` is a live buffer of `size` bytes, and the call writes no more than that.
+        let got = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size) };
+        (got == size).then(|| info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn started(pid: u32) -> Option<u64> {
+        // field 22 of the stat line, in clock ticks since the system started; the name before it can hold spaces and brackets
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        stat.rsplit_once(')')?.1.split_whitespace().nth(19)?.parse().ok()
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    pub fn started(_pid: u32) -> Option<u64> {
+        None
     }
 
     /// Starts the command in its own process group, so the group can be stopped as one.
@@ -189,11 +272,10 @@ mod os {
 mod os {
     use std::collections::HashMap;
     use std::ffi::c_void;
-    use std::io::Read;
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
     use std::sync::{LazyLock, Mutex};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -216,7 +298,7 @@ mod os {
     }
 
     /// The creation time of a running process: with it a pid names one process even after Windows reuses the pid.
-    fn started(pid: u32) -> Option<u64> {
+    pub fn started(pid: u32) -> Option<u64> {
         // SAFETY: plain values in; a null handle is checked below.
         let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
         if handle.is_null() {
@@ -257,29 +339,8 @@ mod os {
         }
         // the line comes as UTF-16 code numbers: plain ASCII whatever the console's code page
         let script = format!("$l = (Get-CimInstance Win32_Process -Filter 'ProcessId={pid}').CommandLine; if ($l) {{ [int[]][char[]]$l -join ' ' }}");
-        let mut child = quiet("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]).stdout(Stdio::piped()).spawn().ok()?;
-        let mut out = child.stdout.take()?;
-        let reader = std::thread::spawn(move || {
-            let mut text = String::new();
-            let _ = out.read_to_string(&mut text);
-            text
-        });
-        let until = Instant::now() + within;
-        let read = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status.success(),
-                Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
-                _ => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break false;
-                }
-            }
-        };
-        let text = reader.join().unwrap_or_default();
-        if !read {
-            return None;
-        }
+        let child = quiet("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]).stdout(Stdio::piped()).spawn().ok()?;
+        let text = super::read_within(child, within)?;
         let units: Vec<u16> = text.split_whitespace().filter_map(|n| n.parse().ok()).collect();
         let line = String::from_utf16_lossy(&units);
         // a process that ended meanwhile reads as no line: nothing to keep
@@ -322,34 +383,84 @@ fn wait_gone(pid: u32, within: Duration) -> bool {
     true
 }
 
-/// SIGTERM to the server's group, SIGKILL when it is still there after the grace (19 §3.4).
-fn stop_group(pid: u32) {
-    os::signal_group(pid, false);
-    if !wait_gone(pid, TERM_GRACE) {
-        os::signal_group(pid, true);
-        wait_gone(pid, TERM_GRACE);
+/// SIGTERM to the server's group, SIGKILL when it is still there, and still that server, after the grace (19 §3.4).
+/// false: it is still there and could not be checked, so it got no second signal and keeps its lock.
+/// A stop's check (19 §3.4): made again while it cannot be made, STOP_READS times in all. One slow read of a
+/// command line must not leave a server loaded that the next read would have known.
+fn check_again(lock: &Lock, check: &dyn Fn(&Lock) -> Option<bool>) -> Option<bool> {
+    for read in 0..STOP_READS {
+        if read > 0 {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        if let Some(answer) = check(lock) {
+            return Some(answer);
+        }
     }
+    None
+}
+
+fn stop_group(lock: &Lock, check: &dyn Fn(&Lock) -> Option<bool>) -> bool {
+    os::signal_group(lock.pid, false);
+    if wait_gone(lock.pid, TERM_GRACE) {
+        return true;
+    }
+    // the pid may have gone to another process in those seconds: that one is never signalled
+    match check_again(lock, check) {
+        Some(true) => {
+            os::signal_group(lock.pid, true);
+            wait_gone(lock.pid, TERM_GRACE);
+            true
+        }
+        Some(false) => true,
+        None => false,
+    }
+}
+
+/// What stop_leftover found: no lock, a lock dealt with, or a live process that could not be checked and keeps its lock.
+#[derive(Debug, PartialEq)]
+enum Leftover {
+    Absent,
+    Cleared,
+    Kept,
+}
+
+fn checked(lock: &Lock) -> Option<bool> {
+    check_server(lock, READ_WITHIN)
+}
+
+/// Is a process with this id running?
+pub fn alive(pid: u32) -> bool {
+    os::alive(pid)
+}
+
+/// Is this state folder's model server running (36 §5.1)? A lock whose server cannot be told counts as running.
+pub fn running(state: &Path) -> bool {
+    read_lock(state).is_some_and(|lock| checked(&lock) != Some(false))
 }
 
 /// stop_leftover(state) (19 §3.4): true when there was a lock.
 pub fn stop_leftover(state: &Path) -> bool {
+    leftover(state, &checked) != Leftover::Absent
+}
+
+fn leftover(state: &Path, check: &dyn Fn(&Lock) -> Option<bool>) -> Leftover {
     let file = state.join(LOCK);
     if !file.exists() {
-        return false;
+        return Leftover::Absent;
     }
     // only the recorded server is ever signalled: the pid may belong to something else by now
     let read = read_lock(state);
-    match read.as_ref().map(|lock| (lock, check_server(lock, READ_WITHIN))) {
-        Some((lock, Some(true))) => stop_group(lock.pid),
-        // a live process whose command line could not be read keeps its lock: never signalled, never forgotten
-        Some((_, None)) => return true,
+    match read.as_ref().map(|lock| (lock, check_again(lock, check))) {
+        Some((lock, Some(true))) if stop_group(lock, check) => {}
+        // a live process that could not be checked keeps its lock: never signalled again, never forgotten
+        Some((_, Some(true) | None)) => return Leftover::Kept,
         _ => {}
     }
     // once this server died, a query may have recorded its own: that lock stays
     if read.is_none() || read_lock(state).map(|l| l.pid) == read.map(|r| r.pid) {
         let _ = std::fs::remove_file(file);
     }
-    true
+    Leftover::Cleared
 }
 
 /// The client of the helper alone. It goes to loopback directly: no proxy of the environment and no redirect is
@@ -374,6 +485,7 @@ pub struct Helper {
     pub model: String,
     state: PathBuf,
     server: String,
+    started: Option<u64>,
 }
 
 /// start(state, settings, load, deadline) (19 §3.2): under helper.start.lock, waited for until the deadline.
@@ -381,10 +493,10 @@ pub fn start(state: &Path, s: &Settings, load: Load, deadline: SystemTime) -> Re
     let at = state.join(START_LOCK);
     let failed = |e: std::io::Error| Failure { fault: Fault::Start, msg: format!("{e}: {}", at.display()) };
     std::fs::create_dir_all(state).map_err(failed)?;
-    let turn = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&at).map_err(failed)?;
+    let turn = crate::lock::Held(std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&at).map_err(failed)?);
     // a query's start under way is never stopped by this one, nor run beside it (22 §3 step 3)
     loop {
-        match turn.try_lock() {
+        match turn.0.try_lock() {
             Ok(()) => break,
             Err(std::fs::TryLockError::WouldBlock) if SystemTime::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
             Err(std::fs::TryLockError::WouldBlock) => return fail(Fault::Start, format!("a query's start held {} until the deadline", at.display())),
@@ -420,10 +532,13 @@ fn start_held(state: &Path, s: &Settings, load: Load, deadline: SystemTime) -> R
         let covers = lock.load == Load::Full.name() || load == Load::Text;
         let ours = lock.model == model && covers && server;
         if ours && healthy(lock.port, HEALTH_WITHIN) {
-            return Ok(Helper { pid: lock.pid, port: lock.port, model, state: state.to_path_buf(), server: lock.server });
+            return Ok(Helper { pid: lock.pid, port: lock.port, model, state: state.to_path_buf(), server: lock.server, started: lock.started });
         }
     }
-    stop_leftover(state);
+    // a second server is never launched beside one that is still there and could not be checked (19 §3.2 step 2)
+    if leftover(state, &checked) == Leftover::Kept {
+        return fail(Fault::Start, "the recorded model server could not be checked");
+    }
     let limit = deadline.min(SystemTime::now() + READY_WITHIN);
     for attempt in 1.. {
         match launch(state, s, media, load, &model, limit) {
@@ -450,8 +565,8 @@ fn launch(state: &Path, s: &Settings, media: Option<&PathBuf>, load: Load, model
     cmd.args(["--sleep-idle-seconds", &s.idle_seconds.to_string(), "--offline", "--no-webui"]);
     cmd.stdin(Stdio::null()).stdout(log).stderr(errors);
     let pid = os::spawn(&mut cmd).map_err(|e| start_fault(format!("cannot start {}: {e}", s.server.display())))?;
-    let lock = Lock { pid, port, load: load.name().into(), model: model.to_string(), server: s.server.to_string_lossy().into_owned() };
-    let helper = Helper { pid, port, model: model.to_string(), state: state.to_path_buf(), server: lock.server.clone() };
+    let lock = Lock { pid, port, load: load.name().into(), model: model.to_string(), server: s.server.to_string_lossy().into_owned(), started: os::started(pid) };
+    let helper = Helper { pid, port, model: model.to_string(), state: state.to_path_buf(), server: lock.server.clone(), started: lock.started };
     if let Err(e) = std::fs::write(state.join(LOCK), serde_json::to_vec(&lock).unwrap_or_default()) {
         helper.stop();
         return Err(start_fault(format!("{e}: {}", state.join(LOCK).display())));
@@ -504,11 +619,11 @@ impl Helper {
     /// stop (19 §3.4).
     pub fn stop(self) {
         // the pid may belong to something else by now: only this helper's own server is signalled
-        let ours = Lock { pid: self.pid, port: self.port, load: String::new(), model: String::new(), server: self.server };
-        match check_server(&ours, READ_WITHIN) {
-            Some(true) => stop_group(self.pid),
-            // unchecked (Windows): never signalled, its lock kept
-            None => return,
+        let ours = Lock { pid: self.pid, port: self.port, load: String::new(), model: String::new(), server: self.server, started: self.started };
+        match check_again(&ours, &checked) {
+            Some(true) if stop_group(&ours, &checked) => {}
+            // unchecked, at first or after the grace: never signalled again, its lock kept
+            Some(true) | None => return,
             Some(false) => {}
         }
         // once this server died, a query may have recorded its own: that lock stays
@@ -548,7 +663,7 @@ pub fn query_embedding(state: &Path, text: &str, budget: Duration) -> std::resul
         Some(false) => return Err("the recorded model server is gone".into()),
         None => return Err("the recorded model server could not be checked".into()),
     }
-    let helper = Helper { pid: lock.pid, port: lock.port, model: lock.model, state: state.to_path_buf(), server: lock.server };
+    let helper = Helper { pid: lock.pid, port: lock.port, model: lock.model, state: state.to_path_buf(), server: lock.server, started: lock.started };
     match helper.embed(&[json!(query(text))], until) {
         Ok((vectors, _)) => vectors.into_iter().next().map(|v| (helper.model, v)).ok_or_else(|| "the model server sent no vector".into()),
         Err(f) if f.fault == Fault::Deadline => Err(format!("the model server did not answer within {} seconds", budget.as_secs_f32())),
@@ -623,8 +738,8 @@ fn recorded_alive(state: &Path, within: Duration) -> bool {
 
 /// Is the night's embedding run holding its lock (20 §2 step 1)?
 pub fn night_busy(state: &Path) -> bool {
-    let Ok(f) = std::fs::File::open(state.join(NIGHT_LOCK)) else { return false };
-    matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock))
+    let Ok(f) = std::fs::File::open(state.join(NIGHT_LOCK)).map(crate::lock::Held) else { return false };
+    matches!(f.0.try_lock(), Err(std::fs::TryLockError::WouldBlock))
 }
 
 /// One background start under helper.start.lock, never waited for (22 §3 step 3).
@@ -632,8 +747,8 @@ fn start_in_background(state: &Path, s: &Settings) {
     let (state, s) = (state.to_path_buf(), s.clone());
     std::thread::spawn(move || {
         let _ = std::fs::create_dir_all(&state);
-        let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(state.join(START_LOCK)) else { return };
-        if f.try_lock().is_err() || recorded_alive(&state, READ_WITHIN) || night_busy(&state) {
+        let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(state.join(START_LOCK)).map(crate::lock::Held) else { return };
+        if f.0.try_lock().is_err() || recorded_alive(&state, READ_WITHIN) || night_busy(&state) {
             return;
         }
         if let Err(e) = start_held(&state, &s, Load::Text, SystemTime::now() + READY_WITHIN) {
@@ -700,13 +815,114 @@ mod tests {
     fn eh_18_stop_never_signals_a_process_that_is_not_its_server() {
         let state = tempfile::tempdir().unwrap();
         let pid = os::spawn(Command::new("sleep").arg("30")).unwrap();
-        let lock = Lock { pid, port: 9, load: "text".into(), model: "m".into(), server: "/nowhere/llama-server".into() };
+        let lock = Lock { pid, port: 9, load: "text".into(), model: "m".into(), server: "/nowhere/llama-server".into(), started: None };
         std::fs::write(state.path().join(LOCK), serde_json::to_vec(&lock).unwrap()).unwrap();
-        let helper = Helper { pid, port: 9, model: "m".into(), state: state.path().to_path_buf(), server: lock.server };
+        let helper = Helper { pid, port: 9, model: "m".into(), state: state.path().to_path_buf(), server: lock.server, started: None };
         helper.stop();
         let survived = os::alive(pid);
         os::signal_group(pid, true);
         assert!(survived, "stop signalled a process that is not its server");
         assert!(!state.path().join(LOCK).exists());
+    }
+
+    #[test]
+    fn eh_20_the_check_over_creation_time_and_command_line() {
+        let server = "/opt/llama-server";
+        let ours = || Some(format!("{server} -m x --port 8123 --offline"));
+        let check = |recorded, now, line: &dyn Fn() -> Option<String>| is_server(recorded, now, line, server, 8123, false);
+        // another process got the pid: its command line is never read
+        assert_eq!(is_server(Some(5), Some(6), || panic!("the command line was read"), server, 8123, false), Some(false));
+        for (recorded, now) in [(None, None), (None, Some(5)), (Some(5), None), (Some(5), Some(5))] {
+            assert_eq!(check(recorded, now, &ours), Some(true), "{recorded:?} {now:?}");
+            assert_eq!(check(recorded, now, &|| Some("/bin/sleep 30".into())), Some(false), "{recorded:?} {now:?}");
+            assert_eq!(check(recorded, now, &|| None), None, "{recorded:?} {now:?}");
+        }
+        // an empty line: the recorded process keeps its lock, one that cannot be told apart from a reused pid does not
+        assert_eq!(check(Some(5), Some(5), &|| Some(String::new())), None);
+        assert_eq!(check(None, Some(5), &|| Some(String::new())), Some(false));
+        assert_eq!(check(Some(5), None, &|| Some(String::new())), Some(false));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn eh_22_the_second_signal_goes_only_to_the_recorded_server() {
+        // its command line names the server and the port; told to end, it becomes another program at the same pid
+        let (state, lock) = stand_in("trap 'exec sleep 20' TERM");
+        assert_eq!(check_server(&lock, READ_WITHIN), Some(true));
+        assert!(stop_leftover(state.path()));
+        let survived = os::alive(lock.pid);
+        os::signal_group(lock.pid, true);
+        assert!(survived, "the second signal went to a process that is no longer the server");
+    }
+
+    /// A running shell whose command line names the server and port 9, with `trap` as its answer to SIGTERM, and its lock.
+    #[cfg(unix)]
+    fn stand_in(trap: &str) -> (tempfile::TempDir, Lock) {
+        let state = tempfile::tempdir().unwrap();
+        let server = state.path().join("llama-server").to_string_lossy().into_owned();
+        let script = format!(r#"{trap}; : > "$0.ready"; while :; do sleep 0.1; done"#);
+        let pid = os::spawn(Command::new("sh").args(["-c", &script, &server, "--port", "9", "x"])).unwrap();
+        let ready = std::time::Instant::now();
+        while !Path::new(&format!("{server}.ready")).exists() {
+            assert!(ready.elapsed() < Duration::from_secs(10), "the stand-in did not start");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let lock = Lock { pid, port: 9, load: "text".into(), model: "m".into(), server, started: os::started(pid) };
+        std::fs::write(state.path().join(LOCK), serde_json::to_vec(&lock).unwrap()).unwrap();
+        (state, lock)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn eh_24_a_server_that_stays_and_cannot_be_checked_keeps_its_lock() {
+        // told to end, it stays; the check after the 5 seconds cannot be made
+        let (state, lock) = stand_in("trap '' TERM");
+        let asked = std::cell::Cell::new(0);
+        let found = leftover(state.path(), &|_| {
+            asked.set(asked.get() + 1);
+            (asked.get() == 1).then_some(true)
+        });
+        let survived = os::alive(lock.pid);
+        os::signal_group(lock.pid, true);
+        assert_eq!((found, asked.get()), (Leftover::Kept, 1 + STOP_READS));
+        assert!(survived, "a process that could not be checked got the second signal");
+        assert!(state.path().join(LOCK).exists(), "the lock of a live server was removed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn eh_25_a_stop_checks_again_when_the_check_cannot_be_made() {
+        // a slow machine: the first two checks cannot be made, the third can
+        let (state, lock) = stand_in(":");
+        let asked = std::cell::Cell::new(0);
+        let found = leftover(state.path(), &|_| {
+            asked.set(asked.get() + 1);
+            (asked.get() > 2).then_some(true)
+        });
+        let survived = os::alive(lock.pid);
+        os::signal_group(lock.pid, true);
+        assert_eq!((found, survived), (Leftover::Cleared, false), "one check that could not be made left the server running");
+        assert!(!state.path().join(LOCK).exists());
+        // a check that can never be made: asked 5 times, never signalled, the lock kept
+        let (state, lock) = stand_in(":");
+        let asked = std::cell::Cell::new(0);
+        let found = leftover(state.path(), &|_| {
+            asked.set(asked.get() + 1);
+            None
+        });
+        let survived = os::alive(lock.pid);
+        os::signal_group(lock.pid, true);
+        assert_eq!((found, asked.get(), survived), (Leftover::Kept, STOP_READS, true));
+        assert!(state.path().join(LOCK).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn eh_23_a_read_never_waits_for_a_held_pipe() {
+        let run = |script: &str| Command::new("sh").args(["-c", script]).stdin(Stdio::null()).stdout(Stdio::piped()).spawn().unwrap();
+        assert_eq!(read_within(run("echo hi"), Duration::from_secs(5)).as_deref(), Some("hi\n"));
+        let clock = std::time::Instant::now();
+        assert_eq!(read_within(run("sleep 5 & echo hi"), Duration::from_secs(1)), None);
+        assert!(clock.elapsed() < Duration::from_secs(3), "{:?}", clock.elapsed());
     }
 }

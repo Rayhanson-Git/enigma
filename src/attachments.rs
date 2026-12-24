@@ -3,7 +3,7 @@ use crate::error::{Error, Kind, Result};
 use crate::indexer::Manifest;
 use crate::store::{file_sha256, sha256_hex};
 use crate::vault::Vault;
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -67,7 +67,7 @@ fn percent_decode(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-fn percent_encode(s: &str) -> String {
+pub(crate) fn percent_encode(s: &str) -> String {
     let plain = |b: u8| b.is_ascii_alphanumeric() || b"-._~/".contains(&b);
     s.bytes().map(|b| if plain(b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
@@ -118,7 +118,7 @@ fn readings(note: &str, target: &str) -> Vec<(String, bool)> {
 }
 
 /// The path from a note's folder to a file, both vault-relative.
-fn relative(note: &str, to: &str) -> String {
+pub(crate) fn relative(note: &str, to: &str) -> String {
     let from: Vec<&str> = dir_of(note).split('/').filter(|p| !p.is_empty()).collect();
     let dest: Vec<&str> = to.split('/').collect();
     let shared = from.iter().zip(&dest).take_while(|(a, b)| a == b).count();
@@ -758,7 +758,7 @@ fn locks(states: &[PathBuf]) -> Result<Vec<crate::lock::CaretakerLock>> {
 }
 
 /// The sort (21 §5) → the lines of its summary.
-pub fn sort(v: &Vault, export: &str, catalogs: &[String], states: &[PathBuf], now: &NaiveDateTime) -> Result<Vec<String>> {
+pub fn sort(v: &Vault, export: &str, catalogs: &[String], states: &[PathBuf], now: &DateTime) -> Result<Vec<String>> {
     let Some(first) = states.first() else { return refuse("no state folder") };
     let _held = locks(states)?;
     if let Some((run, journal)) = open_run(first)?
@@ -776,7 +776,7 @@ pub fn sort(v: &Vault, export: &str, catalogs: &[String], states: &[PathBuf], no
     let source = format!("{}/{SOURCE}", export.trim_matches('/'));
     let abs = |rel: &str| v.resolve(rel);
     // the journal and the copies exist before anything moves
-    let run = first.join(JOURNALS).join(now.format("%Y%m%d-%H%M%S").to_string());
+    let run = first.join(JOURNALS).join(now.strftime("%Y%m%d-%H%M%S").to_string());
     if run.join("journal.json").exists() {
         return refuse(format!("a sort already ran this second ({}); try again", run.display()));
     }

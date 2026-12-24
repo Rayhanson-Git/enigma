@@ -88,7 +88,8 @@ pub fn with_notice(hits: Vec<Value>) -> Vec<Value> {
 
 /// with_notice for a result in which a picture `placed` conversations (33 §5 step 7): the notice goes on none of them.
 pub fn with_notice_placed(mut hits: Vec<Value>, placed: &std::collections::HashSet<String>) -> Vec<Value> {
-    if let (Some(n), Some(first)) = (notice(), crate::search::notice_hit(&mut hits, placed)) {
+    if let Some(n) = notice() {
+        let first = crate::search::notice_item(&mut hits, placed);
         let joined = match first.get("notice").and_then(Value::as_str) {
             Some(old) => format!("{old}; {n}"),
             None => n,
@@ -148,11 +149,14 @@ pub fn status(state: &Path) -> Result<Value> {
     {
         m.insert("lanes".into(), json!(crate::search::lanes_line(state))); // 30 §6
     }
+    if let (Value::Object(m), Some(line)) = (&mut full, crate::agents::status_line(state)) {
+        m.insert("agents".into(), json!(line)); // 27 §9 step 9
+    }
     if !active() {
         return Ok(full);
     }
     let mut out = Map::new();
-    for key in ["status", "last_sweep", "steps", "lanes"] {
+    for key in ["status", "last_sweep", "steps", "lanes", "agents"] {
         if let Some(v) = full.get(key) {
             out.insert(key.into(), v.clone());
         }

@@ -502,7 +502,9 @@ fn search_cache_sc_15() {
     let (plain_off, plain_on) = (search(&unguarded, false), search(&unguarded, true));
     faults::reset();
     assert!(!answered, "a note whose bytes are not here is not answered from the cache");
-    assert_eq!(off, ("[]".to_string(), 1), "with the guards it is skipped and counted");
+    // 22 §2 step 7: with no hit the guards' notice is the result's one item
+    let notice = r#"[{"notice":"1 note(s) could not be read and were skipped; nothing was counted as deleted"}]"#;
+    assert_eq!(off, (notice.to_string(), 1), "with the guards it is skipped and counted");
     assert_eq!(on, [off.clone(), off], "and so it is with the cache, on every search");
     assert!(plain_off.0.contains("A.md") && plain_on == plain_off, "without the guards the plain read: {plain_on:?}");
     assert!(answers(root, "A.md"), "its bytes here again, the kept note answers");

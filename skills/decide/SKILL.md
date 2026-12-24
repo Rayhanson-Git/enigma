@@ -21,11 +21,12 @@ line records that it does.
    verbatim and ask whether the new decision replaces it. Without a yes,
    do not record the new one: two contradictory lines would both be
    returned by later searches.
-3. **Add one line at the end.** Write the file back with
-   `write_note(overwrite=true)`, unchanged except for the new last line.
-   Match the style the file uses. If it has none yet:
-   `- YYYY-MM-DD <decision> — <reason in one line>`, and when step 2
-   applied, append ` (supersedes YYYY-MM-DD "<old decision>")`.
+3. **Add one line at the end.** Call `add_decision` with the decision
+   and its reason in one line: `<decision> — <reason>`. The tool puts the
+   date in front and appends the line; it never rewrites the file. When
+   step 2 applied, end the text with
+   ` (supersedes YYYY-MM-DD "<old decision>")`. Never write the log with
+   `write_note(overwrite=true)`.
 4. **Record the reason.** A decision without its reason is hard to trust a
    few months on. Link any notes that back it up.
 5. **Capture the consequences.** Create an `add_task` for each piece of

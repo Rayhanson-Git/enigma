@@ -245,6 +245,11 @@ cases:
       - {argv: "hook-sync --check --install", then: "behaves as --check (nothing written)"}
     then: "the settings path comes only from CLAUDE_SETTINGS_PATH or the home default; tests always set CLAUDE_SETTINGS_PATH"
 
+  - id: HS-10 the written command runs in a shell
+    given: "the program copied into a folder whose name holds a space; hook-sync --install run from that copy; no ENIGMA_VAULT_PATH; stdin {\"cwd\": \"/tmp/t/gravel-bike\"}"
+    when: "the SessionStart command, exactly as written to the settings, is given to the system's shell: sh -c on POSIX; on Windows cmd.exe /S /C and, where Git for Windows is installed, its bash -c"
+    then: "each shell runs the program: exit 0 and stderr holds 'enigma session-start: ENIGMA_VAULT_PATH is not set' (15 §3). What this does not show: that Claude Code on Windows starts its hooks through one of these shells"
+
   # ---------------------------------------------------------------- skill-sync
   # Source = the nine bundled SKILLS. Destination D = --dest when given, else ~/.claude/skills.
   # A skill is identical when the set of relative file paths under both directories and every file's
@@ -587,15 +592,18 @@ cases:
   - id: SC-08 librarian first-run warning
     then: "schedule install --job librarian on a vault with no Librarian state in its derived state dir warns 'warning: no Librarian sweep has run on this vault yet; ...' and still installs; after a Librarian state file exists there, no first-run warning"
   - id: SC-10 the librarian job embeds nothing
-    then: "schedule print and install --job librarian print, after any first-run line, the stderr line 'warning: the librarian job runs the Librarian only, not the night's embedding and stages (enigma-night); under mode full, schedule dev/night/librarian-nightly.sh to run them', also when the vault was swept, and still install; the index job never prints it"
+    then: "schedule print and install --job librarian print, after any first-run line, the stderr line 'warning: the librarian job runs the Librarian only, not the night's snapshot, stages and embedding; the night job runs them all: enigma-mcp schedule install --job night VAULT', also when the vault was swept, and still install; the index job never prints it"
   - id: SC-09 errors
     then: "a missing VAULT for install or print -> usage error, exit 2; a vault that does not exist -> 'error: VaultError: Vault root does not exist: <path>', exit 1; a bootstrap that exits 5 -> stderr starts 'error: launchctl bootstrap failed (exit 5)', exit 1, P stays"
-  - id: WN-01 Windows is given the night script
-    then: "on Windows every schedule action exits 2 with stderr 'error: schedule manages macOS launchd jobs only; on Windows, schedule \"dev\\night\\night-windows.cmd <vault>\" with Task Scheduler' and writes nothing (tests/windows.rs); the message names that text and the file exists in the repository (unit test of src/schedule.rs, every system)"
+  - id: WN-01 Windows is given the night job
+    then: "on Windows every schedule action for the jobs index and librarian exits 2 with stderr 'error: the index and librarian jobs are macOS launchd jobs; on Windows, schedule the whole night: enigma-mcp schedule install --job night <vault>' and writes nothing (tests/windows.rs); the message names the night job (unit test of src/schedule.rs, every system)"
+  - id: WN-03 a sealed call under a path outside ASCII (Windows, tests/windows.rs)
+    given: "a claude.cmd stand-in and the state folder under folders named with letters outside ASCII"
+    then: "the sealed extraction call runs the stand-in and reads its reply"
   - id: WN-02 the Windows night's commands (17 §3.4)
     given: "a state holding only mode lite, a vault never swept, the script's environment (ENIGMA_VAULT_PATH, ENIGMA_EXTRACTOR claude, ENIGMA_EXTRACTOR_NO_TOOLS 1)"
     when: "each line of dev/night/night-windows.cmd that starts with \"%ENIGMA_BIN%\" or \"%ENIGMA_NIGHT_BIN%\" is run with its words before the redirections and the vault for \"%VAULT%\""
-    then: "five commands in this order: switch --restore exits 0 with 'switches.json is not damaged; nothing was changed'; librarian VAULT --max-moves 0 exits 2 with 'no Librarian sweep has run on this vault yet'; stages and embed VAULT --attended --minutes N exit 0 with 'lite: nothing to do'; stop VAULT exits 0 with 'no model server was left' (tests/schedule.rs, POSIX)"
+    then: "five commands in this order: switch --restore exits 0 with 'switches.json is not damaged; nothing was changed'; librarian VAULT --max-moves 0 exits 2 with 'no Librarian sweep has run on this vault yet'; stages and embed VAULT --attended --minutes N exit 0 with 'lite: nothing to do'; between the embed line and the stop line the script keeps embed's exit code and jumps past stop when it is 3 and the program exists (text check: no test runs the script itself outside Windows); stop VAULT exits 0 with 'no model server was left' (tests/schedule.rs, POSIX)"
 
   # ---------------------------------------------------------------- platform
   - id: PL-01 hard-link fallback classification (create-only writes, 03 §5.2)

@@ -352,3 +352,30 @@ fn graph_gs_15() {
     let with = "---\nentity: organization\n---\n\n# Orbital Freight\n";
     assert!(enigma_mcp::graph::rewrite_frontmatter(with, &[]).unwrap().ends_with("---\n\n# Orbital Freight\n"));
 }
+
+#[test]
+fn graph_gs_16() {
+    let d = mini_vault();
+    let v = open(&d);
+    let (org, _) = upsert_entity(&v, &orbital(), &now()).unwrap();
+    for name in ["Orbital Freight", "orbf"] {
+        assert_eq!(upsert_entity(&v, &ent(name, "tool", &[], "A product."), &now()).unwrap(), (org.clone(), false), "{name}: 2.0 filed it as an organization");
+    }
+    assert!(!d.path().join("Claude/Graph/Tools").exists(), "no second note for the same thing");
+    assert!(read(&d, &org).contains("entity: organization"), "it keeps its type");
+    assert_eq!(upsert_entity(&v, &ent("Sextant", "tool", &[], "An instrument."), &now()).unwrap(), ("Claude/Graph/Tools/Sextant.md".to_string(), true));
+    // the other way round nothing is looked for: an organization named like a tool gets its own note
+    assert_eq!(upsert_entity(&v, &ent("Sextant", "organization", &[], "A firm."), &now()).unwrap(), ("Claude/Graph/Organizations/Sextant.md".to_string(), true));
+}
+
+#[test]
+fn graph_gs_17() {
+    // 05 §2.7: a retired organization is not brought back as a tool
+    let d = mini_vault();
+    let v = open(&d);
+    const OLD: &str = "Claude/Graph/Organizations/Orbital Freight.md";
+    let retired = "---\nentity: organization\nretired: true\naliases: [ORBF]\n---\n\n# Orbital Freight\n\nOld.\n";
+    write_file(d.path(), OLD, retired);
+    assert_eq!(upsert_entity(&v, &ent("Orbital Freight", "tool", &[], "A product."), &now()).unwrap(), ("Claude/Graph/Tools/Orbital Freight.md".to_string(), true));
+    assert_eq!(read(&d, OLD), retired, "the retired note is left as it is");
+}

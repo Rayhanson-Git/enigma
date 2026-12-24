@@ -4,7 +4,7 @@ use crate::notes::safe_filename;
 use crate::text::{casefold, display, minute_stamp, split_keep_ends, split_lines, strip};
 use crate::vault::{Vault, body, get, parse, read_lenient, str_list};
 use crate::yaml::{Y, dump_block, dump_flow_leaf};
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 use regex::Regex;
 use rusqlite::{Connection, OpenFlags, params};
 use serde_json::{Map, Value, json};
@@ -12,13 +12,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::LazyLock;
 
-pub const TYPES: [(&str, &str); 6] = [
+pub const TYPES: [(&str, &str); 7] = [
     ("person", "People"),
     ("organization", "Organizations"),
     ("domain", "Domains"),
     ("topic", "Topics"),
     ("project", "Projects"),
     ("source", "Sources"),
+    ("tool", "Tools"),
 ];
 const REDIRECT_MAX_DEPTH: usize = 5;
 pub const MENTIONS: &str = "## Mentions";
@@ -169,7 +170,7 @@ pub fn find_entity_note(v: &Vault, ty: &str, name: &str) -> Result<Option<String
 }
 
 /// The §2.2 new-note template.
-pub fn template(e: &Entity, aliases: &[String], now: &NaiveDateTime) -> String {
+pub fn template(e: &Entity, aliases: &[String], now: &DateTime) -> String {
     let s = |v: &str| Y::Str(v.to_string());
     let yaml = dump_block(&[
         (s("created"), s(&minute_stamp(now))),
@@ -219,8 +220,17 @@ pub fn merge_aliases(v: &Vault, rel: &str, candidates: &[String]) -> Result<bool
 }
 
 /// upsert_entity(entity) (05 §2.7) → (rel, created).
-pub fn upsert_entity(v: &Vault, e: &Entity, now: &NaiveDateTime) -> Result<(String, bool)> {
-    let Some(found) = find_entity_note(v, &e.ty, &e.name)? else {
+pub fn upsert_entity(v: &Vault, e: &Entity, now: &DateTime) -> Result<(String, bool)> {
+    // 05 §2.7: 2.0 filed a tool as an organization; a tool with no note of its own uses that one
+    let found = match find_entity_note(v, &e.ty, &e.name)? {
+        None if e.ty == "tool" => match find_entity_note(v, "organization", &e.name)? {
+            // a retired organization is not brought back as a tool: the tool gets a note of its own
+            Some(org) if truthy(get(&parse(&v.read(&org)?)?, "retired")) => None,
+            org => org,
+        },
+        found => found,
+    };
+    let Some(found) = found else {
         let rel = entity_rel(&e.ty, &e.name).ok_or_else(|| Error::invalid(format!("unknown entity type: {}", e.ty)))?;
         v.write(&rel, &template(e, &e.aliases, now), false, false)?;
         return Ok((rel, true));
@@ -297,7 +307,7 @@ pub struct ApplyCounts {
 }
 
 /// apply(note path, extraction) (05 §2.9).
-pub fn apply(v: &Vault, note: &str, x: &Extraction, now: &NaiveDateTime) -> Result<ApplyCounts> {
+pub fn apply(v: &Vault, note: &str, x: &Extraction, now: &DateTime) -> Result<ApplyCounts> {
     let mut c = ApplyCounts::default();
     let mut memo: HashMap<(String, String), String> = HashMap::new();
     let mut ensure = |e: &Entity, c: &mut ApplyCounts| -> Result<String> {

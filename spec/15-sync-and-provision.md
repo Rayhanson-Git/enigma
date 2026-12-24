@@ -554,7 +554,10 @@ sweep already indexes. Only the Librarian template carries the first-run note:
 of `install`, `uninstall`, `print`; JOB one of `index` (template
 `com.enigma.index`) and `librarian` (`com.enigma.librarian`); the other job is
 OTHER. VAULT is required for `install` and `print` (usage error without it)
-and ignored by `uninstall`.
+and ignored by `uninstall`. A third JOB, `night`, is the whole night on the
+system's own scheduler, on macOS, Linux and Windows: 37 §4 defines it, and
+nothing below applies to it except where 37 §4 says so. While it is installed,
+`install` of `index` or `librarian` is refused with 37 §4's line.
 
 Terms: DIR = `{HOME}/Library/LaunchAgents` (HOME as in 01 §2, so a test or
 smoke run points HOME at a temp folder); P = `DIR/com.enigma.{JOB}.plist`;
@@ -578,7 +581,7 @@ exit 1) and HOME. Printed commands quote each word as in 15 §6.3 (POSIX).
      ignoring `ENIGMA_STATE_DIR`, which the job does not get) →
      `warning: no Librarian sweep has run on this vault yet; the scheduled sweep will refuse until you run "enigma-mcp librarian {vault} --dry-run", review the report, then run "enigma-mcp librarian {vault} --confirm-first-run"`;
    - JOB is `librarian`, always, after the line above →
-     `warning: the librarian job runs the Librarian only, not the night's embedding and stages (enigma-night); under mode full, schedule dev/night/librarian-nightly.sh to run them`.
+     `warning: the librarian job runs the Librarian only, not the night's snapshot, stages and embedding; the night job runs them all: enigma-mcp schedule install --job night VAULT`.
 2. *Refusals* (stderr `error: {message}` + LF, exit 2, nothing written or run):
    - P' exists →
      `com.enigma.{OTHER} is already installed ({P'}); install only one of the two jobs. Remove it first with: enigma-mcp schedule uninstall --job {OTHER}`;
@@ -616,9 +619,9 @@ HOME to a temp folder and `ENIGMA_LAUNCHCTL` to a stub that only logs its
 arguments.
 
 Enigma ships no Windows scheduled-task file (00 §7). On Windows every ACTION
-fails at once, before anything is read, written or run: stderr
-`error: schedule manages macOS launchd jobs only; on Windows, schedule "dev\night\night-windows.cmd <vault>" with Task Scheduler`
-+ LF, exit 2. That script is the night on Windows (17 §3.4). A Windows user
+for `index` and `librarian` fails at once, before anything is read, written or run: stderr
+`error: the index and librarian jobs are macOS launchd jobs; on Windows, schedule the whole night: enigma-mcp schedule install --job night <vault>`
++ LF, exit 2. The night job is 37 §4; the script of 17 §3.4 is the earlier night on Windows. A Windows user
 who wants only the sweeps can schedule `EXE librarian VAULT` with Task
 Scheduler and the same two environment variables (informative).
 
@@ -626,4 +629,83 @@ Scheduler and the same two environment variables (informative).
 
 CV-01…CV-09 → §2; HK-01…HK-06 → §3; HK-10…HK-14 → §4; HS-01…HS-09 → §5;
 SK-01…SK-07 → §8; MS-01…MS-16 → §6; PV-01…PV-13 → §7; NT-01…NT-11 → §9; SC-01…SC-10 → §9.2; WN-01 → §9.2 and 17 §3.4;
-PL-01 → 03 §5.2; PL-02 → this file's preamble.
+PL-01 → 03 §5.2; PL-02 → this file's preamble. MF-01…MF-14 → §11.
+
+## 11. Model files (2.1)
+
+**Normative.** Acceptance: `acceptance/models.yaml` (MF cases). Code: `src/models.rs`. There is no switch: nothing
+is fetched unless the command below is run, and the command never sets a switch.
+
+**One table of model files**, compiled into the program, one row per file:
+
+| name | file | bytes | SHA-256 | its switch |
+|---|---|---|---|---|
+| `embed` | `embeddinggemma-2-BF16.gguf` | 557950176 | `68bae29d62fb8c7d23e98d21fd4662753ddd636e6b62b8a70dfe059a9844f216` | `eg2_model` |
+| `media` | `mmproj-embeddinggemma-2-BF16.gguf` | 982074816 | `cc8d7eb30a9984c5128d6b1ccdec7510bfce213dc92a840be0d20e2a62b26bcd` | `eg2_mmproj` |
+
+| `speech` | `whisper-large-v3-turbo/model.safetensors` | 1617824864 | `542566a422ae4f3fd23f1ba11add198fca01bbf82e66e6a2857b3f608b1eb9d1` | `speech_model` (the folder) |
+| `speech` | `whisper-large-v3-turbo/config.json` | 1256 | `c5b526b3e3cd64cd8940dabb45e8ba726629e22d8ed389c29b552f9140daf04a` | |
+| `speech` | `whisper-large-v3-turbo/tokenizer.json` | 2710337 | `297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd` | |
+| `small` | `config.json` | 745 | `86d7047bf568a9263c7020fb4950741b19b1df3de3539385d83d9e3df1e56c5b` | |
+| `small` | `tokenizer.json` | 711661 | `cb374d6bc042c22455946f4e09a89d29882a199fdaf8fb25be00dc8b8857a448` | |
+| `small` | `model.safetensors` | 34785664 | `792472b64c3ca1c725e55f6a9d2a58143d4ce6b3ffde05bf55bc8427cb3733c8` | |
+
+The first two rows: repository `ggml-org/embeddinggemma-2-GGUF`, commit `6ea3e3a309d12a4779cfda98b8c19800d2d5da71`.
+The `speech` rows (36 §4.5): repository `openai/whisper-large-v3-turbo`, commit
+`41f01f3fe87f28c78e2fbf8b568835947dd65ed9`; their files lie in the folder `whisper-large-v3-turbo` under DIR and
+are requested by their own names (`model.safetensors`, `config.json`, `tokenizer.json`); each of their lines
+starts `speech {file}:`; the setting `speech_model` names the folder, and no SHA-256 setting goes with it,
+because the program checks the three files against this table before every load.
+The `small` rows are the small model of `lite` (01 §8): repository `TaylorAI/bge-micro-v2`, commit
+`3edf6d7de0faa426b09780416fe61009f26ae589`. They do not go to DIR. Their loader reads the Hugging Face cache, so
+they are written there in its layout: `{HUB}/models--TaylorAI--bge-micro-v2/snapshots/{commit}/{file}`, HUB
+being the cache folder of 01 §8 (`HF_HUB_CACHE`, else `HF_HOME/hub`, else `{HOME}/.cache/huggingface/hub`), or DIR
+when `--to` names one. Each of their lines starts `small {file}:`. When all three are there (and not under
+`--check`), `{HUB}/models--TaylorAI--bge-micro-v2/refs/main` is written with the commit when that file does not
+exist or is empty, because the loader reads the snapshot it names (it is written whole, by a rename); one that
+names another snapshot is left as it is, with the line `small: {refs/main} names another snapshot; it was left
+as it is`; one that cannot be read gives `small: cannot read {refs/main}: {reason}`, exit 1. No switch goes with these rows. A
+file's address is `{base}/{repository}/resolve/{commit}/{file}`; base is `https://huggingface.co`, or the value of
+`ENIGMA_MODELS_BASE` when it is set and not empty (a mirror, or a test's stand-in; a closing `/` is left off):
+the fingerprint decides what is accepted, not the address. Adding a model is adding a row.
+
+**`enigma-mcp fetch [--vault V] [--to DIR] [--check] [NAME…]`.** Without a name every row is taken, in table
+order. DIR is `{state}/models` unless `--to` names one; it is created when a file is to be written. A name that
+is not in the table → stderr `fetch: unknown model {name}; known: embed, media, speech, small`, exit 2, before anything else.
+For each row, one line on standard output:
+
+1. **Already there.** `{DIR}/{file}` exists with the row's size and SHA-256 → `{name}: ok {path}`. Nothing is
+   requested, so a second run changes nothing.
+2. **Another file under that name.** Anything is there (a link that leads nowhere included) and it is not that
+   file → `{name}: {path} is another file; move it away first`. It is never overwritten and never removed; the
+   name is looked at once more just before step 7 puts the file under it.
+3. **`--check`.** Steps 1 and 2 only; a file that is not there → `{name}: missing`. Nothing is requested and
+   nothing is written, DIR included.
+4. **The request.** GET with `User-Agent: enigma-mcp-fetch`, at most 5 redirects, 30 s to find the address, 30 s to connect
+   and 60 s for any one read; no limit on the whole transfer. The body goes to `{DIR}/{file}.part` as it arrives and is never
+   held whole in memory. When a `.part` of 1 to bytes−1 bytes is there, the request carries
+   `Range: bytes={length}-`; a reply 206 whose `Content-Range` starts at that length is appended to it, and a
+   reply 200 starts the `.part` again from nothing. A reply 206 that starts elsewhere, or a reply 416, is
+   answered by one plain request, from nothing. A `.part` of exactly the row's bytes needs no request: it goes
+   to step 7 as it is. A longer one is started again from nothing with a plain request.
+5. **Too much.** The body would make the `.part` longer than the row's bytes →
+   `{name}: more than {bytes} bytes came — refusing`; the `.part` is removed.
+6. **Cut off.** The body ends, or a read fails, with the `.part` shorter than bytes →
+   `{name}: cut off at {length} of {bytes} bytes; run fetch again to go on`. The `.part` stays.
+7. **Whole.** The `.part` has the row's bytes: its SHA-256 is computed from the file. Not the row's →
+   `{name}: sha256 {actual} does not match {expected} — refusing`, and the `.part` is removed. The row's → the
+   `.part` is renamed to `{file}` in the same folder, so the name holds the whole checked file or does not
+   exist: `{name}: fetched {path}`.
+8. **No reply to use.** A connection that fails, or a status other than 200 and 206 →
+   `{name}: download failed: {reason}` or `{name}: download failed: HTTP {code}`. A `.part` that was there stays
+   as it was.
+9. **Cannot write.** A write to the `.part` fails (a full disk) → `{name}: cannot write {path}: {reason}`. What
+   was written stays for the next run.
+
+After the lines of all rows, for each row of step 1 or 7 one more line tells the owner how to put the file to
+use, because the command sets nothing itself (the first run's rule: a setting is the owner's own answer):
+`next: enigma-mcp switch {switch} {path}; enigma-mcp switch {switch}_sha256 {SHA-256}`. For the files of a folder
+there is one such line, `next: enigma-mcp switch {switch} {folder}`, when every file of the folder is there.
+
+Exit 0 when every row ended in step 1 or 7, else 1. One row's failure does not stop the next row.
+
