@@ -45,6 +45,12 @@ pub fn on(switches: &Switches) -> bool {
     switches.mode("mode") != "lite" && ["captions", "ocr", SWITCH].iter().all(|name| switches.on(name))
 }
 
+/// Is there a kept file, or what a write that did not finish left beside it? Then words may stand in a note.
+pub fn kept_any(state: &Path) -> bool {
+    let file = state.join(FILE);
+    file.exists() || file.with_extension("tmp").exists()
+}
+
 /// Switched off, nothing is kept (27 §7.5): removes the kept file and what a write that did not finish left
 /// beside it. True when there was something to remove.
 pub fn forget(state: &Path) -> bool {

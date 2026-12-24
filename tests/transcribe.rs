@@ -761,3 +761,143 @@ fn transcribe_tr_39() {
     assert_eq!(model.hear(&vec![0.02f32; 16_000 * 5]).unwrap(), "");
 }
 
+
+/// acceptance/transcripts.yaml TR-51: clips and pictures in one note (36 §8.5). The kept words and the gate's record
+/// are written by hand: no picture is read.
+#[test]
+fn transcribe_tr_51() {
+    use enigma_mcp::picture_words::{self, Kept};
+    use enigma_mcp::store::sha256_hex;
+    use enigma_mcp::transcripts::{Passed, Pictures};
+    let (v, st) = (vault(), tempfile::tempdir().unwrap());
+    let state = st.path();
+    // a picture after the clip of turn 2, one in turn 3, which holds no clip, and one before the clip of turn 4
+    let talk = TALK.replace("The reply text.", "The reply text. [shot](../Pics/shot.png)").replace("a typed question", "a typed question [plan](../Pics/plan.png)").replace("[asset: sediment://file_cccccccc]", "[first](../Pics/first.png)\n[asset: sediment://file_cccccccc]");
+    write_file(v.path(), CHAT, &talk);
+    for name in ["shot", "plan", "first"] {
+        write_file(v.path(), &format!("Pics/{name}.png"), &format!("GIF89a the bytes of {name}"));
+    }
+    let hash = |name: &str| sha256_hex(format!("GIF89a the bytes of {name}").as_bytes());
+    let stamp = format!("{}|eng|reader 9.9", enigma_mcp::gate::rules());
+    let switches = |picture_notes: &str| std::fs::write(state.join("switches.json"), serde_json::json!({"captions": "on", "ocr": "on", "picture_notes": picture_notes}).to_string()).unwrap();
+    std::fs::create_dir_all(state.join("gate")).unwrap();
+    std::fs::write(state.join("gate/verdicts.tsv"), format!("{stamp}\n{}\tclear\n{}\tclear\n", hash("shot"), hash("plan"))).unwrap();
+    picture_words::keep(state, &Kept { stamp, words: [(hash("shot"), "shot words".to_string()), (hash("plan"), "plan words".to_string())].into() }).unwrap();
+    let mixed = NOTE
+        .replace("### 2. Assistant ([clip](../../../Media/file_bbbbbbbb.wav), 2 s) - 2026-01-01 10:00:05\n\nwords 2\n", "### 2. Assistant ([clip](../../../Media/file_bbbbbbbb.wav), 2 s; [picture](../../../Pics/shot.png), 1 lines) - 2026-01-01 10:00:05\n\nwords 2\n\n> shot words\n")
+        .replace("### 3. User - 2026-01-02 09:00:00\n", "### 3. User ([picture](../../../Pics/plan.png), 1 lines) - 2026-01-02 09:00:00\n\n> plan words\n")
+        .replace("### 4. Assistant ([clip](../../../Media/file_cccccccc.wav), 2 s)", "### 4. Assistant ([picture](../../../Pics/first.png); [clip](../../../Media/file_cccccccc.wav), 2 s)");
+    assert_ne!(mixed, NOTE);
+    let note = || std::fs::read_to_string(v.path().join(path_of(CHAT))).unwrap();
+    // the stages' pass. Whatever it does, it changes nothing that was heard: every call proves that again
+    let pass = || {
+        let heard = || std::fs::read_to_string(v.path().join(path_of(CHAT))).ok().map(|text| enigma_mcp::picture_notes::without_pictures(&text.replace("\r\n", "\n")));
+        let before = heard();
+        let passed = transcripts::picture_pass(&Vault::open(v.path()).unwrap(), state, "stand-in", SystemTime::now() + Duration::from_secs(60)).unwrap().unwrap();
+        assert!(before.is_none() || heard() == before, "the heard part of the note");
+        passed
+    };
+    let both = Pictures { linked: 3, worded: 2, cut: 0 };
+    // the transcribe step writes the clips and the pictures
+    switches("on");
+    let first = run(&v, state);
+    assert_eq!(note(), mixed);
+    assert_eq!((first.report.written, first.report.pictures.pictures), (1, both));
+    assert_eq!(first.report.lines(), ["transcripts: 4 heard (1 silent), 0 left", "transcripts: 1 in no conversation", "transcripts: 1 note(s) written", "picture notes: 3 picture(s) linked, 2 with words, 0 cut short"]);
+    // the stages' pass after it writes nothing, and a second transcribe run neither
+    assert_eq!(pass(), Passed { pictures: both, ..Default::default() });
+    assert_eq!((run(&v, state).report.written, note()), (0, mixed.clone()));
+    // with the words switched off the transcribe step writes the clips' note, byte for byte
+    switches("off");
+    assert_eq!((run(&v, state).report.written, note()), (1, NOTE.to_string()));
+    switches("on");
+    assert_eq!((run(&v, state).report.written, note()), (1, mixed.clone()));
+    // the kept hearings gone: the stages' pass takes the pictures out and leaves what was heard
+    std::fs::remove_file(state.join(transcripts::STATE)).unwrap();
+    assert_eq!(pass(), Passed { written: 1, taken_out: 1, waiting: 1, ..Default::default() });
+    assert_eq!(note(), NOTE);
+    assert_eq!(pass(), Passed { waiting: 1, ..Default::default() }, "and it waits, night after night");
+    // the transcribe step hears the clips again and writes the pictures back
+    let again = run(&v, state);
+    assert_eq!((again.report.heard, again.report.written, note()), (4, 1, mixed.clone()));
+    // with no kept hearing the transcribe step leaves the chat to the stages' pass: it writes nothing there
+    let kept_file = std::fs::read(state.join(transcripts::STATE)).unwrap();
+    std::fs::write(state.join(transcripts::STATE), "{\"rules\": \"2\", \"model\": \"stand-in\"}").unwrap();
+    let stopped = run_with(&v, state, SystemTime::now() - Duration::from_secs(1), &|| false, 0, None);
+    assert_eq!((stopped.report.heard, stopped.report.written, note()), (0, 0, mixed.clone()), "{:?}", stopped.report);
+    // and the stages' pass, which finds a kept file of this model that holds none of the note's clips (the hearing
+    // under a new model has only begun), writes nothing that was heard anew: it takes the pictures out
+    assert_eq!(pass(), Passed { written: 1, taken_out: 1, waiting: 1, ..Default::default() });
+    assert_eq!(note(), NOTE);
+    // a kept file that holds one of the note's four clips: the same
+    let all: Value = serde_json::from_slice(&kept_file).unwrap();
+    let mut one = all.clone();
+    one["clips"].as_object_mut().unwrap().retain(|file, _| file.contains("file_bbbbbbbb"));
+    std::fs::write(state.join(transcripts::STATE), one.to_string()).unwrap();
+    assert_eq!((pass(), note()), (Passed { waiting: 1, ..Default::default() }, NOTE.to_string()));
+    std::fs::write(state.join(transcripts::STATE), kept_file).unwrap();
+    assert_eq!((pass(), note()), (Passed { written: 1, pictures: both, ..Default::default() }, mixed.clone()), "the kept hearings give the note's heard part again");
+    let state_before = tempfile::tempdir().unwrap().keep();
+    // TR-23's events in a chat with pictures: a clip heard again at another length, a clip that is moved, a clip
+    // that is gone. Each time the note follows the kept hearings and keeps its pictures
+    clip(v.path(), "Media/file_bbbbbbbb.wav", 3.0, 0.3);
+    let third = run(&v, state);
+    assert_eq!((third.report.heard, third.report.written), (1, 1));
+    assert!(note().contains("file_bbbbbbbb.wav), 3 s; [picture](../../../Pics/shot.png), 1 lines)") && note().contains("> shot words") && !note().contains(", 2 s; [picture]"), "{}", note());
+    std::fs::create_dir_all(v.path().join("Sorted/Talk")).unwrap();
+    std::fs::rename(v.path().join("Media/file_cccccccc.wav"), v.path().join("Sorted/Talk/file_cccccccc.wav")).unwrap();
+    assert_eq!(run(&v, state).report.written, 1);
+    assert!(note().contains("([picture](../../../Pics/first.png); [clip](../../../Sorted/Talk/file_cccccccc.wav), 2 s)"), "{}", note());
+    std::fs::remove_file(v.path().join("Media/file_dddddddd.wav")).unwrap();
+    assert_eq!(run(&v, state).report.written, 1);
+    assert!(!note().contains("### 5.") && note().contains("> plan words") && note().contains("> shot words"), "{}", note());
+    // and the stages' pass, which finds the kept hearings of this model, writes the same bytes
+    let after = note();
+    assert_eq!((pass().written, note()), (0, after.clone()));
+    std::fs::copy(state.join(transcripts::STATE), state_before.join(transcripts::STATE)).unwrap();
+    // a note of that chat that was changed by hand: the stages leave it whole and count it, and the transcribe
+    // step writes it anew from the kept hearings, as it always did
+    let by_hand = format!("{after}a line by hand\n");
+    std::fs::write(v.path().join(path_of(CHAT)), &by_hand).unwrap();
+    assert_eq!((pass(), note()), (Passed { odd: 1, ..Default::default() }, by_hand));
+    assert_eq!((run(&v, state).report.written, note()), (1, after.clone()));
+    // line ends of another program change no word: either writer writes the note with its own
+    std::fs::write(v.path().join(path_of(CHAT)), after.replace("\n", "\r\n")).unwrap();
+    assert_eq!((pass().written, note()), (1, after.clone()));
+    // a hand-typed note of what was said, with no clip named: the stages write nothing over it
+    let typed = "---\ntype: transcript\n---\n\n### 2. Assistant - 2026-01-01 10:00:05\n\nwhat I heard, typed by hand\n";
+    std::fs::write(state.join(transcripts::STATE), "{\"rules\": \"2\", \"model\": \"stand-in\"}").unwrap();
+    std::fs::write(v.path().join(path_of(CHAT)), typed).unwrap();
+    assert_eq!((pass(), note()), (Passed { waiting: 1, ..Default::default() }, typed.to_string()));
+    std::fs::write(state.join(transcripts::STATE), serde_json::to_vec(&kept(state_before.as_path())).unwrap()).unwrap();
+    assert_eq!((run(&v, state).report.written, note()), (1, after.clone()));
+    let mixed = after;
+    // a kept file of another model is no hearing of these clips either
+    assert_eq!(transcripts::picture_pass(&Vault::open(v.path()).unwrap(), state, "another model", SystemTime::now() + Duration::from_secs(60)).unwrap().unwrap().waiting, 1);
+    assert_eq!(Some(note()), enigma_mcp::picture_notes::without_pictures(&mixed));
+    assert!(!note().contains("[picture](") && note().contains("), 3 s)"));
+    // no note at all holds nothing that was heard: the stages write it, from the kept hearings and the pictures
+    run(&v, state);
+    std::fs::remove_file(v.path().join(path_of(CHAT))).unwrap();
+    assert_eq!((pass().written, note()), (1, mixed.clone()));
+    // and with the words switched off as well, the note is not one that waits for its pictures
+    run(&v, state);
+    switches("off");
+    let off = transcripts::picture_pass(&Vault::open(v.path()).unwrap(), state, "another model", SystemTime::now() + Duration::from_secs(60)).unwrap().unwrap();
+    assert_eq!(off, Passed { written: 1, taken_out: 1, ..Default::default() });
+    switches("on");
+    run(&v, state);
+    assert_eq!(note(), mixed);
+
+    // a chat with clips and no picture: the stages' pass does not touch its note, also with a byte of it changed
+    let (v, st) = (vault(), tempfile::tempdir().unwrap());
+    let state = st.path();
+    std::fs::write(state.join("switches.json"), serde_json::json!({"captions": "on", "ocr": "on", "picture_notes": "on"}).to_string()).unwrap();
+    run(&v, state);
+    let file = v.path().join(path_of(CHAT));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), NOTE);
+    let changed = NOTE.replace("words 2", "words two");
+    std::fs::write(&file, &changed).unwrap();
+    let passed = transcripts::picture_pass(&Vault::open(v.path()).unwrap(), state, "stand-in", SystemTime::now() + Duration::from_secs(60)).unwrap().unwrap();
+    assert_eq!((passed, std::fs::read_to_string(&file).unwrap()), (Passed::default(), changed));
+}

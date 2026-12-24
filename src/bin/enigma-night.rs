@@ -288,9 +288,23 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
     let v = Vault::open(vault)?;
     let state = state_dir(&v, state)?;
     let sw = Switches::load(&state);
-    // 27 §7.5: with the words of pictures switched off, none is kept; also under lite and with `captions` off
-    if !enigma_mcp::picture_words::on(&sw) && enigma_mcp::picture_words::forget(&state) {
-        println!("picture words: the kept words were removed (they are switched off)");
+    let words_on = enigma_mcp::picture_words::on(&sw);
+    // 36 §8.5: the pass that writes the pictures into the transcript notes or takes them out, as lines
+    let picture_pass = |stop: SystemTime| match enigma_mcp::transcripts::picture_pass(&v, &state, enigma_mcp::models::speech_id(), stop) {
+        Ok(Some(passed)) => (passed.lines(true), passed.odd + passed.unwritten == 0),
+        Ok(None) => (vec!["picture notes: not written: the transcribe step is running".to_string()], false),
+        Err(e) => (vec![format!("picture notes: {}", e.msg)], false),
+    };
+    // 27 §7.5: with the words of pictures switched off, they leave the notes and then none is kept; also under
+    // lite and with `captions` off
+    if !words_on {
+        let (said, clean) = picture_pass(deadline.min(SystemTime::now() + PAST_STOP));
+        for line in said {
+            println!("{line}");
+        }
+        if clean && enigma_mcp::picture_words::forget(&state) {
+            println!("picture words: the kept words were removed (they are switched off)");
+        }
     }
     if sw.mode("mode") == "lite" {
         println!("{LITE}");
@@ -396,6 +410,10 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
         let by = until.max(SystemTime::now() + PAST_STOP).min(deadline);
         lines.push(enigma_mcp::stages::gate_lists(&v, &state, &pictures, &enigma_mcp::picture_text::Reader::from_env(), by).unwrap_or_else(|e| format!("captions: {}", e.msg)));
     }
+    if words_on {
+        // after the gate: the words that stand tonight, into the notes (36 §8.5)
+        lines.extend(picture_pass(until.max(SystemTime::now() + PAST_STOP).min(deadline)).0);
+    }
     for l in &lines {
         println!("{l}");
     }
@@ -460,7 +478,7 @@ fn transcribe(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Res
         return Ok(0);
     }
     // two runs would each load the model and write over each other's record
-    let lock = state.join("transcripts.lock");
+    let lock = state.join(enigma_mcp::transcripts::LOCK);
     let lock = enigma_mcp::lock::Held(std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&lock).map_err(|e| enigma_mcp::error::Error::io(&e, &lock))?);
     if lock.0.try_lock().is_err() {
         println!("transcripts: not started: another run is hearing clips");

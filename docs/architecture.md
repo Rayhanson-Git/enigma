@@ -317,8 +317,8 @@ setting in its first section, and the changelog's 2.0.0 section says what each p
 
 - **A second program.** `enigma-night` is built beside `enigma-mcp`. `enigma-night embed` cuts the notes into
   passages, one per chat exchange and by section for other notes, and embeds them, with pictures, sound and
-  video, into `passages.db` in the state folder. `enigma-night stages` runs the night stages. In Lite both
-  commands do nothing.
+  video, into `passages.db` in the state folder. `enigma-night stages` runs the night stages. In Lite neither
+  embeds nor runs a stage.
 - **A second embedding model.** The night embeds with EmbeddingGemma 2, run on this machine by a `llama-server`
   that Enigma starts and stops; the model files are pinned by SHA-256. The day's query is embedded by the same
   model server. `bge-micro-v2` stays the model of Lite.

@@ -160,8 +160,9 @@ the exit code is not changed by it (§4).
 - It runs only for the scheduled night, which hands down `--deadline` (seconds since the epoch), or with an
   explicit `--attended` (deadline: N minutes from now, default 55). With neither it prints why and exits 2.
 - The guard of 19 §3.5 runs for the whole run.
-- Under `lite` (22 §1) `embed`, like `stages` (27 §6), prints the one line `lite: nothing to do` and exits 0: no
-  guard, no lock, no model server, and the store is neither read nor written. Under `full` it runs as below.
+- Under `lite` (22 §1) `embed` prints the one line `lite: nothing to do` and exits 0: no guard, no lock, no
+  model server, and the store is neither read nor written. (`stages` runs no stage under `lite` and prints that
+  line last: 27 §6.) Under `full` it runs as below.
 - The model settings of 19 §3.1 are the `eg2_*` switches (22 §1), else the variables `ENIGMA_EG2_*`: a value in
   the switch file wins, as on the day path (22 §3).
 - `ENIGMA_FFMPEG` and `ENIGMA_FFPROBE` are read from the environment; so are
@@ -188,6 +189,7 @@ was one.
 
 `enigma-night transcribe` is the step of 36 §5: it hears voice clips and writes transcript notes under
 `Claude/Transcripts/`. It never runs beside the model server, and the embedding step of a later run embeds its notes.
+With `picture_notes` working, `enigma-night stages` writes transcript notes too (36 §8.5).
 
 ## 5. In the night script
 

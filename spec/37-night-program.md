@@ -259,6 +259,7 @@ outside the `PATH` above is found only through its own setting, which the entry 
    step prints `transcripts: switched off` and ends. `--no-hear` leaves the step out altogether. The scripts
    have no such step, so the side-by-side cases of §3 run with `--no-hear`.
 4. **What it writes is read the next night.** The transcript notes are written after this night's sweep and
-   embedding, so the next night indexes and embeds them.
+   embedding, so the next night indexes and embeds them. (A note the stages wrote, 36 §8.5, is written before this
+   night's embedding and is embedded by it.)
 5. **Scheduling.** The morning check of §4 keeps its time: it reads the sweep's stamp, written before this
    step, so a night that is still hearing clips at 05:05 is a finished night to it.

@@ -2,12 +2,15 @@
 
 Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance: `acceptance/transcripts.yaml` (TR cases).
 Code: `src/transcripts.rs`, `src/speech.rs`, `src/passages.rs`, `src/lane.rs`, `src/search.rs`, `src/archive.rs`,
-`src/media_map.rs`, `src/indexer.rs`, `src/models.rs`, `src/bin/enigma-night.rs`. Switches: `transcripts` (`off`,
-`on`; off by default) and `speech_model` (a folder), both read by the night step of §5 only; and
-`spelled_words` (`off`, `on`; off by default), read when a note is written (§6).
+`src/media_map.rs`, `src/indexer.rs`, `src/models.rs`, `src/picture_notes.rs`, `src/bin/enigma-night.rs`.
+Switches: `transcripts` (`off`, `on`; off by default) and `speech_model` (a folder), both read by the night
+step of §5 only; `spelled_words` (`off`, `on`; off by default), read when a note is written (§6); and
+`picture_notes` (27 §7.5), which puts a conversation's pictures into the note (§8).
 
 The words heard in a conversation's voice clips are kept in the vault, one note per conversation (the owner's
-decision of 7 Dec 2026). This file says what that note is and how search and the night treat it.
+decision of 7 Dec 2026). This file says what that note is and how search and the night treat it. With
+`picture_notes` on the same note also links the conversation's pictures and holds the words read in those the
+upload gate cleared (§8); with it off, its default, a note is what §1 to §7 say and nothing else.
 
 These rules hang on the note's path, never on a switch: a transcript note that exists is treated this way in
 every mode, also when the part that writes such notes is off. In a vault that holds no transcript note every
@@ -28,10 +31,12 @@ answer and every file is exactly as before this file.
    A turn that holds clips names them in its role: `### {n}. {base role} ({clips}) - {date}`, where `{clips}` is
    one `[clip]({link}), {seconds} s` per clip, joined by `; `. The link is relative to the transcript note. The
    turn's body is what was heard in its clips, one paragraph per clip in the clips' order. A turn written only
-   to open its exchange has the chat's base role, no clips and no body.
+   to open its exchange has the chat's base role, no clips and no body. (With `picture_notes` on a turn names
+   its pictures too: §8.2.)
 4. **Passages.** A transcript note is split as a chat is (18 §2, §4). Its base roles are the chat's, so an
    exchange of the transcript has the anchor and the date of the same exchange of its chat, and its text is the
-   words heard, each turn under `User:` or `Assistant:`.
+   words heard and, with `picture_notes`, the lines read in its pictures (§8.2), each turn under `User:` or
+   `Assistant:`.
 5. **Any other note in the folder.** A note under `Claude/Transcripts/` whose path is no transcript note's (the
    copy a sync client leaves after a conflict, `... (transcript) 2.md`; a note that was renamed) holds what a
    transcript holds and has no chat to stand for. Its kind is `derived` (18 §1 rule 1b): it is not embedded,
@@ -60,7 +65,7 @@ No hit's `path` is ever a transcript note: what a clip said is found as the conv
 4. **The archive** (29 §1). An exchange archived in a chat is archived in its transcript under the same
    anchor: its rows never score and the keyword lanes read the transcript without it. `scope=archive` lists
    the chat's exchange only.
-5. **Media.** A transcript note is never a media file's parent (27 §4 step 1): its links to the clips do not
+5. **Media.** A transcript note is never a media file's parent (27 §4 step 1): its links to the clips and pictures do not
    make it the conversation the clip belongs to. Under a media scope (22 §5 step 3) its links are not read
    at all, with `media_files` off as with it on: the file is found through its chat, and no hit's path is
    the note.
@@ -129,7 +134,7 @@ no speech model is in memory. The night of the program runs it as its last step 
 
 1. **When it does nothing.** Under `mode lite` it prints `lite: nothing to do`. With the setting `transcripts`
    off (the default) it prints `transcripts: switched off`. While a model server of this state folder runs
-   it prints `transcripts: not started: the model server is running`, and while another run of this step holds
+   it prints `transcripts: not started: the model server is running`, and while another run of this step, or the stages' pass of §8.5, holds
    `transcripts.lock` in the state folder, `transcripts: not started: another run is hearing clips`. Each time
    it exits 0 and reads no clip.
 2. **Which clips.** Every audio file of the vault (20 §1) whose parent (27 §4 step 1) is an exchange of a chat
@@ -152,7 +157,7 @@ no speech model is in memory. The night of the program runs it as its last step 
    mid-way is not kept. What is left is counted and waits for another run.
 5. **The notes.** (A word that was spelled out is the one change to a heard text, and only with its setting on: §6.) After the last clip, for every chat with a kept clip, the note of §1.3 is worked out from
    what is kept and written when its bytes differ from the file's (03 §5.2); a run with nothing new writes
-   nothing. A clip that said nothing is the paragraph `(silence, {seconds} s)`. Nothing that was heard is left
+   nothing. (With `picture_notes` on this is the pass of §8.5, which also writes the pictures.) A clip that said nothing is the paragraph `(silence, {seconds} s)`. Nothing that was heard is left
    out or changed; it is written as one line, and one that begins with `#` gets a `\` before it, so that no
    heard text is ever a turn heading of the note. A transcript note whose chat is gone is counted and never deleted.
 6. **Nothing here fails the night.** A file that is damaged, empty, of a format nothing here reads, or whose
@@ -165,7 +170,8 @@ no speech model is in memory. The night of the program runs it as its last step 
    no list of names (§7.1), or a `transcripts.json` it cannot read, which it leaves as it is. That file's
    fault is named by its place alone (`transcripts.json cannot be read (line {l}, column {c})`): the file
    holds what was heard, and a word of it must not reach what the program prints.
-7. **Lines.** `transcripts: {heard} heard ({silent} silent), {left} left` and, each only when its count is not
+7. **Lines.** (With `picture_notes`, also the lines of §8.5; `note(s) written` then counts the notes with pictures
+   too.) `transcripts: {heard} heard ({silent} silent), {left} left` and, each only when its count is not
    zero: `transcripts: not read: {n} {reason}` per reason, `transcripts: {n} waiting in iCloud`,
    `transcripts: {n} in no conversation`, `transcripts: {n} outside a numbered turn`,
    `transcripts: {n} note(s) written`, `transcripts: {n} note(s) whose conversation is gone`,
@@ -275,3 +281,145 @@ is decoded exactly as §4 says.
    replacement of a word he meant is accepted: one such replacement takes its name off the list. (d) The
    time the second decodes add is counted and stated.
 
+
+## 8. Pictures in the note
+
+**Normative.** Acceptance: `acceptance/transcripts.yaml` (TR-46 to TR-54). Code: `src/picture_notes.rs`,
+`transcripts::write_notes`, `transcripts::picture_pass`, `src/bin/enigma-night.rs`. Switch: `picture_notes`
+(27 §7.5).
+
+The owner decided on 24 Dec 2026 that a conversation's note also holds what was read in its pictures: every
+picture that stands in a numbered turn is linked in that turn, and the words the upload gate read in a picture
+it cleared stand under it (27 §7.5), with no look of his. A picture the gate holds has its link and no word.
+What was read in a cleared picture is written whole, within the caps of step 3 (his decision of 5 Dec 2026:
+a note hides nothing of what a clip said or a cleared picture showed).
+
+1. **Which pictures, which words.** With the words switched on (27 §7.5: `picture_notes`, `captions` and
+   `ocr` on, not under `lite`), a chat's pictures are the image files (20 §1) that are placed in a turn with a
+   plain anchor `t{n}` as a clip is (§5.2): a file has one place, so a picture that two chats link stands in
+   one of them. A picture's words are those `picture_words::current` gives for the hash of the file's bytes as
+   they are when the note is written (27 §7.5); a file whose bytes are not on this machine is not fetched for
+   it and has no words that night. With the words switched off no chat has pictures.
+2. **Shape.** A turn names its clips and its pictures together, in the chat's order, joined by `; ` (§1.3).
+   A picture is `[picture]({link})`; with `k` lines of its words in the body it is `[picture]({link}), {k}
+   lines`; and when its text has `n` lines of which a cap (step 3) left `k`, `[picture]({link}), {k} lines of
+   {n}`. The link is the file's path relative to the note, whatever the picture's verdict. The body holds one
+   block for each clip (its paragraph) and for each picture with lines (those lines), in the same order, with
+   one empty line between blocks. A turn whose pictures have no lines and that holds no clip is its heading
+   alone. An exchange is written when one of its turns holds a clip or a picture.
+
+   **A quoted line** is `> ` and the line of the judged text (`>` alone for an empty line), with a backslash
+   before each `\`, `[`, `]`, `<`, `#`, `` ` ``, `~`, `$` and `%` and before a `(` that follows `]`, and with a
+   space for each control character, line or paragraph separator, and direction mark or control (U+061C,
+   U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069). So no line of a picture is a turn heading, a
+   frontmatter mark or an export's record, and none holds a link, an embed, a wikilink, an asset pointer, an
+   HTML tag, a tag, a code fence or code span, a comment or a formula: the note splits into the chat's
+   exchanges as before (§1.4), every reader of links finds the note's own links and no other, and a viewer of
+   the note runs, fetches and hides nothing for a picture's words. Taking off the `> ` and the one backslash
+   before each marked character gives the judged line, with those characters as spaces.
+3. **Caps.** Whole lines of a picture's text are written while they stay within 6,000 characters of that text,
+   and within 100,000 characters of the texts of all pictures of the note together, in the note's order. A
+   picture past a cap keeps its link, with the count of the lines that were written (`0 lines of {n}` for
+   none).
+4. **Reading the shape back.** `turns(note)` gives the turns of a note in the shape of §1.3 and step 2, and
+   nothing for any other text: a note that was changed by hand is never guessed at. A link is taken as it
+   stands, so a note stays in the shape when another program wrote a path into a link (the sort of 21).
+   `without_pictures(note)` gives the note with every picture and its lines taken out and the rest written as
+   the note of its clips alone is (a turn that held only pictures is gone, an exchange that held only pictures
+   is gone with its first turn); the same text for a note that names no picture; and nothing for a note that
+   names a picture and is not in the shape. For every chat, clips and pictures, taking the pictures out of the
+   note gives, byte for byte, the note of the clips alone. A note is read for this as the vault's notes are
+   (00 §3.1: `CR LF` as a line end), without a byte-order mark.
+5. **Who writes, and when.** One pass writes the notes, under the transcribe step's lock
+   (`transcripts.lock`).
+
+   **The transcribe step** runs it at its end (§5.5). For each chat with a kept clip it writes the note from
+   the kept hearings and the chat's pictures when its bytes differ, as it always wrote the note from the kept
+   hearings, whatever stood there. It writes the notes of the chats with no picture first, and reads no
+   picture before that. A chat with no kept clip it leaves alone, as before. A note of clips alone is byte for
+   byte what it was before this section.
+
+   **`enigma-night stages`** runs it after the captions stage. It waits for the lock until its stop and, when
+   it cannot have it, prints `picture notes: not written: the transcribe step is running` and leaves the work
+   to that step's own pass and to the next night. It reads the switches again once it has the lock. The
+   transcribe step alone writes what was heard: the stages write only pictures. For each chat that has a
+   picture, or whose note names one:
+   - when there is no note, or the note's heard part (the note with its pictures taken out, step 4) is, byte
+     for byte, what the kept hearings give for the chat (§5.3: nothing for a kept file that is missing, of
+     another model or cannot be read), the note is written from the kept hearings and the pictures, when its
+     bytes differ;
+   - otherwise nothing that was heard is written anew: the pictures are taken out of the note as it stands, a
+     note with no picture to take out is left byte for byte, and the note gets its pictures when the transcribe
+     step has written it. That is so while a new model's hearing has not reached the chat, after a clip was
+     heard again, moved or deleted, and for a note of what was said that was typed or changed by hand;
+   - a note that names a picture and is not in the shape is left whole and counted.
+
+   It does not touch the note of a chat with no picture that names none. Every other note under
+   `Claude/Transcripts/` that names a picture (a stray copy of §1.5, the note of a chat that is gone or was
+   moved) has its pictures taken out the same way, whether the words are on or off; one that is not in the
+   shape is left whole and counted. A note that is not on this machine is not fetched, and it, a note that
+   cannot be read and a note whose bytes are no text are counted with those that could not be written: such a
+   note is no missing note, and it is never written over. A folder under `Claude/Transcripts/` that cannot be
+   listed counts as one such note. They are counted only where something hangs on them: kept words exist (27
+   §7.5), or the note's chat has a picture; in a vault that never had the words switched on, nothing is said
+   of a note that cannot be read. A note that cannot be written is counted, and the pass goes on with the next (the
+   transcribe step, as before, ends with the error of a note it cannot write). No note is deleted: one whose
+   last part is taken out is its frontmatter alone.
+
+   **Switched off.** With the words switched off (27 §7.5), `enigma-night stages` runs the pass before
+   anything else, also under `lite` and before it looks at its own lock: it takes the pictures out of every
+   note. Only when no note under `Claude/Transcripts/` names a picture any more, none was left as not in the
+   shape and none could not be read or written, are the kept words removed (27 §7.5); until then the next run
+   tries again. It reads the notes of that folder and, when none names a picture, nothing else: it takes no lock and prints
+   nothing.
+
+   **Lines.** They hold counts only: `picture notes: {a} picture(s) linked, {b} with words, {c} cut short`
+   (with the words on), `picture notes: {n} note(s) written` (the stages; the transcribe step counts them in
+   its own line), `picture notes: the pictures were taken out of {n} note(s)`, `picture notes: {n} note(s)
+   get their pictures when their clips are heard again`, `picture notes: {n} note(s) left as they are: not in
+   the shape this program writes`, `picture notes: {n} note(s) could not be written`; each only when its count
+   is not 0. A pass that fails prints `picture notes: {reason}`, a fixed sentence with the path of the file it
+   failed on, as the other stages do. The stages print no count of spelled words (§6.4).
+6. **What stays shut.** The rules of §1 to §3 hang on the note's path and hold for its pictures' words as for
+   what was heard: no cloud stage reads the note (§3), so no prompt holds a word that was read in a picture;
+   the note is never a picture's parent (§2.5); no hit's path is the note (§2), and what a picture said is
+   found as the conversation it stands in; and no line that a program prints holds a word that was read.
+7. **Named limits.**
+   - The words in a note are those of the latest pass. A picture that is held, kept back or changed after it
+     keeps its words in the note until the next pass. The stages' pass covers every note; the transcribe
+     step's covers the notes of chats with a kept clip alone. Where the stages do not run (the `librarian` job alone, as in the README's Lite setup; a
+     night with its stages step turned off) nothing takes words out of the notes and nothing removes the kept
+     words: `enigma-night stages VAULT --attended` does it once.
+   - The night's snapshot (17 §3.1) copies the vault and the state folder before the stages run. So the
+     snapshot of the night in which a picture was held or kept back, or the words were switched off, still
+     holds the note and the kept file as they were, until it is removed (14 dates by default; a pinned one
+     stays). A sync service's versions and a backup of the vault hold a note as it was, too.
+   - A note names the vault path of every picture of a numbered turn, also of one that is held or not
+     released, and also where the chat names the file only by an asset pointer. `read_note` and
+     `get_backlinks` show it. That is a note's text, not a search's `file` (27 §4).
+   - A note that names a picture and is not in the shape keeps the words it holds, the chat's own note and a
+     stray copy alike: the stages never guess at a note that may hold its owner's words. It is counted every
+     night while one of its headings names a picture, until it is put right or removed; the transcribe step
+     writes the note of a chat with a kept clip anew, as it always did.
+   - A note whose heard part is not what the kept hearings give gets no pictures until the transcribe step
+     has written it. With `transcripts` off that can last: a clip that was deleted after it was heard, a note
+     typed by hand, and a change of `spelled_words`, which changes what the kept hearings give for a note with
+     a spelled word. One night with `transcripts` on, or removing the note, lets it be written anew.
+   - A note's lines are embedded with its exchange and leave the passage store when they leave the note, at
+     the next embedding (TR-54). Under `lite` nothing embeds, so rows an earlier night under `full` stored
+     stay until an embedding runs again.
+   - A copy of a note that lies outside `Claude/Transcripts/` (a note the owner moved) is the kind its new
+     path gives it: the night's cloud readers read it as any note, so its words, heard or read in a picture,
+     can reach an agent. No rule here follows a note the owner moved.
+   - With several pictures in a turn, a block is its picture's by the order and the line counts in the
+     heading alone. A picture in a turn of another role than the user's or the assistant's is written into the
+     note and adds nothing to the exchange's text (18 §2).
+   - A bare web address in a picture's words can be clicked in the note; lists, emphasis and tables in them
+     are drawn as such by a Markdown viewer.
+   - A line of a picture's text that alone is longer than a cap is not written, nor any line after it; the
+     heading says `0 lines of {n}` or fewer lines than the text has.
+   - While the stages' pass holds `transcripts.lock`, a transcribe run that starts prints that another run is
+     hearing clips and ends (§5.1). The night runs the two one after the other; only a run by hand can meet
+     the pass.
+   - The pass is not held by the stages' stop: with the words on it reads each note of the vault and hashes
+     each placed picture once a night, after the gate.

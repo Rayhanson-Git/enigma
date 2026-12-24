@@ -813,3 +813,35 @@ fn night_embed_tr_45() {
     assert!(anchors(&rig, COPY).is_empty(), "its old rows are forgotten");
     assert_eq!(anchors(&rig, "Chats/c.md").len(), 3);
 }
+
+#[test]
+fn night_embed_tr_54() {
+    // 36 §8: a note's picture lines are embedded with their exchange, and leave the store when they leave the note
+    const NOTE: &str = "Claude/Transcripts/Chats/c (transcript).md";
+    const HEAD: &str = "---\ntype: transcript\n---\n\n";
+    let (rig, vault) = (Rig::new(), night_vault());
+    run(&rig, &vault);
+    assert!(anchors(&rig, NOTE).is_empty());
+    let with = format!("{HEAD}### 2. User ([picture](../../../Media/pic.png), 1 lines) - 2026-01-02 10:00:05\n\n> PICMARK zebra crossing words\n");
+    write_file(vault.path(), NOTE, &with);
+    run(&rig, &vault);
+    assert_eq!(anchors(&rig, NOTE), ["t2"], "the exchange of the picture's turn is embedded");
+    let hash = Store::open(&rig.state).unwrap().rows(NOTE).unwrap()[0].hash.clone();
+    // other words in the picture's lines are another text: the row is embedded anew
+    write_file(vault.path(), NOTE, &with.replace("PICMARK zebra", "another"));
+    run(&rig, &vault);
+    assert_ne!(Store::open(&rig.state).unwrap().rows(NOTE).unwrap()[0].hash, hash);
+    // the pictures taken out of a note of pictures alone: its frontmatter alone, and no row of it is left
+    write_file(vault.path(), NOTE, HEAD);
+    run(&rig, &vault);
+    assert!(anchors(&rig, NOTE).is_empty(), "no row of a note that holds nothing");
+    assert_eq!(anchors(&rig, "Chats/c.md").len(), 3);
+    // and of a note with a clip, the picture's turn leaves and the clip's stays
+    let clip = "### 12. User ([clip](../../../Media/clip.wav), 1 s) - 2026-01-03 08:00:00\n\nheard words\n";
+    write_file(vault.path(), NOTE, &format!("{with}\n{clip}"));
+    run(&rig, &vault);
+    assert_eq!(anchors(&rig, NOTE), ["t2", "t12"]);
+    write_file(vault.path(), NOTE, &format!("{HEAD}{clip}"));
+    run(&rig, &vault);
+    assert_eq!(anchors(&rig, NOTE), ["t12"]);
+}

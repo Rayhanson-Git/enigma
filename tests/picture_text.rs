@@ -1153,6 +1153,12 @@ struct Cloud {
 
 /// The vault of PT-25, a night run, then the cloud stages and the index with a claude that records what it is given.
 fn cloud(picture_text: bool, captions: bool, ocr: bool) -> Cloud {
+    cloud_with(picture_text, captions, ocr, false)
+}
+
+/// The same; with `picture_notes` the words of cleared pictures go into the notes (36 §8), and the stages run twice,
+/// so that the second run's cloud stages find the note the first one wrote.
+fn cloud_with(picture_text: bool, captions: bool, ocr: bool, picture_notes: bool) -> Cloud {
     let f = Fix::new(&[
         ("Chats/sea.md", &chat(&[&format!("{NOTEMARK} here is my boarding pass [pass](../Pics/pass.png)"), "Have a good flight."])),
         ("Claude/Sessions/2026-11-18 log.md", &format!("# Log\n\n{NOTEMARK} we fixed the windlass.\n")),
@@ -1186,14 +1192,22 @@ fn cloud(picture_text: bool, captions: bool, ocr: bool) -> Cloud {
     if ocr {
         sw["ocr"] = json!("on");
     }
+    if picture_notes {
+        sw["picture_notes"] = json!("on");
+    }
     // the gate's reader (27 §7.2): it says its version, and for a picture what READER says
     let gate_reader = stub_program(&dir, "gate-reader", &format!("#!/bin/sh\ncase \"$1\" in --version) echo 'reader 9.9';; *) echo '{PICMARK} gate four boards at nine tonight';; esac\n"), "");
     // under full, since the night's stages do nothing under lite (20 §4); focus_edits and documents keep lite's values
     (sw["focus_edits"], sw["documents"]) = (json!("off"), json!("off"));
     std::fs::write(f.rig.state.join("switches.json"), sw.to_string()).unwrap();
     let (vault, state) = (f.vault.path().to_str().unwrap(), f.rig.state.to_str().unwrap());
-    let stages = clean(env!("CARGO_BIN_EXE_enigma-night")).args(["stages", vault, "--state-dir", state, "--attended", "--minutes", "30"]).envs(f.rig.env()).env("ENIGMA_TESSERACT", &gate_reader).output().unwrap();
-    let said = format!("{}{}", String::from_utf8_lossy(&stages.stdout), String::from_utf8_lossy(&stages.stderr));
+    let run_stages = || clean(env!("CARGO_BIN_EXE_enigma-night")).args(["stages", vault, "--state-dir", state, "--attended", "--minutes", "30"]).envs(f.rig.env()).env("ENIGMA_TESSERACT", &gate_reader).output().unwrap();
+    let stages = run_stages();
+    // the second run's stages find the note that the first one wrote
+    let again = picture_notes.then(run_stages);
+    assert!(again.as_ref().is_none_or(|run| run.status.success()));
+    let again = again.map(|run| format!("{}{}", String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr))).unwrap_or_default();
+    let said = format!("{}{}{again}", String::from_utf8_lossy(&stages.stdout), String::from_utf8_lossy(&stages.stderr));
     assert!(stages.status.success() && said.contains("self-test: "), "{said}");
     let packs: usize = said.split("re-read: ").nth(1).and_then(|rest| rest.split(' ').next()).and_then(|n| n.parse().ok()).unwrap_or(0);
     assert!(packs >= 1, "the re-read read its packs: {said}");
@@ -1227,6 +1241,21 @@ fn picture_text_pt_25() {
     assert!(std::fs::read_to_string(gate.join("skip.txt")).unwrap().starts_with(&format!("{PASS}\t")));
     assert_eq!(std::fs::read_to_string(gate.join("released.tsv")).unwrap(), format!("{}\n", enigma_mcp::gate::rules()), "no hash is released");
     assert_eq!(both.given, on.given, "and the stand-in is given nothing more");
+}
+
+/// acceptance/transcripts.yaml TR-53, its last sentence: the words of a cleared picture stand in its conversation's
+/// note, and no cloud stage is given one of them.
+#[test]
+fn transcripts_tr_53_no_prompt_holds_a_picture_word() {
+    let run = cloud_with(true, true, true, true);
+    let note = std::fs::read_to_string(run.fix.vault.path().join(enigma_mcp::transcripts::path_of("Chats/sea.md"))).unwrap();
+    assert!(note.contains(&format!("> {PICMARK} gate four boards at nine tonight")) && note.contains("[picture]("), "{note}");
+    // in each of the two runs the pass comes after the gate: the first run's note has the words that run read
+    assert_eq!(run.said.matches("picture notes: 1 picture(s) linked, 1 with words, 0 cut short").count(), 2, "{}", run.said);
+    assert!(!run.said.contains(PICMARK), "{}", run.said);
+    assert!(run.given.contains(NOTEMARK), "the stages called the stand-in");
+    assert!(!run.given.contains(PICMARK) && !run.given.contains(BYTEMARK), "no picture's word in any prompt or argument, in either run");
+    assert!(!run.given.contains("(transcript)"), "and the note is named to no agent");
 }
 
 /// acceptance/gate.yaml GT-18: the gate's reading in the night's own stages.

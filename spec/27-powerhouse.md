@@ -268,7 +268,7 @@ never starts the re-read or a backlog.
    window (22 §5 step 2: a unit's date is that of its first turn heading), so every anchor lies in the window.
 3. **The file itself.** A hit gives the conversation, its anchor, `media` (the kind) and, unless the file is
    **flagged**, `file` (its vault path). A picture is flagged unless the upload gate has released its bytes
-   (§7.3); voice clips and video are not flagged. A flagged file is found and its conversation returned, never its path.
+   (§7.3); voice clips and video are not flagged. A flagged file is found and its conversation returned, never its path. (A transcript note names the vault path of each picture of a numbered turn, whatever its verdict: 36 §8.2. That is a note's text, not a search's `file`.)
 
 ## 5. Search keys
 
@@ -348,10 +348,14 @@ never starts the re-read or a backlog.
   past the deadline. It prints at least one line per stage that ran; the cloud stages' lines say what was done
   and what is left, and the re-read's also the nights needed at this pace.
   A manual run is the same command and shares the allowance; `enigma-night`'s night lock keeps two from running:
-  the run that finds `stages.lock` held prints that another run is working and ends with code 3, having done
-  nothing. Only a held lock is that; a lock that cannot be taken for any other reason is an error, so on every
+  the run that finds `stages.lock` held prints that another run is working and ends with code 3, having run
+  no stage. Only a held lock is that; a lock that cannot be taken for any other reason is an error, so on every
   system a free lock lets the stages run. Under `lite` (22 §1) it prints `lite: nothing to do` and exits 0
-  before the lock, whatever stage switch is on (20 §4). Its model settings are those of 20 §4.
+  before the lock and runs no stage, whatever stage switch is on (20 §4). Its model settings are those of 20
+  §4. One piece of work is no stage of the ten: with the words of pictures switched on (§7.5) the run writes
+  the pictures into the transcript notes after its last stage; with them off it first, before the lock and
+  under `lite` too, takes them out and removes the kept words, and prints nothing when there are none (36
+  §8.5). That pass calls no model and is not held by the stages' stop.
 - **Order and shares.** The profile focus (28 §1, one call) runs first, then the re-read, then the keys. The
   re-read stops for the night once half of the day's allowance (`daily_calls`) is used, so the keys stage and
   the focus always get theirs; a call the allowance refused is not counted as made.
@@ -393,6 +397,9 @@ alone lets it leave or lets a search name its file, only when `gate/released.tsv
 (§7.3), and the captions stage writes a hash into that file only for a picture that has a clear verdict and
 the owner's yes, given by the owner at the pictures themselves (§7.4). So with every switch on, and whatever
 the verdicts are, nothing is released before the owner has looked, and nothing is sent (SG-04, MD-03, GT-11).
+One thing a clear verdict does by itself, and only with `picture_notes` on: the words read in the picture are
+written into its conversation's transcript note (§7.5, 36 §8), with no look. The picture's file and its bytes
+stay unreleased.
 
 **The reading of 33 is not the gate's reading.** With `picture_text` on, a program reads the words inside
 each picture at night so that a plain search can find it, and keeps them (33). The gate reads a picture by
@@ -812,21 +819,24 @@ other, and one that has a yes is released by that run with no new look, and coun
 The owner decided on 24 Dec 2026 that the words read in a picture are written into its conversation's
 transcript note for every picture with a clear verdict, with no look of his: the look (§7.4) releases the
 picture itself, its file to a search and its bytes to a stage that sends it. This section is what the gate
-keeps for that, and which kept words may stand in a note. Nothing in this version writes them into a note.
+keeps for that, and which kept words may stand in a note; 36 §8 is the note.
 
 **The switch** is `picture_notes` (`off`, `on`; off by default). It works only with `captions` and `ocr` on
 and not under `lite`. Otherwise no word is kept: a run of the stage keeps none (§7.2 step 8) and does not
-touch the file below, and `enigma-night stages` removes that file and what a write that did not finish left
-beside it (`picture_words.tmp`). It does so before anything else, also under `lite` and with `captions` off,
-and says it in one line when there was something to remove: `picture words: the kept words were removed (they
-are switched off)`. Turned on again, each clear picture is read once more.
+touch the file below, and `enigma-night stages` first takes the pictures out of the transcript notes (36
+§8.5) and then, when no note names a picture any more, removes that file and what a write that did not finish
+left beside it (`picture_words.tmp`). It does so before anything else, also under `lite` and with `captions`
+off, and says it in one line when there was something to remove: `picture words: the kept words were removed
+(they are switched off)`. Where no stages step runs (36 §8.7) nothing does this; `enigma-night stages VAULT
+--attended` does it once. Turned on again, each clear picture is read once more.
 
 **The kept words** are `picture_words.json` in the state folder (not in `gate/`), written whole and
 owner-only as the gate's files are: the stamp of the record that the same run writes, and for each hash the
 exact text that its clear verdict judged: the whole shaped text of `read_all` (33 §1), for the bytes that were
 hashed before and after the reading. No word of a picture with a held verdict is in it, and none of a picture
 the owner kept back (§7.4). With the switch on, a run of the stage that judges (it has a stamp, and the held
-list can be read: §7.2):
+list can be read: §7.2) and that can read the owner's answers (§7.4: with answers that cannot be read, a
+picture he kept back could not be told):
 
 - holds, for its work, the words of a kept file whose stamp is this run's; a file that is missing, cannot be
   read, has a key that is no hash, or has another stamp holds none;
@@ -856,8 +866,8 @@ Such a run says in its line, after `kept back` (§7.4), `; words of {n} pictures
 hashes in the file it wrote, and the clear hashes of this run that have no words and that the owner did not
 keep back. A kept file that cannot be written, at either write, does not end the run. The run goes on without
 it (after a failed first write as with the switch off), what stands in the file is still tested by the rule
-below, and the line says `; the kept words could not be written` instead. A run that judges nothing leaves the
-file as it is and says nothing of it.
+below, and the line says `; the kept words could not be written` instead. A run that judges nothing, or that
+cannot read the owner's answers, leaves the file as it is and says nothing of it.
 
 So the reader is started once for a clear picture and not again while its words are kept. After the switch is
 turned on, each clear picture of the record that a run is given is read once more, as many a night as the
@@ -876,7 +886,7 @@ picture's words anywhere. It gives the words of a hash only when all of this hol
   written, whatever its verdict.
 
 It hashes no picture: whoever writes the words of a picture at a path first checks that the file there has
-that hash now (§7.3's `picture_hash`).
+that hash now (§7.3's `picture_hash`). The one writer is the pass of 36 §8.5.
 
 **Named limits.**
 

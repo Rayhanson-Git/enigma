@@ -347,6 +347,14 @@ fn gate_gt_38() {
     std::fs::write(file("verdicts.tsv"), &record).unwrap();
     assert!(run(&names, &german).ends_with(&format!("; words of 0 pictures kept, 0 not read yet{TAIL}")));
     assert_eq!(kept(), words(&other, &[]));
+    // answers that cannot be read: a picture the owner kept back could not be told, so no word is kept by this run
+    std::fs::write(file("verdicts.tsv"), &record).unwrap();
+    picture_words::keep(state, &words(&stamp, &[&a])).unwrap();
+    std::fs::write(file("looks.tsv"), "no answers\n").unwrap();
+    let line = run(&names, &reader);
+    assert!(line.contains("gate/looks.tsv cannot be read") && !line.contains("words of") && !line.contains("kept words"), "{line}");
+    assert_eq!(kept(), words(&stamp, &[&a]));
+    std::fs::remove_file(file("looks.tsv")).unwrap();
     // with the switch off, or captions off, the stage leaves the file as it is
     std::fs::write(file("verdicts.tsv"), &record).unwrap();
     picture_words::keep(state, &words(&stamp, &[&a, &b, &c, &gone])).unwrap();

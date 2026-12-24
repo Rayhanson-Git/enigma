@@ -322,7 +322,7 @@ Turning `picture_text` on lets no picture and no picture's text leave the Mac.
   asks for a snapshot folder outside the vault and outside any synced folder.
 - The gate and the captions stage do not use this switch or the text it stores (§2). The gate's own reading
   (27 §7.2, with `ocr` on) keeps no word of a picture unless `picture_notes` is on (27 §7.5), and then in a
-  file of its own.
+  file of its own and in the conversation's transcript note (36 §8).
 - A search result holds the conversation, its exchange and `media`: never the picture's path and never a
   word of its text (§5 step 6). The text is compared with the question on this Mac and stays there.
 - The self-test (31 §7), which decides what the keys stage is asked again, leaves picture text rows out of

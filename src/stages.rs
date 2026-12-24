@@ -227,7 +227,8 @@ pub fn gate_lists(v: &Vault, state: &Path, pictures: &[String], reader: &Reader,
     let old = if dir.join(gate::OLD_LIST).exists() { "; gate/cleared.txt is no longer read and releases nothing" } else { "" };
     // 27 §7.5: a run that judges keeps the words of its clear pictures, and holds those kept under its own stamp
     let keep = |stamp: &str, words: BTreeMap<String, String>| picture_words::keep(state, &Kept { stamp: stamp.into(), words }).is_ok();
-    let mut noting = stamp.as_deref().filter(|_| held_list.is_some() && picture_words::on(&switches));
+    // answers that cannot be read could hide a picture the owner kept back: such a run keeps no words either
+    let mut noting = stamp.as_deref().filter(|_| held_list.is_some() && answers.is_some() && picture_words::on(&switches));
     let kept_before = noting.and_then(|stamp| picture_words::load(state).filter(|kept| kept.stamp == stamp));
     let mut noted = String::new();
     // no word of another stamp stands, also when this run ends early; a file that cannot be written costs the

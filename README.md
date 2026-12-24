@@ -162,7 +162,7 @@ pick the change up on their next call.
 |---|---|---|
 | Typed value | `full` (the default) | `lite` |
 | Search | Words, passages, and meaning from the passage store, with a router | Words, and meaning from the small model `TaylorAI/bge-micro-v2` |
-| The night | Snapshot, Librarian, night stages, embedding | Snapshot and Librarian; the stages and embedding do nothing |
+| The night | Snapshot, Librarian, night stages, embedding | Snapshot and Librarian; no stage and no embedding runs |
 | Cloud calls | Sealed, at most 60 a day unless you change it; none until you name a lane | The earlier rules: unsealed, no daily limit unless you set one |
 | Model | EmbeddingGemma 2, a GGUF file of about 0.5 GB | `bge-micro-v2`, three files, 34 MB |
 | Model server | `llama-server` from llama.cpp, started and stopped by Enigma on loopback | None |
@@ -674,7 +674,8 @@ variable Lite uses `codex`. Set the same variable in the server's environment to
   or `librarian-nightly.sh`, whose embedding and stages steps print `lite: nothing to do`.
 - On Linux: `enigma-mcp librarian "/path/to/vault"` from cron or a systemd timer.
 - On Windows: `enigma-mcp.exe librarian "C:\path\to\vault"` from Task Scheduler, or `night-windows.cmd`, whose
-  stages and embedding steps do nothing in Lite.
+  stages and embedding steps run no stage and no embedding in Lite (the stages step only takes pictures' words out
+  of transcript notes, if Full wrote any).
 
 To go back, run `enigma-mcp mode --vault "/path/to/vault" full` and follow [Set up Full](#set-up-full). With no
 lane recorded, its last line says that notes wait and gives the daily limit in effect.
@@ -849,7 +850,7 @@ The night program has its own commands:
 | Command | What it does |
 |---|---|
 | `enigma-night embed <vault> (--attended [--minutes N] \| --deadline EPOCH) [--text-only] [--state-dir DIR]` | Embed what the passage store is missing. Does nothing in Lite |
-| `enigma-night stages <vault> (--attended [--minutes N] \| --deadline EPOCH) [--state-dir DIR]` | The night stages: the profile's focus, the self-test and facts, plus the re-read and search keys when you turn them on. Does nothing in Lite |
+| `enigma-night stages <vault> (--attended [--minutes N] \| --deadline EPOCH) [--state-dir DIR]` | The night stages: the profile's focus, the self-test and facts, plus the re-read and search keys when you turn them on. Runs no stage in Lite |
 | `enigma-night attachments <vault> --export <folder> [--catalog FILE] [--apply \| --undo]` | Sort an export's loose files into one folder per conversation; a dry run unless `--apply` |
 | `enigma-night links <vault> [--list]` | Count the Markdown links that resolve and that do not; `--list` names the broken ones |
 | `enigma-night stop <vault> [--state-dir DIR]` | Stop a model server a killed run left behind |
@@ -900,6 +901,14 @@ folder makes the second one stop instead of writing at the same time.
   under `Claude/Transcripts/`, one per conversation, and nothing is left out: a password spoken in a clip
   stands in its transcript. From there it travels as any note does, to wherever your vault is synced and into
   what an agent reads when it opens that note. The night's graph step never reads transcript notes.
+  With `picture_notes` on (it is off; Full only, and only with `captions` and `ocr` on), the night's stages step
+  writes such a note for every conversation that has a picture, also with `transcripts` off: each picture is
+  linked by its path, and the words that were read in every picture the upload check let pass stand under it.
+  That check knows only some kinds of sensitive text, so a picture's words can stand in a note though you would
+  not have wanted them there. Turned off again, the next run of the stages step takes the pictures out of the
+  notes and removes what it kept; snapshots taken before that still hold them until they age out. A night
+  without that step, such as the `librarian` job alone, leaves both until you run
+  `enigma-night stages <vault> --attended` once.
   Two things can be added, both off until you set them. A file `speech_names.txt` in the state folder, one name
   a line, tells the model which names to expect, so that a name it does not know is not written as a word that
   sounds like it; the names stay in that file and are never printed. A name needs at least four letters and

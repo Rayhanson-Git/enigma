@@ -47,6 +47,7 @@ pub mod notes;
 pub mod organizer;
 pub mod passages;
 pub mod pick;
+pub mod picture_notes;
 pub mod picture_text;
 pub mod picture_words;
 pub mod profile;

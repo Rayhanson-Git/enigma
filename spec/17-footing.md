@@ -252,7 +252,7 @@ with `cmd.exe`'s 9009, or 3 when its folder does not exist.
 It has none of the other parts of §3.1 and §3.2: no snapshot, no night lock and no indexer check, no failure
 records put back after an outage, no stamps or history, no finding of step 6 and no exit 6, no `ALERT_CMD`. Back the
 vault up some other way. The first `librarian` refuses (exit 2) until the Librarian has run once by hand with
-`--confirm-first-run` (14 §2). Under `lite` steps 3 and 4 print `lite: nothing to do` and exit 0 (20 §5).
+`--confirm-first-run` (14 §2). Under `lite` steps 3 and 4 run no embedding and no stage, print `lite: nothing to do` and exit 0 (20 §5; the stages step first takes pictures' words out of the transcript notes, if any were written under `full`: 27 §6).
 
 ## 4. Acceptance map
 
