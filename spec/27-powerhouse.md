@@ -381,7 +381,8 @@ never starts the re-read or a backlog.
 
 A picture may leave the Mac (for a caption) only when the gate has released its bytes (§7.3), and the gate
 fails closed: a picture that was not judged is held. A picture is judged by the text a reader on this Mac gave for it, with the rules
-of §7.1. Held pictures stay on the Mac for good, found by their local vector only. The send list and the skip
+of §7.1. A picture with a held verdict stays on the Mac, found by its local vector only: no answer of the
+owner's releases it (§7.4). The send list and the skip
 list are written to `gate/` in the state folder and nothing is sent before the owner has seen them (switch
 `captions` stays off until then).
 
@@ -645,8 +646,8 @@ releases nothing. It is left where it is, and while it exists the stage's report
 write `released.tsv` or `looks.tsv` itself, or give the look through a terminal it made, as it can read every
 picture itself: the gate stands between a picture and Enigma's own programs and the agents that have only
 Enigma's tools, not between a picture and such a program. A `released.tsv` such a program wrote stands until
-the next run of the stage; the stage's line counts what was released since its last run (§7.4), which is how
-a look the owner did not give is seen. A search's `file` is a path: what
+the next run of the stage. The stage's line counts what was released since its last run (§7.4), which shows
+a yes the owner did not give, unless the program that wrote it wrote the released list as well. A search's `file` is a path: what
 the agent that asked later reads there is not pinned to the bytes that were released. A server that was
 started before the update reads the old list until it is restarted.
 
@@ -750,8 +751,11 @@ Nothing shows that the owner scrolled to every picture of a page: a page holds 2
 taken back only by adding a `no` line to `looks.tsv` by hand; it holds from the next `enigma-night look VAULT`
 or the next run of the stage. `looks.tsv` cannot be rebuilt from anything: a state folder
 that is put back from a snapshot has the answers of that day. Opening the page fetches a shown picture that
-is no longer downloaded. Who may ask again for a picture that was once held, when the reader or the rules
-change, is not decided: until it is, such a picture is judged again like any other and waits for a look.
+is no longer downloaded. Whether a picture that was once held may be shown again when the reader or the
+rules change is not decided. Until it is, a verdict is of the latest run's stamp alone: a picture that was
+held under an earlier stamp and is clear under this one waits for a look like any other, and one that had a
+yes before it was held is released by the run that judges it clear again, with no new look, and counted in
+that run's line.
 
 ## 8. Model pick
 

@@ -558,6 +558,17 @@ fn gate_gt_28() {
     assert!(gate_file(&rig, "look.html").contains(&format!("src=\"file://{}/Pics/a%20twin.png\"", rig.vault.display())));
     answer(&rig, &[(&a, "yes")]);
     assert_eq!(run(&rig, &[A, B, C, TWIN], &reader(&rig), later()), looked(2, 2, 0, 0, "", (2, 1, 0, 0), ""));
+    // not decided (27 §7.4): a verdict is of the latest run's stamp alone. Held under another stamp, the picture
+    // with a yes is released no longer; clear again under the first, it is released with no new answer
+    let other = Reader { langs: "eng+deu".into(), ..reader(&rig) };
+    put(&rig, A, &a, Some(FIELD));
+    put(&rig, TWIN, &a, Some(FIELD));
+    assert_eq!(run(&rig, &[A, B, C, TWIN], &other, later()), looked(0, 4, 0, 3, "", (0, 0, 0, 0), ""));
+    assert_eq!(gate_file(&rig, "released.tsv"), format!("{}\n", gate::rules()));
+    put(&rig, A, &a, Some(PLAIN));
+    put(&rig, TWIN, &a, Some(PLAIN));
+    assert_eq!(run(&rig, &[A, B, C, TWIN], &reader(&rig), later()), looked(2, 2, 0, 3, "", (2, 1, 0, 0), ""));
+    assert_eq!(gate_file(&rig, "released.tsv"), format!("{}\n{}\n", gate::rules(), sha256_hex(&a)));
 }
 
 #[test]
