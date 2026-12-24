@@ -3,7 +3,7 @@ use crate::picture_text::words;
 use crate::switches::Switches;
 use crate::vault::Vault;
 use regex::Regex;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -34,6 +34,15 @@ pub enum Reason {
 impl Reason {
     pub const ALL: [Reason; 8] =
         [Reason::Secret, Reason::Code, Reason::PasswordField, Reason::IdentityOrPayment, Reason::CardNumber, Reason::TooFewWords, Reason::NotRead, Reason::Cut];
+
+    /// Does this reason hold a picture for good (27 §7.2)? The rules found something in it; the other reasons say
+    /// that too little was read, and such a picture is judged again under another stamp.
+    pub fn for_good(self) -> bool {
+        match self {
+            Reason::Secret | Reason::Code | Reason::PasswordField | Reason::IdentityOrPayment | Reason::CardNumber => true,
+            Reason::TooFewWords | Reason::NotRead | Reason::Cut => false,
+        }
+    }
 
     /// The reason's fixed sentence: never a word of the text.
     pub fn sentence(self) -> &'static str {
@@ -69,6 +78,49 @@ impl Verdict {
     fn from_word(word: &str) -> Option<Verdict> {
         if word == "clear" { Some(Verdict::Clear) } else { Reason::ALL.into_iter().find(|why| why.sentence() == word).map(Verdict::Held) }
     }
+}
+
+pub const HELD: &str = "held.tsv";
+const HELD_HEAD: &str = "held 1";
+
+/// The held list (27 §7.2): the pictures that are held for good, by the hash of their bytes, each with its reason.
+pub fn held_text(held: &BTreeMap<String, Reason>) -> String {
+    format!("{HELD_HEAD}\n{}", held.iter().map(|(hash, reason)| format!("{hash}\t{}\n", reason.sentence())).collect::<String>())
+}
+
+/// What a held list holds, or None for one that cannot be read: another first line, a line that is not a hash, a
+/// tab and a reason that holds for good, or a hash that stands twice.
+pub fn held_lines(text: &str) -> Option<BTreeMap<String, Reason>> {
+    let mut lines = text.strip_suffix('\n').unwrap_or(text).split('\n');
+    if lines.next() != Some(HELD_HEAD) {
+        return None;
+    }
+    let lines: Vec<(String, Reason)> = lines.map(held_line).collect::<Option<_>>()?;
+    let held: BTreeMap<String, Reason> = lines.iter().cloned().collect();
+    (held.len() == lines.len()).then_some(held)
+}
+
+/// A line of the held list: a hash, a tab and a reason that holds for good.
+fn held_line(line: &str) -> Option<(String, Reason)> {
+    let (hash, word) = line.split_once('\t')?;
+    let reason = Reason::ALL.into_iter().find(|reason| reason.for_good() && reason.sentence() == word)?;
+    is_hash(hash).then(|| (hash.to_string(), reason))
+}
+
+/// The held list in the state folder: no hash for no file, None for a file that cannot be read.
+pub fn held(state: &Path) -> Option<BTreeMap<String, Reason>> {
+    match std::fs::read(state.join(DIR).join(HELD)) {
+        Ok(bytes) => held_lines(std::str::from_utf8(&bytes).ok()?),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(BTreeMap::new()),
+        Err(_) => None,
+    }
+}
+
+/// What the record says the rules found, under whatever stamp it was written (27 §7.2): the hashes whose line
+/// gives a reason that holds for good. A record of another stamp holds no verdict, and still says this.
+pub fn found_in_record(state: &Path) -> BTreeMap<String, Reason> {
+    let text = std::fs::read_to_string(state.join(DIR).join(VERDICTS)).unwrap_or_default();
+    text.lines().skip(1).filter_map(held_line).collect()
 }
 
 /// The rules line (27 §7.3): the part of the stamp that is compiled into the program.

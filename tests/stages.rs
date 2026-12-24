@@ -273,3 +273,47 @@ fn stages_sg_14() {
     assert!(line.starts_with("re-read: 2 packs this run, 2 of 2 left"), "{line}");
     assert!(line.ends_with("nights needed at this pace: unknown"), "{line}");
 }
+
+/// acceptance/gate.yaml GT-34: the held list in the stage, with no picture read, so that it runs on every system.
+#[test]
+fn gate_gt_34() {
+    use enigma_mcp::gate;
+    use enigma_mcp::store::sha256_hex;
+    let (d, st, tools) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let state = st.path();
+    let pictures = [("a.png", "bytes of a"), ("b.png", "bytes of b"), ("c.png", "bytes of c")];
+    for (name, bytes) in pictures {
+        std::fs::write(d.path().join(name), bytes).unwrap();
+    }
+    let [a, b, c] = pictures.map(|(_, bytes)| sha256_hex(bytes.as_bytes()));
+    // READER says its version and is asked for nothing else: every picture has its verdict in the record
+    let program = common::stub_program(tools.path(), "reader", "#!/bin/sh\necho 'reader 9.9'\n", "Write-Output 'reader 9.9'");
+    let reader = enigma_mcp::picture_text::Reader { program, langs: "eng".into() };
+    let stamp = gate::stamp(&reader, &reader.version(Duration::from_secs(60)).unwrap());
+    let file = |name: &str| state.join("gate").join(name);
+    let read = |name: &str| std::fs::read_to_string(file(name)).unwrap();
+    std::fs::create_dir_all(state.join("gate")).unwrap();
+    std::fs::write(state.join("switches.json"), json!({"captions": "on", "ocr": "on"}).to_string()).unwrap();
+    // an earlier version's state: a record, no held list; the owner's yes for the first two; a list another program wrote
+    std::fs::write(file("verdicts.tsv"), format!("{stamp}\n{a}\tclear\n{b}\ta password field\n{c}\tclear\n")).unwrap();
+    std::fs::write(file("looks.tsv"), format!("looks 1\n{a}\tyes\n{b}\tyes\n")).unwrap();
+    std::fs::write(file("released.tsv"), format!("{}\n{b}\n", gate::rules())).unwrap();
+    let v = Vault::open(d.path()).unwrap();
+    let names = ["a.png".to_string(), "b.png".to_string(), "c.png".to_string()];
+    let line = enigma_mcp::stages::gate_lists(&v, state, &names, &reader, later()).unwrap();
+    assert!(line.starts_with("captions: 1 pictures released; ") && line.contains(": 2 clear, 1 held, 0 with no verdict (0 read); 1 released since the last run, 1 wait for the owner's look, 0 kept back;"), "{line}");
+    assert_eq!(read("held.tsv"), format!("held 1\n{b}\ta password field\n"));
+    assert_eq!(read("released.tsv"), format!("{}\n{a}\n", gate::rules()));
+    // a record that says clear and a yes do not release what the held list names
+    std::fs::write(file("verdicts.tsv"), format!("{stamp}\n{a}\tclear\n{b}\tclear\n{c}\tclear\n")).unwrap();
+    std::fs::write(file("released.tsv"), format!("{}\n{a}\n{b}\n", gate::rules())).unwrap();
+    let line = enigma_mcp::stages::gate_lists(&v, state, &names, &reader, later()).unwrap();
+    assert!(line.contains(": 2 clear, 1 held, "), "{line}");
+    assert_eq!(read("released.tsv"), format!("{}\n{a}\n", gate::rules()));
+    assert!(!read("wait.tsv").contains(&b) && read("skip.txt") == "b.png\ta password field\n");
+    // a held list that cannot be read: nothing is judged and nothing is released, and the file is left
+    std::fs::write(file("held.tsv"), "held 1\nnot a line\n").unwrap();
+    let line = enigma_mcp::stages::gate_lists(&v, state, &names, &reader, later()).unwrap();
+    assert!(line.contains("3 with no verdict (0 read; 3 the held list could not be read); gate/held.tsv cannot be read: nothing is released; "), "{line}");
+    assert_eq!((read("released.tsv"), read("held.tsv")), (format!("{}\n", gate::rules()), "held 1\nnot a line\n".to_string()));
+}

@@ -172,6 +172,8 @@ const NOT_STARTED: &str = "the text reader could not be started";
 const WAITING: &str = "not checked yet";
 const FAILED: &str = "the reader failed on it";
 const CHANGED: &str = "changed while it was read";
+/// No picture is judged while the held list cannot be read: one that it names could come out clear (27 §7.2).
+const NO_LIST: &str = "the held list could not be read";
 /// A path the lists cannot hold: it would make one line read as two, or as another picture's.
 const BAD_PATH: &str = "a line end or a tab in its path";
 
@@ -192,11 +194,25 @@ pub fn gate_lists(v: &Vault, state: &Path, pictures: &[String], reader: &Reader,
     let answers = look::looks(state);
     let (unread, no_answers) = (if answers.is_none() { "; gate/looks.tsv cannot be read: nothing is released" } else { "" }, Looks::default());
     let looks = answers.as_ref().unwrap_or(&no_answers);
-    let released = |clear: BTreeSet<String>| if answers.is_some() { look::release(&clear, looks) } else { BTreeSet::new() };
+    // held for good (27 §7.2): what the list holds, and what the record says the rules found, under whatever stamp
+    let held_list = gate::held(state);
+    let unheld = if held_list.is_none() { "; gate/held.tsv cannot be read: nothing is released" } else { "" };
+    let mut for_good = held_list.clone().unwrap_or_default();
+    for (hash, reason) in gate::found_in_record(state) {
+        for_good.entry(hash).or_insert(reason);
+    }
+    // what is released: clear, a yes, and not held for good; nothing while the answers or the held list cannot be read
+    let released = |clear: BTreeSet<String>, for_good: &BTreeMap<String, gate::Reason>| -> BTreeSet<String> {
+        if answers.is_none() || held_list.is_none() {
+            return BTreeSet::new();
+        }
+        look::release(&clear, looks).into_iter().filter(|hash| !for_good.contains_key(hash)).collect()
+    };
     let found = Released::read(&std::fs::read_to_string(dir.join(gate::RELEASED)).unwrap_or_default());
     // first, on every path (27 §7.3): of what the list held, only what is clear in the record as it stands and has a
     // yes stays; a hash comes into the list in the write that the report line counts
-    let still: BTreeSet<String> = released(record.iter().filter(|(_, verdict)| **verdict == Verdict::Clear).map(|(hash, _)| hash.clone()).collect()).into_iter().filter(|hash| found.allows(hash)).collect();
+    let clear_before = record.iter().filter(|(_, verdict)| **verdict == Verdict::Clear).map(|(hash, _)| hash.clone()).collect();
+    let still: BTreeSet<String> = released(clear_before, &for_good).into_iter().filter(|hash| found.allows(hash)).collect();
     let folder = std::fs::create_dir_all(&dir).and_then(|_| crate::config::owner_only(&dir, 0o700)).map_err(|e| Error::io(&e, &dir));
     if let Err(e) = folder.and_then(|_| write(gate::RELEASED, &look::released_text(&still))) {
         // a list that cannot be written must not stand with the hashes it has
@@ -209,7 +225,7 @@ pub fn gate_lists(v: &Vault, state: &Path, pictures: &[String], reader: &Reader,
     if !ocr {
         write("skip.txt", &pictures.iter().filter(|p| listed(p)).map(|p| format!("{p}\t{NO_READER}\n")).collect::<String>())?;
         write("send.txt", "")?;
-        return Ok(format!("captions: 0 pictures released, {} held ({NO_READER}){old}; {TAIL}", pictures.len()));
+        return Ok(format!("captions: 0 pictures released, {} held ({NO_READER}){unheld}{old}; {TAIL}", pictures.len()));
     }
     let (mut read, mut by_rule) = (0, 0);
     let (mut send, mut skip) = (String::new(), String::new());
@@ -220,7 +236,8 @@ pub fn gate_lists(v: &Vault, state: &Path, pictures: &[String], reader: &Reader,
         let outcome = match v.resolve(rel) {
             _ if !listed(rel) => Err(BAD_PATH),
             _ if stamp.is_none() => Err(NOT_STARTED),
-            Ok(abs) => judge(&abs, reader, &mut record, deadline, &mut read),
+            _ if held_list.is_none() => Err(NO_LIST),
+            Ok(abs) => judge(&abs, reader, &for_good, &mut record, deadline, &mut read),
             Err(_) => Err(gate::UNREADABLE),
         };
         match outcome {
@@ -228,9 +245,14 @@ pub fn gate_lists(v: &Vault, state: &Path, pictures: &[String], reader: &Reader,
                 send.push_str(&format!("{rel}\n"));
                 clear.push((hash, rel.to_string()));
             }
-            Ok((_, verdict)) => {
+            Ok((hash, verdict)) => {
                 by_rule += 1;
                 skip.push_str(&format!("{rel}\t{}\n", verdict.word()));
+                if let Verdict::Held(reason) = verdict
+                    && reason.for_good()
+                {
+                    for_good.entry(hash).or_insert(reason);
+                }
             }
             Err(why) => {
                 *unjudged.entry(why).or_default() += 1;
@@ -240,20 +262,26 @@ pub fn gate_lists(v: &Vault, state: &Path, pictures: &[String], reader: &Reader,
             }
         }
     }
-    // the lists first: a record that cannot be written costs only tomorrow's reading
+    // a run that judged: its stamp, and a held list that could be read
+    let judged = stamp.as_deref().filter(|_| held_list.is_some());
+    // the held list before anything else: what the rules found is held for good whatever write fails after this
+    if judged.is_some() {
+        write(gate::HELD, &gate::held_text(&for_good))?;
+    }
+    // then the lists: a record that cannot be written costs only tomorrow's reading
     write("skip.txt", &skip)?;
     write("send.txt", &send)?;
-    if let Some(stamp) = &stamp {
+    if let Some(stamp) = judged {
         gate::keep_verdicts(state, stamp, &record).map_err(|e| Error::io(&e, &dir))?;
     }
     let why: String = unjudged.iter().map(|(why, n)| format!("; {n} {why}")).collect();
     let none: usize = unjudged.values().sum();
     let verdicts = format!("verdicts by rules {}: {} clear, {by_rule} held, {none} with no verdict ({read} read{why})", gate::RULES, clear.len());
-    let Some(stamp) = &stamp else {
-        return Ok(format!("captions: 0 pictures released; {verdicts}{old}; {TAIL}"));
+    let Some(stamp) = judged else {
+        return Ok(format!("captions: 0 pictures released; {verdicts}{unheld}{old}; {TAIL}"));
     };
     // 27 §7.4: what this run's clear verdicts and the owner's answers release, the pictures that wait, and their page
-    let now = released(clear.iter().map(|(hash, _)| hash.clone()).collect());
+    let now = released(clear.iter().map(|(hash, _)| hash.clone()).collect(), &for_good);
     write(gate::RELEASED, &look::released_text(&now))?;
     let mut seen = BTreeSet::new();
     let wait: Vec<look::Line> = clear.iter().filter(|(hash, _)| seen.insert(hash)).cloned().collect();
@@ -261,12 +289,25 @@ pub fn gate_lists(v: &Vault, state: &Path, pictures: &[String], reader: &Reader,
     look::write_page(v, state, &wait, looks).map_err(|e| Error::io(&e, &dir))?;
     let (leave, new) = (clear.iter().filter(|(hash, _)| now.contains(hash)).count(), now.iter().filter(|hash| !found.allows(hash)).count());
     let kept = wait.iter().filter(|(hash, _)| looks.answer(hash) == Some(false)).count();
-    Ok(format!("captions: {leave} pictures released; {verdicts}; {new} released since the last run, {} wait for the owner's look, {kept} kept back{unread}{old}; {TAIL}", look::waits(&wait, looks)))
+    Ok(format!("captions: {leave} pictures released; {verdicts}; {new} released since the last run, {} wait for the owner's look, {kept} kept back{unread}{unheld}{old}; {TAIL}", look::waits(&wait, looks)))
 }
 
-/// One picture's verdict (27 §7.2, steps 1 to 7), or the fixed sentence that holds it tonight. Only a verdict is recorded.
-fn judge(abs: &Path, reader: &Reader, record: &mut HashMap<String, Verdict>, deadline: SystemTime, read: &mut usize) -> std::result::Result<(String, Verdict), &'static str> {
+/// One picture's verdict (27 §7.2, steps 1 to 8), or the fixed sentence that holds it tonight. Only a verdict is recorded.
+fn judge(
+    abs: &Path,
+    reader: &Reader,
+    for_good: &BTreeMap<String, gate::Reason>,
+    record: &mut HashMap<String, Verdict>,
+    deadline: SystemTime,
+    read: &mut usize,
+) -> std::result::Result<(String, Verdict), &'static str> {
     let hash = gate::picture_hash(abs)?;
+    // held for good: before the record, the deadline and the reader, and whatever any of them would say
+    if let Some(reason) = for_good.get(&hash) {
+        // the record of this stamp names it too: the list is not the only place that holds it
+        record.insert(hash.clone(), Verdict::Held(*reason));
+        return Ok((hash, Verdict::Held(*reason)));
+    }
     if let Some(known) = record.get(&hash) {
         return Ok((hash, *known));
     }

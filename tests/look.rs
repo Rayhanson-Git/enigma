@@ -182,6 +182,15 @@ fn gate_gt_31() {
     let page = std::fs::read_to_string(gate.join("look.html")).unwrap();
     assert!(page.contains("shows 1 of 1") && page.matches("<img ").count() == 1 && page.contains("a%20one.png") && !page.contains(&code), "{page}");
     assert_eq!(look::record(&v, state, &code, "").err(), Some((look::OTHER_PAGE, 2)));
+    // a picture the held list names is on no page, though an older waiting list names it; a held list that cannot
+    // be read refuses the look
+    std::fs::write(gate.join("held.tsv"), format!("held 1\n{}\tcode\n", hashes[0])).unwrap();
+    let (lines, looks) = look::page_now(state).unwrap();
+    assert_eq!((lines.len(), look::waits(&lines, &looks)), (2, 0));
+    std::fs::write(gate.join("held.tsv"), "held 1\nnot a line\n").unwrap();
+    assert_eq!(look::page_now(state).err(), Some(look::NO_HELD_LIST));
+    assert_eq!(look::record(&v, state, &code, "").err(), Some((look::NO_HELD_LIST, 2)));
+    std::fs::remove_file(gate.join("held.tsv")).unwrap();
     // a no written by hand holds once the look is asked where its page is
     std::fs::write(gate.join("looks.tsv"), format!("looks 1\n{}\tno\n{}\tyes\n{}\tno\n", hashes[1], hashes[2], hashes[2])).unwrap();
     look::hold(state).unwrap();

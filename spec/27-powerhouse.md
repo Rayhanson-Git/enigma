@@ -382,7 +382,7 @@ never starts the re-read or a backlog.
 A picture may leave the Mac (for a caption) only when the gate has released its bytes (§7.3), and the gate
 fails closed: a picture that was not judged is held. A picture is judged by the text a reader on this Mac gave for it, with the rules
 of §7.1. A picture with a held verdict stays on the Mac, found by its local vector only: no answer of the
-owner's releases it (§7.4). The send list and the skip
+owner's releases it (§7.4). A picture in which the rules once found something is held for good (§7.2). The send list and the skip
 list are written to `gate/` in the state folder and nothing is sent before the owner has seen them (switch
 `captions` stays off until then).
 
@@ -535,8 +535,8 @@ rules look for. Location and camera data inside the file are not text and are no
 
 ### 7.2 The reading and the record
 
-**Normative.** Acceptance: `acceptance/gate.yaml` (GT-11 to GT-18), `acceptance/stages.yaml` (SG-04). Code:
-`stages::gate_lists`, `src/gate.rs`.
+**Normative.** Acceptance: `acceptance/gate.yaml` (GT-11 to GT-18, GT-32, GT-33), `acceptance/stages.yaml`
+(SG-04). Code: `stages::gate_lists`, `src/gate.rs`.
 
 The captions stage (§6, only with `captions` on) is given the pictures the passage store names. Its first
 write of a run, on every path through this section, is `gate/released.tsv` (§7.3). It then writes two
@@ -561,18 +561,20 @@ its path:
    and not hashed (24 §2).
 2. Its bytes are hashed (SHA-256). A path that leaves the vault and a file that is no regular file are not
    opened; they, and a file that cannot be read, are held with `the file could not be read`.
-3. If the record holds a verdict for that hash, that is its verdict, and the picture is not read again.
-4. Otherwise, once the stage's stop (§6) has passed, it is held with `not checked yet`.
-5. Otherwise it is read with `read_all` (33 §1: the whole shaped text, with no word minimum), within the limit
+3. If the held list (below) names that hash, the picture is held with the reason the list gives, and it is not
+   read. The record of this run's stamp gets that line as well.
+4. If the record holds a verdict for that hash, that is its verdict, and the picture is not read again.
+5. Otherwise, once the stage's stop (§6) has passed, it is held with `not checked yet`.
+6. Otherwise it is read with `read_all` (33 §1: the whole shaped text, with no word minimum), within the limit
    of 32 §2 or the time left, whichever is shorter. A read the stop ended is `not checked yet`. A reader that
    cannot be started for it holds it with `the text reader could not be started`. Any other failure (no
    picture by its first bytes, a failed run, a time-out) holds it with `the reader failed on it`.
-6. Its bytes are hashed again. If they changed, it is held with `changed while it was read`.
-7. `verdict(text, cut)` (§7.1) is its verdict, written into the record under the hash. The text is dropped
+7. Its bytes are hashed again. If they changed, it is held with `changed while it was read`.
+8. `verdict(text, cut)` (§7.1) is its verdict, written into the record under the hash. The text is dropped
    there: no word of it is kept in any file, and none is printed.
 
-A reason is one of the fixed sentences of this section or of §7.1. What steps 1, 2 and 4 to 6 hold has no
-verdict and is not recorded: such a picture is tried again the next night. The reader never outlives the run
+A reason is one of the fixed sentences of this section or of §7.1. What steps 1, 2 and 5 to 7 hold, and what a
+run holds whose held list cannot be read (below), has no verdict and is not recorded: such a picture is tried again the next night. The reader never outlives the run
 (32 §2 step 6). Every picture that is downloaded is hashed on every night, before and after the stop.
 
 The report line is `captions: {r} pictures released; verdicts by rules {rules}: {a} clear, {b} held, {c} with
@@ -588,14 +590,51 @@ line `{hash}\t{verdict}` for each picture judged, the verdict being `clear` or t
 stamp names what a verdict depends on: the rules number of §7.1, the rules number of redaction (§1), the
 reader's shaping rules number and its cap (33 §1), the languages the reader is told to read, and the reader's
 version (the first line of what it prints for `--version`). A record with another stamp, one that cannot be
-read, or a line that is no verdict, holds nothing: such a picture is read again in its turn. A verdict belongs
+read, or a line that is no verdict, holds nothing: such a picture is read again in its turn, unless the held
+list names it or that record's line gives it one of the five reasons that hold for good (below). A verdict belongs
 to bytes and not to a path: a picture whose bytes change has no verdict until it is read again, and the same
 bytes under two paths are read once. A run that is ended before the record is written loses that run's
 verdicts and nothing else: each file in `gate/` is whole, this run's or the run before's.
 
+**Held for good.** Five of the eight reasons of §7.1 say that the rules found something in the picture: `a
+secret`, `code`, `a password field`, `identity or payment words` and `a card number`. The other three say
+that too little was read: `too few words`, `the reader could not read it` and `more text than was read`. A
+picture that got one of the five is held for good, whatever a later reader, other languages or later rules
+would say of it; a picture that got one of the three is judged again whenever the stamp changes. The owner
+decided this on 23 Dec 2026.
+
+The **held list** is `gate/held.tsv`: a first line `held 1`, then one line `{hash}\t{reason}` for each such
+picture, the reason being one of the five fixed sentences. It carries no stamp and outlasts every stamp. A run
+that has a stamp writes it when its reading ends, before the lists and the record, whole and owner-only:
+every line it found, and a line for every verdict with one of the five reasons, in the record as the run found
+it, under whatever stamp that record was written, and as the run judged. So a run that fails at a later write
+has still written what it found. A line is never taken out and its reason is never changed. A hash in the list is held with
+its reason before the record is asked (step 3), is in neither write of `released.tsv` (§7.4) whatever the
+record or an answer says, and is never shown for an answer.
+
+A list that is missing holds no hash, and so does its first line alone, with its line end or without. A list
+**cannot be read** when it is no text or cannot be opened, is empty, has another first line, has a line that
+is not a hash, a tab and one of the five reasons, or names a hash twice. Then a picture it names could come
+out clear, so no picture is judged in that run: each is held with `the held list could not be read`, nothing
+is released, and the record, the waiting list, the page (§7.4) and the file itself are left as they are. The
+report line of such a run has no look's part, and it says `; gate/held.tsv cannot be read: nothing is
+released` before `{old}`; so do the lines of a run with `ocr` off and of one whose reader says no version.
+The look refuses for as long (§7.4).
+
+To have such a picture judged again, its line is taken out of the held list and out of the record by hand.
+A line taken out of the list alone is put back by the next run for as long as the record's file has that
+line.
+
+**Named limits.** The hold is of bytes: a held picture that is saved again with other bytes is judged anew.
+The list cannot be rebuilt from anything but the record: when the file is removed, the next run writes it
+again from the record alone, and a hold that only the list named is gone, so a list that cannot be read is
+repaired and not removed; a state folder that is put back from a snapshot has the list of that day. And held
+for good begins with what the record holds at this version's first run: what an earlier version's record had
+held under a stamp before that, and has since read clear, is named nowhere.
+
 **Named limit.** The stamp does not see the reader's language files: after they are replaced under the same
 reader version and the same languages, the verdicts given before still stand, until `gate/verdicts.tsv` is
-removed by hand.
+removed by hand; what the held list holds stands after that too.
 
 ### 7.3 Released
 
@@ -657,7 +696,7 @@ started before the update reads the old list until it is restarted.
 `enigma-night look`.
 
 A picture is released when it has a clear verdict under the stamp of the stage's latest run and the owner's
-**yes**, and no **no**. The owner answers at a page that shows the pictures themselves, a few at a time, and
+**yes**, and no **no**, and no line in the held list (§7.2). The owner answers at a page that shows the pictures themselves, a few at a time, and
 each answer is kept by the hash of the picture's bytes. A held picture is never shown for an answer and no
 answer releases it.
 
@@ -676,7 +715,8 @@ answer releases it.
   leaves the file as it is, so that no `no` is lost.
 - `look.html`, the page.
 
-**What a page shows.** The pictures that **wait** are the lines of `wait.tsv` whose hash has no answer. The
+**What a page shows.** The pictures that **wait** are the lines of `wait.tsv` whose hash has no answer and no
+line in the held list (the stage writes none there; an older waiting list may still name one). The
 page shows the first 24 of them, numbered from 1 in that order, each drawn at the width of the page with its
 path beside it, and under the last the page's **code** and the command to run; when none waits it says so and
 gives neither. It tells the owner to keep back a picture that does not appear or that he cannot read. The code is the first 16
@@ -691,7 +731,7 @@ to U+2069); a link is `file://` and the file's resolved path with every byte but
 file:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`.
 
 **The look.** `enigma-night look VAULT [--state-dir S]` first takes every hash that has a `no` out of
-`released.tsv` (step 4 below; it is passed over while a night holds the stages' lock, whose run does the
+`released.tsv` (step 3 below; it is passed over while a night holds the stages' lock, whose run does the
 same), then prints `the page: {path}` and `{w} pictures wait for your look`, with exit code 0. With no page,
 and with answers that cannot be read, it prints the sentence of the list below and ends with exit code 2.
 `enigma-night look VAULT CODE` records answers; the page gives the whole command, with the vault and the
@@ -702,6 +742,7 @@ of the server, and it refuses, recording nothing, with one fixed sentence and ex
   recorded`;
 - when `wait.tsv` holds nothing: `look: there is no page yet; the night writes it`;
 - when `looks.tsv` cannot be read: `look: gate/looks.tsv cannot be read; nothing is recorded`;
+- when the held list cannot be read (§7.2): `look: gate/held.tsv cannot be read; nothing is recorded`;
 - when no picture waits: `look: no picture waits`;
 - when CODE is not the code of the page as the files give it now (an older page, another page): `look: this
   is not the code of the page as it is now; open the page again`.
@@ -733,9 +774,10 @@ whose pictures have their answers finds another page and is refused.
 
 **The stage** (§7.2) reads `looks.tsv` once. Its first write of a run is `released.tsv` with those hashes of
 the file it found that have a clear verdict in the record under this run's stamp, as the record stands before
-the reading, and a yes: so with a new stamp, with `ocr` off, with a reader that says no version, and with
+the reading, a yes, and no line in the held list: so with a new stamp, with `ocr` off, with a reader that says no version, and with
 answers that cannot be read, it is the rules line alone, and no hash comes into the list in this write. When the reading ends it writes the lists and the record as before, then
-`released.tsv` again from this run's clear verdicts and the answers, then `wait.tsv` and the page. `{looks}`
+`released.tsv` again from this run's clear verdicts and the answers, without the hashes of the held list, then
+`wait.tsv` and the page. `{looks}`
 in the report line is `; {f} released since the last run, {w} wait for the owner's look, {k} kept back`, with
 `; gate/looks.tsv cannot be read: nothing is released` after it when that is so: `{f}` counts the hashes in
 the list as the run leaves it that were not in the file the run found, `{w}` the clear hashes of this run
@@ -751,11 +793,10 @@ Nothing shows that the owner scrolled to every picture of a page: a page holds 2
 taken back only by adding a `no` line to `looks.tsv` by hand; it holds from the next `enigma-night look VAULT`
 or the next run of the stage. `looks.tsv` cannot be rebuilt from anything: a state folder
 that is put back from a snapshot has the answers of that day. Opening the page fetches a shown picture that
-is no longer downloaded. Whether a picture that was once held may be shown again when the reader or the
-rules change is not decided. Until it is, a verdict is of the latest run's stamp alone: a picture that was
-held under an earlier stamp and is clear under this one waits for a look like any other, and one that had a
-yes before it was held is released by the run that judges it clear again, with no new look, and counted in
-that run's line.
+is no longer downloaded. A picture in the held list is never shown again (§7.2): also when a later fix of
+the rules would clear it, and also when the hold was a false alarm. A picture that was held because too
+little could be read is judged again under a new stamp: when it is clear then, it waits for a look like any
+other, and one that has a yes is released by that run with no new look, and counted in that run's line.
 
 ## 8. Model pick
 

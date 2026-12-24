@@ -1,5 +1,6 @@
 //! acceptance/gate.yaml, GT-11 to GT-17: the gate's reading and its record (27 §7.2); GT-21 and GT-22: what is
-//! released (27 §7.3); GT-28 to GT-30: the owner's look in the stage and in its command (27 §7.4). Made-up pictures, and a stand-in reader that prints what a test wrote beside each picture.
+//! released (27 §7.3); GT-28 to GT-30: the owner's look in the stage and in its command (27 §7.4); GT-33: held for
+//! good (27 §7.2). Made-up pictures, and a stand-in reader that prints what a test wrote beside each picture.
 //! Nothing is sent.
 #![cfg(unix)]
 mod common;
@@ -186,7 +187,7 @@ fn gate_gt_12() {
         names.push(entry.file_name().to_string_lossy().into_owned());
     }
     names.sort();
-    assert_eq!(names, ["look.html", "released.tsv", "send.txt", "skip.txt", "verdicts.tsv", "wait.tsv"]);
+    assert_eq!(names, ["held.tsv", "look.html", "released.tsv", "send.txt", "skip.txt", "verdicts.tsv", "wait.tsv"]);
     assert_eq!(std::fs::metadata(rig.state.join("gate")).unwrap().permissions().mode() & 0o777, 0o700);
 }
 
@@ -196,11 +197,11 @@ fn gate_gt_13() {
     three(&rig);
     let reader = reader(&rig);
     run(&rig, &[A, B, C], &reader, later());
-    let first = files(&rig);
+    let (first, held) = (files(&rig), gate_file(&rig, "held.tsv"));
     assert_eq!(run(&rig, &[A, B, C], &reader, later()), report(1, 2, 0, 0, ""));
     let (version, pictures) = runs(&rig);
     assert_eq!((version, pictures.len()), (2, 3), "asked its version again, and started for no picture");
-    assert_eq!(files(&rig), first);
+    assert_eq!((files(&rig), gate_file(&rig, "held.tsv")), (first, held));
 }
 
 #[test]
@@ -209,11 +210,11 @@ fn gate_gt_14() {
     let [a, _, _] = three(&rig);
     let reader = reader(&rig);
     run(&rig, &[A, B, C], &reader, later());
-    // other languages: another stamp, every picture read again
+    // other languages: another stamp, every picture read again but the one the held list names
     let german = Reader { langs: "eng+deu".into(), ..reader.clone() };
-    assert_eq!(run(&rig, &[A, B, C], &german, later()), report(1, 2, 0, 3, ""));
-    assert_eq!(runs(&rig).1.len(), 6);
-    assert!(runs(&rig).1[3..].iter().all(|line| line.contains("[eng+deu]")));
+    assert_eq!(run(&rig, &[A, B, C], &german, later()), report(1, 2, 0, 2, ""));
+    assert_eq!(runs(&rig).1.len(), 5);
+    assert!(runs(&rig).1[3..].iter().all(|line| line.contains("[eng+deu]") && !line.contains("b.png")));
     let record = files(&rig).2;
     assert_eq!(record.lines().next(), Some(stamp("eng+deu").as_str()));
     // a line that is no verdict is no verdict: only that picture is read again
@@ -221,11 +222,11 @@ fn gate_gt_14() {
     assert_ne!(broken, record);
     std::fs::write(rig.state.join("gate/verdicts.tsv"), broken).unwrap();
     assert_eq!(run(&rig, &[A, B, C], &german, later()), report(1, 2, 0, 1, ""));
-    assert!(runs(&rig).1.len() == 7 && runs(&rig).1[6].contains("a.png"), "{:?}", runs(&rig).1);
+    assert!(runs(&rig).1.len() == 6 && runs(&rig).1[5].contains("a.png"), "{:?}", runs(&rig).1);
     assert_eq!(files(&rig).2, record);
-    // a record that is no text holds nothing
+    // a record that is no text holds nothing: the two that are not in the held list are read again
     std::fs::write(rig.state.join("gate/verdicts.tsv"), [0xff, 0xfe, b'\n']).unwrap();
-    assert_eq!(run(&rig, &[A, B, C], &german, later()), report(1, 2, 0, 3, ""));
+    assert_eq!(run(&rig, &[A, B, C], &german, later()), report(1, 2, 0, 2, ""));
     assert_eq!(files(&rig).2, record);
 }
 
@@ -515,7 +516,8 @@ fn gate_gt_28() {
     run(&rig, &ALL, &reader(&rig), later());
     assert_eq!(gate_file(&rig, "released.tsv"), format!("{alone}{}\n", sha256_hex(again)));
     let other = Reader { langs: "eng+deu".into(), ..reader(&rig) };
-    run(&rig, &ALL, &other, SystemTime::now() - Duration::from_secs(1));
+    // (the picture with the password field is held for good: the held list is asked before the deadline)
+    assert_eq!(run(&rig, &ALL, &other, SystemTime::now() - Duration::from_secs(1)), looked(0, 1, 4, 0, "; 4 not checked yet", (0, 0, 0, 0), ""));
     assert_eq!(gate_file(&rig, "released.tsv"), alone);
     // answers that cannot be read release nothing, and the file is left as it is
     run(&rig, &ALL, &reader(&rig), later());
@@ -558,17 +560,25 @@ fn gate_gt_28() {
     assert!(gate_file(&rig, "look.html").contains(&format!("src=\"file://{}/Pics/a%20twin.png\"", rig.vault.display())));
     answer(&rig, &[(&a, "yes")]);
     assert_eq!(run(&rig, &[A, B, C, TWIN], &reader(&rig), later()), looked(2, 2, 0, 0, "", (2, 1, 0, 0), ""));
-    // not decided (27 §7.4): a verdict is of the latest run's stamp alone. Held under another stamp, the picture
-    // with a yes is released no longer; clear again under the first, it is released with no new answer
+    // held because too little was read, under another stamp: the picture with a yes is released no longer; clear
+    // again under the first stamp, it is released with no new answer (27 §7.4). The second picture is in the held
+    // list and is read by neither run
     let other = Reader { langs: "eng+deu".into(), ..reader(&rig) };
-    put(&rig, A, &a, Some(FIELD));
-    put(&rig, TWIN, &a, Some(FIELD));
-    assert_eq!(run(&rig, &[A, B, C, TWIN], &other, later()), looked(0, 4, 0, 3, "", (0, 0, 0, 0), ""));
+    let says = |text| [A, TWIN].iter().for_each(|rel| put(&rig, rel, &a, Some(text)));
+    says(FEW);
+    assert_eq!(run(&rig, &[A, B, C, TWIN], &other, later()), looked(0, 4, 0, 2, "", (0, 0, 0, 0), ""));
     assert_eq!(gate_file(&rig, "released.tsv"), format!("{}\n", gate::rules()));
-    put(&rig, A, &a, Some(PLAIN));
-    put(&rig, TWIN, &a, Some(PLAIN));
-    assert_eq!(run(&rig, &[A, B, C, TWIN], &reader(&rig), later()), looked(2, 2, 0, 3, "", (2, 1, 0, 0), ""));
+    says(PLAIN);
+    assert_eq!(run(&rig, &[A, B, C, TWIN], &reader(&rig), later()), looked(2, 2, 0, 2, "", (2, 1, 0, 0), ""));
     assert_eq!(gate_file(&rig, "released.tsv"), format!("{}\n{}\n", gate::rules(), sha256_hex(&a)));
+    // held because the rules found something, under another stamp: held for good, whatever the first stamp's reader reads
+    says(FIELD);
+    assert_eq!(run(&rig, &[A, B, C, TWIN], &other, later()), looked(0, 4, 0, 2, "", (0, 0, 0, 0), ""));
+    says(PLAIN);
+    assert_eq!(run(&rig, &[A, B, C, TWIN], &reader(&rig), later()), looked(0, 4, 0, 1, "", (0, 0, 0, 0), ""));
+    assert_eq!(gate_file(&rig, "released.tsv"), format!("{}\n", gate::rules()));
+    assert_eq!(files(&rig).1, skipped(&[(TWIN, "a password field"), (A, "a password field"), (B, "a password field"), (C, "too few words")]));
+    assert!(gate_file(&rig, "held.tsv").contains(&format!("{}\ta password field\n", sha256_hex(&a))));
 }
 
 #[test]
@@ -652,7 +662,7 @@ fn gate_gt_30() {
     run(&rig, &[A, B, C, D, E], &reader(&rig), later());
     let (said, code) = night(&rig, &[]);
     assert_eq!((said.as_str(), code), (format!("the page: {}\n3 pictures wait for your look\n", rig.state.join("gate/look.html").display()).as_str(), Some(0)));
-    let files = |rig: &Rig| ["look.html", "released.tsv", "send.txt", "skip.txt", "verdicts.tsv", "wait.tsv"].map(|name| gate_file(rig, name));
+    let files = |rig: &Rig| ["held.tsv", "look.html", "released.tsv", "send.txt", "skip.txt", "verdicts.tsv", "wait.tsv"].map(|name| gate_file(rig, name));
     let before = files(&rig);
     let (wait, looks) = look::page_now(&rig.state).unwrap();
     let (said, code) = night(&rig, &[&look::code(&look::shown(&wait, &looks))]);
@@ -674,4 +684,130 @@ fn gate_gt_30() {
     answer(&rig, &[(&a, "no")]);
     let (said, code) = night(&rig, &[]);
     assert!(said.ends_with("0 pictures wait for your look\n") && code == Some(0), "{said}");
+}
+
+#[test]
+fn gate_gt_33() {
+    const ALL: [&str; 3] = [A, B, C];
+    let rig = new_rig();
+    let [a, b, _] = three(&rig);
+    switches(&rig, "on", "on");
+    let v = Vault::open(&rig.vault).unwrap();
+    let alone = format!("{}\n", gate::rules());
+    let listed = format!("held 1\n{}\ta password field\n", sha256_hex(&b));
+    let pictures = ALL.map(String::from);
+    // a run that ends early: the list of clear pictures cannot be written
+    let ended_early = |reader: &Reader| {
+        std::fs::remove_file(rig.state.join("gate/send.txt")).unwrap();
+        std::fs::create_dir_all(rig.state.join("gate/send.txt")).unwrap();
+        assert!(gate_lists(&v, &rig.state, &pictures, reader, later()).is_err());
+        std::fs::remove_dir(rig.state.join("gate/send.txt")).unwrap();
+        std::fs::write(rig.state.join("gate/send.txt"), "").unwrap();
+    };
+    run(&rig, &ALL, &reader(&rig), later());
+    assert_eq!(gate_file(&rig, "held.tsv"), listed, "the password field is for good; too few words is not");
+    assert_eq!(std::fs::metadata(rig.state.join("gate/held.tsv")).unwrap().permissions().mode() & 0o777, 0o600);
+    // an earlier version's state: a record with a held line and no list. The next run writes the list and reads nothing
+    std::fs::remove_file(rig.state.join("gate/held.tsv")).unwrap();
+    assert_eq!(run(&rig, &ALL, &reader(&rig), later()), report(1, 2, 0, 0, ""));
+    assert_eq!(gate_file(&rig, "held.tsv"), listed);
+    // the same for a picture that is not among this run's pictures: the record still names what was found in it
+    std::fs::remove_file(rig.state.join("gate/held.tsv")).unwrap();
+    assert_eq!(run(&rig, &[A, C], &reader(&rig), later()), report(1, 1, 0, 0, ""));
+    assert_eq!(gate_file(&rig, "held.tsv"), listed);
+    // other languages, and a reader that now prints plain sentences for both held pictures. The earlier version's
+    // state again: the record is of another stamp than this run's, and it still says what was found
+    let other = Reader { langs: "eng+deu".into(), ..reader(&rig) };
+    picture(&rig, B, Some(PLAIN));
+    picture(&rig, C, Some(PLAIN));
+    std::fs::remove_file(rig.state.join("gate/held.tsv")).unwrap();
+    let before = runs(&rig).1.len();
+    assert_eq!(run(&rig, &ALL, &other, later()), report(2, 1, 0, 2, ""));
+    assert!(runs(&rig).1.len() == before + 2 && runs(&rig).1[before..].iter().all(|line| !line.contains("b.png")), "the held picture is not read");
+    assert_eq!(files(&rig).1, skipped(&[(B, "a password field")]));
+    assert_eq!(gate_file(&rig, "held.tsv"), listed);
+    assert!(gate_file(&rig, "verdicts.tsv").contains(&format!("{}\ta password field\n", sha256_hex(&b))), "the record of this stamp names it too");
+    // a yes, a record line that says clear, and a released list that names it: none of them releases it
+    answer(&rig, &[(&b, "yes")]);
+    let record = gate_file(&rig, "verdicts.tsv");
+    let forge = || {
+        std::fs::write(rig.state.join("gate/verdicts.tsv"), format!("{record}{}\tclear\n", sha256_hex(&b))).unwrap();
+        release(&rig, &[sha256_hex(&b)]);
+        assert!(gate::leaves(&set(&rig), &v, B));
+    };
+    forge();
+    ended_early(&other);
+    assert_eq!(gate_file(&rig, "released.tsv"), alone, "the first write of a run");
+    forge();
+    assert_eq!(run(&rig, &ALL, &other, later()), looked(2, 1, 0, 0, "", (0, 0, 2, 0), ""));
+    assert_eq!(gate_file(&rig, "released.tsv"), alone);
+    assert!(!gate_file(&rig, "wait.tsv").contains(&sha256_hex(&b)) && !gate::leaves(&set(&rig), &v, B));
+    // by hand: a line taken out of the list alone is back after the next run, while the record holds that verdict
+    let rig = new_rig();
+    let [a2, b2, _] = three(&rig);
+    assert_eq!((&a2, &b2), (&a, &b));
+    switches(&rig, "on", "on");
+    run(&rig, &ALL, &reader(&rig), later());
+    std::fs::write(rig.state.join("gate/held.tsv"), "held 1\n").unwrap();
+    assert_eq!(run(&rig, &ALL, &reader(&rig), later()), report(1, 2, 0, 0, ""));
+    assert_eq!(gate_file(&rig, "held.tsv"), listed);
+    // taken out of the list and of the record, the picture is read again
+    let record = gate_file(&rig, "verdicts.tsv");
+    let without: String = record.lines().filter(|line| !line.starts_with(&sha256_hex(&b))).map(|line| format!("{line}\n")).collect();
+    assert_ne!(without, record);
+    std::fs::write(rig.state.join("gate/verdicts.tsv"), without).unwrap();
+    std::fs::write(rig.state.join("gate/held.tsv"), "held 1\n").unwrap();
+    picture(&rig, B, Some(PLAIN));
+    assert_eq!(run(&rig, &ALL, &reader(&rig), later()), report(2, 1, 0, 1, ""));
+    assert_eq!(gate_file(&rig, "held.tsv"), "held 1\n");
+    // a line is never taken out and its reason never changed: the list gives another reason than the record, and
+    // names a hash that is no picture of this run
+    let kept = {
+        let mut lines = [format!("{}\tcode\n", sha256_hex(&b)), format!("{}\ta secret\n", sha256_hex(b"a picture that is gone"))];
+        lines.sort();
+        format!("held 1\n{}", lines.concat())
+    };
+    let rig = new_rig();
+    three(&rig);
+    switches(&rig, "on", "on");
+    run(&rig, &ALL, &reader(&rig), later());
+    std::fs::write(rig.state.join("gate/held.tsv"), &kept).unwrap();
+    run(&rig, &ALL, &reader(&rig), later());
+    assert_eq!(gate_file(&rig, "held.tsv"), kept);
+    assert_eq!(files(&rig).1, skipped(&[(B, "code"), (C, "too few words")]));
+    // a list that cannot be read: no picture is judged and none is shown, though a clear picture has a yes; the
+    // record, the waiting list, the page and the file itself are left as they are
+    answer(&rig, &[(&a, "yes")]);
+    assert_eq!(run(&rig, &ALL, &reader(&rig), later()), looked(1, 2, 0, 0, "", (1, 1, 0, 0), ""));
+    let left = ["verdicts.tsv", "wait.tsv", "look.html"].map(|name| gate_file(&rig, name));
+    std::fs::write(rig.state.join("gate/held.tsv"), "held 1\nnot a line\n").unwrap();
+    let no_list = "the held list could not be read";
+    let said = format!("captions: 0 pictures released; verdicts by rules {}: 0 clear, 0 held, 3 with no verdict (0 read; 3 {no_list}); gate/held.tsv cannot be read: nothing is released; {TAIL}", gate::RULES);
+    let before = runs(&rig).1.len();
+    assert_eq!(run(&rig, &ALL, &other, later()), said, "also under another stamp, where the list alone would hold a picture");
+    assert_eq!(runs(&rig).1.len(), before, "no picture is read");
+    assert_eq!(gate_file(&rig, "released.tsv"), alone);
+    assert_eq!(gate_file(&rig, "held.tsv"), "held 1\nnot a line\n");
+    assert_eq!(files(&rig), (String::new(), skipped(&[(A, no_list), (B, no_list), (C, no_list)]), left[0].clone()));
+    assert_eq!(["wait.tsv", "look.html"].map(|name| gate_file(&rig, name)), [left[1].clone(), left[2].clone()]);
+    assert_eq!(look::page_now(&rig.state).err(), Some(look::NO_HELD_LIST));
+    // a reader that says no version, and ocr off: the line says that the list cannot be read
+    let silent = program(&rig, "silent", "case \"$1\" in --version) ;; *) cat \"$1.says\";; esac");
+    assert!(run(&rig, &ALL, &silent, later()).ends_with(&format!("; gate/held.tsv cannot be read: nothing is released; {TAIL}")));
+    ocr(&rig, "off");
+    assert!(run(&rig, &ALL, &reader(&rig), later()).ends_with(&format!("; gate/held.tsv cannot be read: nothing is released; {TAIL}")));
+    // and both leave a list as it is: one a rewrite would change (no line end at its end)
+    std::fs::write(rig.state.join("gate/held.tsv"), listed.trim_end()).unwrap();
+    run(&rig, &ALL, &reader(&rig), later());
+    ocr(&rig, "on");
+    run(&rig, &ALL, &silent, later());
+    assert_eq!(gate_file(&rig, "held.tsv"), listed.trim_end());
+    // the held list is written before anything else of a run's end: a run that cannot write its lists or its record has written it
+    for stuck in ["skip.txt", "verdicts.tsv"] {
+        let rig = new_rig();
+        three(&rig);
+        std::fs::create_dir_all(rig.state.join("gate").join(stuck)).unwrap();
+        assert!(gate_lists(&Vault::open(&rig.vault).unwrap(), &rig.state, &pictures, &reader(&rig), later()).is_err());
+        assert_eq!(gate_file(&rig, "held.tsv"), listed, "{stuck}");
+    }
 }

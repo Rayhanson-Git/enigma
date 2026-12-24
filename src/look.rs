@@ -20,6 +20,7 @@ pub const UNREADABLE: &str = "look: gate/looks.tsv cannot be read; nothing is re
 pub const OTHER_PAGE: &str = "look: this is not the code of the page as it is now; open the page again";
 pub const BAD_NUMBERS: &str = "look: an answer may hold only numbers of pictures on the page, with spaces between; nothing is recorded";
 pub const BUSY: &str = "look: a night or another run is working; nothing is recorded";
+pub const NO_HELD_LIST: &str = "look: gate/held.tsv cannot be read; nothing is recorded";
 pub const NOT_WRITTEN: &str = "look: a file in gate/ could not be written; nothing is recorded";
 pub const PAGE_NOT_WRITTEN: &str = "look: the answers are recorded; the page could not be written, and the next night writes it";
 
@@ -226,7 +227,9 @@ pub fn link(v: &Vault, rel: &str) -> Option<String> {
 fn files_now(state: &Path) -> Result<(Vec<Line>, Looks, String), &'static str> {
     let wait = wait_lines(&std::fs::read_to_string(state.join(gate::DIR).join(WAIT)).unwrap_or_default()).ok_or(NO_PAGE)?;
     let (text, looks) = answered(state).ok_or(UNREADABLE)?;
-    Ok((wait, looks, text))
+    // held for good (27 §7.2): a picture the held list names is on no page, also when an older waiting list names it
+    let held = gate::held(state).ok_or(NO_HELD_LIST)?;
+    Ok((wait.into_iter().filter(|(hash, _)| !held.contains_key(hash)).collect(), looks, text))
 }
 
 /// `wait.tsv` and the answers as the files give them now, or the sentence that refuses a look.

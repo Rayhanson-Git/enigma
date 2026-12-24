@@ -1,6 +1,7 @@
 //! acceptance/gate.yaml, GT-01 to GT-10: the upload gate's rules on made-up texts. No picture is read and nothing is sent.
-//! GT-19 and GT-20: what the released list holds (27 §7.3).
-use enigma_mcp::gate::{RULES, Reason, Released, Verdict, leaves, released, rules, unread, verdict, word_counts};
+//! GT-19 and GT-20: what the released list holds (27 §7.3). GT-32: which reasons hold for good, and the held list.
+use enigma_mcp::gate::{RULES, Reason, Released, Verdict, found_in_record, held_lines, held_text, leaves, released, rules, unread, verdict, word_counts};
+use std::collections::BTreeMap;
 use enigma_mcp::switches::Switches;
 use enigma_mcp::vault::Vault;
 use serde_json::json;
@@ -418,4 +419,48 @@ fn gate_gt_20() {
     assert!(!allows(), "a file that is no text");
     std::fs::remove_file(&file).unwrap();
     assert!(!allows(), "no file");
+}
+
+#[test]
+fn gate_gt_32() {
+    let found = [Reason::Secret, Reason::Code, Reason::PasswordField, Reason::IdentityOrPayment, Reason::CardNumber];
+    for reason in Reason::ALL {
+        assert_eq!(reason.for_good(), found.contains(&reason), "{reason:?}");
+    }
+    let mut hashes = [hash("a"), hash("b")];
+    hashes.sort();
+    let [a, b] = hashes;
+    let held: BTreeMap<String, Reason> = [(b.clone(), Reason::Code), (a.clone(), Reason::CardNumber)].into();
+    let text = held_text(&held);
+    assert_eq!(text, format!("held 1\n{a}\ta card number\n{b}\tcode\n"));
+    assert_eq!(held_lines(&text), Some(held));
+    assert_eq!(held_text(&BTreeMap::new()), "held 1\n");
+    assert_eq!(held_lines("held 1\n"), Some(BTreeMap::new()), "a list with no hash");
+    assert_eq!(held_lines("held 1"), Some(BTreeMap::new()), "also with no line end, as an editor may leave it");
+    let unreadable = [
+        String::new(),
+        format!("held 2\n{a}\tcode\n"),
+        format!("{a}\tcode\n"),
+        format!("held 1\n{a} code\n"),
+        format!("held 1\n{}\tcode\n", &a[..63]),
+        format!("held 1\n{a}\tclear\n"),
+        format!("held 1\n{a}\ttoo few words\n"),
+        format!("held 1\n{a}\tthe reader could not read it\n"),
+        format!("held 1\n{a}\tmore text than was read\n"),
+        format!("held 1\n{a}\tsomething else\n"),
+        format!("held 1\n{a}\tcode\n\n{b}\tcode\n"),
+        format!("held 1\r\n{a}\tcode\r\n"),
+        format!("held 1\n{a}\tcode\n{a}\ta secret\n"),
+    ];
+    for text in &unreadable {
+        assert_eq!(held_lines(text), None, "{text:?}");
+    }
+    // what a record says the rules found, under whatever stamp: the lines with one of the five reasons
+    let d = tempfile::tempdir().unwrap();
+    assert!(found_in_record(d.path()).is_empty(), "no record");
+    std::fs::create_dir_all(d.path().join("gate")).unwrap();
+    // (its first line is the stamp, whatever it looks like)
+    let record = format!("{}\tcode\n{a}\ta card number\n{b}\tclear\n{}\ttoo few words\nnot a line\n{}\tcode\n", hash("e"), hash("c"), hash("d"));
+    std::fs::write(d.path().join("gate").join("verdicts.tsv"), record).unwrap();
+    assert_eq!(found_in_record(d.path()), [(a.clone(), Reason::CardNumber), (hash("d"), Reason::Code)].into());
 }
