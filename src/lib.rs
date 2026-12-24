@@ -48,6 +48,7 @@ pub mod organizer;
 pub mod passages;
 pub mod pick;
 pub mod picture_text;
+pub mod picture_words;
 pub mod profile;
 pub mod pulse;
 pub mod provision;

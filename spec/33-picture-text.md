@@ -11,7 +11,8 @@ The night embeds each picture as one vector (20 §1) and a picture is found only
 built, and that bar is not changed here. This file takes another route to the same wish. The words written
 inside a picture (a screenshot, a scanned letter, a slide) are read on this Mac by a program, and that text is
 what a plain question is compared with. With the switch off, its default under `full` and `lite` alike, the
-night and every answer are what they are without this file, and no picture's text is kept.
+night and every answer are what they are without this file, and this file keeps no picture's text (the upload
+gate keeps the words of a picture it clears only with `picture_notes` on, 27 §7.5).
 
 ---
 
@@ -70,8 +71,9 @@ to release a picture or to give it a verdict:
   (27 §7.3), and a hash comes into that file only by the owner's look at the picture (27 §7.4). With
   `picture_text` on, and whatever the reader read, the gate releases exactly what it released before;
 - the captions stage runs only with `captions` on, as before: it writes its lists and its report line, and
-  sends nothing. What it does there depends on `ocr` alone (27 §7.2): with `ocr` on it reads each picture by
-  itself and keeps no word of it, whether `picture_text` is on or off;
+  sends nothing. What it does there depends on `ocr` (27 §7.2): with `ocr` on it reads each picture by
+  itself, whether `picture_text` is on or off, and keeps no word of it unless `picture_notes` is on (27
+  §7.5);
 - no cloud stage is given a picture or a picture's text (§8).
 
 ## 3. Units and the store
@@ -319,7 +321,8 @@ Turning `picture_text` on lets no picture and no picture's text leave the Mac.
   A nightly snapshot holds what the state folder held when it was taken, a picture's text too (32 §4); 17 §3
   asks for a snapshot folder outside the vault and outside any synced folder.
 - The gate and the captions stage do not use this switch or the text it stores (§2). The gate's own reading
-  (27 §7.2, with `ocr` on) keeps no word of a picture.
+  (27 §7.2, with `ocr` on) keeps no word of a picture unless `picture_notes` is on (27 §7.5), and then in a
+  file of its own.
 - A search result holds the conversation, its exchange and `media`: never the picture's path and never a
   word of its text (§5 step 6). The text is compared with the question on this Mac and stays there.
 - The self-test (31 §7), which decides what the keys stage is asked again, leaves picture text rows out of

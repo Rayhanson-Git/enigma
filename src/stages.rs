@@ -6,6 +6,7 @@ use crate::gate::{self, Released, Verdict};
 use crate::look::{self, Looks};
 use crate::passages::Kind as NoteKind;
 use crate::picture_text::{self, Reader};
+use crate::picture_words::{self, Kept};
 use crate::switches::Switches;
 use crate::vault::Vault;
 use jiff::civil::DateTime;
@@ -176,9 +177,12 @@ const CHANGED: &str = "changed while it was read";
 const NO_LIST: &str = "the held list could not be read";
 /// A path the lists cannot hold: it would make one line read as two, or as another picture's.
 const BAD_PATH: &str = "a line end or a tab in its path";
+/// Said in the stage's line when `picture_words.json` could not be written (27 §7.5): the gate's own work goes on.
+const UNWRITTEN: &str = "; the kept words could not be written";
 
-/// The caption gate's lists and its record (27 §7.2). A clear verdict releases nothing: a hash comes into the
-/// released list only with the owner's yes (27 §7.3, §7.4).
+/// The caption gate's lists and its record (27 §7.2) and, with `picture_notes` on, the words of the pictures it
+/// clears (27 §7.5). A clear verdict releases nothing: a hash comes into the released list only with the owner's
+/// yes (27 §7.3, §7.4).
 pub fn gate_lists(v: &Vault, state: &Path, pictures: &[String], reader: &Reader, deadline: SystemTime) -> Result<String> {
     const TAIL: &str = "nothing is sent before the owner has seen the lists";
     let dir = state.join(gate::DIR);
@@ -186,7 +190,8 @@ pub fn gate_lists(v: &Vault, state: &Path, pictures: &[String], reader: &Reader,
         let file = dir.join(name);
         gate::write_whole(&file, text.as_bytes()).map_err(|e| Error::io(&e, &file))
     };
-    let ocr = Switches::load(state).on("ocr");
+    let switches = Switches::load(state);
+    let ocr = switches.on("ocr");
     // a reader that cannot say its version judges nothing tonight, and the record stays as it is
     let stamp = if ocr { reader.version(LIMIT).ok().map(|version| gate::stamp(reader, &version)) } else { None };
     let mut record = stamp.as_deref().map(|stamp| gate::verdicts(state, stamp)).unwrap_or_default();
@@ -220,6 +225,19 @@ pub fn gate_lists(v: &Vault, state: &Path, pictures: &[String], reader: &Reader,
         return Err(e);
     }
     let old = if dir.join(gate::OLD_LIST).exists() { "; gate/cleared.txt is no longer read and releases nothing" } else { "" };
+    // 27 §7.5: a run that judges keeps the words of its clear pictures, and holds those kept under its own stamp
+    let keep = |stamp: &str, words: BTreeMap<String, String>| picture_words::keep(state, &Kept { stamp: stamp.into(), words }).is_ok();
+    let mut noting = stamp.as_deref().filter(|_| held_list.is_some() && picture_words::on(&switches));
+    let kept_before = noting.and_then(|stamp| picture_words::load(state).filter(|kept| kept.stamp == stamp));
+    let mut noted = String::new();
+    // no word of another stamp stands, also when this run ends early; a file that cannot be written costs the
+    // run its words and nothing else: what stands in it is tested by its stamp
+    if let (Some(stamp), None) = (noting, &kept_before)
+        && !keep(stamp, BTreeMap::new())
+    {
+        (noting, noted) = (None, UNWRITTEN.to_string());
+    }
+    let mut words = noting.map(|_| kept_before.map(|kept| kept.words).unwrap_or_default());
     let listed = |rel: &str| !rel.contains(['\n', '\r', '\t']);
     let pictures: BTreeSet<&String> = pictures.iter().collect();
     if !ocr {
@@ -232,14 +250,52 @@ pub fn gate_lists(v: &Vault, state: &Path, pictures: &[String], reader: &Reader,
     let mut unjudged: BTreeMap<&str, usize> = BTreeMap::new();
     // each clear picture with the hash of its bytes, in the order of the paths
     let mut clear: Vec<look::Line> = vec![];
+    // first every picture's verdict, so that no picture waits for its first verdict behind a second reading
+    let mut outcomes: Vec<(&String, Judged)> = vec![];
     for rel in &pictures {
         let outcome = match v.resolve(rel) {
             _ if !listed(rel) => Err(BAD_PATH),
             _ if stamp.is_none() => Err(NOT_STARTED),
             _ if held_list.is_none() => Err(NO_LIST),
-            Ok(abs) => judge(&abs, reader, &for_good, &mut record, deadline, &mut read),
+            Ok(abs) => judge(&abs, reader, &for_good, &mut record, words.as_mut(), deadline, &mut read),
             Err(_) => Err(gate::UNREADABLE),
         };
+        outcomes.push((*rel, outcome));
+    }
+    // 27 §7.5: then each clear picture whose words are not kept is read again, once by its bytes, with the time
+    // that is left. What is read is judged, and that verdict stands for every path with those bytes.
+    // shortcut: a clear picture the reader fails on is tried every night for up to LIMIT, after every first verdict; the line counts it as not read yet
+    if let Some(words) = words.as_mut() {
+        let mut tried = BTreeSet::new();
+        for (rel, outcome) in outcomes.iter_mut() {
+            let Ok((hash, Verdict::Clear)) = outcome else { continue };
+            // a picture the owner kept back has no words kept (27 §7.5)
+            if words.contains_key(hash) || looks.answer(hash) == Some(false) || !tried.insert(hash.clone()) {
+                continue;
+            }
+            let Ok(abs) = v.resolve(rel) else { continue };
+            match read_and_judge(&abs, hash, reader, deadline, &mut read) {
+                Ok((verdict, text)) => {
+                    record.insert(hash.clone(), verdict);
+                    if verdict == Verdict::Clear {
+                        words.insert(hash.clone(), text);
+                    }
+                }
+                // other bytes than those that were judged: this path has no verdict tonight
+                Err(CHANGED) => *outcome = Err(CHANGED),
+                // no time, or the reader failed: the record's verdict stands, with no words
+                Err(_) => {}
+            }
+        }
+        for (_, outcome) in outcomes.iter_mut() {
+            if let Ok((hash, verdict)) = outcome
+                && let Some(now) = record.get(hash)
+            {
+                *verdict = *now;
+            }
+        }
+    }
+    for (rel, outcome) in outcomes {
         match outcome {
             Ok((hash, Verdict::Clear)) => {
                 send.push_str(&format!("{rel}\n"));
@@ -264,9 +320,33 @@ pub fn gate_lists(v: &Vault, state: &Path, pictures: &[String], reader: &Reader,
     }
     // a run that judged: its stamp, and a held list that could be read
     let judged = stamp.as_deref().filter(|_| held_list.is_some());
-    // the held list before anything else: what the rules found is held for good whatever write fails after this
+    // first of all (27 §7.5): a released picture that a second reading no longer gives clear leaves the released
+    // list before any write that could end this run; a list that cannot be written does not stand
+    let stays_released: BTreeSet<String> = still.iter().filter(|hash| record.get(*hash) == Some(&Verdict::Clear) && !for_good.contains_key(*hash)).cloned().collect();
+    if stays_released.len() < still.len()
+        && let Err(e) = write(gate::RELEASED, &look::released_text(&stays_released))
+    {
+        let _ = std::fs::remove_file(dir.join(gate::RELEASED));
+        return Err(e);
+    }
+    // then the held list: what the rules found is held for good whatever write fails after this
     if judged.is_some() {
         write(gate::HELD, &gate::held_text(&for_good))?;
+    }
+    // the kept words before the record: a hash whose words are kept is one this run's record gives clear
+    if let (Some(stamp), Some(words)) = (noting, words) {
+        let seen: BTreeSet<&String> = clear.iter().map(|(hash, _)| hash).collect();
+        // a picture gone from the vault keeps no words: when the run was given pictures and could hash each of
+        // them, only its clear ones keep theirs. One that could not be hashed may be any of the kept ones.
+        let all = !pictures.is_empty() && !unjudged.keys().any(|why| [gate::NOT_DOWNLOADED, gate::UNREADABLE].contains(why));
+        let wanted = |hash: &String| looks.answer(hash) != Some(false);
+        let stays = |hash: &String| record.get(hash) == Some(&Verdict::Clear) && !for_good.contains_key(hash) && wanted(hash) && (!all || seen.contains(hash));
+        let words: BTreeMap<String, String> = words.into_iter().filter(|(hash, _)| stays(hash)).collect();
+        let left = seen.iter().filter(|hash| !words.contains_key(**hash) && wanted(hash)).count();
+        noted = format!("; words of {} pictures kept, {left} not read yet", words.len());
+        if !keep(stamp, words) {
+            noted = UNWRITTEN.to_string();
+        }
     }
     // then the lists: a record that cannot be written costs only tomorrow's reading
     write("skip.txt", &skip)?;
@@ -289,18 +369,23 @@ pub fn gate_lists(v: &Vault, state: &Path, pictures: &[String], reader: &Reader,
     look::write_page(v, state, &wait, looks).map_err(|e| Error::io(&e, &dir))?;
     let (leave, new) = (clear.iter().filter(|(hash, _)| now.contains(hash)).count(), now.iter().filter(|hash| !found.allows(hash)).count());
     let kept = wait.iter().filter(|(hash, _)| looks.answer(hash) == Some(false)).count();
-    Ok(format!("captions: {leave} pictures released; {verdicts}; {new} released since the last run, {} wait for the owner's look, {kept} kept back{unread}{unheld}{old}; {TAIL}", look::waits(&wait, looks)))
+    Ok(format!("captions: {leave} pictures released; {verdicts}; {new} released since the last run, {} wait for the owner's look, {kept} kept back{noted}{unread}{unheld}{old}; {TAIL}", look::waits(&wait, looks)))
 }
 
-/// One picture's verdict (27 §7.2, steps 1 to 8), or the fixed sentence that holds it tonight. Only a verdict is recorded.
+/// A picture's hash and verdict, or the fixed sentence that holds it tonight.
+type Judged = std::result::Result<(String, Verdict), &'static str>;
+
+/// One picture's verdict (27 §7.2, steps 1 to 8), or the fixed sentence that holds it tonight. The verdict is
+/// recorded; the text only of a clear verdict, into `words` (27 §7.5).
 fn judge(
     abs: &Path,
     reader: &Reader,
     for_good: &BTreeMap<String, gate::Reason>,
     record: &mut HashMap<String, Verdict>,
+    words: Option<&mut BTreeMap<String, String>>,
     deadline: SystemTime,
     read: &mut usize,
-) -> std::result::Result<(String, Verdict), &'static str> {
+) -> Judged {
     let hash = gate::picture_hash(abs)?;
     // held for good: before the record, the deadline and the reader, and whatever any of them would say
     if let Some(reason) = for_good.get(&hash) {
@@ -311,6 +396,17 @@ fn judge(
     if let Some(known) = record.get(&hash) {
         return Ok((hash, *known));
     }
+    let (verdict, text) = read_and_judge(abs, &hash, reader, deadline, read)?;
+    record.insert(hash.clone(), verdict);
+    if let (Verdict::Clear, Some(words)) = (verdict, words) {
+        words.insert(hash.clone(), text);
+    }
+    Ok((hash, verdict))
+}
+
+/// Reads the picture whose bytes have this hash and judges what was read (27 §7.2, steps 5 to 8): the verdict and
+/// the text it judged, or the fixed sentence that holds the picture tonight.
+fn read_and_judge(abs: &Path, hash: &str, reader: &Reader, deadline: SystemTime, read: &mut usize) -> std::result::Result<(Verdict, String), &'static str> {
     let left = deadline.duration_since(SystemTime::now()).unwrap_or_default();
     if left.is_zero() {
         return Err(WAITING);
@@ -326,10 +422,9 @@ fn judge(
     };
     *read += 1;
     // a verdict belongs to the bytes its hash names: a picture changed meanwhile waits for the next night
-    if crate::store::file_sha256(abs).ok().as_deref() != Some(hash.as_str()) {
+    if crate::store::file_sha256(abs).ok().as_deref() != Some(hash) {
         return Err(CHANGED);
     }
-    let verdict = gate::verdict(&text.text, text.cut);
-    record.insert(hash.clone(), verdict);
-    Ok((hash, verdict))
+    // the text is dropped by the caller, but for a clear verdict's with `picture_notes` on (27 §7.5)
+    Ok((gate::verdict(&text.text, text.cut), text.text))
 }

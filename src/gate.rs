@@ -119,8 +119,17 @@ pub fn held(state: &Path) -> Option<BTreeMap<String, Reason>> {
 /// What the record says the rules found, under whatever stamp it was written (27 §7.2): the hashes whose line
 /// gives a reason that holds for good. A record of another stamp holds no verdict, and still says this.
 pub fn found_in_record(state: &Path) -> BTreeMap<String, Reason> {
-    let text = std::fs::read_to_string(state.join(DIR).join(VERDICTS)).unwrap_or_default();
-    text.lines().skip(1).filter_map(held_line).collect()
+    found_in(&record_text(state))
+}
+
+/// The same of a record's text.
+pub fn found_in(record: &str) -> BTreeMap<String, Reason> {
+    record.lines().skip(1).filter_map(held_line).collect()
+}
+
+/// The record's text: empty for no record and for one that is no text.
+pub fn record_text(state: &Path) -> String {
+    std::fs::read_to_string(state.join(DIR).join(VERDICTS)).unwrap_or_default()
 }
 
 /// The rules line (27 §7.3): the part of the stamp that is compiled into the program.
@@ -197,8 +206,12 @@ pub fn leaves(released: &Released, v: &Vault, rel: &str) -> bool {
 /// The record (27 §7.2): the verdict of each picture judged under this stamp, by the hash of its bytes. A record
 /// with another stamp, one that cannot be read and a line that is no verdict hold nothing.
 pub fn verdicts(state: &Path, stamp: &str) -> HashMap<String, Verdict> {
-    let text = std::fs::read_to_string(state.join(DIR).join(VERDICTS)).unwrap_or_default();
-    let mut lines = text.lines();
+    verdicts_in(&record_text(state), stamp)
+}
+
+/// The same of a record's text.
+pub fn verdicts_in(record: &str, stamp: &str) -> HashMap<String, Verdict> {
+    let mut lines = record.lines();
     if lines.next() != Some(stamp) {
         return HashMap::new();
     }
@@ -212,7 +225,7 @@ pub fn keep_verdicts(state: &Path, stamp: &str, verdicts: &HashMap<String, Verdi
     write_whole(&state.join(DIR).join(VERDICTS), format!("{stamp}\n{}", lines.concat()).as_bytes())
 }
 
-/// Writes a file of `gate/` whole (27 §7.2): through a file beside it that is owner-only before it holds a byte.
+/// Writes a file of the gate whole (27 §7.2, §7.5): through a file beside it that is owner-only before it holds a byte.
 pub fn write_whole(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = file.with_extension("tmp");
     // emptied first: one left by a crash keeps the mode it had

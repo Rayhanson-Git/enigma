@@ -1,6 +1,7 @@
 //! The gate's reading and record run on a vault copy (27 §7.2): `stages::gate_lists` over every picture of the
 //! vault, into `STATE/gate/`, without the rest of the night. Prints counts and the record's stamp, never a path
-//! or a word of a picture. With STORE_STATE, also how many pictures that folder's passage store names: the set
+//! or a word of a picture. With `captions`, `ocr` and `picture_notes` on in STATE it also writes
+//! STATE/picture_words.json, the words of the clear pictures (27 §7.5). With STORE_STATE, also how many pictures that folder's passage store names: the set
 //! the night's captions stage is given.
 //! Usage: gate_record VAULT STATE [STORE_STATE] (STATE holds the switches: `ocr` on, or nothing is read)
 use enigma_mcp::media::{Type, media_type};

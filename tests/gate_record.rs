@@ -1,12 +1,13 @@
 //! acceptance/gate.yaml, GT-11 to GT-17: the gate's reading and its record (27 §7.2); GT-21 and GT-22: what is
 //! released (27 §7.3); GT-28 to GT-30: the owner's look in the stage and in its command (27 §7.4); GT-33: held for
-//! good (27 §7.2). Made-up pictures, and a stand-in reader that prints what a test wrote beside each picture.
-//! Nothing is sent.
+//! good (27 §7.2); GT-37: the words of a clear picture (27 §7.5). Made-up pictures, and a stand-in reader that
+//! prints what a test wrote beside each picture. Nothing is sent.
 #![cfg(unix)]
 mod common;
 use common::stub_program;
 use enigma_mcp::faults::{self, Fault};
 use enigma_mcp::picture_text::{self, Reader};
+use enigma_mcp::picture_words::{self, Kept};
 use enigma_mcp::stages::gate_lists;
 use enigma_mcp::store::sha256_hex;
 use enigma_mcp::switches::Switches;
@@ -810,4 +811,256 @@ fn gate_gt_33() {
         assert!(gate_lists(&Vault::open(&rig.vault).unwrap(), &rig.state, &pictures, &reader(&rig), later()).is_err());
         assert_eq!(gate_file(&rig, "held.tsv"), listed, "{stuck}");
     }
+}
+
+const WORDS: &str = "MARKWORD notes from the front desk\non a quiet day";
+const OTHER: &str = "Sign in to the desk OTHERMARK\nPassword\nRemember me on this device";
+
+/// The three switches that keep a clear picture's words (27 §7.5), or the first two alone.
+fn notes(rig: &Rig, picture_notes: bool) {
+    let mut all = json!({"captions": "on", "ocr": "on"});
+    if picture_notes {
+        all["picture_notes"] = json!("on");
+    }
+    std::fs::write(rig.state.join("switches.json"), all.to_string()).unwrap();
+}
+
+/// GT-37's pictures: a clear one whose text holds MARKWORD, a password field whose text holds OTHERMARK, two words.
+fn marked(rig: &Rig) -> [Vec<u8>; 3] {
+    [picture(rig, A, Some(WORDS)), picture(rig, B, Some(OTHER)), picture(rig, C, Some(FEW))]
+}
+
+fn words_file(rig: &Rig) -> PathBuf {
+    rig.state.join(picture_words::FILE)
+}
+
+/// The kept words as the file holds them.
+fn kept(rig: &Rig) -> Kept {
+    Kept::read(&std::fs::read_to_string(words_file(rig)).unwrap()).unwrap()
+}
+
+fn one(stamp: &str, bytes: &[u8], text: &str) -> Kept {
+    Kept { stamp: stamp.into(), words: [(sha256_hex(bytes), text.to_string())].into() }
+}
+
+fn none(stamp: &str) -> Kept {
+    Kept { stamp: stamp.into(), words: Default::default() }
+}
+
+/// Every file under a folder, with its bytes.
+fn all_files(dir: &std::path::Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut out = vec![];
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() { out.extend(all_files(&path)) } else { out.push((path.clone(), std::fs::read(&path).unwrap())) }
+    }
+    out
+}
+
+/// The line of a run with no answer of the owner's that wrote the kept words of `n` pictures.
+/// `left` clear pictures have none yet.
+fn with_words(clear: usize, held: usize, none: usize, read: usize, why: &str, n: usize, left: usize) -> String {
+    looked(clear, held, none, read, why, (0, 0, clear, 0), &kept_words(n, left))
+}
+
+fn kept_words(n: usize, left: usize) -> String {
+    format!("; words of {n} pictures kept, {left} not read yet")
+}
+
+#[test]
+fn gate_gt_37() {
+    const ALL: [&str; 3] = [A, B, C];
+    let rig = new_rig();
+    let [a, _, _] = marked(&rig);
+    let reader = reader(&rig);
+    notes(&rig, true);
+    let line = run(&rig, &ALL, &reader, later());
+    assert_eq!(line, with_words(1, 2, 0, 3, "", 1, 0));
+    assert_eq!(kept(&rig), one(&stamp("eng"), &a, WORDS));
+    assert_eq!(std::fs::metadata(words_file(&rig)).unwrap().permissions().mode() & 0o777, 0o600);
+    // no word of the held picture in any file; the clear one's in the kept file alone; none in the line
+    for (path, bytes) in all_files(&rig.state) {
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(!text.contains("OTHERMARK"), "{}", path.display());
+        assert_eq!(text.contains("MARKWORD"), path == words_file(&rig), "{}", path.display());
+    }
+    assert!(!line.contains("MARK"));
+    let first = std::fs::read(words_file(&rig)).unwrap();
+    let lists = files(&rig);
+    // a second run reads nothing and leaves the file byte for byte
+    assert_eq!(run(&rig, &ALL, &reader, later()), with_words(1, 2, 0, 0, "", 1, 0));
+    assert_eq!((std::fs::read(words_file(&rig)).unwrap(), runs(&rig).1.len()), (first.clone(), 3));
+    // the file gone: the clear picture is read again, the held ones are not
+    std::fs::remove_file(words_file(&rig)).unwrap();
+    assert_eq!(run(&rig, &ALL, &reader, later()), with_words(1, 2, 0, 1, "", 1, 0));
+    assert!(runs(&rig).1.len() == 4 && runs(&rig).1[3].contains("a.png"), "{:?}", runs(&rig).1);
+    assert_eq!(std::fs::read(words_file(&rig)).unwrap(), first);
+    // the file gone and no time to read: the verdicts stand, and no word is kept
+    std::fs::remove_file(words_file(&rig)).unwrap();
+    assert_eq!(run(&rig, &ALL, &reader, SystemTime::UNIX_EPOCH), with_words(1, 2, 0, 0, "", 0, 1));
+    assert_eq!((kept(&rig), files(&rig), runs(&rig).1.len()), (none(&stamp("eng")), lists.clone(), 4));
+    // a reader that fails on it: the same
+    std::fs::remove_file(rig.vault.join(format!("{A}.says"))).unwrap();
+    assert_eq!(run(&rig, &ALL, &reader, later()), with_words(1, 2, 0, 0, "", 0, 1));
+    assert_eq!((kept(&rig), files(&rig), runs(&rig).1.len()), (none(&stamp("eng")), lists.clone(), 5));
+    std::fs::write(rig.vault.join(format!("{A}.says")), WORDS).unwrap();
+    assert_eq!(run(&rig, &ALL, &reader, later()), with_words(1, 2, 0, 1, "", 1, 0));
+    assert_eq!(std::fs::read(words_file(&rig)).unwrap(), first);
+    // the record gone, and a reading that now holds the picture: the words that were kept for it leave the file,
+    // also in a run that could not judge every picture
+    std::fs::remove_file(rig.state.join("gate/verdicts.tsv")).unwrap();
+    std::fs::write(rig.vault.join(format!("{A}.says")), FEW).unwrap();
+    assert_eq!(run(&rig, &[A, B, C, "Pics/gone.png"], &reader, later()), with_words(0, 3, 1, 2, &format!("; 1 {}", gate::UNREADABLE), 0, 0));
+    assert_eq!(kept(&rig), none(&stamp("eng")));
+    std::fs::remove_file(rig.state.join("gate/verdicts.tsv")).unwrap();
+    std::fs::write(rig.vault.join(format!("{A}.says")), WORDS).unwrap();
+    assert_eq!(run(&rig, &ALL, &reader, later()), with_words(1, 2, 0, 2, "", 1, 0));
+    assert_eq!(std::fs::read(words_file(&rig)).unwrap(), first);
+
+    // another stamp, a run that ends with an error after its first writes: that stamp and no word
+    let german = Reader { langs: "eng+deu".into(), ..reader.clone() };
+    let pictures: Vec<String> = ALL.iter().map(|rel| rel.to_string()).collect();
+    let v = Vault::open(&rig.vault).unwrap();
+    std::fs::create_dir(rig.state.join("gate/held.tmp")).unwrap();
+    gate_lists(&v, &rig.state, &pictures, &german, later()).unwrap_err();
+    assert_eq!(kept(&rig), none(&stamp("eng+deu")));
+    assert_eq!(files(&rig).2.lines().next(), Some(stamp("eng").as_str()), "the record is still the first stamp's");
+    std::fs::remove_dir(rig.state.join("gate/held.tmp")).unwrap();
+    // a finished one holds the text again
+    assert_eq!(run(&rig, &ALL, &german, later()), with_words(1, 2, 0, 2, "", 1, 0));
+    assert_eq!(kept(&rig), one(&stamp("eng+deu"), &a, WORDS));
+    let second = std::fs::read(words_file(&rig)).unwrap();
+    // a reader that says no version judges nothing and leaves the file as it was
+    let mute = program(&rig, "mute", "exit 1");
+    assert_eq!(run(&rig, &ALL, &mute, later()), unjudged(3, &format!("; 3 {NOT_STARTED}")));
+    assert_eq!(std::fs::read(words_file(&rig)).unwrap(), second);
+    // a held list that cannot be read: the same, under the file's stamp and under another
+    std::fs::write(rig.state.join("gate/held.tsv"), "no list\n").unwrap();
+    for reader in [&german, &reader] {
+        run(&rig, &ALL, reader, later());
+        assert_eq!(std::fs::read(words_file(&rig)).unwrap(), second);
+    }
+    std::fs::write(rig.state.join("gate/held.tsv"), gate::held_text(&[(sha256_hex(&std::fs::read(rig.vault.join(B)).unwrap()), gate::Reason::PasswordField)].into())).unwrap();
+
+    // the switch off: an existing file is left as it is, no picture the record names is read, and none is made
+    notes(&rig, false);
+    let read_so_far = runs(&rig).1.len();
+    assert_eq!(run(&rig, &ALL, &german, later()), report(1, 2, 0, 0, ""));
+    assert_eq!((std::fs::read(words_file(&rig)).unwrap(), runs(&rig).1.len()), (second.clone(), read_so_far));
+    // captions off, the other two on: the same
+    std::fs::write(rig.state.join("switches.json"), json!({"captions": "off", "ocr": "on", "picture_notes": "on"}).to_string()).unwrap();
+    assert_eq!(run(&rig, &ALL, &german, later()), report(1, 2, 0, 0, ""));
+    assert_eq!((std::fs::read(words_file(&rig)).unwrap(), runs(&rig).1.len()), (second.clone(), read_so_far));
+    std::fs::remove_file(words_file(&rig)).unwrap();
+    for picture_notes in [false, true] {
+        std::fs::write(rig.state.join("switches.json"), json!({"captions": if picture_notes { "off" } else { "on" }, "ocr": "on", "picture_notes": if picture_notes { "on" } else { "off" }}).to_string()).unwrap();
+        assert_eq!(run(&rig, &ALL, &german, later()), report(1, 2, 0, 0, ""));
+        assert!(!words_file(&rig).exists() && runs(&rig).1.len() == read_so_far);
+    }
+
+    // on again. The first picture gone from the vault but still named to the run: its words stay
+    notes(&rig, true);
+    run(&rig, &ALL, &german, later());
+    assert_eq!(kept(&rig), one(&stamp("eng+deu"), &a, WORDS));
+    std::fs::remove_file(rig.vault.join(A)).unwrap();
+    assert_eq!(run(&rig, &ALL, &german, later()), with_words(0, 2, 1, 0, &format!("; 1 {}", gate::UNREADABLE), 1, 0));
+    assert_eq!(kept(&rig), one(&stamp("eng+deu"), &a, WORDS));
+    // and the held list names it by hand, while it cannot be hashed: its words leave the file all the same
+    let held = [(sha256_hex(&a), gate::Reason::Code), (sha256_hex(&std::fs::read(rig.vault.join(B)).unwrap()), gate::Reason::PasswordField)];
+    std::fs::write(rig.state.join("gate/held.tsv"), gate::held_text(&held.into())).unwrap();
+    assert_eq!(run(&rig, &ALL, &german, later()), with_words(0, 2, 1, 0, &format!("; 1 {}", gate::UNREADABLE), 0, 0));
+    assert_eq!(kept(&rig), none(&stamp("eng+deu")));
+
+    // two clear pictures. The held list names one by hand: it has no words
+    const D: &str = "Pics/d.png";
+    const MORE: &str = "MARKWORD more notes from the front desk\non a busy day";
+    let rig = new_rig();
+    let [a, _, _] = marked(&rig);
+    let d = picture(&rig, D, Some(MORE));
+    let reader = self::reader(&rig);
+    notes(&rig, true);
+    assert_eq!(run(&rig, &[A, B, C, D], &reader, later()), with_words(2, 2, 0, 4, "", 2, 0));
+    let both = Kept { stamp: stamp("eng"), words: [(sha256_hex(&a), WORDS.to_string()), (sha256_hex(&d), MORE.to_string())].into() };
+    assert_eq!(kept(&rig), both);
+    // a picture that is not downloaded tonight cannot be hashed: every kept word stays, whichever picture's it is
+    faults::arm("dataless", Fault::Os(0), 1);
+    assert_eq!(run(&rig, &[A, B, C, D], &reader, later()), with_words(1, 2, 1, 0, "; 1 not downloaded to this Mac", 2, 0));
+    assert_eq!(kept(&rig), both);
+    std::fs::write(rig.state.join("gate/held.tsv"), gate::held_text(&[(sha256_hex(&d), gate::Reason::Code)].into())).unwrap();
+    assert_eq!(run(&rig, &[A, B, C, D], &reader, later()), with_words(1, 3, 0, 0, "", 1, 0));
+    assert_eq!(kept(&rig), one(&stamp("eng"), &a, WORDS));
+    // the other gone from the vault and no longer named: every picture whose path the lists can hold came to a
+    // verdict, and its words leave the file
+    std::fs::remove_file(rig.vault.join(A)).unwrap();
+    let line = run(&rig, &[B, C, D, "Pics/x\ty.png"], &reader, later());
+    assert_eq!(line, with_words(0, 3, 1, 0, "; 1 a line end or a tab in its path", 0, 0));
+    assert_eq!(kept(&rig), none(&stamp("eng")));
+
+    // a released picture whose second reading holds it leaves the released list before any write that can end the
+    // run; the kept words are written before the lists and the record
+    let rig = new_rig();
+    let [a, _, _] = marked(&rig);
+    let reader = self::reader(&rig);
+    let v = Vault::open(&rig.vault).unwrap();
+    notes(&rig, true);
+    run(&rig, &ALL, &reader, later());
+    answer(&rig, &[(&a, "yes")]);
+    assert_eq!(run(&rig, &ALL, &reader, later()), looked(1, 2, 0, 0, "", (1, 1, 0, 0), &kept_words(1, 0)));
+    assert_eq!(gate_file(&rig, "released.tsv"), format!("{}\n{}\n", gate::rules(), sha256_hex(&a)));
+    let record = files(&rig).2;
+    std::fs::remove_file(words_file(&rig)).unwrap();
+    std::fs::write(rig.vault.join(format!("{A}.says")), FIELD).unwrap();
+    std::fs::create_dir(rig.state.join("gate/skip.tmp")).unwrap();
+    gate_lists(&v, &rig.state, &pictures, &reader, later()).unwrap_err();
+    assert_eq!(gate_file(&rig, "released.tsv"), format!("{}\n", gate::rules()));
+    assert!(gate_file(&rig, "held.tsv").contains(&format!("{}\ta password field\n", sha256_hex(&a))));
+    assert_eq!(kept(&rig), none(&stamp("eng")), "written before the lists");
+    assert_eq!(files(&rig).2, record, "and before the record, which this run did not come to write");
+    std::fs::remove_dir(rig.state.join("gate/skip.tmp")).unwrap();
+    assert_eq!(run(&rig, &ALL, &reader, later()), looked(0, 3, 0, 0, "", (0, 0, 0, 0), &kept_words(0, 0)));
+    assert_eq!(files(&rig).1, skipped(&[(A, "a password field"), (B, "a password field"), (C, "too few words")]));
+
+    // bytes that change while a clear picture is read again: that path has no verdict tonight, and no words are
+    // kept under either hash
+    let swapping = |rig: &Rig| program(rig, "swaps", &format!("case \"$1\" in --version) echo '{VERSION}';; *a.png) printf 'GIF89a another shot' > \"$1\"; echo '{WORDS}';; *) cat \"$1.says\";; esac"));
+    let rig = new_rig();
+    marked(&rig);
+    notes(&rig, true);
+    run(&rig, &ALL, &self::reader(&rig), later());
+    std::fs::remove_file(words_file(&rig)).unwrap();
+    assert_eq!(run(&rig, &ALL, &swapping(&rig), later()), with_words(0, 2, 1, 1, "; 1 changed while it was read", 0, 0));
+    assert_eq!((kept(&rig), files(&rig).2.lines().count()), (none(&stamp("eng")), 4));
+    // and while it is read for the first time
+    let rig = new_rig();
+    marked(&rig);
+    notes(&rig, true);
+    assert_eq!(run(&rig, &ALL, &swapping(&rig), later()), with_words(0, 2, 1, 3, "; 1 changed while it was read", 0, 0));
+    assert_eq!((kept(&rig), files(&rig).2.lines().count()), (none(&stamp("eng")), 3));
+
+    // a second reading that the stop ends, and a reader that is gone once it has said its version: the verdicts
+    // stand, the lists and the record are what they were, and no word is kept
+    let rig = new_rig();
+    let [a, _, _] = marked(&rig);
+    let reader = self::reader(&rig);
+    notes(&rig, true);
+    run(&rig, &ALL, &reader, later());
+    let lists = files(&rig);
+    std::fs::remove_file(words_file(&rig)).unwrap();
+    let slow = program(&rig, "slow", &format!("case \"$1\" in --version) echo '{VERSION}';; *) sleep 5;; esac"));
+    assert_eq!(run(&rig, &ALL, &slow, SystemTime::now() + Duration::from_secs(1)), with_words(1, 2, 0, 0, "", 0, 1));
+    assert_eq!((kept(&rig), files(&rig)), (none(&stamp("eng")), lists.clone()));
+    let leaves = program(&rig, "leaves", &format!("case \"$1\" in --version) echo '{VERSION}'; unlink \"$0\";; *) cat \"$1.says\";; esac"));
+    assert_eq!(run(&rig, &ALL, &leaves, later()), with_words(1, 2, 0, 0, "", 0, 1));
+    assert_eq!((kept(&rig), files(&rig)), (none(&stamp("eng")), lists.clone()));
+    // a picture the owner kept back is not read again and has no words kept, though the run could read it
+    answer(&rig, &[(&a, "no")]);
+    let started = runs(&rig).1.len();
+    assert_eq!(run(&rig, &ALL, &reader, later()), looked(1, 2, 0, 0, "", (0, 0, 0, 1), &kept_words(0, 0)));
+    assert_eq!((kept(&rig), runs(&rig).1.len()), (none(&stamp("eng")), started));
+    // and words that were kept for it before his no leave the file
+    std::fs::remove_file(rig.state.join("gate/looks.tsv")).unwrap();
+    assert_eq!(run(&rig, &ALL, &reader, later()), with_words(1, 2, 0, 1, "", 1, 0));
+    answer(&rig, &[(&a, "no")]);
+    assert_eq!(run(&rig, &ALL, &reader, later()), looked(1, 2, 0, 0, "", (0, 0, 0, 1), &kept_words(0, 0)));
+    assert_eq!(kept(&rig), none(&stamp("eng")));
 }

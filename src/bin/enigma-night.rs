@@ -288,6 +288,10 @@ fn stages(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Result<
     let v = Vault::open(vault)?;
     let state = state_dir(&v, state)?;
     let sw = Switches::load(&state);
+    // 27 §7.5: with the words of pictures switched off, none is kept; also under lite and with `captions` off
+    if !enigma_mcp::picture_words::on(&sw) && enigma_mcp::picture_words::forget(&state) {
+        println!("picture words: the kept words were removed (they are switched off)");
+    }
     if sw.mode("mode") == "lite" {
         println!("{LITE}");
         return Ok(0);

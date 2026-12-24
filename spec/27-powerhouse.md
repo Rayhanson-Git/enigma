@@ -371,7 +371,8 @@ never starts the re-read or a backlog.
 - **Keys** (switch `keys_stage`): per pack (whole exchanges joined up to 6,000 characters; a longer exchange is a
   pack of its own), one call returns the keys of §5 for each exchange; stored as §5.
 - **Captions** (switch `captions`): writes the upload gate's lists and, with `ocr` on, reads the pictures on
-  this Mac and keeps their verdicts (§7.2). It sends nothing. It reads until the stages' stop or, when that has
+  this Mac and keeps their verdicts (§7.2) and, with `picture_notes` on, the words of those it clears (§7.5).
+  It sends nothing. It reads until the stages' stop or, when that has
   passed (a stage ran up to it), within 2 minutes taken from the EG2 slice, never past the deadline.
 
 ## 7. The upload gate
@@ -395,9 +396,9 @@ the verdicts are, nothing is released before the owner has looked, and nothing i
 
 **The reading of 33 is not the gate's reading.** With `picture_text` on, a program reads the words inside
 each picture at night so that a plain search can find it, and keeps them (33). The gate reads a picture by
-itself, with the same program and shaping and with no word minimum (§7.2), keeps no word of what it read, and
-never looks at the text 33 stored. Neither switch does the other's work: `picture_text` gives no verdict and
-`ocr` stores no text. So with `picture_text` on and whatever was read, the gate releases exactly what it
+itself, with the same program and shaping and with no word minimum (§7.2), keeps no word of what it read
+unless `picture_notes` is on (§7.5), and never looks at the text 33 stored. Neither switch does the other's
+work: `picture_text` gives no verdict, and `ocr` by itself stores no text. So with `picture_text` on and whatever was read, the gate releases exactly what it
 released before, the captions stage
 (only with `captions` on) writes its lists and sends nothing, and no picture and no picture's text reaches a
 cloud stage (33 §8, PT-25).
@@ -563,7 +564,8 @@ its path:
    opened; they, and a file that cannot be read, are held with `the file could not be read`.
 3. If the held list (below) names that hash, the picture is held with the reason the list gives, and it is not
    read. The record of this run's stamp gets that line as well.
-4. If the record holds a verdict for that hash, that is its verdict, and the picture is not read again.
+4. If the record holds a verdict for that hash, that is its verdict, and the picture is not read again
+   (but see §7.5 for a clear picture whose words are not kept).
 5. Otherwise, once the stage's stop (§6) has passed, it is held with `not checked yet`.
 6. Otherwise it is read with `read_all` (33 §1: the whole shaped text, with no word minimum), within the limit
    of 32 §2 or the time left, whichever is shorter. A read the stop ended is `not checked yet`. A reader that
@@ -571,18 +573,20 @@ its path:
    picture by its first bytes, a failed run, a time-out) holds it with `the reader failed on it`.
 7. Its bytes are hashed again. If they changed, it is held with `changed while it was read`.
 8. `verdict(text, cut)` (§7.1) is its verdict, written into the record under the hash. The text is dropped
-   there: no word of it is kept in any file, and none is printed.
+   there: no word of it is kept in any file, and none is printed. The one exception is the text of a clear
+   verdict with `picture_notes` on, which is kept (§7.5); no word of a held picture is kept in any case.
 
 A reason is one of the fixed sentences of this section or of §7.1. What steps 1, 2 and 5 to 7 hold, and what a
 run holds whose held list cannot be read (below), has no verdict and is not recorded: such a picture is tried again the next night. The reader never outlives the run
 (32 §2 step 6). Every picture that is downloaded is hashed on every night, before and after the stop.
 
 The report line is `captions: {r} pictures released; verdicts by rules {rules}: {a} clear, {b} held, {c} with
-no verdict ({d} read{why}){looks}{old}; nothing is sent before the owner has seen the lists`: `{r}` counts the
+no verdict ({d} read{why}){looks}{words}{unread}{old}; nothing is sent before the owner has seen the lists`: `{r}` counts the
 pictures of this run whose bytes the released list names as the run leaves it (§7.4), `{a}` and `{b}` count
 verdicts, `{c}` the pictures of the steps above that have none, `{d}` the pictures the reader read in this run,
 `{why}` is `; {count} {sentence}` for each sentence that holds a picture with no verdict, `{looks}` is the
-look's part of the line (§7.4), and `{old}` is `; gate/cleared.txt is no longer read and releases nothing`
+look's part of the line and `{unread}` its sentence for answers that cannot be read (§7.4), `{words}` is the
+part of a run that keeps the words of clear pictures (§7.5, else nothing), and `{old}` is `; gate/cleared.txt is no longer read and releases nothing`
 while that file exists (§7.3), else nothing. It holds counts and fixed sentences only.
 
 **The record** is `gate/verdicts.tsv`, written when the reading ends: a first line, the **stamp**, then one
@@ -742,7 +746,8 @@ of the server, and it refuses, recording nothing, with one fixed sentence and ex
   recorded`;
 - when `wait.tsv` holds nothing: `look: there is no page yet; the night writes it`;
 - when `looks.tsv` cannot be read: `look: gate/looks.tsv cannot be read; nothing is recorded`;
-- when the held list cannot be read (§7.2): `look: gate/held.tsv cannot be read; nothing is recorded`;
+- when the held list cannot be read (§7.2): `look: gate/held.tsv cannot be read; nothing is recorded` (the
+  look with no CODE refuses with this sentence too);
 - when no picture waits: `look: no picture waits`;
 - when CODE is not the code of the page as the files give it now (an older page, another page): `look: this
   is not the code of the page as it is now; open the page again`.
@@ -779,7 +784,8 @@ answers that cannot be read, it is the rules line alone, and no hash comes into 
 `released.tsv` again from this run's clear verdicts and the answers, without the hashes of the held list, then
 `wait.tsv` and the page. `{looks}`
 in the report line is `; {f} released since the last run, {w} wait for the owner's look, {k} kept back`, with
-`; gate/looks.tsv cannot be read: nothing is released` after it when that is so: `{f}` counts the hashes in
+`; gate/looks.tsv cannot be read: nothing is released` after it (and after the words' part, §7.5) when that is
+so: `{f}` counts the hashes in
 the list as the run leaves it that were not in the file the run found, `{w}` the clear hashes of this run
 with no answer, `{k}` those with a no. With `ocr` off or no stamp the line has no `{looks}`, also when the
 answers cannot be read.
@@ -797,6 +803,93 @@ is no longer downloaded. A picture in the held list is never shown again (§7.2)
 the rules would clear it, and also when the hold was a false alarm. A picture that was held because too
 little could be read is judged again under a new stamp: when it is clear then, it waits for a look like any
 other, and one that has a yes is released by that run with no new look, and counted in that run's line.
+
+### 7.5 The words of a clear picture
+
+**Normative.** Acceptance: `acceptance/gate.yaml` (GT-35 to GT-39). Code: `src/picture_words.rs`,
+`stages::gate_lists`.
+
+The owner decided on 24 Dec 2026 that the words read in a picture are written into its conversation's
+transcript note for every picture with a clear verdict, with no look of his: the look (§7.4) releases the
+picture itself, its file to a search and its bytes to a stage that sends it. This section is what the gate
+keeps for that, and which kept words may stand in a note. Nothing in this version writes them into a note.
+
+**The switch** is `picture_notes` (`off`, `on`; off by default). It works only with `captions` and `ocr` on
+and not under `lite`. Otherwise no word is kept: a run of the stage keeps none (§7.2 step 8) and does not
+touch the file below, and `enigma-night stages` removes that file and what a write that did not finish left
+beside it (`picture_words.tmp`). It does so before anything else, also under `lite` and with `captions` off,
+and says it in one line when there was something to remove: `picture words: the kept words were removed (they
+are switched off)`. Turned on again, each clear picture is read once more.
+
+**The kept words** are `picture_words.json` in the state folder (not in `gate/`), written whole and
+owner-only as the gate's files are: the stamp of the record that the same run writes, and for each hash the
+exact text that its clear verdict judged: the whole shaped text of `read_all` (33 §1), for the bytes that were
+hashed before and after the reading. No word of a picture with a held verdict is in it, and none of a picture
+the owner kept back (§7.4). With the switch on, a run of the stage that judges (it has a stamp, and the held
+list can be read: §7.2):
+
+- holds, for its work, the words of a kept file whose stamp is this run's; a file that is missing, cannot be
+  read, has a key that is no hash, or has another stamp holds none;
+- when the file's stamp is not this run's, writes the file with this run's stamp and no word, right after its
+  first write of `released.tsv`: under a new stamp no word of the stamp before is kept, also when the run ends
+  early;
+- gives every picture its verdict first (§7.2), and keeps the text of each clear verdict it gives (step 8);
+- then reads again each clear picture whose words are not kept, once by its bytes, in the order of the paths
+  and with the time that is left, and judges what it read. That verdict stands for every path with those
+  bytes: in this run's lists, its record, its held list and its released list. A picture the owner kept back
+  is not read again. When the stop has passed or the reading fails, the record's verdict stands and no words
+  are kept; when the bytes changed during the reading, that path has no verdict tonight (`changed while it
+  was read`, step 7). A held verdict of the record is never read again for this;
+- before any other write that follows its reading, writes `released.tsv` again without each hash of its first
+  write that is no longer clear or that is held for good, when there is one: a released picture that a second
+  reading holds is released no longer, whatever write fails after that. A list that cannot be written is
+  removed, and the run ends with the error;
+- after the held list and before the lists and the record, writes the file: the words it holds for the hashes
+  that this run's record gives `clear`, that the held list does not name and that the owner did not keep
+  back. When the run was given at least one picture and could hash each picture it was given (none was `not
+  downloaded to this Mac` or `the file could not be read`), only the hashes of this run's clear pictures keep
+  their words, so that the words of a picture that is no longer in the vault leave the file. A picture that
+  could not be hashed may be any of the kept ones, and a run that is given no picture cannot tell an empty
+  vault from a store that could not be read: such a run drops no words for that.
+
+Such a run says in its line, after `kept back` (§7.4), `; words of {n} pictures kept, {m} not read yet`: the
+hashes in the file it wrote, and the clear hashes of this run that have no words and that the owner did not
+keep back. A kept file that cannot be written, at either write, does not end the run. The run goes on without
+it (after a failed first write as with the switch off), what stands in the file is still tested by the rule
+below, and the line says `; the kept words could not be written` instead. A run that judges nothing leaves the
+file as it is and says nothing of it.
+
+So the reader is started once for a clear picture and not again while its words are kept. After the switch is
+turned on, each clear picture of the record that a run is given is read once more, as many a night as the
+stage's stop allows, and after the pictures that have no verdict yet.
+
+**Which kept words stand.** `picture_words::current(state, switches)` is the one answer for whatever writes a
+picture's words anywhere. It gives the words of a hash only when all of this holds, and none otherwise:
+
+- `picture_notes`, `captions` and `ocr` are on, and the mode is not `lite`;
+- the kept file can be read, its stamp begins with this program's rules line (§7.3) and `|`, and it is the
+  first line of the record (`gate/verdicts.tsv`);
+- that record gives the hash `clear`;
+- the held list can be read, and neither it nor any line of the record gives the hash a reason that holds for
+  good (§7.2);
+- the owner's answers (§7.4) can be read and hold no `no` for the hash: a picture he keeps back has no words
+  written, whatever its verdict.
+
+It hashes no picture: whoever writes the words of a picture at a path first checks that the file there has
+that hash now (§7.3's `picture_hash`).
+
+**Named limits.**
+
+- The kept file holds what was read in every clear picture, and rules `2` clear text that the rules cannot
+  judge (§7.1). It is owner-only, and a nightly snapshot of the state folder holds it as it was.
+- Words that were kept under a stamp stand until a run under another stamp has written the kept file, or its
+  record: with a kept file that cannot be written, the two stamps differ from then on and no word stands.
+- The file is trusted as the gate's other files are (§7.4: a program of the same user can write them): the
+  text under a hash is not compared with the picture again.
+- A clear picture that the reader fails on at its second reading is tried again every night, for up to the
+  reader's limit, after every first verdict. It is counted in `not read yet`.
+- While the vault holds a picture that cannot be hashed, the words of a picture that was deleted stay in the
+  file; `current` still gives them for that hash, and no note shows them, because no file has those bytes.
 
 ## 8. Model pick
 

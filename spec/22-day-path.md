@@ -46,6 +46,7 @@ cached between calls. One search reads it once and its lanes go by that reading.
 | `search_cache` | `on`, `off` | `on` (both modes) | the per-note search cache (04 §9); keeps nothing on Windows |
 | `documents` | `on`, `off` | `on` (`off` under `lite`) | PDFs and other documents are embedded at night, found by `search_brain` and read by anchor (32) |
 | `picture_text` | `off`, `on` | `off` | the text inside each picture is read on this Mac at night and embedded (33); it is not `ocr`, and it opens nothing of the upload gate (27 §7) |
+| `picture_notes` | `off`, `on` | `off` | the upload gate keeps the words it read in each picture that it clears, for the conversation's transcript note (27 §7.5); only with `captions` and `ocr` on and not under `lite`: otherwise the night removes what was kept |
 | `spelled_words` | `off`, `on` | `off` | a word that was spelled out letter by letter is written as one word in transcript notes (36 §6) |
 | `transcripts` | `off`, `on` | `off` | the night step that hears the vault's voice clips on this machine and writes a transcript note per conversation (36 §5); how such notes are searched does not hang on it (36 §2) |
 | `speech_model` | a path | unset | the folder that holds the speech model's three files (36 §4.5, 15 §11) |
