@@ -168,31 +168,34 @@ pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, n
 /// What holds a picture that got no verdict (27 §7.2): fixed sentences, never a word of a file.
 const NO_READER: &str = "no text reader on this Mac";
 const NOT_STARTED: &str = "the text reader could not be started";
-const NOT_DOWNLOADED: &str = "not downloaded to this Mac";
-const UNREADABLE: &str = "the file could not be read";
 const WAITING: &str = "not checked yet";
 const FAILED: &str = "the reader failed on it";
 const CHANGED: &str = "changed while it was read";
 /// A path the lists cannot hold: it would make one line read as two, or as another picture's.
 const BAD_PATH: &str = "a line end or a tab in its path";
 
-/// The caption gate's lists and its record (27 §7.2). A clear verdict releases nothing: `gate::cleared` alone does.
+/// The caption gate's lists and its record (27 §7.2). A clear verdict releases nothing: the released list is written with no hash in it (27 §7.3).
 pub fn gate_lists(v: &Vault, state: &Path, pictures: &[String], reader: &Reader, deadline: SystemTime) -> Result<String> {
     const TAIL: &str = "nothing is sent before the owner has seen the lists";
     let dir = state.join(gate::DIR);
-    std::fs::create_dir_all(&dir).and_then(|_| crate::config::owner_only(&dir, 0o700)).map_err(|e| Error::io(&e, &dir))?;
     let write = |name: &str, text: &str| {
         let file = dir.join(name);
         gate::write_whole(&file, text.as_bytes()).map_err(|e| Error::io(&e, &file))
     };
+    // first, on every path (27 §7.3): what another program or an earlier version wrote releases nothing from here on
+    let folder = std::fs::create_dir_all(&dir).and_then(|_| crate::config::owner_only(&dir, 0o700)).map_err(|e| Error::io(&e, &dir));
+    if let Err(e) = folder.and_then(|_| write(gate::RELEASED, &format!("{}\n", gate::rules()))) {
+        // a list that cannot be written without hashes must not stand with the ones it has
+        let _ = std::fs::remove_file(dir.join(gate::RELEASED));
+        return Err(e);
+    }
+    let old = if dir.join(gate::OLD_LIST).exists() { "; gate/cleared.txt is no longer read and releases nothing" } else { "" };
     let listed = |rel: &str| !rel.contains(['\n', '\r', '\t']);
     let pictures: BTreeSet<&String> = pictures.iter().collect();
-    let held: Vec<&&String> = pictures.iter().filter(|p| !gate::cleared(state, p)).collect();
-    let cleared = pictures.len() - held.len();
     if !Switches::load(state).on("ocr") {
-        write("skip.txt", &held.iter().filter(|p| listed(p)).map(|p| format!("{p}\t{NO_READER}\n")).collect::<String>())?;
+        write("skip.txt", &pictures.iter().filter(|p| listed(p)).map(|p| format!("{p}\t{NO_READER}\n")).collect::<String>())?;
         write("send.txt", "")?;
-        return Ok(format!("captions: {cleared} pictures cleared, {} held ({NO_READER}); {TAIL}", held.len()));
+        return Ok(format!("captions: 0 pictures released, {} held ({NO_READER}){old}; {TAIL}", pictures.len()));
     }
     // a reader that cannot say its version judges nothing tonight, and the record stays as it is
     let stamp = reader.version(LIMIT).ok().map(|version| gate::stamp(reader, &version));
@@ -205,7 +208,7 @@ pub fn gate_lists(v: &Vault, state: &Path, pictures: &[String], reader: &Reader,
             _ if !listed(rel) => Err(BAD_PATH),
             _ if stamp.is_none() => Err(NOT_STARTED),
             Ok(abs) => judge(&abs, reader, &mut record, deadline, &mut read),
-            Err(_) => Err(UNREADABLE),
+            Err(_) => Err(gate::UNREADABLE),
         };
         match outcome {
             Ok(Verdict::Clear) => {
@@ -232,20 +235,12 @@ pub fn gate_lists(v: &Vault, state: &Path, pictures: &[String], reader: &Reader,
     }
     let why: String = unjudged.iter().map(|(why, n)| format!("; {n} {why}")).collect();
     let none: usize = unjudged.values().sum();
-    Ok(format!("captions: {cleared} pictures cleared; verdicts by rules {}: {clear} clear, {by_rule} held, {none} with no verdict ({read} read{why}); {TAIL}", gate::RULES))
+    Ok(format!("captions: 0 pictures released; verdicts by rules {}: {clear} clear, {by_rule} held, {none} with no verdict ({read} read{why}){old}; {TAIL}", gate::RULES))
 }
 
 /// One picture's verdict (27 §7.2, steps 1 to 7), or the fixed sentence that holds it tonight. Only a verdict is recorded.
 fn judge(abs: &Path, reader: &Reader, record: &mut HashMap<String, Verdict>, deadline: SystemTime, read: &mut usize) -> std::result::Result<Verdict, &'static str> {
-    // hashing a file that is not downloaded would fetch it (24 §2)
-    if crate::guards::dataless(abs) {
-        return Err(NOT_DOWNLOADED);
-    }
-    // a pipe or a device named like a picture would be read for ever
-    if !std::fs::metadata(abs).is_ok_and(|m| m.is_file()) {
-        return Err(UNREADABLE);
-    }
-    let hash = crate::store::file_sha256(abs).map_err(|_| UNREADABLE)?;
+    let hash = gate::picture_hash(abs)?;
     if let Some(known) = record.get(&hash) {
         return Ok(*known);
     }

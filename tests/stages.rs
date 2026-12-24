@@ -80,10 +80,15 @@ fn stages_sg_03() {
 fn stages_sg_04() {
     let (d, st) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let reader = enigma_mcp::picture_text::Reader { program: "no reader is started with ocr off".into(), langs: "eng".into() };
+    // a released list another program wrote (27 §7.3)
+    let released = st.path().join("gate").join("released.tsv");
+    std::fs::create_dir_all(st.path().join("gate")).unwrap();
+    std::fs::write(&released, format!("{}\n{}\n", enigma_mcp::gate::rules(), enigma_mcp::store::sha256_hex(b"a picture"))).unwrap();
     let line = enigma_mcp::stages::gate_lists(&Vault::open(d.path()).unwrap(), st.path(), &["files/a.png".into(), "files/b.jpg".into()], &reader, later()).unwrap();
-    assert!(line.starts_with("captions: 0 pictures cleared, 2 held (no text reader on this Mac)"), "{line}");
+    assert!(line.starts_with("captions: 0 pictures released, 2 held (no text reader on this Mac)"), "{line}");
     let skip = std::fs::read_to_string(st.path().join("gate/skip.txt")).unwrap();
-    assert_eq!(skip.lines().count(), 2);
+    assert_eq!(skip, "files/a.png\tno text reader on this Mac\nfiles/b.jpg\tno text reader on this Mac\n");
+    assert_eq!(std::fs::read_to_string(&released).unwrap(), format!("{}\n", enigma_mcp::gate::rules()));
 }
 
 #[test]

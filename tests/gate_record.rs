@@ -1,5 +1,6 @@
-//! acceptance/gate.yaml, GT-11 to GT-17: the gate's reading and its record (27 §7.2). Made-up pictures, and a
-//! stand-in reader that prints what a test wrote beside each picture. Nothing is sent.
+//! acceptance/gate.yaml, GT-11 to GT-17: the gate's reading and its record (27 §7.2); GT-21 and GT-22: what is
+//! released (27 §7.3). Made-up pictures, and a stand-in reader that prints what a test wrote beside each picture.
+//! Nothing is sent.
 #![cfg(unix)]
 mod common;
 use common::stub_program;
@@ -7,6 +8,7 @@ use enigma_mcp::faults::{self, Fault};
 use enigma_mcp::picture_text::{self, Reader};
 use enigma_mcp::stages::gate_lists;
 use enigma_mcp::store::sha256_hex;
+use enigma_mcp::switches::Switches;
 use enigma_mcp::vault::Vault;
 use enigma_mcp::{gate, redact};
 use serde_json::json;
@@ -46,6 +48,22 @@ fn new_rig() -> Rig {
 
 fn ocr(rig: &Rig, value: &str) {
     std::fs::write(rig.state.join("switches.json"), json!({"ocr": value}).to_string()).unwrap();
+}
+
+/// Both switches the released list needs before it counts (27 §7.3).
+fn switches(rig: &Rig, captions: &str, ocr: &str) {
+    std::fs::write(rig.state.join("switches.json"), json!({"captions": captions, "ocr": ocr}).to_string()).unwrap();
+}
+
+/// `gate/released.tsv` as another program might write it: the rules line and these hashes.
+fn release(rig: &Rig, hashes: &[String]) {
+    std::fs::create_dir_all(rig.state.join("gate")).unwrap();
+    std::fs::write(rig.state.join("gate/released.tsv"), format!("{}\n{}", gate::rules(), hashes.iter().map(|h| format!("{h}\n")).collect::<String>())).unwrap();
+}
+
+/// The released set as every consumer reads it.
+fn set(rig: &Rig) -> gate::Released {
+    gate::released(&rig.state, &Switches::load(&rig.state))
 }
 
 /// A picture by its first bytes, no two alike, and beside it what READER prints for it (None: READER fails on it).
@@ -111,7 +129,7 @@ fn stamp(langs: &str) -> String {
 }
 
 fn report(clear: usize, held: usize, none: usize, read: usize, why: &str) -> String {
-    format!("captions: 0 pictures cleared; verdicts by rules {}: {clear} clear, {held} held, {none} with no verdict ({read} read{why}); {TAIL}", gate::RULES)
+    format!("captions: 0 pictures released; verdicts by rules {}: {clear} clear, {held} held, {none} with no verdict ({read} read{why}); {TAIL}", gate::RULES)
 }
 
 fn skipped(pairs: &[(&str, &str)]) -> String {
@@ -132,8 +150,10 @@ fn gate_gt_11() {
     assert_eq!(record, format!("{}\n{}\n", stamp("eng"), want.join("\n")));
     assert_eq!(runs(&rig).1.len(), 3, "each picture is read once, though one was named twice");
     // a clear verdict releases nothing
-    assert!(!rig.state.join("gate/cleared.txt").exists());
-    assert!([A, B, C].iter().all(|rel| !gate::cleared(&rig.state, rel)));
+    assert_eq!(gate_file(&rig, "released.tsv"), format!("{}\n", gate::rules()));
+    switches(&rig, "on", "on");
+    let v = Vault::open(&rig.vault).unwrap();
+    assert!([A, B, C].iter().all(|rel| !gate::leaves(&set(&rig), &v, rel)));
 }
 
 #[test]
@@ -152,7 +172,7 @@ fn gate_gt_12() {
         names.push(entry.file_name().to_string_lossy().into_owned());
     }
     names.sort();
-    assert_eq!(names, ["send.txt", "skip.txt", "verdicts.tsv"]);
+    assert_eq!(names, ["released.tsv", "send.txt", "skip.txt", "verdicts.tsv"]);
     assert_eq!(std::fs::metadata(rig.state.join("gate")).unwrap().permissions().mode() & 0o777, 0o700);
 }
 
@@ -325,8 +345,104 @@ fn gate_gt_17() {
     ocr(&rig, "off");
     // a path with a line end in it is held like the others, and stands in no list
     let line = run(&rig, &[A, B, C, "Pics/a.png\nPics/b.png"], &reader, later());
-    assert_eq!(line, format!("captions: 0 pictures cleared, 4 held (no text reader on this Mac); {TAIL}"));
+    assert_eq!(line, format!("captions: 0 pictures released, 4 held (no text reader on this Mac); {TAIL}"));
     let why = "no text reader on this Mac";
     assert_eq!(files(&rig), (String::new(), skipped(&[(A, why), (B, why), (C, why)]), record));
     assert_eq!(runs(&rig), before, "the reader is not started, not even for its version");
+}
+
+#[test]
+fn gate_gt_21() {
+    const COPY: &str = "Pics/copy.png";
+    const OUT: &str = "../outside.png";
+    const PIPE: &str = "Pics/pipe.png";
+    let rig = new_rig();
+    let [a, _, _] = three(&rig);
+    put(&rig, COPY, &a, None);
+    put(&rig, OUT, &a, None);
+    assert!(std::process::Command::new("mkfifo").arg(rig.vault.join(PIPE)).status().unwrap().success());
+    release(&rig, &[sha256_hex(&a)]);
+    switches(&rig, "on", "on");
+    let v = Vault::open(&rig.vault).unwrap();
+    let named = set(&rig);
+    assert!(gate::leaves(&named, &v, A) && gate::leaves(&named, &v, COPY), "by its bytes, under either path");
+    assert!(!gate::leaves(&named, &v, B), "other bytes");
+    assert!(!gate::leaves(&named, &v, "Pics/gone.png") && !gate::leaves(&named, &v, "Pics"), "no file, and a folder");
+    let before = faults::calls("dataless");
+    assert!(!gate::leaves(&named, &v, OUT), "a path that leaves the vault is not asked, whatever bytes it holds");
+    assert_eq!(faults::calls("dataless"), before, "the download check is not reached");
+    // a file that cannot be read (one that the user running the tests can read all the same proves nothing)
+    const SHUT: &str = "Pics/shut.png";
+    put(&rig, SHUT, &a, None);
+    std::fs::set_permissions(rig.vault.join(SHUT), std::fs::Permissions::from_mode(0o000)).unwrap();
+    assert!(std::fs::read(rig.vault.join(SHUT)).is_ok() || !gate::leaves(&named, &v, SHUT));
+    // not downloaded: no, though the list names these bytes, so the file was not hashed
+    let before = faults::calls("dataless");
+    faults::arm("dataless", Fault::Os(0), 1);
+    assert!(!gate::leaves(&named, &v, A));
+    assert_eq!(faults::calls("dataless"), before + 1);
+    assert!(gate::leaves(&named, &v, A), "downloaded again");
+    // a pipe named like a picture is not opened: reading it would not end
+    assert!(!gate::leaves(&named, &v, PIPE));
+    put(&rig, A, b"GIF89a\x01\0\x01\0\0\0 another shot", None);
+    assert!(!gate::leaves(&named, &v, A) && gate::leaves(&named, &v, COPY), "its bytes changed: released no longer, at once");
+    // a set that holds nothing touches no file
+    let none = gate::Released::default();
+    let before = faults::calls("dataless");
+    assert!(!gate::leaves(&none, &v, COPY) && !gate::leaves(&none, &v, PIPE));
+    assert_eq!(faults::calls("dataless"), before, "the download check is not reached");
+}
+
+#[test]
+fn gate_gt_22() {
+    const OLD: &str = "; gate/cleared.txt is no longer read and releases nothing";
+    let rig = new_rig();
+    let [a, _, _] = three(&rig);
+    let v = Vault::open(&rig.vault).unwrap();
+    std::fs::create_dir_all(rig.state.join("gate")).unwrap();
+    std::fs::write(rig.state.join("gate/cleared.txt"), format!("{A}\n")).unwrap();
+    let silent = program(&rig, "silent", "case \"$1\" in --version) ;; *) cat \"$1.says\";; esac");
+    for (ocr, reader) in [("on", reader(&rig)), ("on", silent), ("off", reader(&rig))] {
+        // a list another program wrote, which releases the first picture until the stage runs
+        release(&rig, &[sha256_hex(&a)]);
+        switches(&rig, "on", "on");
+        assert!(gate::leaves(&set(&rig), &v, A));
+        switches(&rig, "on", ocr);
+        let line = run(&rig, &[A, B, C], &reader, later());
+        assert_eq!(gate_file(&rig, "released.tsv"), format!("{}\n", gate::rules()), "{line}");
+        assert_eq!(std::fs::metadata(rig.state.join("gate/released.tsv")).unwrap().permissions().mode() & 0o777, 0o600);
+        switches(&rig, "on", "on");
+        assert!(!gate::leaves(&set(&rig), &v, A), "{line}");
+        assert!(line.starts_with("captions: 0 pictures released") && line.ends_with(&format!("{OLD}; {TAIL}")), "{line}");
+        assert_eq!(gate_file(&rig, "cleared.txt"), format!("{A}\n"), "the old list is left where it is");
+    }
+    std::fs::remove_file(rig.state.join("gate/cleared.txt")).unwrap();
+    assert_eq!(run(&rig, &[A, B, C], &reader(&rig), later()), report(1, 2, 0, 0, ""));
+    // a released list that cannot be written ends the run before any list is written
+    let pictures = [A.to_string(), B.to_string(), C.to_string()];
+    for value in ["on", "off"] {
+        let rig = new_rig();
+        three(&rig);
+        ocr(&rig, value);
+        std::fs::create_dir_all(rig.state.join("gate/released.tsv")).unwrap();
+        assert!(gate_lists(&Vault::open(&rig.vault).unwrap(), &rig.state, &pictures, &reader(&rig), later()).is_err());
+        assert!(!rig.state.join("gate/send.txt").exists() && !rig.state.join("gate/skip.txt").exists() && !rig.state.join("gate/verdicts.tsv").exists());
+    }
+    // the file beside it cannot be written: the list another program wrote does not stand
+    let rig = new_rig();
+    let [a, _, _] = three(&rig);
+    release(&rig, &[sha256_hex(&a)]);
+    std::fs::create_dir_all(rig.state.join("gate/released.tmp")).unwrap();
+    assert!(gate_lists(&Vault::open(&rig.vault).unwrap(), &rig.state, &pictures, &reader(&rig), later()).is_err());
+    assert!(!rig.state.join("gate/released.tsv").exists() && !rig.state.join("gate/skip.txt").exists());
+    // a list cannot be written: by then the released list is already the rules line alone
+    for (value, list) in [("on", "skip.txt"), ("off", "skip.txt")] {
+        let rig = new_rig();
+        let [a, _, _] = three(&rig);
+        ocr(&rig, value);
+        release(&rig, &[sha256_hex(&a)]);
+        std::fs::create_dir_all(rig.state.join("gate").join(list)).unwrap();
+        assert!(gate_lists(&Vault::open(&rig.vault).unwrap(), &rig.state, &pictures, &reader(&rig), later()).is_err());
+        assert_eq!(gate_file(&rig, "released.tsv"), format!("{}\n", gate::rules()));
+    }
 }

@@ -1,13 +1,20 @@
-//! The upload gate (27 §7): a picture leaves the Mac only when cleared; a picture that was not judged is held.
+//! The upload gate (27 §7): a picture leaves the Mac only when its bytes are released; a picture that was not judged is held.
 use crate::picture_text::words;
+use crate::switches::Switches;
+use crate::vault::Vault;
 use regex::Regex;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::LazyLock;
 
 pub const DIR: &str = "gate";
-pub const CLEARED: &str = "cleared.txt";
+pub const RELEASED: &str = "released.tsv";
+/// The list of earlier versions, which named a released picture by its path: read by nothing (27 §7.3).
+pub const OLD_LIST: &str = "cleared.txt";
 pub const VERDICTS: &str = "verdicts.tsv";
+/// What holds a picture whose bytes are not hashed (27 §7.2 steps 1 and 2).
+pub const NOT_DOWNLOADED: &str = "not downloaded to this Mac";
+pub const UNREADABLE: &str = "the file could not be read";
 /// The number of the rules of 27 §7.1; any change to them raises it.
 pub const RULES: &str = "2";
 
@@ -64,9 +71,67 @@ impl Verdict {
     }
 }
 
+/// The rules line (27 §7.3): the part of the stamp that is compiled into the program.
+pub fn rules() -> String {
+    format!("{RULES}|{}|{}|{}", crate::redact::RULES, crate::picture_text::RULES, crate::picture_text::CAP)
+}
+
 /// The record's stamp (27 §7.2): everything a verdict depends on.
 pub fn stamp(reader: &crate::picture_text::Reader, version: &str) -> String {
-    format!("{RULES}|{}|{}|{}|{}|{version}", crate::redact::RULES, crate::picture_text::RULES, crate::picture_text::CAP, reader.langs)
+    format!("{}|{}|{version}", rules(), reader.langs)
+}
+
+/// The hash of a picture's bytes as they are now, or the fixed sentence that holds it (27 §7.2 steps 1 and 2).
+pub fn picture_hash(abs: &Path) -> Result<String, &'static str> {
+    // hashing a file that is not downloaded would fetch it (24 §2)
+    if crate::guards::dataless(abs) {
+        return Err(NOT_DOWNLOADED);
+    }
+    // a pipe or a device named like a picture would be read for ever
+    if !std::fs::metadata(abs).is_ok_and(|m| m.is_file()) {
+        return Err(UNREADABLE);
+    }
+    crate::store::file_sha256(abs).map_err(|_| UNREADABLE)
+}
+
+/// The released pictures, by the hash of their bytes (27 §7.3).
+#[derive(Debug, Default)]
+pub struct Released(BTreeSet<String>);
+
+impl Released {
+    /// What a `released.tsv` holds: nothing, unless its first line is this program's rules line and every other line is a hash.
+    pub fn read(text: &str) -> Released {
+        // a line ends with a line feed alone: a carriage return before it makes the line no hash
+        let mut lines = text.strip_suffix('\n').unwrap_or(text).split('\n');
+        if lines.next() != Some(rules().as_str()) {
+            return Released::default();
+        }
+        let hashes: Vec<&str> = lines.collect();
+        let hash = |line: &&str| line.len() == 64 && line.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        if hashes.iter().all(hash) { Released(hashes.into_iter().map(String::from).collect()) } else { Released::default() }
+    }
+
+    /// May bytes with this hash leave?
+    pub fn allows(&self, hash: &str) -> bool {
+        self.0.contains(hash)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+/// What is released now (27 §7.3): nothing with `captions` or `ocr` off, when the stage that keeps the list does not run or reads nothing.
+pub fn released(state: &Path, switches: &Switches) -> Released {
+    if !(switches.on("captions") && switches.on("ocr")) {
+        return Released::default();
+    }
+    std::fs::read_to_string(state.join(DIR).join(RELEASED)).map(|text| Released::read(&text)).unwrap_or_default()
+}
+
+/// May this picture leave: are its bytes, as they are now, released (27 §7.3)? A set that holds nothing touches no file.
+pub fn leaves(released: &Released, v: &Vault, rel: &str) -> bool {
+    !released.is_empty() && v.resolve(rel).ok().and_then(|abs| picture_hash(&abs).ok()).is_some_and(|hash| released.allows(&hash))
 }
 
 /// The record (27 §7.2): the verdict of each picture judged under this stamp, by the hash of its bytes. A record
@@ -277,9 +342,4 @@ pub fn verdict(text: &str, cut: bool) -> Verdict {
         unread(text).or(cut.then_some(Reason::Cut))
     };
     held.map_or(Verdict::Clear, Verdict::Held)
-}
-
-/// Has the gate cleared this picture? Read from `gate/cleared.txt` in the state folder, one vault path a line.
-pub fn cleared(state: &Path, file: &str) -> bool {
-    std::fs::read_to_string(state.join(DIR).join(CLEARED)).is_ok_and(|t| t.lines().any(|l| l.trim() == file))
 }

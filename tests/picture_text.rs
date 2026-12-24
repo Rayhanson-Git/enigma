@@ -695,9 +695,18 @@ fn picture_text_pt_18() {
     assert_eq!(on[1], json!({"path": NEW, "excerpt": "User: Look at this card [card]\n\nAssistant: Nice card.", "anchors": ["t1"], "media": "image"}));
     assert_eq!(on[2..], off.iter().filter(|h| h["path"] != TRIP).cloned().collect::<Vec<_>>()[..], "the other hits are not moved");
     nothing_of_a_picture(&on);
+    // both pictures released by their bytes (27 §7.3), and the switches that make the list count
+    let hashes: String = [PASS, CARD].iter().map(|rel| format!("{}\n", enigma_mcp::store::sha256_hex(&std::fs::read(f.vault.path().join(rel)).unwrap()))).collect();
     std::fs::create_dir_all(f.rig.state.join("gate")).unwrap();
-    std::fs::write(f.rig.state.join("gate/cleared.txt"), format!("{PASS}\n{CARD}\n")).unwrap();
-    assert_eq!(plain(&f, "windlass"), on, "a cleared picture's path is not returned by a plain search either");
+    std::fs::write(f.rig.state.join("gate/released.tsv"), format!("{}\n{hashes}", enigma_mcp::gate::rules())).unwrap();
+    let mut released = opened(&f, "0.5");
+    released["captions"] = json!("on");
+    released["ocr"] = json!("on");
+    switches(&f, released);
+    let v = Vault::open(f.vault.path()).unwrap();
+    let set = enigma_mcp::gate::released(&f.rig.state, &enigma_mcp::switches::Switches::load(&f.rig.state));
+    assert!(enigma_mcp::gate::leaves(&set, &v, PASS) && enigma_mcp::gate::leaves(&set, &v, CARD), "the gate has released both");
+    assert_eq!(plain(&f, "windlass"), on, "a released picture's path is not returned by a plain search either");
     let mut routed = opened(&f, "0.5");
     routed["router"] = json!("on");
     switches(&f, json!({"search_lane": "on", "router": "on"}));
@@ -705,7 +714,6 @@ fn picture_text_pt_18() {
     switches(&f, routed);
     let on = plain(&f, "windlass");
     assert_eq!((&on[0]["why"], &on[1]["why"], &on[1]["media"]), (&why, &json!(["passages"]), &json!("image")), "{on:?}");
-    let v = Vault::open(f.vault.path()).unwrap();
     // the test's picture is a few bytes of text, so reading it gives those; a unit of its text is never what is read
     let before = enigma_mcp::reader::read(&v, PASS, Some("x1"), None).map_err(|e| e.msg);
     let now = enigma_mcp::reader::read_in(&v, Some(&f.rig.state), PASS, Some("x1"), None).map_err(|e| e.msg);
@@ -1214,9 +1222,10 @@ fn picture_text_pt_25() {
     assert_eq!(on.given, off.given, "the stand-in is given exactly what it is given with picture_text off");
     // the reader's presence clears nothing: with captions on, the stage still only writes its lists
     let both = cloud(true, true, false);
-    assert!(both.said.contains("captions: 0 pictures cleared, 1 held (no text reader on this Mac)"), "{}", both.said);
+    assert!(both.said.contains("captions: 0 pictures released, 1 held (no text reader on this Mac)"), "{}", both.said);
     let gate = both.fix.rig.state.join("gate");
-    assert!(std::fs::read_to_string(gate.join("skip.txt")).unwrap().starts_with(&format!("{PASS}\t")) && !gate.join("cleared.txt").exists());
+    assert!(std::fs::read_to_string(gate.join("skip.txt")).unwrap().starts_with(&format!("{PASS}\t")));
+    assert_eq!(std::fs::read_to_string(gate.join("released.tsv")).unwrap(), format!("{}\n", enigma_mcp::gate::rules()), "no hash is released");
     assert_eq!(both.given, on.given, "and the stand-in is given nothing more");
 }
 
@@ -1224,11 +1233,11 @@ fn picture_text_pt_25() {
 #[test]
 fn gate_gt_18() {
     let (off, on) = (cloud(true, true, false), cloud(true, true, true));
-    let line = format!("captions: 0 pictures cleared; verdicts by rules {}: 1 clear, 0 held, 0 with no verdict (1 read); nothing is sent", enigma_mcp::gate::RULES);
+    let line = format!("captions: 0 pictures released; verdicts by rules {}: 1 clear, 0 held, 0 with no verdict (1 read); nothing is sent", enigma_mcp::gate::RULES);
     assert!(on.said.contains(&line), "{}", on.said);
     let gate = on.fix.rig.state.join("gate");
     assert_eq!(std::fs::read_to_string(gate.join("send.txt")).unwrap(), format!("{PASS}\n"));
-    assert!(!gate.join("cleared.txt").exists(), "a clear verdict releases nothing");
+    assert_eq!(std::fs::read_to_string(gate.join("released.tsv")).unwrap(), format!("{}\n", enigma_mcp::gate::rules()), "a clear verdict releases nothing");
     for entry in std::fs::read_dir(&gate).unwrap() {
         let file = entry.unwrap().path();
         assert!(!String::from_utf8_lossy(&std::fs::read(&file).unwrap()).contains(PICMARK), "{}", file.display());

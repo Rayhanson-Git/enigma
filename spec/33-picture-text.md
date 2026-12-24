@@ -64,11 +64,11 @@ would tie a search feature to the one check that decides what may be sent to a c
 a key of its own, and `ocr` keeps its meaning and its default.
 
 **The gate stays shut** (27 §7). The text this switch stores is not the gate's reading, and it is never used
-to clear a picture or to give it a verdict:
+to release a picture or to give it a verdict:
 
-- the gate clears a picture only when `gate/cleared.txt` in the state folder names it, and no program writes
-  that file. With `picture_text` on, and whatever the reader read, the gate clears exactly what it cleared
-  before: nothing;
+- the gate releases a picture only when `gate/released.tsv` in the state folder names the hash of its bytes
+  (27 §7.3), and no program writes a hash into that file. With `picture_text` on, and whatever the reader
+  read, the gate releases exactly what it released before: nothing;
 - the captions stage runs only with `captions` on, as before: it writes its lists and its report line, and
   sends nothing. What it does there depends on `ocr` alone (27 §7.2): with `ocr` on it reads each picture by
   itself and keeps no word of it, whether `picture_text` is on or off;
@@ -210,7 +210,7 @@ Then:
    `{path, excerpt, anchors, media: "image"}`: its anchors are those of the exchanges that hold its best
    pictures, at most 3, best first; its excerpt is that of 22 §5 step 3, from its first anchor's exchange with
    every link target left out; with the router on its `why` is `[passages]`. No hit has `file`, whatever the
-   gate cleared (27 §4 step 3 holds for the media scopes only, 22 §5 step 8): **a picture's own path is never returned, and no
+   gate released (27 §4 step 3 holds for the media scopes only, 22 §5 step 8): **a picture's own path is never returned, and no
    word of a picture's text is.** `read_note` of a picture's path, with an anchor `x{n}` or without, is what
    it was.
 7. **Notices.** A notice (22 §2 step 7, 24 §2, 24 §3) goes on the first hit that is neither a document nor a

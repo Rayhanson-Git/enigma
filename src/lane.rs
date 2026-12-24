@@ -568,8 +568,10 @@ fn unit_in_window(text: &str, unit: &(String, usize, usize), window: Option<(&st
 
 /// media(...) (22 §5 step 3): the chats that link the media files nearest the query, never a file itself.
 /// `chats` are read without their archived exchanges; `raw` are the same chats whole (29 §1). Only files of `kinds` are candidates (22 §5 step 8).
+/// `limit` is the cut this search is given (22 §5): only a hit it keeps has its picture asked of the upload gate (27 §7.3).
 #[allow(clippy::too_many_arguments)]
 pub fn media(
+    v: &crate::vault::Vault,
     state: &Path,
     sw: &Switches,
     query: &str,
@@ -578,6 +580,7 @@ pub fn media(
     window: Option<(&str, &str)>,
     archived: &HashSet<(String, String)>,
     kinds: &[&str],
+    limit: i64,
 ) -> Result<Vec<serde_json::Value>, String> {
     let wanted_kind = |kind: &str| is_media(kind) && kinds.contains(&kind);
     if sw.mode("search_lane") != "on" {
@@ -608,15 +611,20 @@ pub fn media(
                 .collect();
             let keys = sw.on("search_keys");
             // 22 §5 step 8: a file of two kinds scores only by its rows of the kinds named
-            return Ok(crate::media_map::rank(&rows, &model, &q, &parents, |r| (r.kind != KEY || keys) && (!is_media(&r.kind) || wanted_kind(&r.kind)))
+            let mut ranked = crate::media_map::rank(&rows, &model, &q, &parents, |r| (r.kind != KEY || keys) && (!is_media(&r.kind) || wanted_kind(&r.kind)));
+            ranked.truncate(DEPTH);
+            let released = crate::gate::released(state, sw);
+            // 27 §7.3: a picture's bytes are hashed only for a hit the caller's cut keeps
+            let returned = crate::search::kept(ranked.len(), limit);
+            return Ok(ranked
                 .iter()
-                .take(DEPTH)
-                .map(|h| {
+                .enumerate()
+                .map(|(place, h)| {
                     // the parent was numbered on the chat whole (29 §1)
                     let seen = texts.get(h.parent.0.as_str()).copied().unwrap_or("");
                     let whole = raw.iter().find(|(r, _)| *r == h.parent.0).map_or(seen, |(_, t)| t.as_str());
                     let ex = crate::search::anchored_excerpt(whole, seen, &h.parent.0, &h.parent.1, query);
-                    crate::media_map::render(state, h, without_targets(&ex))
+                    crate::media_map::render(v, (place < returned).then_some(&released), h, without_targets(&ex))
                 })
                 .collect());
         }

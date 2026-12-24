@@ -1,5 +1,9 @@
 //! acceptance/gate.yaml, GT-01 to GT-10: the upload gate's rules on made-up texts. No picture is read and nothing is sent.
-use enigma_mcp::gate::{RULES, Reason, Verdict, unread, verdict, word_counts};
+//! GT-19 and GT-20: what the released list holds (27 §7.3).
+use enigma_mcp::gate::{RULES, Reason, Released, Verdict, leaves, released, rules, unread, verdict, word_counts};
+use enigma_mcp::switches::Switches;
+use enigma_mcp::vault::Vault;
+use serde_json::json;
 
 const GOLDEN: &str = include_str!("../spec/fixtures/gate/golden.txt");
 const HELD_OUT: &str = include_str!("../spec/fixtures/gate/held-out.txt");
@@ -348,4 +352,70 @@ fn gate_gt_10() {
         "The ski pass: 12345 is what you need for the lift in the north",
         "A cookie and a cup of tea at the harbour kiosk for the two of you",
     ]);
+}
+
+/// A hash as the released list holds it: 64 characters, digits and the small letters a to f.
+fn hash(of: &str) -> String {
+    enigma_mcp::store::sha256_hex(of.as_bytes())
+}
+
+#[test]
+fn gate_gt_19() {
+    let (a, b, c) = (hash("a"), hash("b"), hash("c"));
+    assert_eq!(rules(), format!("{RULES}|{}|{}|{}", enigma_mcp::redact::RULES, enigma_mcp::picture_text::RULES, enigma_mcp::picture_text::CAP));
+    let good = Released::read(&format!("{}\n{a}\n{b}\n", rules()));
+    assert!(good.allows(&a) && good.allows(&b) && !good.allows(&c) && !good.is_empty());
+    let voided = [
+        String::new(),
+        format!("{a}\n{b}\n"),
+        format!("{}\n{a}\n", rules().replacen(RULES, "999", 1)),
+        format!("{}|eng|reader 9.9\n{a}\n", rules()),
+        format!("{}\n{a}\nPics/a.png\n", rules()),
+        format!("{}\n{a}\n{}\n", rules(), &b[..63]),
+        format!("{}\n{a}\n{b}0\n", rules()),
+        format!("{}\n{a}\tclear\n", rules()),
+        format!("{}\r\n{a}\r\n", rules()),
+        format!("{}\n{a}\n{}\n", rules(), b.to_uppercase()),
+        format!("{}\n{a}\n{b} \n", rules()),
+        format!("{}\n{a}\n\n{b}\n", rules()),
+    ];
+    assert_ne!(b, b.to_uppercase(), "the made-up hash holds a letter");
+    for text in &voided {
+        let set = Released::read(text);
+        assert!(set.is_empty() && !set.allows(&a), "{text:?}");
+    }
+    assert!(Released::read(&format!("{}\n", rules())).is_empty(), "the rules line alone releases nothing");
+    assert!(!Released::default().allows(&a));
+}
+
+#[test]
+fn gate_gt_20() {
+    let d = tempfile::tempdir().unwrap();
+    let state = d.path();
+    let h = hash("a picture's bytes");
+    let switch = |captions: &str, ocr: &str| std::fs::write(state.join("switches.json"), json!({"captions": captions, "ocr": ocr}).to_string()).unwrap();
+    let allows = || released(state, &Switches::load(state)).allows(&h);
+    let file = state.join("gate").join("released.tsv");
+    std::fs::create_dir_all(state.join("gate")).unwrap();
+    std::fs::write(&file, format!("{}\n{h}\n", rules())).unwrap();
+    assert!(!allows(), "no switch file: captions and ocr are off");
+    switch("on", "on");
+    assert!(allows());
+    // the same answer for a file, on every system: by its bytes as they are now
+    let vault = tempfile::tempdir().unwrap();
+    std::fs::write(vault.path().join("p.png"), "a picture's bytes").unwrap();
+    let v = Vault::open(vault.path()).unwrap();
+    let set = released(state, &Switches::load(state));
+    assert!(leaves(&set, &v, "p.png") && !leaves(&set, &v, "q.png") && !leaves(&set, &v, "../p.png"));
+    std::fs::write(vault.path().join("p.png"), "other bytes").unwrap();
+    assert!(!leaves(&set, &v, "p.png"));
+    switch("off", "on");
+    assert!(!allows(), "captions off");
+    switch("on", "off");
+    assert!(!allows(), "ocr off");
+    switch("on", "on");
+    std::fs::write(&file, [0xff, 0xfe, b'\n']).unwrap();
+    assert!(!allows(), "a file that is no text");
+    std::fs::remove_file(&file).unwrap();
+    assert!(!allows(), "no file");
 }

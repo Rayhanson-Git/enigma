@@ -267,8 +267,8 @@ never starts the re-read or a backlog.
    file whose parent is archived never scores (29 §1). Nor does a file whose parent's unit lies outside the date
    window (22 §5 step 2: a unit's date is that of its first turn heading), so every anchor lies in the window.
 3. **The file itself.** A hit gives the conversation, its anchor, `media` (the kind) and, unless the file is
-   **flagged**, `file` (its vault path). Pictures are flagged until the upload gate (§7) has cleared them; voice
-   clips and video are not flagged. A flagged file is found and its conversation returned, never its path.
+   **flagged**, `file` (its vault path). A picture is flagged unless the upload gate has released its bytes
+   (§7.3); voice clips and video are not flagged. A flagged file is found and its conversation returned, never its path.
 
 ## 5. Search keys
 
@@ -376,26 +376,26 @@ never starts the re-read or a backlog.
 
 ## 7. The upload gate
 
-**Normative.** Acceptance: `acceptance/gate.yaml` (GT cases), `acceptance/media.yaml` (MD-03),
+**Normative.** Acceptance: `acceptance/gate.yaml` (GT cases), `acceptance/media.yaml` (MD-03, MD-10),
 `acceptance/stages.yaml` (SG-04). Code: `src/gate.rs`.
 
-A picture may leave the Mac (for a caption) only when the gate clears it, and the gate fails closed: a picture
-that was not judged is held. A picture is judged by the text a reader on this Mac gave for it, with the rules
+A picture may leave the Mac (for a caption) only when the gate has released its bytes (§7.3), and the gate
+fails closed: a picture that was not judged is held. A picture is judged by the text a reader on this Mac gave for it, with the rules
 of §7.1. Held pictures stay on the Mac for good, found by their local vector only. The send list and the skip
 list are written to `gate/` in the state folder and nothing is sent before the owner has seen them (switch
 `captions` stays off until then).
 
 **A clear verdict releases nothing.** With `captions` and `ocr` on, the captions stage reads each picture and
-judges it by the rules (§7.2): the picture gets a **verdict**, clear or held. A picture is **cleared**, which
-alone lets it leave or lets a search name its file, only when `gate/cleared.txt` names it, and no program
-writes that file. So with every switch on, and whatever the verdicts are, nothing is cleared and nothing is
-sent (SG-04, MD-03, GT-11).
+judges it by the rules (§7.2): the picture gets a **verdict**, clear or held. A picture is **released**, which
+alone lets it leave or lets a search name its file, only when `gate/released.tsv` names the hash of its bytes
+(§7.3), and the one program that writes that file, the captions stage, writes it with no hash in it. So with
+every switch on, and whatever the verdicts are, nothing is released and nothing is sent (SG-04, MD-03, GT-11).
 
 **The reading of 33 is not the gate's reading.** With `picture_text` on, a program reads the words inside
 each picture at night so that a plain search can find it, and keeps them (33). The gate reads a picture by
 itself, with the same program and shaping and with no word minimum (§7.2), keeps no word of what it read, and
 never looks at the text 33 stored. Neither switch does the other's work: `picture_text` gives no verdict and
-`ocr` stores no text. So with `picture_text` on and whatever was read, nothing is cleared, the captions stage
+`ocr` stores no text. So with `picture_text` on and whatever was read, nothing is released, the captions stage
 (only with `captions` on) writes its lists and sends nothing, and no picture and no picture's text reaches a
 cloud stage (33 §8, PT-25).
 
@@ -535,7 +535,8 @@ rules look for. Location and camera data inside the file are not text and are no
 **Normative.** Acceptance: `acceptance/gate.yaml` (GT-11 to GT-18), `acceptance/stages.yaml` (SG-04). Code:
 `stages::gate_lists`, `src/gate.rs`.
 
-The captions stage (§6, only with `captions` on) is given the pictures the passage store names. It writes two
+The captions stage (§6, only with `captions` on) is given the pictures the passage store names. Its first
+write of a run, on every path through this section, is `gate/released.tsv` (§7.3). It then writes two
 lists into `gate/` in the state folder: `send.txt`, one vault path a line, the pictures with a clear verdict;
 and `skip.txt`, one line `{path}\t{reason}` for every other picture. A list names no picture twice. A path that
 holds a line end or a tab would read as two lines, or as another picture's: such a picture is held, stands in
@@ -543,10 +544,10 @@ neither list, and is counted in the report line as `a line end or a tab in its p
 owner-only, and each file in it is written whole: through a file beside it that is owner-only before it holds
 a byte, and a rename.
 
-With `ocr` off there is no reading. Every picture that `gate/cleared.txt` does not name is listed in
-`skip.txt` with `no text reader on this Mac`, `send.txt` is written empty, the reader is not started, and the
-record below is left as it is. The report line is `captions: {n} pictures cleared, {m} held (no text reader on
-this Mac); nothing is sent before the owner has seen the lists`.
+With `ocr` off there is no reading. Every picture is listed in `skip.txt` with `no text reader on this Mac`,
+`send.txt` is written empty, the reader is not started, and the record below is left as it is. The report
+line is `captions: 0 pictures released, {m} held (no text reader on this Mac){old}; nothing is sent before the
+owner has seen the lists`.
 
 With `ocr` on, the reader is first asked its version. A reader that cannot be started, or that prints no
 version to its standard output (tesseract before 3.05 prints it elsewhere), holds every picture with `the
@@ -571,11 +572,13 @@ A reason is one of the fixed sentences of this section or of §7.1. What steps 1
 verdict and is not recorded: such a picture is tried again the next night. The reader never outlives the run
 (32 §2 step 6). Every picture that is downloaded is hashed on every night, before and after the stop.
 
-The report line is `captions: {n} pictures cleared; verdicts by rules {rules}: {a} clear, {b} held, {c} with
-no verdict ({d} read{why}); nothing is sent before the owner has seen the lists`: `{a}` and `{b}` count
+The report line is `captions: 0 pictures released; verdicts by rules {rules}: {a} clear, {b} held, {c} with
+no verdict ({d} read{why}){old}; nothing is sent before the owner has seen the lists`: `{a}` and `{b}` count
 verdicts, `{c}` the pictures of the steps above that have none, `{d}` the pictures the reader read in this run,
-and `{why}` is `; {count} {sentence}` for each sentence that holds a picture with no verdict. It holds counts
-and fixed sentences only.
+`{why}` is `; {count} {sentence}` for each sentence that holds a picture with no verdict, and `{old}` is `;
+gate/cleared.txt is no longer read and releases nothing` while that file exists (§7.3), else nothing. It holds
+counts and fixed sentences only. The count of released pictures is 0 in every run: this version writes no
+hash into `released.tsv` (§7.3).
 
 **The record** is `gate/verdicts.tsv`, written when the reading ends: a first line, the **stamp**, then one
 line `{hash}\t{verdict}` for each picture judged, the verdict being `clear` or the reason's fixed sentence. The
@@ -585,11 +588,63 @@ version (the first line of what it prints for `--version`). A record with anothe
 read, or a line that is no verdict, holds nothing: such a picture is read again in its turn. A verdict belongs
 to bytes and not to a path: a picture whose bytes change has no verdict until it is read again, and the same
 bytes under two paths are read once. A run that is ended before the record is written loses that run's
-verdicts and nothing else: each of the three files is whole, this run's or the run before's.
+verdicts and nothing else: each file in `gate/` is whole, this run's or the run before's.
 
 **Named limit.** The stamp does not see the reader's language files: after they are replaced under the same
 reader version and the same languages, the verdicts given before still stand, until `gate/verdicts.tsv` is
 removed by hand.
+
+### 7.3 Released
+
+**Normative.** Acceptance: `acceptance/gate.yaml` (GT-19 to GT-22), `acceptance/media.yaml` (MD-03, MD-10).
+Code: `src/gate.rs` (`Released`, `released`, `leaves`), `media_map::flagged`, `lane::media`,
+`stages::gate_lists`.
+
+A picture is released by its bytes, never by its path. `gate/released.tsv` in the state folder is a first
+line, the **rules line**, and then one line for each released picture: the SHA-256 of its bytes, 64
+characters, digits and the small letters `a` to `f`. A line ends with a line feed and nothing else. The rules line is the part of the stamp (§7.2) that is
+compiled into the program: the rules number of §7.1, the rules number of redaction (§1), the reader's shaping
+rules number and its cap (33 §1), with `|` between them. The file holds nothing, and so releases nothing:
+
+- when it is missing or cannot be read;
+- when its first line is not the running program's rules line, so a program with other rules lapses every
+  release at once, in the server as in the night;
+- when any line after the first is not such a hash: one bad line voids the whole file;
+- when `captions` or `ocr` is off: the stage that keeps the file then does not run, or reads nothing.
+
+**One answer.** `gate::released(state, switches)` reads the file once into a set, and every consumer asks
+that set and nothing else: `allows(hash)` for bytes it holds, `gate::leaves(set, file)` for a file. `leaves`
+is no for a set that holds nothing, and then it touches no file: a vault with no released picture answers a
+search byte for byte as before and opens no picture for it. Otherwise it is no for a file that is not
+downloaded to this Mac (it is not hashed: that would fetch it, 24 §2), for one that is no regular file and
+for one that cannot be read; else it hashes the file's bytes as they are now and asks `allows`. So a picture
+whose bytes change is released no longer, at once, and the same bytes under another path are released too.
+
+**The consumers.** A media search (§4 step 3) asks `leaves` for a picture only when its hit is among those
+the media kinds' own search keeps after the cut to the limit it is given (22 §5): a search with limit 3 hashes
+at most 3 pictures, and the hits and the lane's log line are otherwise what they were. For a scope of media
+kinds alone those are exactly the hits returned. For a scope of both families (22 §5 step 9) the limit is
+taken once more on the merged list, so a picture may be asked whose hit the merge then leaves out, and with a
+negative limit every picture among the media hits is asked, at most 50. A path that leaves the vault is not
+asked. A stage that sends a picture (not built) reads its bytes once, hashes those, asks `allows`, and
+sends those bytes.
+
+**The writer.** Only the captions stage writes the file, as its first write of a run (§7.2), whole and
+owner-only as the lists are: the rules line and no hash. If it cannot be written so, the stage removes the
+file, so that no hash another program wrote stands, and ends with an error before it writes a list. Nothing
+in this version adds a hash. What alone will
+is the owner's look at the pictures themselves, which is not built: a list of names approves nothing. A
+`released.tsv` that another program wrote is written over by the next run.
+
+**`gate/cleared.txt`,** which in earlier versions released a picture by its path, is read by nothing and
+releases nothing. It is left where it is, and while it exists the stage's report line says so (§7.2).
+
+**Named limits.** The state folder is the owner's own, so a program that runs as the owner with a shell can
+write `released.tsv` itself, as it can read every picture itself: the gate stands between a picture and
+Enigma's own programs and the agents that have only Enigma's tools, not between a picture and such a
+program. What such a program wrote stands until the next run of the stage. A search's `file` is a path: what
+the agent that asked later reads there is not pinned to the bytes that were released. A server that was
+started before the update reads the old list until it is restarted.
 
 ## 8. Model pick
 

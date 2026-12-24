@@ -1,9 +1,10 @@
 //! Media found by meaning and by their exchange (27 §4).
+use crate::gate::Released;
 use crate::lane::{Vec32, is_media};
+use crate::vault::Vault;
 use regex::Regex;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 use std::sync::LazyLock;
 
 static ASSET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[asset: [a-z][a-z0-9+.-]*://([^\]\s]+)\]").expect("static regex"));
@@ -121,16 +122,17 @@ pub fn rank(rows: &[Vec32], model: &str, q: &[f32], parents: &HashMap<String, Pa
     hits
 }
 
-/// Is a file flagged (27 §4 step 3)? Pictures are, until the upload gate cleared them.
-pub fn flagged(state: &Path, hit: &MediaHit) -> bool {
-    hit.kind == "image" && !crate::gate::cleared(state, &hit.file)
+/// Is a file flagged (27 §4 step 3)? A picture is, unless the upload gate has released its bytes (27 §7.3).
+/// `released` is None for a hit the search will not return: its picture is not asked.
+pub fn flagged(v: &Vault, released: Option<&Released>, hit: &MediaHit) -> bool {
+    hit.kind == "image" && !released.is_some_and(|set| crate::gate::leaves(set, v, &hit.file))
 }
 
 /// A media hit as search returns it: the conversation, its anchor, the kind, and the file unless flagged.
-pub fn render(state: &Path, hit: &MediaHit, excerpt: String) -> Value {
-    let mut v = json!({"path": hit.parent.0, "excerpt": excerpt, "anchors": [hit.parent.1], "media": hit.kind});
-    if !flagged(state, hit) {
-        v["file"] = json!(hit.file);
+pub fn render(v: &Vault, released: Option<&Released>, hit: &MediaHit, excerpt: String) -> Value {
+    let mut hit_json = json!({"path": hit.parent.0, "excerpt": excerpt, "anchors": [hit.parent.1], "media": hit.kind});
+    if !flagged(v, released, hit) {
+        hit_json["file"] = json!(hit.file);
     }
-    v
+    hit_json
 }

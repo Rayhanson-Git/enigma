@@ -652,10 +652,14 @@ pub(crate) fn stem_of(rel: &str) -> &str {
     &last[..cut]
 }
 
+/// How many of `len` hits a slice-style limit keeps (edge case Q7).
+pub fn kept(len: usize, limit: i64) -> usize {
+    if limit >= 0 { (limit as usize).min(len) } else { len.saturating_sub(limit.unsigned_abs() as usize) }
+}
+
 /// Slice-style limit (edge case Q7).
 pub fn slice<T>(mut v: Vec<T>, limit: i64) -> Vec<T> {
-    let keep = if limit >= 0 { (limit as usize).min(v.len()) } else { v.len().saturating_sub(limit.unsigned_abs() as usize) };
-    v.truncate(keep);
+    v.truncate(kept(v.len(), limit));
     v
 }
 
@@ -963,7 +967,7 @@ fn searched(
     }
     let unfiltered = tags.is_none_or(|t| t.is_empty()) && folder.is_none_or(|f| f.is_empty()) && hints.scope.is_none() && window.is_none();
     if !media_kinds.is_empty() {
-        let reason = match crate::lane::media(state_dir, &sw, query, corpus, &raw, window, &archived, &media_kinds) {
+        let reason = match crate::lane::media(v, state_dir, &sw, query, corpus, &raw, window, &archived, &media_kinds, limit) {
             Ok(hits) => return Ok((slice(hits, limit), HashSet::new())),
             Err(reason) => reason,
         };
