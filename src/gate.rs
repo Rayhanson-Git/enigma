@@ -94,6 +94,11 @@ pub fn picture_hash(abs: &Path) -> Result<String, &'static str> {
     crate::store::file_sha256(abs).map_err(|_| UNREADABLE)
 }
 
+/// Is this a hash as the gate's files hold one: 64 characters, digits and the small letters a to f?
+pub fn is_hash(line: &str) -> bool {
+    line.len() == 64 && line.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// The released pictures, by the hash of their bytes (27 §7.3).
 #[derive(Debug, Default)]
 pub struct Released(BTreeSet<String>);
@@ -107,8 +112,11 @@ impl Released {
             return Released::default();
         }
         let hashes: Vec<&str> = lines.collect();
-        let hash = |line: &&str| line.len() == 64 && line.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-        if hashes.iter().all(hash) { Released(hashes.into_iter().map(String::from).collect()) } else { Released::default() }
+        if hashes.iter().all(|line| is_hash(line)) { Released(hashes.into_iter().map(String::from).collect()) } else { Released::default() }
+    }
+
+    pub fn hashes(&self) -> impl Iterator<Item = &String> {
+        self.0.iter()
     }
 
     /// May bytes with this hash leave?

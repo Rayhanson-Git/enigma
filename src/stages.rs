@@ -2,7 +2,8 @@
 use crate::documents::{Failure, LIMIT};
 use crate::error::{Error, Kind, Result};
 use crate::extractor::Extract;
-use crate::gate::{self, Verdict};
+use crate::gate::{self, Released, Verdict};
+use crate::look::{self, Looks};
 use crate::passages::Kind as NoteKind;
 use crate::picture_text::{self, Reader};
 use crate::switches::Switches;
@@ -174,7 +175,8 @@ const CHANGED: &str = "changed while it was read";
 /// A path the lists cannot hold: it would make one line read as two, or as another picture's.
 const BAD_PATH: &str = "a line end or a tab in its path";
 
-/// The caption gate's lists and its record (27 §7.2). A clear verdict releases nothing: the released list is written with no hash in it (27 §7.3).
+/// The caption gate's lists and its record (27 §7.2). A clear verdict releases nothing: a hash comes into the
+/// released list only with the owner's yes (27 §7.3, §7.4).
 pub fn gate_lists(v: &Vault, state: &Path, pictures: &[String], reader: &Reader, deadline: SystemTime) -> Result<String> {
     const TAIL: &str = "nothing is sent before the owner has seen the lists";
     let dir = state.join(gate::DIR);
@@ -182,27 +184,38 @@ pub fn gate_lists(v: &Vault, state: &Path, pictures: &[String], reader: &Reader,
         let file = dir.join(name);
         gate::write_whole(&file, text.as_bytes()).map_err(|e| Error::io(&e, &file))
     };
-    // first, on every path (27 §7.3): what another program or an earlier version wrote releases nothing from here on
+    let ocr = Switches::load(state).on("ocr");
+    // a reader that cannot say its version judges nothing tonight, and the record stays as it is
+    let stamp = if ocr { reader.version(LIMIT).ok().map(|version| gate::stamp(reader, &version)) } else { None };
+    let mut record = stamp.as_deref().map(|stamp| gate::verdicts(state, stamp)).unwrap_or_default();
+    // the owner's answers, read once (27 §7.4): answers that cannot be read release nothing
+    let answers = look::looks(state);
+    let (unread, no_answers) = (if answers.is_none() { "; gate/looks.tsv cannot be read: nothing is released" } else { "" }, Looks::default());
+    let looks = answers.as_ref().unwrap_or(&no_answers);
+    let released = |clear: BTreeSet<String>| if answers.is_some() { look::release(&clear, looks) } else { BTreeSet::new() };
+    let found = Released::read(&std::fs::read_to_string(dir.join(gate::RELEASED)).unwrap_or_default());
+    // first, on every path (27 §7.3): of what the list held, only what is clear in the record as it stands and has a
+    // yes stays; a hash comes into the list in the write that the report line counts
+    let still: BTreeSet<String> = released(record.iter().filter(|(_, verdict)| **verdict == Verdict::Clear).map(|(hash, _)| hash.clone()).collect()).into_iter().filter(|hash| found.allows(hash)).collect();
     let folder = std::fs::create_dir_all(&dir).and_then(|_| crate::config::owner_only(&dir, 0o700)).map_err(|e| Error::io(&e, &dir));
-    if let Err(e) = folder.and_then(|_| write(gate::RELEASED, &format!("{}\n", gate::rules()))) {
-        // a list that cannot be written without hashes must not stand with the ones it has
+    if let Err(e) = folder.and_then(|_| write(gate::RELEASED, &look::released_text(&still))) {
+        // a list that cannot be written must not stand with the hashes it has
         let _ = std::fs::remove_file(dir.join(gate::RELEASED));
         return Err(e);
     }
     let old = if dir.join(gate::OLD_LIST).exists() { "; gate/cleared.txt is no longer read and releases nothing" } else { "" };
     let listed = |rel: &str| !rel.contains(['\n', '\r', '\t']);
     let pictures: BTreeSet<&String> = pictures.iter().collect();
-    if !Switches::load(state).on("ocr") {
+    if !ocr {
         write("skip.txt", &pictures.iter().filter(|p| listed(p)).map(|p| format!("{p}\t{NO_READER}\n")).collect::<String>())?;
         write("send.txt", "")?;
         return Ok(format!("captions: 0 pictures released, {} held ({NO_READER}){old}; {TAIL}", pictures.len()));
     }
-    // a reader that cannot say its version judges nothing tonight, and the record stays as it is
-    let stamp = reader.version(LIMIT).ok().map(|version| gate::stamp(reader, &version));
-    let mut record = stamp.as_deref().map(|stamp| gate::verdicts(state, stamp)).unwrap_or_default();
-    let (mut read, mut clear, mut by_rule) = (0, 0, 0);
+    let (mut read, mut by_rule) = (0, 0);
     let (mut send, mut skip) = (String::new(), String::new());
     let mut unjudged: BTreeMap<&str, usize> = BTreeMap::new();
+    // each clear picture with the hash of its bytes, in the order of the paths
+    let mut clear: Vec<look::Line> = vec![];
     for rel in &pictures {
         let outcome = match v.resolve(rel) {
             _ if !listed(rel) => Err(BAD_PATH),
@@ -211,11 +224,11 @@ pub fn gate_lists(v: &Vault, state: &Path, pictures: &[String], reader: &Reader,
             Err(_) => Err(gate::UNREADABLE),
         };
         match outcome {
-            Ok(Verdict::Clear) => {
-                clear += 1;
+            Ok((hash, Verdict::Clear)) => {
                 send.push_str(&format!("{rel}\n"));
+                clear.push((hash, rel.to_string()));
             }
-            Ok(verdict) => {
+            Ok((_, verdict)) => {
                 by_rule += 1;
                 skip.push_str(&format!("{rel}\t{}\n", verdict.word()));
             }
@@ -235,14 +248,27 @@ pub fn gate_lists(v: &Vault, state: &Path, pictures: &[String], reader: &Reader,
     }
     let why: String = unjudged.iter().map(|(why, n)| format!("; {n} {why}")).collect();
     let none: usize = unjudged.values().sum();
-    Ok(format!("captions: 0 pictures released; verdicts by rules {}: {clear} clear, {by_rule} held, {none} with no verdict ({read} read{why}){old}; {TAIL}", gate::RULES))
+    let verdicts = format!("verdicts by rules {}: {} clear, {by_rule} held, {none} with no verdict ({read} read{why})", gate::RULES, clear.len());
+    let Some(stamp) = &stamp else {
+        return Ok(format!("captions: 0 pictures released; {verdicts}{old}; {TAIL}"));
+    };
+    // 27 §7.4: what this run's clear verdicts and the owner's answers release, the pictures that wait, and their page
+    let now = released(clear.iter().map(|(hash, _)| hash.clone()).collect());
+    write(gate::RELEASED, &look::released_text(&now))?;
+    let mut seen = BTreeSet::new();
+    let wait: Vec<look::Line> = clear.iter().filter(|(hash, _)| seen.insert(hash)).cloned().collect();
+    write(look::WAIT, &look::wait_text(stamp, &wait))?;
+    look::write_page(v, state, &wait, looks).map_err(|e| Error::io(&e, &dir))?;
+    let (leave, new) = (clear.iter().filter(|(hash, _)| now.contains(hash)).count(), now.iter().filter(|hash| !found.allows(hash)).count());
+    let kept = wait.iter().filter(|(hash, _)| looks.answer(hash) == Some(false)).count();
+    Ok(format!("captions: {leave} pictures released; {verdicts}; {new} released since the last run, {} wait for the owner's look, {kept} kept back{unread}{old}; {TAIL}", look::waits(&wait, looks)))
 }
 
 /// One picture's verdict (27 §7.2, steps 1 to 7), or the fixed sentence that holds it tonight. Only a verdict is recorded.
-fn judge(abs: &Path, reader: &Reader, record: &mut HashMap<String, Verdict>, deadline: SystemTime, read: &mut usize) -> std::result::Result<Verdict, &'static str> {
+fn judge(abs: &Path, reader: &Reader, record: &mut HashMap<String, Verdict>, deadline: SystemTime, read: &mut usize) -> std::result::Result<(String, Verdict), &'static str> {
     let hash = gate::picture_hash(abs)?;
     if let Some(known) = record.get(&hash) {
-        return Ok(*known);
+        return Ok((hash, *known));
     }
     let left = deadline.duration_since(SystemTime::now()).unwrap_or_default();
     if left.is_zero() {
@@ -263,6 +289,6 @@ fn judge(abs: &Path, reader: &Reader, record: &mut HashMap<String, Verdict>, dea
         return Err(CHANGED);
     }
     let verdict = gate::verdict(&text.text, text.cut);
-    record.insert(hash, verdict);
-    Ok(verdict)
+    record.insert(hash.clone(), verdict);
+    Ok((hash, verdict))
 }

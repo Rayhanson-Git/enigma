@@ -32,6 +32,7 @@ pub mod keys;
 pub mod lane;
 pub mod librarian;
 pub mod lock;
+pub mod look;
 pub mod mcp_sync;
 pub mod models;
 pub mod media;

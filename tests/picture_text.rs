@@ -1233,7 +1233,7 @@ fn picture_text_pt_25() {
 #[test]
 fn gate_gt_18() {
     let (off, on) = (cloud(true, true, false), cloud(true, true, true));
-    let line = format!("captions: 0 pictures released; verdicts by rules {}: 1 clear, 0 held, 0 with no verdict (1 read); nothing is sent", enigma_mcp::gate::RULES);
+    let line = format!("captions: 0 pictures released; verdicts by rules {}: 1 clear, 0 held, 0 with no verdict (1 read); 0 released since the last run, 1 wait for the owner's look, 0 kept back; nothing is sent", enigma_mcp::gate::RULES);
     assert!(on.said.contains(&line), "{}", on.said);
     let gate = on.fix.rig.state.join("gate");
     assert_eq!(std::fs::read_to_string(gate.join("send.txt")).unwrap(), format!("{PASS}\n"));

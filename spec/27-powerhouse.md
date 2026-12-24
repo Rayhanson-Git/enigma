@@ -388,14 +388,16 @@ list are written to `gate/` in the state folder and nothing is sent before the o
 **A clear verdict releases nothing.** With `captions` and `ocr` on, the captions stage reads each picture and
 judges it by the rules (§7.2): the picture gets a **verdict**, clear or held. A picture is **released**, which
 alone lets it leave or lets a search name its file, only when `gate/released.tsv` names the hash of its bytes
-(§7.3), and the one program that writes that file, the captions stage, writes it with no hash in it. So with
-every switch on, and whatever the verdicts are, nothing is released and nothing is sent (SG-04, MD-03, GT-11).
+(§7.3), and the captions stage writes a hash into that file only for a picture that has a clear verdict and
+the owner's yes, given by the owner at the pictures themselves (§7.4). So with every switch on, and whatever
+the verdicts are, nothing is released before the owner has looked, and nothing is sent (SG-04, MD-03, GT-11).
 
 **The reading of 33 is not the gate's reading.** With `picture_text` on, a program reads the words inside
 each picture at night so that a plain search can find it, and keeps them (33). The gate reads a picture by
 itself, with the same program and shaping and with no word minimum (§7.2), keeps no word of what it read, and
 never looks at the text 33 stored. Neither switch does the other's work: `picture_text` gives no verdict and
-`ocr` stores no text. So with `picture_text` on and whatever was read, nothing is released, the captions stage
+`ocr` stores no text. So with `picture_text` on and whatever was read, the gate releases exactly what it
+released before, the captions stage
 (only with `captions` on) writes its lists and sends nothing, and no picture and no picture's text reaches a
 cloud stage (33 §8, PT-25).
 
@@ -572,13 +574,13 @@ A reason is one of the fixed sentences of this section or of §7.1. What steps 1
 verdict and is not recorded: such a picture is tried again the next night. The reader never outlives the run
 (32 §2 step 6). Every picture that is downloaded is hashed on every night, before and after the stop.
 
-The report line is `captions: 0 pictures released; verdicts by rules {rules}: {a} clear, {b} held, {c} with
-no verdict ({d} read{why}){old}; nothing is sent before the owner has seen the lists`: `{a}` and `{b}` count
+The report line is `captions: {r} pictures released; verdicts by rules {rules}: {a} clear, {b} held, {c} with
+no verdict ({d} read{why}){looks}{old}; nothing is sent before the owner has seen the lists`: `{r}` counts the
+pictures of this run whose bytes the released list names as the run leaves it (§7.4), `{a}` and `{b}` count
 verdicts, `{c}` the pictures of the steps above that have none, `{d}` the pictures the reader read in this run,
-`{why}` is `; {count} {sentence}` for each sentence that holds a picture with no verdict, and `{old}` is `;
-gate/cleared.txt is no longer read and releases nothing` while that file exists (§7.3), else nothing. It holds
-counts and fixed sentences only. The count of released pictures is 0 in every run: this version writes no
-hash into `released.tsv` (§7.3).
+`{why}` is `; {count} {sentence}` for each sentence that holds a picture with no verdict, `{looks}` is the
+look's part of the line (§7.4), and `{old}` is `; gate/cleared.txt is no longer read and releases nothing`
+while that file exists (§7.3), else nothing. It holds counts and fixed sentences only.
 
 **The record** is `gate/verdicts.tsv`, written when the reading ends: a first line, the **stamp**, then one
 line `{hash}\t{verdict}` for each picture judged, the verdict being `clear` or the reason's fixed sentence. The
@@ -629,22 +631,127 @@ negative limit every picture among the media hits is asked, at most 50. A path t
 asked. A stage that sends a picture (not built) reads its bytes once, hashes those, asks `allows`, and
 sends those bytes.
 
-**The writer.** Only the captions stage writes the file, as its first write of a run (§7.2), whole and
-owner-only as the lists are: the rules line and no hash. If it cannot be written so, the stage removes the
-file, so that no hash another program wrote stands, and ends with an error before it writes a list. Nothing
-in this version adds a hash. What alone will
-is the owner's look at the pictures themselves, which is not built: a list of names approves nothing. A
-`released.tsv` that another program wrote is written over by the next run.
+**The writer.** Only the captions stage adds a hash to the file, and only one that the owner's look
+released (§7.4); the look's command takes a hash out and adds none. The stage writes the file as its first
+write of a run (§7.2), whole and owner-only as the lists are. If it cannot be written, the stage removes the
+file, so that no hash another program wrote stands, and ends with an error before it writes a list. A list of
+names approves nothing: only the owner's look at the pictures themselves does. A `released.tsv` that another
+program wrote is written over by the next run.
 
 **`gate/cleared.txt`,** which in earlier versions released a picture by its path, is read by nothing and
 releases nothing. It is left where it is, and while it exists the stage's report line says so (§7.2).
 
 **Named limits.** The state folder is the owner's own, so a program that runs as the owner with a shell can
-write `released.tsv` itself, as it can read every picture itself: the gate stands between a picture and
-Enigma's own programs and the agents that have only Enigma's tools, not between a picture and such a
-program. What such a program wrote stands until the next run of the stage. A search's `file` is a path: what
+write `released.tsv` or `looks.tsv` itself, or give the look through a terminal it made, as it can read every
+picture itself: the gate stands between a picture and Enigma's own programs and the agents that have only
+Enigma's tools, not between a picture and such a program. A `released.tsv` such a program wrote stands until
+the next run of the stage; the stage's line counts what was released since its last run (§7.4), which is how
+a look the owner did not give is seen. A search's `file` is a path: what
 the agent that asked later reads there is not pinned to the bytes that were released. A server that was
 started before the update reads the old list until it is restarted.
+
+### 7.4 The owner's look
+
+**Normative.** Acceptance: `acceptance/gate.yaml` (GT-23 to GT-31). Code: `src/look.rs`, `stages::gate_lists`,
+`enigma-night look`.
+
+A picture is released when it has a clear verdict under the stamp of the stage's latest run and the owner's
+**yes**, and no **no**. The owner answers at a page that shows the pictures themselves, a few at a time, and
+each answer is kept by the hash of the picture's bytes. A held picture is never shown for an answer and no
+answer releases it.
+
+**The files,** all in `gate/`, whole and owner-only as the lists are:
+
+- `wait.tsv`, written by the stage when its reading ends: the stamp, then one line `{hash}\t{path}` for each
+  hash with a clear verdict among this run's pictures, with the first path that holds those bytes, in the order
+  of the paths. A file whose first line is not a stamp of this program's rules line (§7.3), or with a line
+  that is not a hash, a tab and a path, holds nothing: there is no page then. With `ocr` off, and with a reader
+  that says no version, the stage leaves this file and the page as they are.
+- `looks.tsv`, written by the look's command only: a first line `looks 1`, then one line `{hash}\tyes` or
+  `{hash}\tno` for each answer. For a hash with a `no` line the answer is no, whatever else stands; otherwise
+  it is yes if it has a `yes` line. A file that is missing holds no answer. A file that cannot be read, has
+  another first line, is empty, or has a line that is no answer, **cannot be read**: the stage then releases
+  nothing and says so, its page shows every clear picture as one that waits, and the command refuses and
+  leaves the file as it is, so that no `no` is lost.
+- `look.html`, the page.
+
+**What a page shows.** The pictures that **wait** are the lines of `wait.tsv` whose hash has no answer. The
+page shows the first 24 of them, numbered from 1 in that order, each drawn at the width of the page with its
+path beside it, and under the last the page's **code** and the command to run; when none waits it says so and
+gives neither. It tells the owner to keep back a picture that does not appear or that he cannot read. The code is the first 16
+characters of the SHA-256 of the shown lines, so a page that shows other pictures, or the same under other
+paths, has another code. Under the command the page lists, closed until opened, the paths of the pictures in
+`skip.txt` under their reasons, each a link to its file and none drawn; and it says how many wait in all. A
+shown picture whose path is not in the vault is not drawn, and the page says so beside its number. It holds no
+word read in a picture. A path is written as text with `&`, `<`, `>`, `"` and `'` escaped and with `?` for a
+control character and for a character that turns the direction of the text around (U+202A to U+202E, U+2066
+to U+2069); a link is `file://` and the file's resolved path with every byte but letters, digits and
+`-._~/` percent-encoded. The page has no script, and its content policy is `default-src 'none'; img-src
+file:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`.
+
+**The look.** `enigma-night look VAULT [--state-dir S]` first takes every hash that has a `no` out of
+`released.tsv` (step 4 below; it is passed over while a night holds the stages' lock, whose run does the
+same), then prints `the page: {path}` and `{w} pictures wait for your look`, with exit code 0. With no page,
+and with answers that cannot be read, it prints the sentence of the list below and ends with exit code 2.
+`enigma-night look VAULT CODE` records answers; the page gives the whole command, with the vault and the
+state folder by their whole paths. CODE is read with letter case and spaces at its ends aside. It is no tool
+of the server, and it refuses, recording nothing, with one fixed sentence and exit code 2:
+
+- when its input or its output is no terminal: `look: this is run by the owner in a terminal; nothing is
+  recorded`;
+- when `wait.tsv` holds nothing: `look: there is no page yet; the night writes it`;
+- when `looks.tsv` cannot be read: `look: gate/looks.tsv cannot be read; nothing is recorded`;
+- when no picture waits: `look: no picture waits`;
+- when CODE is not the code of the page as the files give it now (an older page, another page): `look: this
+  is not the code of the page as it is now; open the page again`.
+
+It then says `The page shows {n} of {w} pictures that wait.` and asks for the numbers of the pictures to keep
+back, with spaces between them. An answer that holds anything but whole numbers from 1 to `{n}` refuses in the
+same way: `look: an answer may hold only numbers of pictures on the page, with spaces between; nothing is
+recorded`. It says how many are kept back for good and how many would be released, and asks for `yes`: the
+word alone, in small letters. Any other answer, and a line that cannot be read at either question, prints
+`nothing recorded` (exit code 1). After the `yes` it takes the stages' lock (while a night or another run
+holds it: `look: a night or another run is working; nothing is recorded`, exit code 3), reads both files
+again, refuses if the code is no longer the page's, and then:
+
+1. each numbered picture gets a `no`;
+2. each other shown picture gets a `yes` if the file at its shown path has, hashed now as §7.3 hashes, the
+   shown hash; one that does not (changed since the stage ran, gone, not downloaded) gets no answer and waits
+   for a later page;
+3. every hash that has a `no`, a new one or one that stood in `looks.tsv`, is taken out of `released.tsv`, so
+   a no holds at once; if that file cannot be written it is removed, and nothing is recorded;
+4. `looks.tsv` is written with the new lines after the old;
+5. the page is written again, for the pictures that wait now.
+
+It prints `recorded: {y} yes, {k} no; {c} changed since the page was written and wait; {w} still wait; a yes
+releases at the next night's run`. When a file cannot be written it ends with exit code 1: with `look: a file
+in gate/ could not be written; nothing is recorded` up to step 4, and with `look: the answers are recorded;
+the page could not be written, and the next night writes it` at step 5. So whatever fails, fewer pictures are
+released and never more. A `no` is never replaced by a later `yes`. A second run with the code of a page
+whose pictures have their answers finds another page and is refused.
+
+**The stage** (§7.2) reads `looks.tsv` once. Its first write of a run is `released.tsv` with those hashes of
+the file it found that have a clear verdict in the record under this run's stamp, as the record stands before
+the reading, and a yes: so with a new stamp, with `ocr` off, with a reader that says no version, and with
+answers that cannot be read, it is the rules line alone, and no hash comes into the list in this write. When the reading ends it writes the lists and the record as before, then
+`released.tsv` again from this run's clear verdicts and the answers, then `wait.tsv` and the page. `{looks}`
+in the report line is `; {f} released since the last run, {w} wait for the owner's look, {k} kept back`, with
+`; gate/looks.tsv cannot be read: nothing is released` after it when that is so: `{f}` counts the hashes in
+the list as the run leaves it that were not in the file the run found, `{w}` the clear hashes of this run
+with no answer, `{k}` those with a no. With `ocr` off or no stamp the line has no `{looks}`, also when the
+answers cannot be read.
+
+**Named limits.** A yes is for bytes: it releases the same bytes under any path, a later copy included, and a
+picture that is saved again with other bytes waits again, also one that had a no. A yes is given to what the
+browser drew at the shown path at that moment: the command checks the bytes when it records, not when the
+owner looked, so a file changed and changed back in between is not seen. The page draws a picture's pixels;
+the bytes that are released may hold more (the place and time a camera wrote into the file, further frames).
+Nothing shows that the owner scrolled to every picture of a page: a page holds 24 so that he can. A yes is
+taken back only by adding a `no` line to `looks.tsv` by hand; it holds from the next `enigma-night look VAULT`
+or the next run of the stage. `looks.tsv` cannot be rebuilt from anything: a state folder
+that is put back from a snapshot has the answers of that day. Opening the page fetches a shown picture that
+is no longer downloaded. Who may ask again for a picture that was once held, when the reader or the rules
+change, is not decided: until it is, such a picture is judged again like any other and waits for a look.
 
 ## 8. Model pick
 

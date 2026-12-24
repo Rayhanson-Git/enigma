@@ -67,8 +67,8 @@ a key of its own, and `ocr` keeps its meaning and its default.
 to release a picture or to give it a verdict:
 
 - the gate releases a picture only when `gate/released.tsv` in the state folder names the hash of its bytes
-  (27 §7.3), and no program writes a hash into that file. With `picture_text` on, and whatever the reader
-  read, the gate releases exactly what it released before: nothing;
+  (27 §7.3), and a hash comes into that file only by the owner's look at the picture (27 §7.4). With
+  `picture_text` on, and whatever the reader read, the gate releases exactly what it released before;
 - the captions stage runs only with `captions` on, as before: it writes its lists and its report line, and
   sends nothing. What it does there depends on `ocr` alone (27 §7.2): with `ocr` on it reads each picture by
   itself and keeps no word of it, whether `picture_text` is on or off;

@@ -57,6 +57,14 @@ enum Cmd {
         #[arg(long)]
         minutes: Option<u64>,
     },
+    /// The owner's look at the pictures that wait (27 §7.4): with no code, where the page is; with the page's code, the answers
+    Look {
+        vault: PathBuf,
+        /// The code that stands on the page
+        code: Option<String>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+    },
     /// Hear the voice clips that have no transcript yet (36 §5)
     Transcribe {
         vault: PathBuf,
@@ -484,6 +492,73 @@ fn transcribe(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Res
     Ok(0)
 }
 
+/// enigma-night look (27 §7.4): the owner's answers at the page. It prints counts, fixed sentences and the page's path.
+fn look(vault: &Path, code: Option<String>, state: Option<PathBuf>) -> Result<i32> {
+    use enigma_mcp::look;
+    use std::io::IsTerminal;
+    let v = Vault::open(vault)?;
+    let state = state_dir(&v, state)?;
+    // no tool of the server and no piped run gives the look
+    if code.is_some() && !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
+        println!("{}", look::NO_TERMINAL);
+        return Ok(2);
+    }
+    if code.is_none() {
+        // a no that was written by hand holds from here on
+        look::hold(&state).map_err(|e| enigma_mcp::error::Error::io(&e, &state))?;
+    }
+    let (wait, looks) = match look::page_now(&state) {
+        Ok(page) => page,
+        Err(why) => {
+            println!("{why}");
+            return Ok(2);
+        }
+    };
+    let shown = look::shown(&wait, &looks);
+    let Some(code) = code.map(|code| code.trim().to_ascii_lowercase()) else {
+        println!("the page: {}", state.join(enigma_mcp::gate::DIR).join(look::PAGE_FILE).display());
+        println!("{} pictures wait for your look", look::waits(&wait, &looks));
+        return Ok(0);
+    };
+    let refusal = if shown.is_empty() { Some(look::NONE_WAIT) } else { (look::code(&shown) != code).then_some(look::OTHER_PAGE) };
+    if let Some(why) = refusal {
+        println!("{why}");
+        return Ok(2);
+    }
+    // a line that cannot be read is no answer: an empty one would keep no picture back
+    let typed = |question: String| {
+        println!("{question}");
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).ok().map(|_| line)
+    };
+    println!("The page shows {} of {} pictures that wait.", shown.len(), look::waits(&wait, &looks));
+    let Some(numbers) = typed("Numbers of the pictures you keep back, with spaces between (Return for none):".into()) else {
+        println!("nothing recorded");
+        return Ok(1);
+    };
+    let kept = match look::kept_back(&numbers, shown.len()) {
+        Ok(kept) => kept.len(),
+        Err(why) => {
+            println!("{why}");
+            return Ok(2);
+        }
+    };
+    if !typed(format!("{kept} kept back for good. Type yes to release the other {} at the next night's run:", shown.len() - kept)).is_some_and(|answer| look::said_yes(&answer)) {
+        println!("nothing recorded");
+        return Ok(1);
+    }
+    Ok(match look::record(&v, &state, &code, &numbers) {
+        Ok(done) => {
+            println!("recorded: {} yes, {} no; {} changed since the page was written and wait; {} still wait; a yes releases at the next night's run", done.yes, done.no, done.changed, done.waits);
+            0
+        }
+        Err((why, exit)) => {
+            println!("{why}");
+            exit
+        }
+    })
+}
+
 fn main() -> ExitCode {
     let done = match Cli::parse().cmd {
         Cmd::Transcribe { vault, state_dir, deadline, attended, minutes } => {
@@ -523,6 +598,7 @@ fn main() -> ExitCode {
         Cmd::Links { vault, list } => links(&vault, list),
         Cmd::Run { vault, args } => return ExitCode::from(enigma_mcp::night_run::run(&night_settings(vault, args))),
         Cmd::Morning { vault, night } => return ExitCode::from(enigma_mcp::night_run::morning(&night_settings(vault, enigma_mcp::night_run::Args::of(night)))),
+        Cmd::Look { vault, code, state_dir } => look(&vault, code, state_dir),
         Cmd::Snapshot { action } => snapshot(action),
         Cmd::Stop { vault, state_dir: given } => Vault::open(&vault).and_then(|v| state_dir(&v, given)).map(|state| {
             println!("{}", if helper::stop_leftover(&state) { "stopped a leftover model server" } else { "no model server was left" });

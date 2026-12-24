@@ -72,7 +72,7 @@ It makes old conversations easier to find.
 **8. After a yes to 5, Full only: "May pictures be sent to that agent to be described?"**
 Say plainly that none is sent today: a picture could go out only after a check of the text read in it for
 secrets, code, passwords, identity or payment words and card numbers, and after the owner has looked at the
-check's lists; that last step is not built. The check does not catch everything. Voice clips and video are
+pictures themselves and said yes to them (`enigma-night look`); the step that would send them is not built. The check does not catch everything. Voice clips and video are
 never sent.
 - Yes: `enigma-mcp switch --vault <vault> captions on`. No: the same with `off`.
 
