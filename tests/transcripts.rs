@@ -5,7 +5,7 @@ use common::lane_rig::*;
 use common::write_file;
 use enigma_mcp::passages::{Kind, embedded, kind, split};
 use enigma_mcp::search::Hints;
-use enigma_mcp::transcripts::{chat_of, path_of};
+use enigma_mcp::transcripts::{chat_of, is_note, path_of};
 use enigma_mcp::vault::Vault;
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -47,6 +47,9 @@ fn transcripts_tr_01() {
     assert_eq!(chat_of(T).as_deref(), Some(SEA));
     for p in [SEA, "Claude/Transcripts/x.md", "Other/Chats/Sea (transcript).md"] {
         assert_eq!(chat_of(p), None, "{p}");
+    }
+    for p in [T, SEA, "Claude/Transcripts/x.md", "Other/Chats/Sea (transcript).md", "Claude/Transcripts/ (transcript).md"] {
+        assert_eq!(is_note(p), chat_of(p).is_some(), "{p}");
     }
     assert_eq!(kind(T, None), Kind::Transcript);
     assert_eq!(kind(T, Some(&transcript())), Kind::Transcript);
@@ -101,6 +104,117 @@ fn transcripts_tr_04_and_05() {
         let orphan = f.search("platypus obelisk", None);
         assert!(paths(&orphan).iter().all(|p| chat_of(p).is_none() && !p.contains("Talk")), "{mode}: {orphan:?}");
     }
+}
+
+/// TR-55: no passage lane, so the words lane, the small model's stand-in (it knows the word 'freight') and the phrase lane.
+fn lanes(f: &Fix, cache: &str) {
+    std::fs::write(f.rig.state.join("switches.json"), json!({"search_lane": "off", "mode": "lite", "search_cache": cache, "router": "on"}).to_string()).unwrap();
+}
+
+#[test]
+fn transcripts_tr_55() {
+    const KYOTO: &str = "Chats/Kyoto itinerary.md";
+    // BARE is a note of no text at all: it is no transcript note, so it stays a candidate, found by its name
+    const BARE: &str = "Z/Itinerary.md";
+    // AAA and BBB: 'transcript walrus' puts AAA first only while no transcript note counts among the documents
+    // that hold the word 'transcript' (its name holds it three times): that order shows the words lane's N and df
+    let base = [
+        ("A/Beta.md", "# Beta\n\nkyoto itinerary\n".to_string()),
+        (KYOTO, three_chat()),
+        (BARE, String::new()),
+        ("M/Aaa.md", "transcript".to_string()),
+        ("M/Bbb.md", "walrus pad pad pad pad pad pad pad".to_string()),
+    ];
+    let made = |note: Option<&str>| {
+        let mut notes: Vec<(String, String)> = base.iter().map(|(p, t)| (p.to_string(), t.clone())).collect();
+        notes.extend(note.map(|n| (path_of(KYOTO), n.to_string())));
+        let refs: Vec<(&str, &str)> = notes.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+        Fix::new(&refs)
+    };
+    // every note holds 'freight' outside what its turns hold, so that one left a candidate is found by the small model
+    let head = "---\ntype: transcript\nsource: freight\n---\n\n";
+    let headings = format!("{head}### 1. User ([picture](../../../Media/freight.png)) - 2026-01-01 10:00:00\n\n### 3. User ([picture](../../../Media/b.png)) - 2026-01-02 10:00:00\n");
+    // white space by 00 §3.3, a file separator among it
+    let opening = format!("{head}### 1. User - 2026-01-01 10:00:00\n \n\t{}\n", '\u{1c}');
+    let silent = format!("{head}### 1. User ([clip](../../../Media/freight.wav), 4 s) - 2026-01-01 10:00:00\n\n(silence, 4 s)\n\n### 3. User ([clip](../../../Media/b.wav), 12 s) - 2026-01-02 10:00:00\n\n(silence, 12 s)\n");
+    // an opening turn, and a clip's turn whose exchange is archived below
+    let heard = format!("{head}### 1. User - 2026-01-01 10:00:00\n\n### 3. User ([clip](../../../Media/freight.wav), 4 s) - 2026-01-02 10:00:00\n\nkyoto itinerary kyoto itinerary\n");
+    for cache in ["off", "on"] {
+        let plain = made(None);
+        lanes(&plain, cache);
+        let want = plain.search("itinerary kyoto", None);
+        assert_eq!(paths(&want), ["A/Beta.md", KYOTO, BARE], "{cache}: {want:?}");
+        let counted = plain.search("transcript walrus", None);
+        assert_eq!(paths(&counted), ["M/Aaa.md", "M/Bbb.md"], "{cache}: {counted:?}");
+        for (name, note, archived) in
+            [("headings", headings.as_str(), false), ("frontmatter", head, false), ("opening", opening.as_str(), false), ("silent", silent.as_str(), false), ("archived", heard.as_str(), true)]
+        {
+            let f = made(Some(note));
+            lanes(&f, cache);
+            let (wanted, counted) = if archived {
+                // the same exchange is archived in the vault without a note, so that only the note differs
+                write_file(plain.vault.path(), "Claude/Archive.md", "- [ ] [[Chats/Kyoto itinerary#t3]] 2026-01-05\n");
+                write_file(f.vault.path(), "Claude/Archive.md", "- [ ] [[Chats/Kyoto itinerary#t3]] 2026-01-05\n");
+                (plain.search("itinerary kyoto", None), plain.search("transcript walrus", None))
+            } else {
+                (want.clone(), counted.clone())
+            };
+            // the archive's own list is a note that holds the words too
+            assert!(paths(&wanted).first() == Some(&"A/Beta.md") && paths(&wanted).contains(&KYOTO) && paths(&wanted).contains(&BARE), "{cache} {name}: {wanted:?}");
+            assert_eq!(paths(&counted)[..2], ["M/Aaa.md", "M/Bbb.md"], "{cache} {name}: {counted:?}");
+            assert_eq!(f.search("itinerary kyoto", None), wanted, "{cache} {name}");
+            assert_eq!(f.search("transcript walrus", None), counted, "{cache} {name}");
+            let freight = f.search("freight", None);
+            assert!(freight.is_empty(), "{cache} {name}: {freight:?}");
+        }
+        // a note that holds something is a candidate as before, read with its frontmatter, its headings and its
+        // name: found by a word of what it holds, by a word of its frontmatter, by a word of a heading's link and
+        // by the word 'transcript', which only its name holds, each in the words lane and in the phrase lane. The
+        // silence line's characters inside a heard line are words; a heard line beside a clip that said nothing
+        // is enough; so is a line read in a picture; and a line is the silence line only with digits 0 to 9.
+        for (name, body, word) in [
+            ("inside", "walnut (silence, 4 s) walnut", "walnut"),
+            ("beside", "(silence, 4 s)\n\nwalnut", "walnut"),
+            ("read", "> walnut", "walnut"),
+            ("letters", "(silence, four s)", "four"),
+            ("other digits", "(silence, \u{ff14} s)", "silence"),
+        ] {
+            let f = made(Some(&format!("---\nsource: freight\n---\n\n### 1. User ([clip](../../../Media/q.wav), 4 s; [clip](../../../Media/r.wav), 2 s) - 2026-01-01 10:00:00\n\n{body}\n")));
+            lanes(&f, cache);
+            for q in [word, "freight", "wav", "transcript"] {
+                let hits = f.search(q, None);
+                let found: Vec<&Value> = hits.iter().filter(|h| h["path"] == KYOTO).collect();
+                assert_eq!(found.len(), 1, "{cache} {name} {q}: {hits:?}");
+                let why = found[0]["why"].as_array().unwrap();
+                assert!(why.contains(&json!("words")) && why.contains(&json!("phrase")), "{cache} {name} {q}: {hits:?}");
+            }
+        }
+    }
+}
+
+/// TR-55b: with the passage lane on, the stored row of a note whose turns hold nothing takes no place.
+#[test]
+fn transcripts_tr_55b() {
+    let silent = "---\ntype: transcript\n---\n\n### 3. User ([clip](../../../Media/a.wav), 4 s) - 2026-01-02 10:00:00\n\n(silence, 4 s)\n";
+    let hits = |note: bool| {
+        let chat = three_chat();
+        let mut notes = vec![(SEA, chat.as_str()), ("Other.md", "# Other\n\nnothing here\n")];
+        if note {
+            notes.push((T, silent));
+        }
+        let mut f = Fix::new(&notes);
+        f.serve();
+        let model = f.model();
+        f.store(SEA, &model, &[("t1", &NEAR)]);
+        if note {
+            f.store(T, &model, &[("t3", &Q)]);
+        }
+        f.switch("on");
+        f.search("unfindable words", None)
+    };
+    let without = hits(false);
+    assert_eq!(without.iter().find(|h| h["path"] == SEA).unwrap()["anchors"][0], json!("t1"), "{without:?}");
+    assert_eq!(hits(true), without);
 }
 
 #[test]

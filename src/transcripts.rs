@@ -9,6 +9,11 @@ pub fn chat_of(path: &str) -> Option<String> {
     (!chat.is_empty()).then(|| format!("{chat}.md"))
 }
 
+/// Is this the path of a transcript note (36 §1.1)? chat_of without making the chat's path.
+pub fn is_note(path: &str) -> bool {
+    path.strip_prefix(FOLDER).and_then(|rest| rest.strip_suffix(SUFFIX)).is_some_and(|chat| !chat.is_empty())
+}
+
 /// path_of(chat) (36 §1.1): the transcript note of a chat.
 pub fn path_of(chat: &str) -> String {
     format!("{FOLDER}{}{SUFFIX}", chat.strip_suffix(".md").unwrap_or(chat))

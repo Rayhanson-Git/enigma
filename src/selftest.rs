@@ -121,7 +121,7 @@ pub fn run(v: &Vault, state: &Path, helper: &Helper, deadline: SystemTime, today
                     break;
                 }
             };
-            // 36 §2: a transcript's row counts as its chat's, here as in every search
+            // 36 §2: a transcript's row counts as its chat's, here as in a search (36 §3 for the one difference)
             let mut top: Vec<String> = Vec::with_capacity(TOP);
             for h in &hits {
                 let note = crate::transcripts::chat_of(&h.path).unwrap_or_else(|| h.path.clone());

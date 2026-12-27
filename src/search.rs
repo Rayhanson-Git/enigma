@@ -646,6 +646,11 @@ pub fn with_pictures(list: Vec<String>, documents: &HashSet<String>, found: &[Pi
     (out, moved)
 }
 
+/// A transcript note whose turns hold nothing (36 §2 rule 7): no candidate of a search.
+fn unsaid(rel: &str, text: &str) -> bool {
+    crate::transcripts::is_note(rel) && crate::passages::holds_nothing(text)
+}
+
 pub(crate) fn stem_of(rel: &str) -> &str {
     let last = rel.rsplit('/').next().unwrap_or(rel);
     let cut = last.char_indices().rev().nth(2).map_or(0, |(i, _)| i);
@@ -945,6 +950,7 @@ fn searched(
     if let Some(w) = window {
         corpus.retain(|(r, t)| dated(r, t, w));
     }
+    corpus.retain(|(r, t)| !unsaid(r, t));
     // 29 §1: the keyword lanes and excerpts read each note without its archived exchanges; `raw` is the notes whole.
     // With nothing archived the two are one corpus, not a copy of every text.
     let raw = corpus;
@@ -957,7 +963,7 @@ fn searched(
                 }
                 let seen = crate::archive::view(r, t, &archived);
                 let emptied = seen.len() != t.len() && crate::passages::turn_dates(&seen).is_empty() && !crate::passages::turn_dates(t).is_empty();
-                (!emptied).then_some((r.clone(), seen))
+                (!emptied && !unsaid(r, &seen)).then_some((r.clone(), seen))
             })
             .collect()
     });

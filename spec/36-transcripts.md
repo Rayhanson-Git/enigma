@@ -49,8 +49,8 @@ answer and every file is exactly as before this file.
 
 No hit's `path` is ever a transcript note: what a clip said is found as the conversation it was said in.
 
-1. **Candidates.** A transcript note is a candidate (04 §3) like any note, so a tag filter or a folder that
-   does not hold it leaves it out. Under a `scope` list (22 §5) it is kept exactly where `chats` is; a date
+1. **Candidates.** A transcript note whose turns hold something is a candidate (04 §3) like any note (rule 7
+   for one that holds nothing), so a tag filter or a folder that does not hold it leaves it out. Under a `scope` list (22 §5) it is kept exactly where `chats` is; a date
    window (27 §3) reads its turn dates as a chat's.
 2. **Every lane.** In each lane (words, meaning, passages, keys, phrase) a transcript stands as its
    conversation: the conversation takes the better of the two places, and the lane holds it once. A transcript
@@ -71,6 +71,37 @@ No hit's `path` is ever a transcript note: what a clip said is found as the conv
    the note.
 6. Tools that show notes by path, date or link (`read_note`, `query_notes`, `list_recent`, `get_backlinks`)
    show a transcript note as the note it is.
+7. **A transcript note whose turns hold nothing is no candidate of a search.** That is:
+   - a note of headings alone, as when only its pictures are linked (§8.2);
+   - a note that is its frontmatter alone (§8.5);
+   - a note whose clips all said nothing: the line `(silence, {seconds} s)` (§5.5) holds nothing. A line is
+     that line when it is exactly that, with a whole number for the seconds; the same characters inside a
+     heard line are words;
+   - a note of which nothing else is left once its archived exchanges are taken out (rule 4).
+
+   "Nothing" is no character but white space (00 §3.3) outside the frontmatter, the turn headings and those
+   lines. Such a note takes no place in any lane, and the words lane's N, avgdl and df (04 §4 step 3) are those
+   of a search of the vault without the note: it changes no result. So the words of its headings, the paths
+   of its clips and pictures, are not searched either. A tag filter, a date window and a `scope` (rule 1) are
+   read from the note before this.
+
+   A transcript note that holds something is read as every note is: the words lane and the phrase lane read
+   its frontmatter, its turn headings and its name with what its turns hold (04 §4, §7), less its archived
+   exchanges (rule 4).
+
+   *Why (measured 27 Dec 2026 on a copy of a real vault, no call):* a note of headings alone is a very short
+   document that holds its chat's title three times, so it outranked its own chat on the title's words and the
+   chat took that place. With such a note for 51 of 104 conversations, 181 of 1,130 questions got another list,
+   and one question about a voice clip lost its top-10 place, though such a note holds no word that was heard
+   or read: only its headings, with the paths of its pictures. With this rule those notes change none of the
+   1,130 lists.
+
+   *Left as it is, and why:* reading a note that holds words without its headings and its name was built and
+   measured the same day and is not in. On a copy with 7 real notes of voice clips it gave 8 more text
+   questions their right answer first, but 3 questions about pictures ranked worse, and 151 instead of 79 of
+   444 text questions got a conversation with such a note newly into their top 10. A conversation and its
+   transcript are two documents of the words lane, of which the better place counts (rule 2); how much the
+   second one should weigh is an open question, not settled by taking its headings out.
 
 ## 3. The night's other readers
 
@@ -79,7 +110,9 @@ No hit's `path` is ever a transcript note: what a clip said is found as the conv
 - **Search keys** (27 §5), **code memory** (30 §5) and **the archive's list** (29 §1) read chats, sessions and
   notes as before. A transcript note is none of these.
 - **The self-test** (31 §7) probes chats only, and in its ranking a transcript's row counts as its chat's, as
-  in every search: a chat found through what its clips said has not failed its probe.
+  in a search: a chat found through what its clips said has not failed its probe. (One difference: §2 rule 7
+  is a rule of search. The self-test reads rows and no note, so the row of a clip that said nothing still
+  counts there for its chat.)
 
 ## 4. Hearing a clip
 

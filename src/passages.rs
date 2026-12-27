@@ -248,6 +248,20 @@ pub fn turn_heads(text: &str) -> Vec<(usize, &str, &str, &str)> {
         .collect()
 }
 
+/// The line a clip that said nothing has in a transcript note (36 §5.5).
+static SILENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\(silence, [0-9]+ s\)$").expect("valid pattern"));
+
+/// The lines a transcript note's turns hold (36 §2 rule 7): not its frontmatter, not a turn heading, not the line
+/// of a clip that said nothing. A chat's own turns never reach this: only a transcript note is asked.
+fn held_lines(text: &str) -> impl Iterator<Item = &str> {
+    crate::vault::body(text).lines().filter(|line| !TURN.is_match(line) && !SILENCE.is_match(line))
+}
+
+/// Do a transcript note's turns hold nothing (36 §2 rule 7)? Decided at the first line that holds something.
+pub fn holds_nothing(text: &str) -> bool {
+    held_lines(text).all(|line| strip(line).is_empty())
+}
+
 /// The dates of a chat's turn headings (18 §2), in order.
 pub fn turn_dates(text: &str) -> Vec<&str> {
     TURN.captures_iter(text).filter_map(|c| c.get(3).map(|m| m.as_str())).collect()
