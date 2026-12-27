@@ -139,6 +139,7 @@ fn gate_gt_27() {
     assert!(!page.contains("<script") && !page.contains("alert(1)</") && !page.contains("\"two\"") && !page.contains("'three'"), "{page}");
     assert!(!page.contains(['\u{7}', '\u{202E}', '\u{2066}']), "{page}");
     assert!(page.contains("Keep back a picture that does not appear here or that you cannot read."), "{page}");
+    assert!(page.contains("an agent that opens it sends it to the company behind its model"), "the page says what a yes allows: {page}");
     assert_eq!(look::POLICY, "default-src 'none'; img-src file:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'");
     assert!(page.contains(&format!("<meta http-equiv=\"Content-Security-Policy\" content=\"{}\">", look::POLICY)));
     let (last_drawn, code_at) = (page.rfind("<img ").unwrap(), page.find("<code>0123456789abcdef</code>").unwrap());

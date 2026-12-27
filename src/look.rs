@@ -176,7 +176,7 @@ pub struct Named<'a> {
 /// The page (27 §7.4): the shown pictures drawn and numbered, the code and the command, then the held ones by reason.
 pub fn page(shown: &[Named], waits: usize, held: &[(&str, Named)], code: &str, command: &str) -> String {
     let mut body = format!(
-        "<h1>Pictures that wait for your look</h1>\n<p>This page shows {} of {waits} pictures that wait. Each one passed the check of the text that was read in it, and the check does not catch everything. A yes lets Enigma name the picture&#39;s file to an agent that searches for it, and later send the picture to an agent to be described. Look at each one. Keep back a picture that does not appear here or that you cannot read.</p>\n",
+        "<h1>Pictures that wait for your look</h1>\n<p>This page shows {} of {waits} pictures that wait. Each one passed the check of the text that was read in it, and the check does not catch everything. A yes lets Enigma name the picture&#39;s file to an agent that searches for it; an agent that opens it sends it to the company behind its model. Later a yes also lets Enigma send the picture to an agent to be described. Look at each one. Keep back a picture that does not appear here or that you cannot read.</p>\n",
         shown.len()
     );
     for (place, named) in shown.iter().enumerate() {

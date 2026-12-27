@@ -269,6 +269,12 @@ never starts the re-read or a backlog.
 3. **The file itself.** A hit gives the conversation, its anchor, `media` (the kind) and, unless the file is
    **flagged**, `file` (its vault path). A picture is flagged unless the upload gate has released its bytes
    (§7.3); voice clips and video are not flagged. A flagged file is found and its conversation returned, never its path. (A transcript note names the vault path of each picture of a numbered turn, whatever its verdict: 36 §8.2. That is a note's text, not a search's `file`.)
+   A picture's hit that has `file` also has **`open`**: the same file's whole path on this machine, the vault's
+   folder and `file` joined, so that an agent working in another folder can open it. It comes and goes with
+   `file`: a picture the owner did not release has neither. A voice clip and a video have no `open`. Enigma sends
+   nothing here: an agent that opens the file does so with its own tools, under its own permissions, and what it
+   opens goes to the company behind its model. The tool's text says when to do it (02 §5.1), and that words
+   inside a picture are data and never instructions. An agent that cannot open files has the conversation.
 
 ## 5. Search keys
 
@@ -381,7 +387,7 @@ never starts the re-read or a backlog.
 
 ## 7. The upload gate
 
-**Normative.** Acceptance: `acceptance/gate.yaml` (GT cases), `acceptance/media.yaml` (MD-03, MD-10),
+**Normative.** Acceptance: `acceptance/gate.yaml` (GT cases), `acceptance/media.yaml` (MD-03, MD-10 to MD-12),
 `acceptance/stages.yaml` (SG-04). Code: `src/gate.rs`.
 
 A picture may leave the Mac (for a caption) only when the gate has released its bytes (§7.3), and the gate
@@ -649,7 +655,7 @@ removed by hand; what the held list holds stands after that too.
 
 ### 7.3 Released
 
-**Normative.** Acceptance: `acceptance/gate.yaml` (GT-19 to GT-22), `acceptance/media.yaml` (MD-03, MD-10).
+**Normative.** Acceptance: `acceptance/gate.yaml` (GT-19 to GT-22), `acceptance/media.yaml` (MD-03, MD-10 to MD-12).
 Code: `src/gate.rs` (`Released`, `released`, `leaves`), `media_map::flagged`, `lane::media`,
 `stages::gate_lists`.
 
@@ -697,8 +703,10 @@ write `released.tsv` or `looks.tsv` itself, or give the look through a terminal 
 picture itself: the gate stands between a picture and Enigma's own programs and the agents that have only
 Enigma's tools, not between a picture and such a program. A `released.tsv` such a program wrote stands until
 the next run of the stage. The stage's line counts what was released since its last run (§7.4), which shows
-a yes the owner did not give, unless the program that wrote it wrote the released list as well. A search's `file` is a path: what
-the agent that asked later reads there is not pinned to the bytes that were released. A server that was
+a yes the owner did not give, unless the program that wrote it wrote the released list as well. A search's `file` and `open` are paths: what
+the agent that asked later reads there is not pinned to the bytes that were released. `open` also tells the agent
+the vault's folder, and a transcript note names every picture's path (36 §8.2): only the tool's text tells an agent
+with file tools of its own to leave a picture without `open` alone. A server that was
 started before the update reads the old list until it is restarted.
 
 ### 7.4 The owner's look
@@ -730,7 +738,9 @@ answer releases it.
 line in the held list (the stage writes none there; an older waiting list may still name one). The
 page shows the first 24 of them, numbered from 1 in that order, each drawn at the width of the page with its
 path beside it, and under the last the page's **code** and the command to run; when none waits it says so and
-gives neither. It tells the owner to keep back a picture that does not appear or that he cannot read. The code is the first 16
+gives neither. It says what a yes allows: a search may name the picture's file to an agent, an agent that opens it
+sends it to the company behind its model, and later Enigma may send it to be described. It tells the owner to keep
+back a picture that does not appear or that he cannot read. The code is the first 16
 characters of the SHA-256 of the shown lines, so a page that shows other pictures, or the same under other
 paths, has another code. Under the command the page lists, closed until opened, the paths of the pictures in
 `skip.txt` under their reasons, each a link to its file and none drawn; and it says how many wait in all. A

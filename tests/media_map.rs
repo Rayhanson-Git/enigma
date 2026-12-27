@@ -106,10 +106,18 @@ fn media_md_10() {
     let without = [1, 3, -1].map(ask);
     for (((hits, asked), (bare, unasked)), returned) in with.iter().zip(&without).zip([1, 3, 2]) {
         assert_eq!(hits.len(), returned, "{hits:?}");
-        assert!(hits.iter().all(|h| h["media"] == "image" && h.get("file").is_some()), "{hits:?}");
+        assert!(hits.iter().all(|h| h["media"] == "image" && h.get("file").is_some() && h.get("open").is_some()), "{hits:?}");
         assert_eq!(*asked, unasked + returned, "a picture is asked only when its hit is returned");
-        let less: Vec<Value> = hits.iter().cloned().map(|mut h| h.as_object_mut().unwrap().remove("file").map(|_| h).unwrap()).collect();
-        assert_eq!(&less, bare, "the same hits less their file");
+        let less: Vec<Value> = hits
+            .iter()
+            .cloned()
+            .map(|mut h| {
+                let o = h.as_object_mut().unwrap();
+                assert!(o.remove("file").is_some() && o.remove("open").is_some());
+                h
+            })
+            .collect();
+        assert_eq!(&less, bare, "the same hits less their file and open");
     }
     assert!(without.iter().all(|(_, checks)| *checks == without[0].1), "with no released list no picture is asked, whatever the limit");
     let log = f.log();
@@ -124,6 +132,30 @@ fn media_md_10() {
     let bare = [ask_in("chats,pictures", 2).1, ask_in("chats,pictures", -1).1];
     release(&f, &PICS);
     assert_eq!([ask_in("chats,pictures", 2).1, ask_in("chats,pictures", -1).1], [bare[0] + 2, bare[1] + 3]);
+}
+
+#[test]
+fn media_md_11() {
+    const PIC: &str = "files/file_abcdefgh123-x.png";
+    let f = fix(true);
+    // a video in the last exchange, near the query
+    let with = format!("{}\n[film](../files/film.mp4)\n", conv());
+    common::write_file(f.vault.path(), "Chats/C.md", &with);
+    common::write_file(f.vault.path(), "files/film.mp4", "mp4");
+    f.store("Chats/C.md", &f.model(), &[("t5", &Q)]);
+    f.media_row("files/film.mp4", "video", &NEAR);
+    gate_switches(&f, "on", "on");
+    let ask = |kind: &str| f.search_with("anything", &media()).unwrap().into_iter().find(|h| h["media"] == kind).unwrap_or_else(|| panic!("no {kind}"));
+    let keys = |kind: &str| (ask(kind).get("file").is_some(), ask(kind).get("open").is_some());
+    assert_eq!((keys("image"), keys("audio"), keys("video")), ((false, false), (true, false), (true, false)), "not released");
+    release(&f, &[PIC]);
+    assert_eq!((keys("image"), keys("audio"), keys("video")), ((true, true), (true, false), (true, false)));
+    let open = std::path::PathBuf::from(ask("image")["open"].as_str().unwrap());
+    assert!(open.is_absolute() && open.ends_with(PIC), "{open:?}");
+    assert_eq!(open, Vault::open(f.vault.path()).unwrap().root.join(PIC));
+    assert_eq!(std::fs::read(&open).unwrap(), b"png");
+    std::fs::write(f.vault.path().join(PIC), "png, edited since").unwrap();
+    assert_eq!(keys("image"), (false, false), "other bytes");
 }
 
 #[test]

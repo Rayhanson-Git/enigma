@@ -128,11 +128,15 @@ pub fn flagged(v: &Vault, released: Option<&Released>, hit: &MediaHit) -> bool {
     hit.kind == "image" && !released.is_some_and(|set| crate::gate::leaves(set, v, &hit.file))
 }
 
-/// A media hit as search returns it: the conversation, its anchor, the kind, and the file unless flagged.
+/// A media hit as search returns it: the conversation, its anchor, the kind, and the file unless flagged, a picture's
+/// with its whole path too (27 §4 step 3).
 pub fn render(v: &Vault, released: Option<&Released>, hit: &MediaHit, excerpt: String) -> Value {
     let mut hit_json = json!({"path": hit.parent.0, "excerpt": excerpt, "anchors": [hit.parent.1], "media": hit.kind});
     if !flagged(v, released, hit) {
         hit_json["file"] = json!(hit.file);
+        if hit.kind == "image" {
+            hit_json["open"] = json!(v.root.join(&hit.file).to_string_lossy()); // whole: an agent need not know the vault's folder
+        }
     }
     hit_json
 }
