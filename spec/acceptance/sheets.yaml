@@ -143,3 +143,7 @@ cases:
     given: "a row whose frontmatter does not parse (an open quote over several lines, a line of a value that looks like a key, a list); then one whose frontmatter is a comment alone"
     when: upsert with stage and no key field
     then: SheetError naming the row, and the file is unchanged; the row with the comment is updated and keeps it
+  - id: SH-42
+    given: "rows whose frontmatter is a flow mapping on one line, a JSON object over several lines, or indented; a row with U+2028 and U+0085 inside a value; a row behind a byte-order mark and one whose fence is never closed"
+    when: upsert with the key fields and a new stage; for the last two with stage alone
+    then: SheetError naming the row and the file unchanged, but for the row with the separators, which is updated and keeps that value

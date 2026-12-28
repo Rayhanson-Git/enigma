@@ -516,3 +516,28 @@ fn sheets_sh_41() {
     upsert_(&d, &f(&[("stage", s("Sent"))]));
     assert!(read(&d, "Hiring/Roles/Row.md").starts_with("---\n# mine\nstage: Sent\nagent: cowork\n---\n\nmy text\n"));
 }
+
+#[test]
+fn sheets_sh_42() {
+    // 10 §6 step 9: a row that a changed line would make unreadable, or whose other fields it would change, is left alone
+    for fm in ["{org: Lumen, title: DE, stage: Found}", "{\n\"org\": \"Lumen\",\n\"title\": \"DE\",\n\"stage\": \"Found\"\n}", "  org: Lumen\n  title: DE\n  notes: mine"] {
+        let d = jobs();
+        let text = format!("---\n{fm}\n---\n\nmy text\n");
+        write_file(d.path(), "Hiring/Roles/Row.md", &text);
+        let e = upsert(&open(&d), "roles", &f(&[("org", s("Lumen")), ("title", s("DE")), ("stage", s("Sent"))]), None, "cowork", &now()).unwrap_err();
+        assert!(e.kind == Kind::SheetError && e.msg.contains("Hiring/Roles/Row.md") && e.msg.contains("nothing was changed"), "{fm}: {}", e.msg);
+        assert_eq!(read(&d, "Hiring/Roles/Row.md"), text);
+    }
+    // a line separator in pasted text is part of its line
+    let d = jobs();
+    write_file(d.path(), "Hiring/Roles/Row.md", "---\norg: Lumen\ntitle: DE\nstage: Found\nnotes: one\u{2028}two\u{85}three\n---\n\nmy text\n");
+    upsert_(&d, &f(&[("org", s("Lumen")), ("title", s("DE")), ("stage", s("Sent"))]));
+    assert!(read(&d, "Hiring/Roles/Row.md").starts_with("---\norg: Lumen\ntitle: DE\nstage: Sent\nnotes: one\u{2028}two\u{85}three\nagent: cowork\n---\n"));
+    // properties behind a byte-order mark, or behind a fence that is never closed, cannot be read either
+    for text in ["\u{FEFF}---\norg: Lumen\nstage: Found\n---\n\nmy text\n", "---\norg: Lumen\nstage: Found\n\nmy text\n"] {
+        let d = jobs();
+        write_file(d.path(), "Hiring/Roles/Row.md", text);
+        assert!(upsert(&open(&d), "roles", &f(&[("stage", s("Sent"))]), None, "cowork", &now()).is_err());
+        assert_eq!(read(&d, "Hiring/Roles/Row.md"), text);
+    }
+}

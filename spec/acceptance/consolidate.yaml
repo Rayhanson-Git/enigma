@@ -13,3 +13,4 @@ cases:
   - {id: CO-09, then: "identical merges from two batches are reported once"}
   - {id: CO-10, then: "a retired duplicate resolves to none (never merged)"}
   - {id: CO-11, then: "the adjudication prompt for a batch equals the normative text of 07 §3.1 byte for byte with {listing} replaced by the listing lines joined with LF (no trailing LF)"}
+  - {id: CO-12, then: "a note whose frontmatter does not parse is not gathered, and a merge that names it, as the canonical note or as the duplicate, changes neither file"}

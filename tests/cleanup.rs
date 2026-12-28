@@ -310,3 +310,16 @@ fn cleanup_cl_17() {
     assert_eq!(flatten_stubs(&open(&d), &now13(), true).unwrap(), (1, 0));
     assert_eq!(snapshot(d.path()), before);
 }
+
+#[test]
+fn cleanup_cl_18() {
+    // 12 §6: a note whose frontmatter does not parse is no orphan: retiring it would write that frontmatter anew
+    let d = orphan_fixture();
+    let text = "---\nentity: topic\naliases: [Mine]\nnote: a: b\n---\n\n# Broken\n";
+    write_file(d.path(), "Claude/Graph/Topics/Broken.md", text);
+    let v = open(&d);
+    assert!(orphan_paths(&find_orphans(&v).unwrap()).iter().all(|p| !p.contains("Broken")));
+    let st = tempfile::tempdir().unwrap();
+    apply_retirements(&v, st.path(), None, &now13()).unwrap();
+    assert_eq!(read(&d, "Claude/Graph/Topics/Broken.md"), text);
+}

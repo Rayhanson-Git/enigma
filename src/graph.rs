@@ -2,7 +2,7 @@
 use crate::error::{Error, Kind, Result};
 use crate::notes::safe_filename;
 use crate::text::{casefold, display, minute_stamp, split_keep_ends, split_lines, strip};
-use crate::vault::{Vault, body, get, parse, read_lenient, str_list};
+use crate::vault::{Vault, body, get, parse, read_lenient, str_list, unreadable};
 use crate::yaml::{Y, dump_block, dump_flow_leaf};
 use jiff::civil::DateTime;
 use regex::Regex;
@@ -204,6 +204,9 @@ pub fn set_key(meta: &mut Vec<(Y, Y)>, key: &str, value: Y) {
 /// merge_aliases(rel, candidates) (05 §2.6).
 pub fn merge_aliases(v: &Vault, rel: &str, candidates: &[String]) -> Result<bool> {
     let text = v.read(rel)?;
+    if unreadable(&text)? {
+        return Ok(false);
+    }
     let mut meta = parse(&text)?;
     let current = str_list(get(&meta, "aliases"));
     let mut known: BTreeSet<String> = current.iter().map(|a| casefold(a)).collect();

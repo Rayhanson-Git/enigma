@@ -5,7 +5,7 @@ use crate::extractor::{Complete, ENTITY_TYPES, json_to_y};
 use crate::graph::{self, MENTIONS, RELATIONS, entity_summary, find_entity_note, folder, section_lines, stem, strip_md, truthy};
 use crate::search::{Cache, Entry, cosine, load_cache, save_cache};
 use crate::text::{casefold, display, minute_stamp, strip};
-use crate::vault::{Vault, get, parse, read_lenient, str_list};
+use crate::vault::{Vault, get, parse, read_lenient, str_list, unreadable};
 use crate::yaml::{Y, dump_block};
 use jiff::civil::DateTime;
 use serde_json::{Value, json};
@@ -36,7 +36,7 @@ pub fn gather(v: &Vault) -> Result<Vec<Ent>> {
     for (abs, rel) in crate::search::walk(v, Some("Claude/Graph"))? {
         let text = read_lenient(&abs)?;
         let meta = parse(&text)?;
-        if truthy(get(&meta, "merged_into")) || truthy(get(&meta, "retired")) {
+        if truthy(get(&meta, "merged_into")) || truthy(get(&meta, "retired")) || unreadable(&text)? {
             continue;
         }
         let ty = match get(&meta, "entity") {
@@ -373,7 +373,11 @@ fn dup_note(v: &Vault, ty: &str, d: &str) -> Result<Option<String>> {
 
 /// Applying a merge (07 §4).
 pub fn apply_merge(v: &Vault, m: &Merge, now: &DateTime) -> Result<()> {
-    let canon = find_entity_note(v, &m.ty, &m.canonical)?;
+    let canon = match find_entity_note(v, &m.ty, &m.canonical)? {
+        // it can take no alias, and a duplicate's would be lost with the duplicate
+        Some(rel) if unreadable(&v.read(&rel)?)? => None,
+        found => found,
+    };
     for d in &m.duplicates {
         let dup = dup_note(v, &m.ty, d)?;
         let (Some(canon), Some(dup)) = (canon.as_deref(), dup) else { continue };
@@ -381,6 +385,9 @@ pub fn apply_merge(v: &Vault, m: &Merge, now: &DateTime) -> Result<()> {
             continue;
         }
         let text = v.read(&dup)?;
+        if unreadable(&text)? {
+            continue;
+        }
         for line in section_lines(&text, MENTIONS) {
             let marker = match line.find('|') {
                 Some(i) => format!("{}|", &line[..i]),

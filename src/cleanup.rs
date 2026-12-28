@@ -3,7 +3,7 @@ use crate::error::{Kind, Result};
 use crate::graph::{self, Graph, MENTIONS, RELATIONS, RELATION_RE, resolve_redirect, section_lines, stem, strip_md, truthy};
 use crate::indexer::{Manifest, scan_notes};
 use crate::text::{display, minute_stamp, split_keep_ends, strip};
-use crate::vault::{Vault, get, parse, read_lenient};
+use crate::vault::{Vault, get, parse, read_lenient, unreadable};
 use crate::yaml::{Y, dump_flow_leaf};
 use jiff::civil::DateTime;
 use serde_json::{Map, Value, json};
@@ -234,7 +234,8 @@ pub fn find_orphans(v: &Vault) -> Result<Vec<Value>> {
             }
         }
         let meta = parse(&text)?;
-        if frozen(&meta) {
+        // retiring writes the frontmatter anew
+        if frozen(&meta) || unreadable(&text)? {
             continue;
         }
         let ty = match get(&meta, "entity") {

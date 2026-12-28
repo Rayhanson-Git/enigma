@@ -1,8 +1,8 @@
 //! Structured sheets (10): schemas, validation, row matching, upsert, query, check.
 use crate::error::{Error, Kind, Result};
 use crate::extractor::json_to_y;
-use crate::text::{casefold, collapse_ws, display, minute_stamp, quoted, split_lines, strip};
-use crate::vault::{Vault, get, json_safe, parse, read_lenient};
+use crate::text::{casefold, collapse_ws, display, minute_stamp, quoted, strip};
+use crate::vault::{Vault, get, json_safe, parse, read_lenient, unreadable};
 use crate::yaml::{Y, dump_block};
 use jiff::civil::DateTime;
 use regex::Regex;
@@ -612,7 +612,7 @@ pub fn upsert(v: &Vault, sheet: &str, fields: &[(Y, Y)], body: Option<&str>, age
     let stored = parse(&text)?;
     let (fm, body_text) = split_text(&text);
     // where a value ends cannot be told in frontmatter that does not parse: a patch could take the owner's lines with it
-    if stored.is_empty() && fm.is_some_and(|f| f.lines().any(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))) {
+    if unreadable(&text)? {
         return Err(err(format!("The frontmatter of {path} cannot be read; nothing was changed. Repair it by hand first.")));
     }
     let mut changed = Map::new();
@@ -629,7 +629,7 @@ pub fn upsert(v: &Vault, sheet: &str, fields: &[(Y, Y)], body: Option<&str>, age
     if changed.is_empty() {
         return Ok(json!({"result": "updated", "path": path, "changed": {}}));
     }
-    let mut lines: Vec<String> = fm.map(|f| split_lines(f).into_iter().map(String::from).collect()).unwrap_or_default();
+    let mut lines: Vec<String> = fm.map(|f| f.lines().map(String::from).collect()).unwrap_or_default();
     let mut sets = changes.clone();
     sets.push(("agent".into(), s(agent)));
     for (k, val) in &sets {
@@ -648,7 +648,14 @@ pub fn upsert(v: &Vault, sheet: &str, fields: &[(Y, Y)], body: Option<&str>, age
             body = append_log(&body, &log_line(now, k, get(&stored, k), val, agent));
         }
     }
-    v.write(&path, &format!("---\n{}\n---\n\n{body}", lines.join("\n")), true, true)?;
+    let out = format!("---\n{}\n---\n\n{body}", lines.join("\n"));
+    // written in braces, or indented, frontmatter cannot be changed line by line
+    let back = parse(&out)?;
+    let is_set = |k: &Y| sets.iter().any(|(set, _)| *set == display(k));
+    if sets.iter().any(|(k, _)| get(&back, k).is_none()) || stored.iter().any(|(k, val)| !is_set(k) && !back.iter().any(|(k2, val2)| k2 == k && val2 == val)) {
+        return Err(err(format!("The frontmatter of {path} cannot be changed line by line; nothing was changed. Write it as `key: value` lines first.")));
+    }
+    v.write(&path, &out, true, true)?;
     Ok(json!({"result": "updated", "path": path, "changed": changed}))
 }
 

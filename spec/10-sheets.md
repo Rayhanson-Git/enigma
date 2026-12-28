@@ -180,10 +180,9 @@ log.
    validate_fields(require_required = false).
 6. Read the row strictly. Split: if the text starts with `---` and has LF `---`
    after position 3, the frontmatter lines are the text from position 4 to that
-   point (lines (00 §3.2)) and the body is the rest after the closing `---` with leading
+   point (parted at LF alone) and the body is the rest after the closing `---` with leading
    CRs, then leading LFs, removed; otherwise no lines and the whole text.
-   Frontmatter that holds anything but comments and empty lines, and from which no
-   field can be read → SheetError `The frontmatter of {path} cannot be read; nothing
+   Unreadable properties (05 §2.6) → SheetError `The frontmatter of {path} cannot be read; nothing
    was changed. Repair it by hand first.` (SH-41): step 8 could not tell where a value ends.
 7. changed = for each merged field whose normalised stored value differs from
    the incoming value: `{field: {from: normalised stored (null if absent), to:
@@ -201,7 +200,11 @@ log.
    taken for part of the value above it. The old value ends before the next key
    and before the comments and empty lines that stand right above that key.
 9. Append the status log line when `status` changed. Overwrite with `---` LF +
-   lines joined by LF + LF `---` LF LF + body (confirmed outside Claude/).
+   lines joined by LF + LF `---` LF LF + body (confirmed outside Claude/). First the new
+   text is parsed: when a key that was set is not in it, or another stored field is gone or
+   has another value (frontmatter in braces, or indented) → SheetError `The frontmatter of
+   {path} cannot be changed line by line; nothing was changed. Write it as `key: value`
+   lines first.` (SH-42).
 10. Return `{result: "updated", path, changed}`.
 
 `created` is never patched and never appears in changed; `agent` always becomes

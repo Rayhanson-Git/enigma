@@ -342,6 +342,17 @@ pub fn parse(text: &str) -> Result<Vec<(Y, Y)>> {
     })
 }
 
+/// Does this note hold properties that `parse` does not see: frontmatter that is no valid mapping, that stands behind a
+/// byte-order mark or that is never closed? Written anew from what was parsed, it would lose them (05 §2.6).
+pub fn unreadable(text: &str) -> Result<bool> {
+    let note = text.strip_prefix('\u{FEFF}').unwrap_or(text);
+    if !note.starts_with("---") {
+        return Ok(false);
+    }
+    let inner = &note[3..fence_end(note).unwrap_or(note.len())];
+    Ok(inner.lines().map(str::trim).any(|l| !l.is_empty() && !l.starts_with('#')) && parse(text)?.is_empty())
+}
+
 pub fn get<'a>(meta: &'a [(Y, Y)], key: &str) -> Option<&'a Y> {
     meta.iter().find(|(k, _)| matches!(k, Y::Str(s) if s == key)).map(|(_, v)| v)
 }

@@ -408,3 +408,15 @@ fn graph_gs_18() {
     assert!(g.edges.iter().all(|e| e.1 == "part_of") && g.edges.iter().any(|e| e.0 == acme && e.2 == bolt), "{:?}", g.edges);
     assert_eq!(read(&d, "Claude/Graph/Tools/Bolt.md").matches("## Relations").count(), 1);
 }
+
+#[test]
+fn graph_gs_19() {
+    // 05 §2.6: frontmatter that does not parse is the owner's to repair: no alias is written over it
+    let d = mini_vault();
+    let v = open(&d);
+    let text = "---\ncreated: 2026-01-02 03:04\nentity: organization\naliases: [ORBF]\nnote: Orbital: my client\n---\n\n# Orbital Freight\n\n## Mentions\n\n## Relations\n";
+    write_file(d.path(), "Claude/Graph/Organizations/Orbital Freight.md", text);
+    let found = upsert_entity(&v, &ent("Orbital Freight", "organization", &["Orbital"], ""), &now()).unwrap();
+    assert_eq!(found, ("Claude/Graph/Organizations/Orbital Freight.md".to_string(), false));
+    assert_eq!(read(&d, "Claude/Graph/Organizations/Orbital Freight.md"), text);
+}

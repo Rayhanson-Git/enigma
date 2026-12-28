@@ -35,8 +35,12 @@ What is new, and what was wrong:
   - `sheet_upsert` dropped a property you had added to a row yourself when it stood right under a changed column and its
     name held a space, began with a digit or was not plain English letters (`Date Applied`). Any name is kept now, and
     so are the comments and empty lines above it.
-  - `sheet_upsert` could take lines of yours out of a row whose frontmatter does not parse, when it was called without the key
-    fields. It changes nothing there now and names the row (SH-41).
+  - A note whose frontmatter does not parse, for example after a slip in an edit by hand, was treated as one with no
+    properties. When the night then found a new alias for an entity note like that, it wrote the frontmatter anew and
+    everything in it was lost; retiring or merging such a note did the same. These notes are left as they are now, until
+    the frontmatter is repaired. Mentions and relations are still added below it.
+  - `sheet_upsert` could take lines out of a row like that, and could make a row unreadable whose frontmatter stands in
+    braces or is indented. It changes nothing there now and names the row.
   - A line added to a file whose last line had no line break was joined to that line. Tasks, captures, the session
     index and the organizer's log now start on a line of their own.
   - The mover reads each note again right before it rewrites its links, so a save made during a move stays. A move that

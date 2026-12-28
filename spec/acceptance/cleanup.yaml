@@ -41,3 +41,5 @@ cases:
     then: suspect_mass_deletion true, retracted 0, manifest untouched; force=true retracts all 20
   - id: CL-17 dry repair counts
     then: 'dry relation repair -> {fixed: 0, removed: 1}; dry stub flatten -> {flattened: 1, retired_stubs: 0}; graph files byte-identical'
+  - id: CL-18 a note whose frontmatter does not parse
+    then: 'no orphan and never retired: with every orphan retired, its file is left byte for byte'

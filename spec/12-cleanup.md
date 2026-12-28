@@ -107,7 +107,7 @@ leniently):
 1. For every note — stubs and tombstones included — each relation section
    line (05 §2.3) whose trimmed form matches the relation regex adds its
    target to the *inbound* set.
-2. Live notes become candidates `{path: entity path, name: file stem, type:
+2. Live notes, but for one whose properties are unreadable (05 §2.6, CL-18), become candidates `{path: entity path, name: file stem, type:
    display() of entity or "topic", supported}` where supported = the Mentions
    section has any line starting `- ` or the Relations section has any.
 Result: candidates not supported and not in inbound, as `{path, name, type,
