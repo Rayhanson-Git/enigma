@@ -107,15 +107,16 @@ What is new, and what was wrong:
   nothing without `--apply`, and it keeps the present file beside the snapshots. The scripts still work.
 - **The first run.** An agent sets Enigma up by asking up to twelve questions, one at a time (`AGENTS.md`). A no stays
   off. `enigma-mcp fetch` downloads the model files over HTTPS and keeps a file only when its size and SHA-256 match
-  the built-in list. `extractor_lane none` records that no note may be sent.
+  the built-in list. `extractor_lane none` records that no note may be sent. `enigma-mcp search --vault VAULT "words"`
+  runs one search from the command line.
 - **An agent is tested before the night uses it** (`agent_check`, off). `enigma-mcp agent-check` makes one sealed call
   with a planted file and a planted instruction. An agent that reads the file, follows the instruction or uses a tool
   is not used. Claude passed. Codex CLI 0.173.0 fails, because it still offers tools.
 - **Two new tools,** 27 in all: `finish_task` ticks one open task, and `add_decision` adds one dated line to the
   decision log.
-- **Extraction** is told to keep lasting things. Programs have a type of their own, `tool`, and a thing of an unknown
-  type is left out instead of being filed as a topic. On notes it had not seen, it filed one thing under a wrong type,
-  where my bar was none. I kept it.
+- **Extraction** is told to keep lasting things. Programs have a type of their own, `tool`, with their notes in
+  `Claude/Graph/Tools/`, and a thing of an unknown type is left out instead of being filed as a topic. On notes it had
+  not seen, it filed one thing under a wrong type, where my bar was none. I kept it.
 - **Under the hood.** Dates use `jiff`, and `chrono` is gone. A lock is given up by an explicit unlock. Two servers take
   turns on the tasks file. The model server's lock records when it was started, so another program with its number is
   never stopped.

@@ -1,7 +1,8 @@
 name: Windows proof
 
 # The release programs on Windows, end to end: a real llama-server.exe and model, the sealed cloud call with a
-# stand-in claude.exe, the night script by hand and through Task Scheduler, and Lite (dev/ci/windows-proof.ps1).
+# stand-in claude.exe, the night script by hand and through Task Scheduler, Lite, and the first run with its installed
+# night (dev/ci/windows-proof.ps1).
 on:
   pull_request:
   workflow_dispatch:
