@@ -52,6 +52,7 @@ keep "$VAULT/Claude/Graph" vault/Claude/Graph
 i=0
 for h in "${HARNESS_FILES[@]+"${HARNESS_FILES[@]}"}"; do i=$((i + 1)); keep "$h" "harness/$i-$(basename "$h")"; done
 for s in "${scripts[@]+"${scripts[@]}"}"; do keep "$NIGHT_DIR/$s" "night/$s"; done
+printf '%s\n' "$VAULT" >"$backup/VAULT_PATH" # rollback.sh looks there for transcript notes; plain VAULT is the folder vault on a Mac's disk
 (cd "$backup" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 shasum -a 256 >SHA256SUMS)
 say "backup: $backup ($(wc -l <"$backup/WHERE" | tr -d ' ') item(s))"
 

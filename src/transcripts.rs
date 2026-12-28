@@ -1,24 +1,33 @@
 //! Transcript notes (36): what was said in a conversation's voice clips, kept as one note beside the chat.
 
 pub const FOLDER: &str = "Claude/Transcripts/";
-const SUFFIX: &str = " (transcript).md";
+const MARK: &str = " (transcript)";
+
+/// A note's path and its ending, which on Windows may be `.MD`.
+fn ending(path: &str) -> Option<(&str, &str)> {
+    crate::vault::is_md(path).then(|| path.split_at(path.len() - 3))
+}
+
+/// The chat of a transcript note's path, without its ending, and that ending.
+fn parts(path: &str) -> Option<(&str, &str)> {
+    let (note, end) = ending(path.strip_prefix(FOLDER)?)?;
+    Some((note.strip_suffix(MARK)?, end)).filter(|(chat, _)| !chat.is_empty())
+}
 
 /// chat_of(path) (36 §1.1): the chat a transcript note belongs to; nothing for any other path.
 pub fn chat_of(path: &str) -> Option<String> {
-    let chat = path.strip_prefix(FOLDER)?.strip_suffix(SUFFIX)?;
-    // on Windows a chat may end in .MD, and its note's name keeps that
-    let whole = crate::vault::is_md(chat) && !chat.ends_with(".md");
-    (!chat.is_empty()).then(|| if whole { chat.to_string() } else { format!("{chat}.md") })
+    parts(path).map(|(chat, end)| format!("{chat}{end}"))
 }
 
 /// Is this the path of a transcript note (36 §1.1)? chat_of without making the chat's path.
 pub fn is_note(path: &str) -> bool {
-    path.strip_prefix(FOLDER).and_then(|rest| rest.strip_suffix(SUFFIX)).is_some_and(|chat| !chat.is_empty())
+    parts(path).is_some()
 }
 
 /// path_of(chat) (36 §1.1): the transcript note of a chat.
 pub fn path_of(chat: &str) -> String {
-    format!("{FOLDER}{}{SUFFIX}", chat.strip_suffix(".md").unwrap_or(chat))
+    let (chat, end) = ending(chat).unwrap_or((chat, ".md"));
+    format!("{FOLDER}{chat}{MARK}{end}")
 }
 
 /// A lane with every transcript standing as its conversation (36 §2.2): the conversation keeps the better place

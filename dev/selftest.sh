@@ -515,7 +515,7 @@ settings 0 "$RESTORED"
 run_night
 t NW-16 "a restored settings file: the sweep still runs, then exit 6 with the stamp at exit 0" '[ $rc -eq 6 ] && [ "$(count "$N/stub.calls")" = 1 ] && [ "$(stamp exit)" = 0 ] && [ "$(stamp processed)" = 5 ]'
 t NW-16 "the binary is asked once, before the sweep" '[ "$(cat "$N/stub.switch")" = "switch --restore" ]'
-t NW-16 "one alert and one log line say it" '[ "$(cat "$N/alerts")" = "Enigma night: the settings file was damaged; the last good copy was put back" ] && [ "$(grep -c "the settings file was damaged; the last good copy was put back" "$N/night/nightly.log")" = 1 ]'
+t NW-16 "one alert and one log line say it" '[ "$(cat "$N/alerts")" = "Enigma night: the settings file was damaged; the last good copy was put back, but no note goes to an agent until extractor_lane is set again" ] && [ "$(grep -c "the settings file was damaged; the last good copy was put back, but no note goes to an agent until extractor_lane is set again" "$N/night/nightly.log")" = 1 ]'
 fresh
 settings 0 "$RESTORED"
 result 5 0 '{"index": "boom"}'
@@ -525,7 +525,7 @@ fresh
 settings 0 "$RESTORED"
 embed_stub 12
 run_night
-t NW-16 "an embedding step that needs attention is named after the settings finding, in one alert" '[ $rc -eq 6 ] && [ "$(cat "$N/alerts")" = "Enigma night: the settings file was damaged; the last good copy was put back; the embedding step also needs attention (see nightly.log)" ]'
+t NW-16 "an embedding step that needs attention is named after the settings finding, in one alert" '[ $rc -eq 6 ] && [ "$(cat "$N/alerts")" = "Enigma night: the settings file was damaged; the last good copy was put back, but no note goes to an agent until extractor_lane is set again; the embedding step also needs attention (see nightly.log)" ]'
 
 fresh
 settings 1 "$NO_COPY"
@@ -563,7 +563,7 @@ run_night
 t NW-19 "a settings file that is not damaged: exit 0, no alert, not one more byte in the log" '[ $rc -eq 0 ] && [ ! -e "$N/alerts" ] && [ -n "$older" ] && [ "$(plain_log)" = "$older" ]'
 
 # NW-22…NW-26: a step that needs attention on a night with a settings finding (spec/17 §3.2 step 7, spec/20 §5)
-FOUND="Enigma night: the settings file was damaged; the last good copy was put back"
+FOUND="Enigma night: the settings file was damaged; the last good copy was put back, but no note goes to an agent until extractor_lane is set again"
 ALSO_STAGES="; the stages step also needs attention (see nightly.log)"
 ALSO_EMBED="; the embedding step also needs attention (see nightly.log)"
 absent() { printf '%s=on\n' "$@" >>"$N/night.conf" && printf 'ENIGMA_NIGHT_BIN="%s/absent"\n' "$N" >>"$N/night.conf"; }
@@ -628,7 +628,7 @@ result 0 3 '{}'
 settings 0 "$RESTORED"
 stages_stub 2 12
 run_night
-t NW-26 "with an outage the alert stays the outage's, whatever the finding and the steps" '[ $rc -eq 4 ] && [ "$(cat "$N/alerts")" = "Enigma night: all 3 notes failed (outage?). No note lost a try." ] && grep -q "the settings file was damaged; the last good copy was put back" "$N/night/nightly.log" && grep -q "stages step rc=2" "$N/night/nightly.log" && grep -q "embedding step rc=12" "$N/night/nightly.log"'
+t NW-26 "with an outage the alert stays the outage's, whatever the finding and the steps" '[ $rc -eq 4 ] && [ "$(cat "$N/alerts")" = "Enigma night: all 3 notes failed (outage?). No note lost a try." ] && grep -q "the settings file was damaged; the last good copy was put back, but no note goes to an agent until extractor_lane is set again" "$N/night/nightly.log" && grep -q "stages step rc=2" "$N/night/nightly.log" && grep -q "embedding step rc=12" "$N/night/nightly.log"'
 
 fresh
 mkdir -p "$N/night"

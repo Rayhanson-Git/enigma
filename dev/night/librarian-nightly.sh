@@ -67,7 +67,7 @@ settings=""
 sw="$("$ENIGMA_BIN" switch --restore </dev/null 2>/dev/null)"
 case "$sw" in
 "switches.json was damaged; the last good copy was put back")
-  settings="the settings file was damaged; the last good copy was put back"
+  settings="the settings file was damaged; the last good copy was put back, but no note goes to an agent until extractor_lane is set again"
   ;;
 "switches.json is damaged and there is no good copy to put back; the defaults are in use")
   settings="the settings file is damaged and there is no good copy to put back; the defaults are in use"

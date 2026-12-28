@@ -12,7 +12,7 @@ decision of 7 Dec 2026). This file says what that note is and how search and the
 `picture_notes` on the same note also links the conversation's pictures and holds the words read in those the
 upload gate cleared (§8); with it off, its default, a note is what §1 to §7 say and nothing else.
 
-These rules hang on the note's path, never on a switch: a transcript note that exists is treated this way in
+These rules hang on the note's path (for the night's agents also on its text, §1 rule 6), never on a switch: a transcript note that exists is treated this way in
 every mode, also when the part that writes such notes is off. In a vault that holds no transcript note every
 answer and every file is exactly as before this file.
 
@@ -20,8 +20,8 @@ answer and every file is exactly as before this file.
 
 1. **Path.** The transcript note of the chat `{chat}.md` is `Claude/Transcripts/{chat} (transcript).md`, `{chat}`
    being the chat's vault-relative path without `.md`. **chat_of(path)** gives the chat's path for such a path
-   and nothing for any other; **path_of(chat)** is its inverse (on Windows a chat may end in `.MD`: its note's name
-   then keeps that ending, `{chat}.MD (transcript).md`). The name differs from the chat's, so a link by
+   and nothing for any other; **path_of(chat)** is its inverse (on Windows a chat may end in `.MD`: its note
+   then ends so too, `{chat} (transcript).MD`). The name differs from the chat's, so a link by
    name to the chat still means the chat.
 2. **Kind.** Its kind is `transcript` (18 §1 rule 1a). It is embedded.
 3. **Shape.** After the frontmatter the note holds turn headings (18 §2) and nothing before the first. For every

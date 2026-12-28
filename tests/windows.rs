@@ -274,7 +274,8 @@ fn night_lock_of_another_program_np_53() {
 #[test]
 fn transcripts_tr_58() {
     // 36 §1.1: on Windows a chat may end in .MD; its transcript note leads back to it
-    for chat in ["Chats/A.MD", "Chats/A.md", "Chats/A.md.md"] {
-        assert_eq!(enigma_mcp::transcripts::chat_of(&enigma_mcp::transcripts::path_of(chat)).as_deref(), Some(chat));
-    }
+    let chats = ["Chats/A.MD", "Chats/B.md", "Chats/B.md.md", "Chats/B.MD.md", "Chats/B.md.MD"];
+    let notes = chats.map(enigma_mcp::transcripts::path_of);
+    assert_eq!(notes.each_ref().map(|note| enigma_mcp::transcripts::chat_of(note)), chats.map(|chat| Some(chat.to_string())));
+    assert!(notes.iter().all(|note| enigma_mcp::transcripts::is_note(note)), "{notes:?}");
 }

@@ -109,7 +109,8 @@ error (14 §1).
 
 In the second row, when the file holds n > 0 values that are not allowed, one more line follows:
 `settings not allowed: {n}`. These lines are what the night reads (17 §3.2 step 6). When the copy came back with
-`none`, one line on stderr says so and names the command that records a lane again (LN-43): the night restores before
+`none`, one line on stderr says so and names the command that records a lane again (LN-43): the night, whose own
+finding says it too (17 §3.2 step 6), restores before
 its sweep, so without this a no in a file with one wrong comma would send every new note that same night. In the last row the
 reason is one line on stderr as well, and every read goes on taking the keys from the copy. A damaged file
 whose bytes cannot be read cannot be kept, so it is never replaced: nothing is changed. When the kept file

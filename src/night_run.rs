@@ -194,7 +194,7 @@ fn take_lock(lock: &Path) -> Result<(), (String, &'static str)> {
 fn finding(stdout: &str) -> Option<String> {
     let answer = stdout.trim_end_matches('\n');
     match answer {
-        "switches.json was damaged; the last good copy was put back" => Some("the settings file was damaged; the last good copy was put back".into()),
+        "switches.json was damaged; the last good copy was put back" => Some("the settings file was damaged; the last good copy was put back, but no note goes to an agent until extractor_lane is set again".into()),
         "switches.json is damaged and there is no good copy to put back; the defaults are in use" => Some("the settings file is damaged and there is no good copy to put back; the defaults are in use".into()),
         "switches.json is damaged and could not be put back; the last good copy is in use" => Some("the settings file is damaged and could not be put back; the last good copy is in use".into()),
         _ => {

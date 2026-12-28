@@ -788,7 +788,7 @@ the mode. These are the settings worth a decision:
 Each set also keeps a copy of the file as `switches.good.json`. If `switches.json` is later damaged, the settings
 of that copy stay in use, `enigma-mcp switch` says so in `problems`, and `enigma-mcp switch --restore` puts the copy
 back. The night does that by itself. One setting does not come back: `extractor_lane`. The damaged file may have held
-your no, so nothing is sent until you set the lane again. Without `switches.json`, Enigma runs Full with its built-in settings. A missing file is never put back.
+your no, so nothing is sent by itself until you set the lane again. Without `switches.json`, Enigma runs Full with its built-in settings. A missing file is never put back.
 [spec/22-day-path.md](spec/22-day-path.md) lists every setting in its first section.
 
 ## MCP client configuration

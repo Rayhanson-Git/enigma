@@ -79,8 +79,13 @@ pub fn list(root: &Path) -> Vec<String> {
 fn folder_like(from: &Path, to: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-        fs::DirBuilder::new().mode(fs::symlink_metadata(from)?.mode() & 0o777 | 0o700).create(to)
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        let mode = fs::metadata(from)?.permissions().mode() & 0o7777 | 0o700;
+        // made with it, so that it is never open for a moment; then set, because the umask is taken off the first
+        fs::DirBuilder::new().mode(mode).create(to)?;
+        // a disk that keeps no modes is no reason to have no snapshot, and what stands is never more open
+        let _ = fs::set_permissions(to, fs::Permissions::from_mode(mode));
+        Ok(())
     }
     #[cfg(not(unix))]
     {
@@ -89,9 +94,12 @@ fn folder_like(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Makes the folders on the way to an entry that are not there, each like the snapshot's own.
+/// Makes the folder `to` and those on the way to an entry in it, where they are not there, each like its own in `from`.
 fn folders_like(from: &Path, to: &Path, way: &[String]) -> std::io::Result<()> {
-    fs::create_dir_all(to)?;
+    if !to.is_dir() {
+        to.parent().map_or(Ok(()), fs::create_dir_all)?;
+        folder_like(from, to)?;
+    }
     let (mut from, mut to) = (from.to_path_buf(), to.to_path_buf());
     for part in way {
         from.push(part);
@@ -234,7 +242,9 @@ pub fn take(s: &Settings, now: &DateTime) -> Done {
             continue;
         }
         let to = part.join("harness").join(entry);
-        if to.parent().map(fs::create_dir_all).transpose().is_err() || copy(&from, &to, &[]).is_err() {
+        let mut way = parts_of(entry).unwrap_or_default();
+        way.pop();
+        if folders_like(&s.home, &part.join("harness"), &way).is_err() || copy(&from, &to, &[]).is_err() {
             return cannot(entry, &part);
         }
     }
@@ -390,7 +400,7 @@ pub fn restore(s: &Settings, r: &Restore, now: &DateTime) -> Done {
         let mut lines = Vec::new();
         if !present {
             lines.extend([format!("absent: {}", dst.display()), format!("snapshot copy: {}", src.display())]);
-        } else if kind.is_dir() && dst.is_dir() {
+        } else if kind.is_dir() && dst.is_dir() && !dst.is_symlink() {
             differences(&src, &dst, &mut lines);
         } else if !same_entry(&src, &dst) {
             // shortcut: the lines that differ are not shown (no text comparison is built in); show them when one is

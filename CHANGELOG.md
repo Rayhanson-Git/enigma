@@ -51,8 +51,8 @@ What is new, and what was wrong:
     later night. `provision` writes a plugin's manifest last, so the next run repairs an install that was cut short.
 - **Fixed: what could reach an agent or the graph.**
   - A `switches.json` that could not be read was replaced by its last good copy, lane included. If you had just written
-    `extractor_lane` as `none` by hand and slipped a comma, notes went out anyway. Now nothing is sent until you set the
-    lane again, also after the night has put the copy back.
+    `extractor_lane` as `none` by hand and slipped a comma, notes went out anyway. Now nothing is sent by itself until you
+    set the lane again, also after the night has put the copy back. The night's alert says so.
   - Up to 2.0.3 the redaction of text sent to Codex let four shapes of secret through: a password in a link, a value
     under a `pw` or `_pass` label, an `Authorization` value and a cookie. All four are taken out now. Text sent to
     Claude is not redacted. Section 1 of `spec/27-powerhouse.md` lists what it still lets through, for example a label

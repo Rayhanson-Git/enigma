@@ -84,7 +84,8 @@ runs reach counts twice (`Cookie: token=…` counts 2).
 …`); an everyday word ending in `pass` before a quoted value (`compass: "northwest"`); a port with no `/`, `?`
 or `#` after it and an `@` further on in the same run (`"http://localhost:8080","me@host.example"`); the word
 `cookie` in a sentence before `name=` (`Third-party cookie: blocked=true`); a made-up password in an example
-link (`postgres://user:password@host`); the host of a link whose name is a label, when the second run reads the
+link (`postgres://user:password@host`); a link with no path whose query or fragment holds a colon and, further on, an
+`@` (`https://example.com?time=12:30&to=me@example.com`); the host of a link whose name is a label, when the second run reads the
 mark and what follows it as that label's value (`https://token:ab,cdefgh@host` ends as
 `https://token:[redacted]`); what follows a line separator, a vertical tab or a form feed on a cookie's or a
 name's line. Let through: `pass` alone before a plain value (above); `pass` after `-`
@@ -151,8 +152,9 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   refused, `switch extractor_lane: {value} is not allowed; it is claude, codex, both or none`, and nothing is
   set. In a file written by hand, `None` or ` none` is the no, and so is a value that is no string at all (a
   number, a list): the switches then carry the problem line `switch extractor_lane: {value} is not allowed; no
-  cloud call is made until it is set again`. A settings file that cannot be read at all is the no as well, also after
-  its last good copy was put back (22 §1, LN-43). A word in the file that names no lane (`gemini`) is refused by
+  cloud call is made until it is set again`. A settings file that cannot be read at all is the no as well. After
+  its last good copy was put back it stays the no wherever that copy would have sent notes (22 §1, LN-43); a full copy
+  that names no lane comes back as it was, with no lane recorded. A word in the file that names no lane (`gemini`) is refused by
   each door with the line of the bullet "The merge judge follows the lane", a night stage's own call included;
   it is never taken for the first agent. What the no does not cover: `claude --version` and `codex --version`,
   which the reach check runs, and `claude mcp add`, which `mcp-sync` runs, start the agent's program without

@@ -645,6 +645,20 @@ fn snapshot_np_55() {
     std::fs::remove_dir_all(&private).unwrap();
     assert_eq!(restore(&d, &["latest", "vault", "Private/a.md", "--apply"]).code, 0);
     assert_eq!(mode(&private), 0o700);
+    // a folder shared with a group, which the umask would close; the state folder itself; a settings folder of the home
+    let of = |rel: &str, bits: u32| std::fs::set_permissions(d.path().join(rel), std::fs::Permissions::from_mode(bits)).unwrap();
+    let at = |rel: &str| mode(&d.path().join(rel));
+    of("vault/Folder", 0o775);
+    of("state", 0o700);
+    of("home/.codex", 0o700);
+    std::thread::sleep(std::time::Duration::from_secs(1)); // a snapshot's name has the second in it
+    let snap = PathBuf::from(take(&d, "14").out);
+    assert_eq!((mode(&snap.join("vault/Folder")), mode(&snap.join("state")), mode(&snap.join("harness/.codex"))), (0o775, 0o700, 0o700));
+    for (gone, kind, rel, bits) in [("vault/Folder", "vault", "Folder", 0o775), ("vault/Folder", "vault", "Folder/In.md", 0o775), ("state", "state", "manifest.json", 0o700), ("home/.codex", "harness", ".codex/config.toml", 0o700)] {
+        std::fs::remove_dir_all(d.path().join(gone)).unwrap();
+        let o = restore(&d, &["latest", kind, rel, "--apply"]);
+        assert_eq!((o.code, at(gone)), (0, bits), "{kind} {rel} {:?}", o.err);
+    }
 }
 
 #[cfg(unix)]
@@ -673,6 +687,9 @@ fn snapshot_np_56() {
     // a folder that is a link to somewhere else by now
     std::fs::rename(p("vault/Folder"), p("outside")).unwrap();
     symlink(p("outside"), p("vault/Folder")).unwrap();
+    // the entry itself: a link is no folder, whatever it leads to
+    let o = restore(&d, &["latest", "vault", "Folder"]);
+    assert!(o.code == 0 && o.out.starts_with("differs: "), "{}", o.out);
     put(d.path(), "outside/In.md", "changed outside\n");
     let o = restore(&d, &["latest", "vault", "Folder/In.md", "--apply"]);
     assert_eq!((o.code, o.err), (2, vec!["restore: Folder/In.md lies behind a link in the vault folder; nothing was changed".to_string()]));

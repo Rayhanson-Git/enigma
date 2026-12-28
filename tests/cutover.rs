@@ -461,4 +461,21 @@ fn cutover_co_18() {
         assert_eq!(out.contains("vault/Claude/Transcripts holds transcript notes"), held, "{out}");
         assert!(!held || (out.contains("sends them to the cloud agent") && t.p("vault/Claude/Transcripts/Chats/A (transcript).md").is_file()), "{out}");
     }
+    // a vault that had no graph folder at the cutover; and a backup an older cutover.sh made, which names no vault
+    for older in [false, true] {
+        let t = Tree::new();
+        if !older {
+            std::fs::remove_dir_all(t.p("vault/Claude/Graph")).unwrap();
+        }
+        t.run("cutover.sh", &t.p("cutover.conf"), &[]);
+        let b = t.backup();
+        if older {
+            let sums = std::fs::read_to_string(b.join("SHA256SUMS")).unwrap();
+            std::fs::write(b.join("SHA256SUMS"), sums.lines().filter(|l| !l.ends_with(" ./VAULT_PATH")).map(|l| format!("{l}\n")).collect::<String>()).unwrap();
+            let _ = std::fs::remove_file(b.join("VAULT_PATH"));
+        }
+        write_file(&t.p(""), "vault/Claude/Transcripts/Chats/A (transcript).md", "---\ntype: transcript\n---\n\n");
+        let (code, out) = t.run("rollback.sh", &b, &[]);
+        assert!(code == 0 && out.contains("vault/Claude/Transcripts holds transcript notes"), "{out}");
+    }
 }

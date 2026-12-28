@@ -36,7 +36,7 @@ night runs its scripts from) with `NEW_NIGHT_SCRIPTS` (a folder holding the new 
    (22 §1) of `STATE_DIR` when present,
    `VAULT/Claude/Graph/` as a whole, every `HARNESS_FILES` entry that exists, and each file of `NIGHT_DIR` that
    a new night script will replace (never the folder as a whole: it may hold logs and stamps), each under a name
-   that says where it came from, plus `SHA256SUMS` and `WHERE` (one `{copy}\t{original}` line per file). Copies
+   that says where it came from, plus `SHA256SUMS`, `VAULT_PATH` and `WHERE` (one `{copy}\t{original}` line per file). Copies
    are clones where the disk allows (`cp -c`).
 3. **Swap by rename.** The new binary is copied to `INSTALL_DIR/.enigma-mcp.new`, made executable, then renamed
    over `INSTALL_DIR/enigma-mcp`. The swap time is written to `BACKUP/SWAPPED_AT`. With `NEW_NIGHT`, the new
