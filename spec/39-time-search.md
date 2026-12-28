@@ -2,7 +2,7 @@
 
 Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance: `acceptance/time.yaml` (TS and TL cases).
 Code: `src/time_phrase.rs`, `src/time_search.rs`, `src/lane.rs` (`time_lane`), `src/search.rs`. Switch: `time_search`
-(`off`, `on`, `boosts`; off by default).
+(`on`, `off`, `boosts`; on by default, off under `lite`: 22 §1).
 
 ## 1. Reading the time phrase
 

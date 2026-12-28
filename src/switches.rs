@@ -50,7 +50,7 @@ const KEYS: [(&str, Shape); 77] = [
     ("extractor_lane", Shape::Path),
     ("daily_calls", Shape::Number),
     ("codex_week_calls", Shape::Number),
-    ("search_keys", Shape::Mode(ON_OFF)),
+    ("search_keys", Shape::Mode(ON_FIRST)),
     ("reread", Shape::Mode(ON_OFF)),
     ("reread_snapshot", Shape::Path),
     ("keys_stage", Shape::Mode(ON_OFF)),
@@ -79,9 +79,9 @@ const KEYS: [(&str, Shape); 77] = [
     ("documents", Shape::Mode(ON_FIRST)),
     ("picture_text", Shape::Mode(ON_OFF)),
     ("picture_notes", Shape::Mode(ON_OFF)),
-    ("spelled_words", Shape::Mode(ON_OFF)),
+    ("spelled_words", Shape::Mode(ON_FIRST)),
     ("transcripts", Shape::Mode(ON_OFF)),
-    ("time_search", Shape::Mode(&["off", "on", "boosts"])),
+    ("time_search", Shape::Mode(&["on", "off", "boosts"])),
     ("speech_model", Shape::Path),
     ("picture_text_min", Shape::Path),
     ("picture_text_model", Shape::Path),
@@ -105,8 +105,9 @@ const KEYS: [(&str, Shape); 77] = [
 const RETIRED: [&str; 7] = ["search_lane", "note_lane", "router", "seal", "guards", "drawers", "search_cache"];
 
 /// Keys whose default under `lite` differs from `full`'s (22 §1): the old engine's values.
-const LITE: [&str; 12] = [
+const LITE: [&str; 15] = [
     "search_lane", "note_lane", "router", "seal", "query_server", "documents", "facts", "self_test", "profile_refresh", "focus_edits", "organizer_model", "merge_model",
+    "search_keys", "spelled_words", "time_search",
 ];
 
 /// Built-in values under `full` of keys read with `path` (22 §1): the daily cap (27 §2) and the housekeeping settings

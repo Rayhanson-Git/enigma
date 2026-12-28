@@ -4,7 +4,7 @@ Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance: `acceptance/tra
 Code: `src/transcripts.rs`, `src/speech.rs`, `src/passages.rs`, `src/lane.rs`, `src/search.rs`, `src/archive.rs`,
 `src/media_map.rs`, `src/indexer.rs`, `src/models.rs`, `src/picture_notes.rs`, `src/bin/enigma-night.rs`.
 Switches: `transcripts` (`off`, `on`; off by default) and `speech_model` (a folder), both read by the night
-step of §5 only; `spelled_words` (`off`, `on`; off by default), read when a note is written (§6); and
+step of §5 only; `spelled_words` (`on`, `off`; on by default, off under `lite`), read when a note is written (§6); and
 `picture_notes` (27 §7.5), which puts a conversation's pictures into the note (§8).
 
 The words heard in a conversation's voice clips are kept in the vault, one note per conversation (the owner's

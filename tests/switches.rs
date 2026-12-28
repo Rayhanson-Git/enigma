@@ -396,6 +396,7 @@ fn switches_sw_23() {
         "mode": "full",
         "query_server": "on", "documents": "on", "facts": "on", "self_test": "on", "profile_refresh": "on", "focus_edits": "on",
         "search_lane": "on", "note_lane": "on", "router": "on", "seal": "on", "guards": "on", "drawers": "on", "search_cache": "on",
+        "search_keys": "on", "spelled_words": "on", "time_search": "on",
         "organizer_model": "propose", "merge_model": "propose", "daily_calls": "60",
         "organizer_model_min": "0.70", "organizer_model_neighbours": "3", "organizer_model_shape": "first", "organizer_model_k": "5",
         "organizer_model_centred": "yes", "organizer_model_id": id,
@@ -415,7 +416,8 @@ fn switches_sw_26() {
     // 22 §1: a value the file holds wins; an unset key takes its default from the column `mode` selects
     let d = tempfile::tempdir().unwrap();
     let seven = ["search_lane", "note_lane", "router", "seal", "guards", "drawers", "search_cache"];
-    let lite_off = ["search_lane", "note_lane", "router", "seal", "query_server", "documents", "facts", "self_test", "profile_refresh", "focus_edits", "organizer_model", "merge_model"];
+    let lite_off = ["search_lane", "note_lane", "router", "seal", "query_server", "documents", "facts", "self_test", "profile_refresh", "focus_edits", "organizer_model", "merge_model",
+        "search_keys", "spelled_words", "time_search"];
     let owner = r#"{"pulse": "on", "search_lane": "on", "note_lane": "on", "router": "on", "seal": "on", "guards": "on", "drawers": "on", "search_cache": "on""#;
     // the owner's file: his seven equal full's values, so nothing changes
     put(d.path(), &format!("{owner}}}"));
