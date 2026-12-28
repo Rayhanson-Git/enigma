@@ -160,8 +160,7 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   each door with the line of the bullet "The merge judge follows the lane", a night stage's own call included;
   it is never taken for the first agent. What the no does not cover: `claude --version` and `codex --version`,
   which the reach check runs, and `claude mcp add`, which `mcp-sync` runs, start the agent's program without
-  any note text; a run that was already under way when the no was recorded finishes with the lane it read at
-  its start; and a `night_bin` that names an older build knows nothing of the no.
+  any note text; and a `night_bin` that names an older build knows nothing of the no.
 - **Who may use Codex.** (With `agent_check` on, §9 decides instead, for every agent.) The Codex lane is used for a note only when `seal` is on, `codex_home` is set, the
   Codex preflight has recorded a pass in `codex-preflight.json` (a planted secret not returned, an empty tool
   list; the preflight itself is not built yet, so Codex stays off), the note is not sensitive (§1), and the lane

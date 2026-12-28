@@ -82,6 +82,7 @@ entity note made after the cutover stays, and so does a file the cutover added w
 `enigma-night`, a night script the old set did not have). The kept `enigma-night` and night scripts come back
 like every other file of `WHERE`, and so does the switch file's last good copy. When the vault holds
 `Claude/Transcripts`, one line names that folder (CO-18): a program older than 2.1 knows no transcript notes (36), so
-its next night would read them as ordinary notes and send them to the cloud agent. It prints a reminder to
+its next night would read them as ordinary notes and send them to the cloud agent. A backup that does not name the
+vault gets a general line instead, which says what to look for. It prints a reminder to
 restart the agents, because servers started on the new build keep running it until then. The stale gate of §3
 does not find those servers: it looks for servers older than the cutover, and the reminder says so.
