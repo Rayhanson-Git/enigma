@@ -125,7 +125,7 @@ separate state for this vault.
    for the source: after the hard link the old name is removed only while it is still the linked file (same
    device and inode); a file put there in between is left, and the moved file is at its destination. (Windows
    gives no such identity: there the old name is removed unchecked.)
-   Notes and catalogs are rewritten through a temporary file and a rename (the file is staged beside the
+   Notes and catalogs are rewritten through a temporary file, synced to the disk, and a rename (the file is staged beside the
    original as `.enigma-sort-RUN-DIGEST`, RUN being the run's own id and DIGEST the first 16 hex digits of the
    SHA-256 of the original's name, so the staged name fits wherever the original's does; a stop between the
    staging and the rename leaves it. Nothing is taken away there on the name alone. A retry stages under the

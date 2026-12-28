@@ -249,6 +249,11 @@ cases:
     given: "the program copied into a folder whose name holds a space; hook-sync --install run from that copy; no ENIGMA_VAULT_PATH; stdin {\"cwd\": \"/tmp/t/gravel-bike\"}"
     when: "the SessionStart command, exactly as written to the settings, is given to the system's shell: sh -c on POSIX; on Windows cmd.exe /S /C and, where Git for Windows is installed, its bash -c"
     then: "each shell runs the program: exit 0 and stderr holds 'enigma session-start: ENIGMA_VAULT_PATH is not set' (15 §3). What this does not show: that Claude Code on Windows starts its hooks through one of these shells"
+  - id: HS-11 the settings file stays what it is (POSIX)
+    then:
+      - "a settings.json of mode 600 has mode 600 after --install"
+      - "a settings.json that is a link is a link after --install, and the file it leads to has the hooks, also when that file was not there"
+      - "a settings.json holding a byte that is not UTF-8 -> exit 2, 'error: ' and its path on stderr, the file byte-identical"
 
   # ---------------------------------------------------------------- skill-sync
   # Source = the nine bundled SKILLS. Destination D = --dest when given, else ~/.claude/skills.

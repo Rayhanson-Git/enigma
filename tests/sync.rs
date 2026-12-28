@@ -611,6 +611,39 @@ fn sync_hs_10() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn sync_hs_11() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let s = Sandbox::new();
+    fs::write(s.settings(), "{\"env\": {\"A\": \"made-up\"}}\n").unwrap();
+    fs::set_permissions(s.settings(), fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(code(&s.go(&["hook-sync", "--install"])), 0);
+    assert_eq!((mode(&s.settings()), settings(&s)["env"].clone()), (0o600, json!({"A": "made-up"})));
+
+    let s = Sandbox::new();
+    let real = s.settings().with_file_name("dotfiles-settings.json");
+    fs::write(&real, "{}\n").unwrap();
+    std::os::unix::fs::symlink(&real, s.settings()).unwrap();
+    assert_eq!(code(&s.go(&["hook-sync", "--install"])), 0);
+    assert!(fs::symlink_metadata(s.settings()).unwrap().file_type().is_symlink());
+    assert!(fs::read_to_string(&real).unwrap().contains("hook session-start"));
+    // a dotfiles folder whose file is not there yet
+    fs::remove_file(&real).unwrap();
+    assert_eq!(code(&s.go(&["hook-sync", "--install"])), 0);
+    assert!(fs::symlink_metadata(s.settings()).unwrap().file_type().is_symlink());
+    assert!(fs::read_to_string(&real).unwrap().contains("hook session-start"));
+
+    let s = Sandbox::new();
+    let bytes = b"{\"model\": \"caf\xe9\"}\n";
+    fs::write(s.settings(), bytes).unwrap();
+    let o = s.go(&["hook-sync", "--install"]);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).starts_with("error: ") && err(&o).contains("settings.json"), "{}", err(&o));
+    assert_eq!(fs::read(s.settings()).unwrap(), bytes);
+}
+
 // ---------------------------------------------------------------- skill-sync
 
 fn skills(s: &Sandbox, args: &[&str]) -> (Value, i32) {

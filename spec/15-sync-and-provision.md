@@ -131,8 +131,8 @@ counts as `""`). A hook object is ours when its command, after deleting every
 `"` character, contains `enigma-mcp hook <sub>` or `enigma-mcp.exe hook <sub>`
 for that event's subcommand. The first match decides.
 
-**Read S**: absent, empty or whitespace only → `{}`. Invalid JSON → SyncError
-(implementation-defined parser message). Not an object → SyncError
+**Read S**: absent, empty or whitespace only → `{}`. Invalid JSON, or bytes that
+are not UTF-8 → SyncError (implementation-defined parser message). Not an object → SyncError
 `{S}: settings.json must be a JSON object`. `"hooks": null` counts as no hooks,
 and a null `hooks.SessionStart` or `hooks.Stop` counts as no entries.
 
@@ -158,7 +158,7 @@ is missing: for each missing event append `{"hooks": [{"type": "command",
 "command": <expected>}]}` to `hooks[event]` (creating the `hooks` object or the
 event list at the end of their parent when absent; replacing a null
 `hooks` or a null event value), create S's parent folders, and write S as indented File JSON plus a
-final LF. Existing keys keep their order; drifted entries are never touched or
+final LF, as 03 §5.4 says (its permissions stay, a link stays a link). Existing keys keep their order; drifted entries are never touched or
 duplicated. Nothing missing → no write.
 
 **CLI** `enigma-mcp hook-sync (--check | --install)`: neither flag → usage error

@@ -32,24 +32,27 @@ fn io(path: &Path) -> impl Fn(std::io::Error) -> Error + '_ {
 
 // ------------------------------------------------------------------ links (21 §2)
 
+/// Where the link target that starts at `start` ends: at its closing bracket, on the same line; nothing for one with none.
+pub(crate) fn target_end(text: &str, start: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, b) in text.as_bytes()[start..].iter().enumerate() {
+        match b {
+            b'\n' => return None,
+            b'(' => depth += 1,
+            b')' if depth == 0 => return Some(start + i),
+            b')' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
 /// The byte spans of the link targets in a note: the text between `](` and its matching `)`.
 fn target_spans(text: &str) -> Vec<(usize, usize)> {
-    let (bytes, mut out, mut at) = (text.as_bytes(), vec![], 0);
+    let (mut out, mut at) = (vec![], 0);
     while let Some(found) = text[at..].find("](") {
         let start = at + found + 2;
-        let (mut depth, mut end) = (0usize, None);
-        for (i, b) in bytes[start..].iter().enumerate() {
-            match b {
-                b'\n' => break,
-                b'(' => depth += 1,
-                b')' if depth == 0 => {
-                    end = Some(start + i);
-                    break;
-                }
-                b')' => depth -= 1,
-                _ => {}
-            }
-        }
+        let end = target_end(text, start);
         at = end.map_or(start, |e| e + 1);
         out.extend(end.map(|e| (start, e)));
     }
@@ -692,6 +695,7 @@ fn write_keeping_time(run: &Path, path: &Path, unchanged: &str, bytes: &[u8], mt
         file.write_all(bytes)?;
         file.set_permissions(std::fs::metadata(path)?.permissions())?;
         file.set_modified(SystemTime::UNIX_EPOCH + Duration::new(mtime.0, mtime.1))?;
+        file.sync_all()?; // on the disk before it takes the note's place
         crate::faults::at("sort_staged");
         // looked at last: the caller's look is older than every move, and an editor or a sync client may have saved since
         // shortcut: a save between this look and the rename is still replaced; swap the two files in one call and check what came out if that is ever seen

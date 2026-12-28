@@ -260,12 +260,48 @@ fn write_once(f: &mut fs::File, mut buf: &[u8], op: &'static str) -> io::Result<
     Ok(())
 }
 
+/// Writes a file and waits until the disk has it: before a rename, or a power loss leaves an empty file under the name.
+pub(crate) fn write_synced(path: &Path, bytes: impl AsRef<[u8]>) -> io::Result<()> {
+    let mut f = fs::File::create(path)?;
+    f.write_all(bytes.as_ref())?;
+    f.sync_all()
+}
+
 /// Replaces a state file through "{name}.tmp" and a rename, so a crash leaves the old file or the new one.
 pub(crate) fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let tmp = path.with_file_name(format!("{name}.tmp"));
-    fs::write(&tmp, bytes)?;
+    write_synced(&tmp, bytes)?;
     retry("state_replace", || fs::rename(&tmp, path)).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })
+}
+
+/// Replaces a file that is the owner's (03 §5.4) through a file beside it, `{name}{suffix}`, and a rename: a link is
+/// written through, the permissions stay, and the new bytes are on the disk before they take the old ones' place. With
+/// `was`, a file that no longer holds those bytes is left as it is, an error.
+// shortcut: a save between that look and the rename is still lost; swap the two files in one step if that is ever seen
+pub(crate) fn replace_owned(path: &Path, suffix: &str, op: &'static str, was: Option<&[u8]>, bytes: &[u8]) -> io::Result<()> {
+    // the second for a link whose file is not there yet: it is made where the link leads
+    let real = fs::canonicalize(path).unwrap_or_else(|_| resolve_path(path));
+    let name = real.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = real.with_file_name(format!("{name}{suffix}"));
+    let staged = (|| {
+        let mut f = fs::File::create(&tmp)?;
+        // before the first byte: the file may hold keys
+        #[cfg(unix)]
+        if let Ok(old) = fs::metadata(&real) {
+            f.set_permissions(old.permissions())?;
+        }
+        f.write_all(bytes)?;
+        f.sync_all()
+    })();
+    faults::at("owned_replace");
+    let unchanged = || match was {
+        Some(was) if fs::read(&real)? != was => Err(io::Error::other("the file was saved in the meantime")),
+        _ => Ok(()),
+    };
+    staged.and_then(|()| retry(op, || unchanged().and_then(|()| fs::rename(&tmp, &real)))).inspect_err(|_| {
         let _ = fs::remove_file(&tmp);
     })
 }

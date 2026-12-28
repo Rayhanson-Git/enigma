@@ -136,3 +136,105 @@ fn mover_mv_10() {
     assert_eq!(protected_paths(&e), ["Claude/Graph/Topics/Signal Topic.md"]);
     assert_eq!(snapshot(d.path()), before);
 }
+
+/// One note that is moved and one of the owner's that links to it.
+fn linked() -> tempfile::TempDir {
+    vault_with(&[("Inbox/Idea.md", "an idea\n"), ("Projects/Plan.md", "see [[Inbox/Idea]]\n")])
+}
+
+const SAVED: &str = "A line the owner typed.\n";
+
+#[test]
+fn mover_mv_11() {
+    // 09 §4.3 step 5: `protect` runs between the plan and the first write, so it stands in for an editor's save
+    let d = linked();
+    let plan = d.path().join("Projects/Plan.md");
+    let save = |_: &str| {
+        std::fs::write(&plan, format!("see [[Inbox/Idea]]\n{SAVED}")).unwrap();
+        false
+    };
+    let r = move_note(&open(&d), tempfile::tempdir().unwrap().path(), "Inbox/Idea.md", "Projects/Idea.md", Some(&save)).unwrap();
+    assert_eq!(read(&d, "Projects/Plan.md"), format!("see [[Projects/Idea]]\n{SAVED}"));
+    assert_eq!(r["rewrites"], serde_json::json!([{"path": "Projects/Plan.md", "count": 1}]));
+    // a save that took the link out leaves nothing to rewrite
+    let d = linked();
+    let plan = d.path().join("Projects/Plan.md");
+    let save = |_: &str| std::fs::write(&plan, SAVED).is_err();
+    let r = move_note(&open(&d), tempfile::tempdir().unwrap().path(), "Inbox/Idea.md", "Projects/Idea.md", Some(&save)).unwrap();
+    assert_eq!((read(&d, "Projects/Plan.md").as_str(), r["rewrites"].clone()), (SAVED, serde_json::json!([])));
+}
+
+#[test]
+fn mover_mv_17() {
+    // 03 §5.4: the last look is right before the rename, after the new bytes were written
+    faults::reset();
+    let d = linked();
+    let plan = d.path().join("Projects/Plan.md");
+    let there = plan.clone();
+    faults::act("owned_replace", move || std::fs::write(&there, format!("see [[Inbox/Idea]]\n{SAVED}")).unwrap());
+    assert!(move_note(&open(&d), tempfile::tempdir().unwrap().path(), "Inbox/Idea.md", "Projects/Idea.md", None).is_err());
+    assert_eq!(std::fs::read_to_string(&plan).unwrap(), format!("see [[Inbox/Idea]]\n{SAVED}"));
+    assert_eq!(read(&d, "Inbox/Idea.md"), "an idea\n");
+}
+
+#[test]
+fn mover_mv_12() {
+    let d = linked();
+    let (v, st) = (open(&d), tempfile::tempdir().unwrap());
+    std::fs::write(st.path().join("manifest.json"), "{ cut short").unwrap();
+    let before = snapshot(d.path());
+    assert!(move_note(&v, st.path(), "Inbox/Idea.md", "Projects/Idea.md", None).is_err());
+    assert_eq!(snapshot(d.path()), before);
+}
+
+#[test]
+fn mover_mv_13() {
+    faults::reset();
+    let d = linked();
+    let (v, st) = (open(&d), tempfile::tempdir().unwrap());
+    std::fs::write(st.path().join("manifest.json"), "{ cut short").unwrap();
+    let plan = d.path().join("Projects/Plan.md");
+    faults::act("move_rewritten", move || std::fs::write(&plan, format!("see [[Projects/Idea]]\n{SAVED}")).unwrap());
+    assert!(move_note(&v, st.path(), "Inbox/Idea.md", "Projects/Idea.md", None).is_err());
+    assert_eq!(read(&d, "Projects/Plan.md"), format!("see [[Inbox/Idea]]\n{SAVED}"));
+    assert_eq!(read(&d, "Inbox/Idea.md"), "an idea\n");
+}
+
+#[test]
+fn mover_mv_14() {
+    let d = linked();
+    let there = d.path().join("Projects/Idea.md");
+    let arrives = |_: &str| std::fs::write(&there, "another idea\n").is_err();
+    assert!(move_note(&open(&d), tempfile::tempdir().unwrap().path(), "Inbox/Idea.md", "Projects/Idea.md", Some(&arrives)).is_err());
+    assert_eq!((read(&d, "Inbox/Idea.md").as_str(), read(&d, "Projects/Idea.md").as_str()), ("an idea\n", "another idea\n"));
+    assert_eq!(read(&d, "Projects/Plan.md"), "see [[Inbox/Idea]]\n");
+}
+
+#[test]
+fn mover_mv_15() {
+    let d = linked();
+    let (v, st) = (open(&d), tempfile::tempdir().unwrap());
+    let r = move_note(&v, st.path(), "Inbox/Idea.md", "Projects/Idea.md", None).unwrap();
+    record_move(&v, st.path(), &r, 0.9, &[], &now()).unwrap();
+    let (moved, journal) = (snapshot(d.path()), std::fs::read(st.path().join(JOURNAL)).unwrap());
+    std::fs::write(st.path().join("manifest.json"), "{ cut short").unwrap();
+    assert!(undo_move(&v, st.path(), "Projects/Idea.md", &now()).is_err());
+    assert_eq!((snapshot(d.path()), std::fs::read(st.path().join(JOURNAL)).unwrap()), (moved, journal));
+    std::fs::remove_file(st.path().join("manifest.json")).unwrap();
+    undo_move(&v, st.path(), "Projects/Idea.md", &now()).unwrap();
+    assert_eq!((read(&d, "Inbox/Idea.md").as_str(), read(&d, "Projects/Plan.md").as_str()), ("an idea\n", "see [[Inbox/Idea]]\n"));
+}
+
+#[cfg(unix)]
+#[test]
+fn mover_mv_16() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let d = linked();
+    let (plan, link) = (d.path().join("Projects/Plan.md"), d.path().join("Projects/Also.md"));
+    std::fs::set_permissions(&plan, std::fs::Permissions::from_mode(0o600)).unwrap();
+    symlink("Plan.md", &link).unwrap();
+    move_note(&open(&d), tempfile::tempdir().unwrap().path(), "Inbox/Idea.md", "Projects/Idea.md", None).unwrap();
+    assert_eq!(std::fs::metadata(&plan).unwrap().permissions().mode() & 0o777, 0o600);
+    assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link was replaced by a file");
+    assert_eq!((read(&d, "Projects/Plan.md"), read(&d, "Projects/Also.md")), ("see [[Projects/Idea]]\n".into(), "see [[Projects/Idea]]\n".into()));
+}

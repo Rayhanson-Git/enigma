@@ -44,7 +44,10 @@ installed), so the owner runs it by hand, and the blocks and the OpenClaw gate c
    that does not exist is started from nothing.
 3. **Twice.** `reach-state.json` in the state folder counts, per block, the nights a put-back failed (the
    file could not be written, or the block is still missing after it). A count of 2 or more → exit 3 with
-   `alert: the Enigma block {name} could not be put back twice`. A night it works resets the count.
+   `alert: the Enigma block {name} could not be put back twice`. A take-out (rule 4) that fails is counted the same
+   way, and so is a block that must be out of a file that cannot be read as text, where it may still stand; its line
+   is `could not take out the Enigma block {name}: {reason}` and its alert ends in `could not be taken out twice`.
+   A night it works resets the count.
 4. **Personal blocks** are put back only while `personal` is on and a profile is published; with `personal`
    off or the profile withdrawn they are taken out (with the same dated backup): the bytes from the start marker line through the end of the end
    marker line go, and every other byte, line endings included, stays. Hermes' personal block is
@@ -81,4 +84,5 @@ Hermes reads `SOUL.md`. Its personal block (a `personal` block of §2) is presen
 messaging platform and no scheduled job: its `config` file names none of `telegram`, `discord`, `slack`,
 `whatsapp`, `signal`, `matrix`, `email` as a key with a value (the key written plain or in quotes), and its `cron_dir` holds no entry at all (hidden files such as
 `.DS_Store` count too). A file that
-cannot be read counts as a platform: no profile.
+cannot be read counts as a platform, and so do a `hermes` entry, a `config` or a `cron_dir` that `reach.json` does
+not name: what was not looked at is not known to be quiet. No profile.

@@ -156,6 +156,16 @@ Inputs: rel, content, `confirm_outside_claude` (default false).
 
 Concurrent appends of whole lines never interleave or overwrite each other.
 
+### 5.4 Replacing the owner's own files
+
+The mover (09) rewrites links in notes outside `Claude/`, and `hook-sync` (15 §5) and the delivery check (25 §3)
+rewrite an agent's settings file. Each does it so: the new bytes go to a temporary file beside the file, which gets
+the file's permissions before the first byte and is synced to the disk before an atomic rename puts it in place.
+A path that is a link is written through: the link stays, and the file it leads to is replaced (one that is not there
+yet is made where the link leads). The mover looks at the note once more right before the rename: when it was saved since
+it was read, the step fails and the save stays. When a step fails the
+temporary file is removed and the file is what it was.
+
 ## 6. Frontmatter
 
 **Fence detection.** A note has frontmatter when its text starts with `---`
