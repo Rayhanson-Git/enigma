@@ -11,7 +11,9 @@ param(
     [Parameter(Mandatory)] [string] $Logs,
     [string] $Stub = '',                     # claude.exe, the stand-in built from dev/ci/claude-stub.rs
     [string] $Work = (Join-Path $env:RUNNER_TEMP 'enigma proof'),
-    [int] $OtherPid = 0                      # AA-04: a model server that another account runs, under another file name
+    [int] $OtherPid = 0,                     # AA-04: a model server that another account runs, under another file name
+    [int] $OtherPort = 9,                    # and its port
+    [switch] $NoTasks                        # an account with no desktop session: a task of its own never starts there
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -492,23 +494,44 @@ public static class NoWindow {
         Need ($units -eq $expected -and $units -match 'crème brûlée') "read '$units', expected '$expected'"
     } finally { if (-not $other.HasExited) { $other.Kill() } }
 }
-Check 'AA-04' 'access denied (another account''s or an elevated process) reads as dead: its lock is forgotten, it is not ended, and a server of our own answers' {
+# the program's own question (src/helper.rs): PROCESS_QUERY_LIMITED_INFORMATION. 0: opened; else the error, 5 for access denied
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class Ask {
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    public static int Open(uint pid) {
+        IntPtr h = OpenProcess(0x1000, false, pid);
+        if (h == IntPtr.Zero) { int e = Marshal.GetLastWin32Error(); return e == 0 ? -1 : e; }
+        CloseHandle(h); return 0;
+    }
+}
+'@
+Check 'AA-04' 'another account''s or an elevated model server: access denied reads as dead, its lock is forgotten, it is not ended, and a server of our own answers' {
     if (-not $OtherPid) { Skip 'the job runs elevated as the only account: every process opens; give -OtherPid' }
     Passed 'RM-02'
     $alive = { $null -ne (Get-Process -Id $OtherPid -ErrorAction SilentlyContinue) }
     Need (& $alive) "no process $OtherPid"
-    $handle = try { (Get-Process -Id $OtherPid).Handle } catch { $null }  # refused as an error or as nothing
-    Need (-not $handle) "process $OtherPid can be opened from this account, so it tests nothing"
+    $refused = [Ask]::Open($OtherPid)
+    Info "AA-04: process $OtherPid is $((Get-Process -Id $OtherPid).ProcessName); opening it gives error $refused (0: opened, 5: access denied)"
+    Need ($refused -ne 0) "process $OtherPid opens from this account, so it tests nothing"
+    # a lock that is right in all but the owner of the process: the model id is read from a lock of our own
+    $null = Mcp-Session -Vault $VaultA -Queries @('arborio') -Until $ByPassages -Seconds 150 -Log 'aa04-own'
+    $own = Lock $script:StateA
+    Need ($null -ne $own) 'no server of our own to take the model id from'
     Stop-Servers
-    Set-Content -LiteralPath (Join-Path $script:StateA 'helper.lock') -Value (@{ pid = $OtherPid; port = 9; load = 'text'; model = 'x'; server = $Server } | ConvertTo-Json -Compress) -NoNewline
+    Set-Content -LiteralPath (Join-Path $script:StateA 'helper.lock') -Value (@{ pid = $OtherPid; port = $OtherPort; load = $own.load; model = $own.model; server = $own.server } | ConvertTo-Json -Compress) -NoNewline
+    $s = Mcp-Session -Vault $VaultA -Queries @('ladle of warm stock') -Until $ByPassages -Seconds 150 -Log 'aa04-search'
+    Need ((Why $s.Replies[$s.Replies.Count - 1]) -contains 'passages') 'no server of our own answered'
+    $l = Lock $script:StateA
+    Need ($l.pid -ne $OtherPid -and $l.port -ne $OtherPort) "the lock still names the other server: $($l | ConvertTo-Json -Compress)"
+    Need (& $alive) 'the other process was ended by a search'
+    Stop-Servers
+    Set-Content -LiteralPath (Join-Path $script:StateA 'helper.lock') -Value (@{ pid = $OtherPid; port = $OtherPort; load = $own.load; model = $own.model; server = $own.server } | ConvertTo-Json -Compress) -NoNewline
     $r = Run -Exe $Night -Argv @('stop', $VaultA) -Log 'aa04-stop' -Timeout 60
     Need (-not $r.TimedOut -and $r.Code -eq 0) "stop: exit $($r.Code), $($r.Ms) ms: $(Short ($r.Out + $r.Err))"
     Need ($null -eq (Lock $script:StateA)) 'the lock was kept'
-    $s = Mcp-Session -Vault $VaultA -Queries @('ladle of warm stock') -Until $ByPassages -Seconds 150 -Log 'aa04-search'
-    Need ((Why $s.Replies[$s.Replies.Count - 1]) -contains 'passages') 'no server of our own answered'
-    Need ((Lock $script:StateA).pid -ne $OtherPid) 'the lock names the other account''s process'
-    Need (& $alive) 'the other account''s process was ended'
-    Stop-Servers
+    Need (& $alive) 'the other process was ended by a stop'
 }
 Report 'NOTRUN' 'AA-05' 'a harness that kills its job may also kill the shared server (no agent harness with a job object here)'
 
@@ -614,6 +637,7 @@ $Documented = ([regex]::Match($readme, '(?m)^schtasks /Create /TN "Enigma night"
 $SchedDir = Join-Path $Work 'sched'
 $SchedScript = Join-Path $SchedDir 'night-windows.cmd'
 function Run-Task([string] $Log) {
+    if ($NoTasks) { Skip 'this account has no desktop session' }
     $before = (Night-Log $SchedDir).Length
     $r = Run -Exe 'schtasks.exe' -Argv @('/Run', '/TN', 'Enigma night') -Log "$Log-run"
     Need ($r.Code -eq 0) "schtasks /Run: exit $($r.Code): $(Short ($r.Out + $r.Err))"
@@ -794,6 +818,7 @@ function Call-Count([switch] $Sent) {
 }
 # starts a task as its time would, and waits for its end; the log is the part of nightly.log this run added
 function Run-Installed([string] $Task, [string] $State, [string] $Log) {
+    if ($NoTasks) { Skip 'this account has no desktop session' }
     $file = Join-Path $State 'night\nightly.log'
     $before = if (Test-Path -LiteralPath $file) { (Get-Content -LiteralPath $file -Raw).Length } else { 0 }
     $from = (Get-Date).AddSeconds(-2)
@@ -814,7 +839,7 @@ function Run-Installed([string] $Task, [string] $State, [string] $Log) {
 }
 function Task-Start([string] $Task) {
     $t = Get-ScheduledTask -TaskName $Task -ErrorAction SilentlyContinue
-    if ($t) { ([DateTime]$t.Triggers[0].StartBoundary).ToString('HH:mm') } else { 'no task' }
+    if ($t) { ([DateTime]$t.Triggers[0].StartBoundary).ToString('HH:mm', [cultureinfo]::InvariantCulture) } else { 'no task' }
 }
 
 Check 'FW-01' 'the guide''s commands under Full with a yes to Claude and no model files: each exits 0, and the agent passes its check' {

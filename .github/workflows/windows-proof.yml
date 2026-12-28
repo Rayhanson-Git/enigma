@@ -2,7 +2,7 @@ name: Windows proof
 
 # The release programs on Windows, end to end: a real llama-server.exe and model, the sealed cloud call with a
 # stand-in claude.exe, the night script by hand and through Task Scheduler, Lite, and the first run with its installed
-# night (dev/ci/windows-proof.ps1).
+# night (dev/ci/windows-proof.ps1). Then the same proof in a standard account, beside a model server of another account.
 on:
   pull_request:
   workflow_dispatch:
@@ -13,7 +13,7 @@ permissions:
 jobs:
   proof:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       HF_HUB_OFFLINE: "1"
       LLAMA_TAG: b13171
@@ -59,6 +59,55 @@ jobs:
       - name: Run the proof
         shell: pwsh
         run: ./dev/ci/windows-proof.ps1 -Bin "$PWD/target/release" -Cache "$env:RUNNER_TEMP/proof-cache" -Logs "$env:RUNNER_TEMP/proof-logs" -Stub "$env:RUNNER_TEMP/stub/claude.exe"
+      # the kit for a Windows desktop (dev/ci/windows-laptop.ps1), rehearsed: the two accounts are the runner's own and one
+      # made here, which ends with this machine. It has no desktop session, so what its scheduled tasks do is not covered.
+      - name: Run the proof in a standard account
+        shell: pwsh
+        run: |
+          $kit = 'C:\EnigmaTest'; $hub = 'hub\models--TaylorAI--bge-micro-v2'
+          New-Item -ItemType Directory -Force -Path "$kit/cache/hub" | Out-Null
+          git archive --format=zip -o "$env:RUNNER_TEMP/repo.zip" HEAD
+          Expand-Archive "$env:RUNNER_TEMP/repo.zip" "$kit/repo"
+          Copy-Item dev/ci/windows-laptop.ps1 "$kit/laptop.ps1"
+          Copy-Item "$env:RUNNER_TEMP/programs" "$kit/programs" -Recurse
+          Copy-Item $PSHOME "$kit/pwsh" -Recurse
+          Copy-Item "$env:RUNNER_TEMP/proof-cache/*" "$kit/cache" -Recurse
+          Copy-Item "$HOME/.cache/huggingface/$hub" "$kit/cache/hub" -Recurse
+          $pwsh = "$kit\pwsh\pwsh.exe"; $do = '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$kit\laptop.ps1"
+          & $pwsh @do other
+          if ($LASTEXITCODE) { throw 'laptop.ps1 other failed' }
+          $said = (& $pwsh @do check 2>&1 | Out-String); Write-Host $said
+          if (-not $LASTEXITCODE -or $said -notmatch 'Administrators') { throw 'check did not refuse an administrator' }
+          # an account that shares this session could open its processes; one signed in by itself could not. So the server is
+          # closed to all but SYSTEM and Administrators, as it is on a desktop with two sign-ins.
+          Add-Type -Namespace Kit -Name Sec -MemberDefinition '[DllImport("advapi32.dll", SetLastError = true)] public static extern bool SetKernelObjectSecurity(IntPtr handle, uint what, byte[] descriptor);'
+          $sd = [Security.AccessControl.RawSecurityDescriptor]::new('D:(A;;0x1fffff;;;SY)(A;;0x1fffff;;;BA)')
+          $bytes = [byte[]]::new($sd.BinaryLength); $sd.GetBinaryForm($bytes, 0)
+          $server = Get-Process -Id (Get-Content "$kit/other.json" -Raw | ConvertFrom-Json).pid
+          if (-not [Kit.Sec]::SetKernelObjectSecurity($server.Handle, 4, $bytes)) { throw 'the model server could not be closed to other accounts' }
+          # net.exe: New-LocalUser does not load in every PowerShell 7; above 14 characters net.exe asks a question
+          $plain = 'Aa1!' + [guid]::NewGuid().ToString('N').Substring(0, 10)
+          & net.exe user enigmatest $plain /add | Out-Null
+          if ($LASTEXITCODE) { throw 'the test account could not be made' }
+          $secret = ConvertTo-SecureString $plain -AsPlainText -Force
+          # the new account's own folders, not the runner's
+          $script = @"
+          `$h = [Environment]::GetFolderPath('UserProfile'); `$env:USERPROFILE = `$h; `$env:HOME = `$null
+          `$env:LOCALAPPDATA = "`$h\AppData\Local"; `$env:TEMP = `$env:TMP = "`$h\AppData\Local\Temp"
+          New-Item -ItemType Directory -Force -Path `$env:TEMP | Out-Null
+          try { & '$kit\laptop.ps1' check -NoTasks *> '$kit\check.txt' } catch { Add-Content '$kit\check.txt' "STOPPED: `$_" }
+          "@
+          Set-Content "$kit\start.ps1" $script   # a file: a start under another account takes 1,024 characters at most
+          $cred = [pscredential]::new("$env:COMPUTERNAME\enigmatest", $secret)
+          $p = Start-Process $pwsh "-NoProfile -ExecutionPolicy Bypass -File $kit\start.ps1" -Credential $cred -LoadUserProfile -WorkingDirectory $kit -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(1200000)) { $p.Kill($true) }
+          Get-Content "$kit/check.txt" -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP/proof-logs" | Out-Null
+          Get-ChildItem $kit -Directory -Filter 'logs *' | Copy-Item -Destination "$env:RUNNER_TEMP/proof-logs/standard-account" -Recurse
+          & $pwsh @do clean
+          $results = Get-Content "$env:RUNNER_TEMP/proof-logs/standard-account/results.txt" -Raw
+          if ($results -match '(?m)^FAIL ' -or $results -notmatch '(?m)^PASS AA-04 ' -or $results -notmatch 'model server: still running') { exit 1 }
       - name: Keep the logs
         if: always()
         uses: actions/upload-artifact@v4
