@@ -41,7 +41,7 @@ replacement and `source` a vault path. `old` and `new` are each one non-empty li
 not start with `#`), so a proposal never adds, renames or moves a section. A proposal is kept in `profile/proposals.json` with an id, the section
 (the nearest `## ` heading above `old`), the date and `status` `pending`, only when `source` exists and is not
 in `Claude/Inbox/` and not derived (18 §1). The file is judged by the place it is
-  at, however the reply spelled its path. The switch `timebound_sections` (default `What he is building`,
+at, however the reply spelled its path. The switch `timebound_sections` (default `What he is building`,
 `Current focus`) names the time-bound sections. The ledger is written whole (temporary file, mode 600, rename).
 One that exists but cannot be read or parsed is not an empty one: it is left as it is, the focus stops before
 its call, and the apply, `tick` and `untick` stop, each with a line naming the file. The ledger has one

@@ -557,7 +557,10 @@ fn focus_fc_22() {
         std::os::unix::fs::symlink(d.path().join("Thoughts"), d.path().join("Claude/Inbox")).unwrap();
         write_file(d.path(), "Claude/Sessions/snapshots/2026-07-04.md", "A copy.");
         std::os::unix::fs::symlink(d.path().join("Claude/Sessions/snapshots/2026-07-04.md"), d.path().join("Claude/Sessions/2026-07-04 Copy.md")).unwrap();
-        let stub = Stub { reply: json!({"focus": ["Work"], "proposals": (["Claude/Inbox/x.md", "Claude/./Inbox/x.md", "Thoughts/x.md", "Claude/Sessions/2026-07-04 Copy.md"].map(from))}), seen: Mutex::new(String::new()) };
+        let out = tempfile::tempdir().unwrap();
+        write_file(out.path(), "x.md", "Not in the vault.");
+        std::os::unix::fs::symlink(out.path().join("x.md"), d.path().join("Claude/Sessions/2026-07-04 Out.md")).unwrap();
+        let stub = Stub { reply: json!({"focus": ["Work"], "proposals": (["Claude/Inbox/x.md", "Claude/./Inbox/x.md", "Thoughts/x.md", "Claude/Sessions/2026-07-04 Copy.md", "Claude/Sessions/2026-07-04 Out.md"].map(from))}), seen: Mutex::new(String::new()) };
         focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &common::local_now()).unwrap();
         assert!(focus::proposals(st.path()).is_empty(), "{:?}", focus::proposals(st.path()));
     }
