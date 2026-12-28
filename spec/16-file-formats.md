@@ -385,8 +385,9 @@ file is loaded is specified once, in 06 §2.
 This section is the normative on-disk format and save mechanism; the
 default state, the blocks, load and `status()` rules are in 08 §2 only.
 Indented File JSON (§3.3), no trailing newline. Saved by writing
-`librarian_state.json.tmp` in the state dir and atomically renaming it over
-the file, so an interrupted save never leaves a truncated state. Example after
+`librarian_state.json.tmp` in the state dir, syncing it to the disk and atomically renaming it over
+the file, so an interrupted save, a power loss included, never leaves a truncated state. The other state files
+that are replaced whole are written the same way, but not the caches, which are built again (`graph.db`, `code/`, the search's kept rows). Example after
 one sweep:
 
 ```json

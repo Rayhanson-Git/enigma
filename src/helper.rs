@@ -428,6 +428,12 @@ fn checked(lock: &Lock) -> Option<bool> {
     check_server(lock, READ_WITHIN)
 }
 
+/// When a process was made, on the clock of Windows; the night's lock asks (night_run.rs).
+#[cfg(windows)]
+pub(crate) fn started(pid: u32) -> Option<u64> {
+    os::started(pid)
+}
+
 /// Is a process with this id running?
 pub fn alive(pid: u32) -> bool {
     os::alive(pid)

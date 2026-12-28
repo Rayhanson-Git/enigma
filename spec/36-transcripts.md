@@ -169,7 +169,8 @@ no speech model is in memory. The night of the program runs it as its last step 
    off (the default) it prints `transcripts: switched off`. While a model server of this state folder runs
    it prints `transcripts: not started: the model server is running`, and while another run of this step, or the stages' pass of §8.5, holds
    `transcripts.lock` in the state folder, `transcripts: not started: another run is hearing clips`. Each time
-   it exits 0 and reads no clip.
+   it exits 0 and reads no clip. A lock that cannot be taken for any other reason is an error with exit code 2: a
+   disk that cannot lock would otherwise hear no clip on any night and say nothing.
 2. **Which clips.** Every audio file of the vault (20 §1) whose parent (27 §4 step 1) is an exchange of a chat
    with a plain anchor `t{n}`. For this step a file is also named by the export's record of a recorded turn: a
    line that is one JSON object holding `"asset_pointer": "{scheme}://{id}"`, `{id}` starting the file's name
@@ -199,7 +200,7 @@ no speech model is in memory. The night of the program runs it as its last step 
    change. An `unreadable` file is not kept: it is tried at every run, because a converter may have been
    installed since.
    A model that cannot be loaded ends the run with one line that says why; every clip then waits. The step
-   exits 0 in all of these; it exits 2 only for a vault or state folder it cannot open, a names file that is
+   exits 0 in all of these; it exits 2 only for a vault or state folder it cannot open, a lock it cannot take for another reason than step 1's, a names file that is
    no list of names (§7.1), or a `transcripts.json` it cannot read, which it leaves as it is. That file's
    fault is named by its place alone (`transcripts.json cannot be read (line {l}, column {c})`): the file
    holds what was heard, and a word of it must not reach what the program prints.

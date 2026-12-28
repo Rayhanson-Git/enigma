@@ -147,11 +147,31 @@ fn unlock(lock: &Path) -> bool {
     std::fs::remove_dir(lock).is_ok()
 }
 
+/// Was a program made (Windows FILETIME: units of 100 ns since 1601) clearly after this time?
+pub fn made_after(filetime: u64, at: SystemTime) -> bool {
+    UNIX_EPOCH + Duration::from_nanos(filetime.saturating_sub(116_444_736_000_000_000) * 100) > at + Duration::from_secs(1)
+}
+
+/// Was the lock's pid given to another program since? Then the night that wrote it is gone. On Windows only: there the
+/// temporary folder, and a lock left in it, outlives a restart.
+fn taken_over(pid: u32, file: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        let wrote = std::fs::metadata(file).and_then(|m| m.modified());
+        matches!((crate::helper::started(pid), wrote), (Some(born), Ok(wrote)) if made_after(born, wrote))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (pid, file);
+        false
+    }
+}
+
 /// Takes the lock, or says why the night is skipped: (the log's line, the alert's text).
 fn take_lock(lock: &Path) -> Result<(), (String, &'static str)> {
     if std::fs::create_dir(lock).is_err() {
         let pid = std::fs::read_to_string(lock.join("pid")).unwrap_or_default().trim().to_string();
-        if pid.parse().is_ok_and(crate::helper::alive) {
+        if pid.parse().is_ok_and(|pid| crate::helper::alive(pid) && !taken_over(pid, &lock.join("pid"))) {
             return Err((format!("another sweep (pid {pid}) is running; skipped"), "Enigma night: skipped, another sweep is running"));
         }
         // a lock with no pid yet is one being made (the folder, then the pid): live until it is a minute old
@@ -236,8 +256,10 @@ fn is_program(path: &Path) -> bool {
 
 /// Ends the night: the alert program gets the text of every exit that is not 0 (17 §3.2 step 10).
 fn finish(r: &Run, code: u8, text: &str) -> u8 {
-    if let Some(alert) = r.alert.as_ref().filter(|_| code != 0) {
-        let _ = Command::new(alert).arg(text).stdin(Stdio::null()).status();
+    if let Some(alert) = r.alert.as_ref().filter(|_| code != 0)
+        && let Err(e) = Command::new(alert).arg(text).stdin(Stdio::null()).status()
+    {
+        Log(r.home.join("nightly.log")).say(&format!("the alert program did not start ({e}): {}", alert.display()));
     }
     code
 }

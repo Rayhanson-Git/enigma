@@ -70,7 +70,7 @@ pub fn load_state(state_dir: &Path) -> Result<Map<String, Value>> {
 pub fn save_state(state_dir: &Path, state: &Map<String, Value>) -> Result<()> {
     let p = state_path(state_dir);
     let tmp = state_dir.join(format!("{STATE_FILE}.tmp"));
-    std::fs::write(&tmp, crate::json::indented(state))
+    crate::vault::write_synced(&tmp, crate::json::indented(state))
         .and_then(|_| crate::faults::os("state_rename"))
         .and_then(|_| std::fs::rename(&tmp, &p))
         .map_err(|e| {

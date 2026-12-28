@@ -148,9 +148,9 @@ texts. What `night.conf` named is given as arguments:
 | `ENIGMA_VAULT_PATH`, `ENIGMA_STATE_DIR` | VAULT, `--state-dir` | the state folder of 01 §4 |
 | `ENIGMA_BIN` | `--bin` | `enigma-mcp` in the folder of the running `enigma-night` |
 | `NIGHT_HOME` | `--home` | the folder `night` in the state folder |
-| `NIGHT_LOCK` | `--lock` | `/tmp/enigma-librarian.lock`, the scripts' own, so that a night of the scripts and a night of the program shut each other out; on Windows `enigma-librarian.lock` in the system's temporary folder |
+| `NIGHT_LOCK` | `--lock` | `/tmp/enigma-librarian.lock`, the scripts' own, so that a night of the scripts and a night of the program shut each other out; on Windows `enigma-librarian.lock` in the system's temporary folder, which outlives a restart: there a lock whose pid belongs to a program made after the pid was written is a dead night's |
 | `SNAPSHOT_ROOT`, `SNAPSHOT_KEEP`, `SNAPSHOT_HOME`, `SNAPSHOT_FILES` | `--root`, `--keep`, `--snapshot-home`, `--file` | as §2 |
-| `ALERT_CMD` | `--alert`, a program, run with the alert's text as its one argument | no alert program |
+| `ALERT_CMD` | `--alert`, a program, run with the alert's text as its one argument | no alert program. One that does not start is a line in `nightly.log`, with the reason |
 | `LIBRARIAN_ARGS` | `--max-moves` | 0 |
 | `EMBED_NIGHT`, `STAGES_NIGHT` | `--no-embed`, `--no-stages` | both steps run |
 | `EMBED_DEADLINE_MINUTES` | `--minutes` | 55 |
@@ -246,7 +246,8 @@ prints `# would run:` and `# would remove` lines and changes nothing.
 
 No test and no build step runs the real `launchctl`, `systemctl` or `schtasks`; the entries have not been
 loaded by a real scheduler yet. Known limits: on macOS a night missed while the machine slept runs at wake
-together with its check, which then reports once that the night did not finish; the Linux files go to
+together with its check, which then reports once that the night did not finish; on Windows a night or a check
+missed while the machine slept or was off is not made up, and nobody is told; the Linux files go to
 `{HOME}/.config/systemd/user` also where `XDG_CONFIG_HOME` names another folder; a tool the night needs
 outside the `PATH` above is found only through its own setting, which the entry does not carry.
 

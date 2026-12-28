@@ -492,10 +492,15 @@ fn transcribe(vault: &Path, state: Option<PathBuf>, deadline: SystemTime) -> Res
     }
     // two runs would each load the model and write over each other's record
     let lock = state.join(enigma_mcp::transcripts::LOCK);
-    let lock = enigma_mcp::lock::Held(std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&lock).map_err(|e| enigma_mcp::error::Error::io(&e, &lock))?);
-    if lock.0.try_lock().is_err() {
-        println!("transcripts: not started: another run is hearing clips");
-        return Ok(0);
+    let held = enigma_mcp::lock::Held(std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&lock).map_err(|e| enigma_mcp::error::Error::io(&e, &lock))?);
+    match held.0.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => {
+            println!("transcripts: not started: another run is hearing clips");
+            return Ok(0);
+        }
+        // no other run holds it: an error, or a disk that cannot lock would hear no clip on any night and say nothing
+        Err(std::fs::TryLockError::Error(e)) => return Err(enigma_mcp::error::Error::io(&e, &lock)),
     }
     helper::guard(&state, deadline);
     let folder = sw.path("speech_model");

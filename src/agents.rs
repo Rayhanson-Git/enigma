@@ -253,7 +253,7 @@ pub fn check(state: &Path, agent: &Agent, cli: &Cli) -> Result<std::result::Resu
     let (why, seen) = verdict.as_ref().err().map_or(("", ""), |(why, seen)| (*why, seen.as_str()));
     all.insert(agent.name.into(), json!({"passed": verdict.is_ok(), "at": at, "why": why, "seen": seen, "program": program, "version": version, "line": line}));
     let (path, tmp) = (state.join(CHECKS), state.join(format!("{CHECKS}.{}.tmp", std::process::id())));
-    std::fs::write(&tmp, crate::json::indented(&Value::Object(all))).and_then(|_| std::fs::rename(&tmp, &path)).map_err(|e| Error::io(&e, &path))?;
+    crate::vault::write_synced(&tmp, crate::json::indented(&Value::Object(all))).and_then(|_| std::fs::rename(&tmp, &path)).map_err(|e| Error::io(&e, &path))?;
     Ok(verdict.map_err(|(why, _)| why))
 }
 

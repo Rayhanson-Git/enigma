@@ -229,7 +229,7 @@ pub fn keep_verdicts(state: &Path, stamp: &str, verdicts: &HashMap<String, Verdi
 pub fn write_whole(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = file.with_extension("tmp");
     // emptied first: one left by a crash keeps the mode it had
-    std::fs::write(&tmp, b"").and_then(|_| crate::config::owner_only(&tmp, 0o600)).and_then(|_| std::fs::write(&tmp, bytes)).and_then(|_| std::fs::rename(&tmp, file))
+    std::fs::write(&tmp, b"").and_then(|_| crate::config::owner_only(&tmp, 0o600)).and_then(|_| crate::vault::write_synced(&tmp, bytes)).and_then(|_| std::fs::rename(&tmp, file))
 }
 
 const PASSWORD_TERMS: &[&str] = &[

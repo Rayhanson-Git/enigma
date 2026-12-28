@@ -243,3 +243,30 @@ fn seal_sl_13_windows() {
     assert_eq!(var("ENIGMA_CHILD").as_deref(), Some("1"), "{env}");
     assert!(std::env::var("OS").is_ok() && var("OS").is_none(), "a variable of the parent's that is not kept: {env}");
 }
+
+#[test]
+fn night_lock_of_another_program_np_53() {
+    // 37 §3: the temporary folder outlives a restart, and Windows gives a dead night's pid to another program
+    let d = mini_vault();
+    let own = tempfile::tempdir().unwrap();
+    let p = |rel: &str| own.path().join(rel).to_string_lossy().into_owned();
+    let night = || {
+        Command::new(env!("CARGO_BIN_EXE_enigma-night"))
+            .arg("run")
+            .arg(d.path())
+            .args(["--state-dir", &p("state"), "--home", &p("night"), "--root", &p("snaps"), "--snapshot-home", &p("home"), "--lock", &p("lock"), "--bin", &p("none.exe")])
+            .args(["--no-stages", "--no-embed", "--no-hear"])
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+            .status
+            .code()
+    };
+    std::fs::create_dir_all(p("lock")).unwrap();
+    std::fs::write(p("lock/pid"), std::process::id().to_string()).unwrap(); // this test runs, and is older than the file
+    assert_eq!(night(), Some(3), "a night at work is not disturbed");
+    let long_ago = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    std::fs::File::options().write(true).open(p("lock/pid")).unwrap().set_modified(long_ago).unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(1)); // a snapshot's name has the second in it
+    assert_ne!(night(), Some(3), "a dead night's lock is taken");
+}

@@ -523,3 +523,22 @@ fn night_run_np_43() {
     assert!(!s.p("state/transcripts.json").exists() && !s.p("vault/Claude/Transcripts").exists());
 }
 
+#[test]
+fn night_np_51() {
+    // 37 §3: the alert is how the owner hears of a failed night; one that does not start is said in the log
+    let s = Sandbox::new();
+    std::fs::remove_dir_all(s.p("vault")).unwrap();
+    std::fs::remove_file(s.p("alert")).unwrap();
+    assert_eq!(s.program(), 2);
+    let log = s.read("night/nightly.log");
+    assert!(log.contains("the alert program did not start") && log.contains("/alert"), "{log}");
+}
+
+#[test]
+fn night_np_53() {
+    // 37 §3: on Windows a pid file older than the program that has its pid now is a dead night's
+    let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    let file_time = |secs: u64| 116_444_736_000_000_000 + secs * 10_000_000;
+    let after = |secs| enigma_mcp::night_run::made_after(file_time(secs), at);
+    assert!(after(1_700_000_002) && !after(1_700_000_001) && !after(1_699_999_000));
+}
