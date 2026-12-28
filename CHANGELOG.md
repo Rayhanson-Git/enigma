@@ -24,6 +24,8 @@ Restart running servers after the update. Read these before you start:
   already filed included. The README's Lite steps now schedule the whole night, not the Librarian alone.
 - If you run the night from your own copy of `dev/night/`, copy the new scripts over it. Or remove your old scheduler
   entry and use `enigma-mcp schedule install --job night VAULT`.
+- If you ever go back to an older version, move `Claude/Transcripts/` out of the vault first. An older program takes
+  the notes there for ordinary ones and sends them to your agent. `dev/cutover/rollback.sh` reminds you.
 - If your vault's path is a link, snapshots taken by the old `dev/night/snapshot.sh` hold no notes. Take a new one with
   `enigma-night snapshot take VAULT`.
 
@@ -43,9 +45,14 @@ What is new, and what was wrong:
     make the file readable to others or replace the link. `hook-sync` refuses a settings file that is not UTF-8.
   - `dev/night/snapshot.sh` saved only the link when the vault, the state folder or a settings file was one, and ended
     with exit code 0. It now saves what the link leads to, and skips a link to a credential file.
+  - A lost end marker in an agent's instruction file no longer lets the delivery check take your own lines out with the
+    old block. A line of the move journal that was cut short no longer blocks `undo_move` for every other move.
   - State files are on the disk before they replace the old ones, so a power loss leaves no empty file that stops every
     later night. `provision` writes a plugin's manifest last, so the next run repairs an install that was cut short.
 - **Fixed: what could reach an agent or the graph.**
+  - A `switches.json` that could not be read was replaced by its last good copy, lane included. If you had just written
+    `extractor_lane` as `none` by hand and slipped a comma, notes went out anyway. Now nothing is sent until you set the
+    lane again, also after the night has put the copy back.
   - Up to 2.0.3 the redaction of text sent to Codex let four shapes of secret through: a password in a link, a value
     under a `pw` or `_pass` label, an `Authorization` value and a cookie. All four are taken out now. Text sent to
     Claude is not redacted. Section 1 of `spec/27-powerhouse.md` lists what it still lets through, for example a label

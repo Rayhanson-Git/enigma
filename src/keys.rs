@@ -66,7 +66,7 @@ pub fn stage(v: &Vault, state: &Path, model: &str, complete: &dyn Complete, dead
     let mut todo: Vec<(String, String, String)> = vec![]; // (path, anchor, text)
     for (abs, rel) in crate::search::walk(v, None)? {
         let Ok(text) = crate::vault::read_lenient(&abs) else { continue };
-        if crate::passages::kind(&rel, Some(&text)) != crate::passages::Kind::Chat {
+        if crate::passages::kind(&rel, Some(&text)) != crate::passages::Kind::Chat || crate::picture_notes::written(&text) {
             continue;
         }
         for p in exchanges(&rel, &text) {

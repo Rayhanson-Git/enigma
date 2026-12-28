@@ -238,3 +238,23 @@ fn mover_mv_16() {
     assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link was replaced by a file");
     assert_eq!((read(&d, "Projects/Plan.md"), read(&d, "Projects/Also.md")), ("see [[Projects/Idea]]\n".into(), "see [[Projects/Idea]]\n".into()));
 }
+
+#[test]
+fn mover_mv_18() {
+    // 09 §5: a line of the journal that was cut short shuts out no other move
+    let d = linked();
+    let (v, st) = (open(&d), tempfile::tempdir().unwrap());
+    let r = move_note(&v, st.path(), "Inbox/Idea.md", "Projects/Idea.md", None).unwrap();
+    record_move(&v, st.path(), &r, 0.9, &[], &now()).unwrap();
+    let cut = "{\"ts\": \"2026-01-0";
+    let journal = || std::fs::read_to_string(st.path().join(JOURNAL)).unwrap();
+    std::fs::write(st.path().join(JOURNAL), format!("{}{cut}", journal())).unwrap();
+    // the next move starts a line of its own
+    record_move(&v, st.path(), &serde_json::json!({"from": "Inbox/B.md", "to": "Projects/B.md", "rewrites": []}), 0.9, &[], &now()).unwrap();
+    let lines: Vec<String> = journal().lines().map(String::from).collect();
+    assert!(lines.len() == 3 && lines[1] == cut && lines[2].contains("Projects/B.md"), "{lines:?}");
+    undo_move(&v, st.path(), "Projects/Idea.md", &now()).unwrap();
+    assert_eq!(read(&d, "Inbox/Idea.md"), "an idea\n");
+    let after: Vec<String> = journal().lines().map(String::from).collect();
+    assert_eq!((after.len(), after[1].as_str(), after[2].as_str()), (3, cut, lines[2].as_str()), "the cut line is carried as it is");
+}

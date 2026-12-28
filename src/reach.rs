@@ -37,7 +37,7 @@ fn block(v: &Value) -> Option<Block> {
     })
 }
 
-/// The byte range of a block: the start marker line through the end marker on a later line, its line ending
+/// The byte range of a block: the last start marker line before an end marker, through that end marker, its line ending
 /// included (25 §3 rule 1), so taking it out leaves every other byte as it was.
 fn span(text: &str, b: &Block) -> Option<(usize, usize)> {
     let (mut at, mut start) = (0, None);
@@ -45,6 +45,8 @@ fn span(text: &str, b: &Block) -> Option<(usize, usize)> {
         match start {
             None if line.trim() == b.start => start = Some(at),
             Some(a) if line.trim() == b.end => return Some((a, at + line.len())),
+            // a start marker whose end was lost: the lines below it are the owner's
+            Some(_) if line.trim() == b.start => start = Some(at),
             _ => {}
         }
         at += line.len();

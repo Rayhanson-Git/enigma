@@ -112,6 +112,8 @@ pub fn scan_notes(v: &Vault) -> Result<IndexMap<String, String>> {
         }
         // unreadable: the empty hash keeps it pending, so run records the read error per note (24 §2: '-' with the guards)
         let hash = match std::fs::read(&abs) {
+            // 36 §1.6: a transcript note that its path does not show
+            Ok(bytes) if crate::picture_notes::written(&String::from_utf8_lossy(&bytes)) => continue,
             Ok(bytes) => Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect(),
             Err(_) if crate::guards::active() => crate::guards::SKIPPED_HASH.into(),
             Err(_) => String::new(),

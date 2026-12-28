@@ -254,7 +254,9 @@ match.
    ```
 
 **undo_move(path)** → `{restored: from, was: to}`:
-1. Read the journal (absent → no entries; each non-blank line is JSON). Find
+1. Read the journal (absent → no entries; each non-blank line is JSON; a line
+   that is no JSON object, cut short by a full disk, is no entry and step 4
+   writes it back as it is). Find
    the latest entry whose `to` equals `path` exactly and whose `undone` is not
    true. None → VaultError `No undoable move found for: {path}`.
 2. `to` is not a file → VaultError `Cannot undo: file no longer at {to}`;

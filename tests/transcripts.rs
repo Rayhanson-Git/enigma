@@ -367,3 +367,47 @@ fn transcripts_tr_44() {
     let packs = enigma_mcp::stages::packs(&v).unwrap();
     assert!(packs.iter().any(|(_, note, _)| note == SEA) && packs.iter().all(|(_, note, text)| note != COPY && !text.contains("zebra quantum crossing")), "{:?}", packs.iter().map(|p| &p.1).collect::<Vec<_>>());
 }
+
+/// Keeps every prompt a stage would send.
+struct Prompts(std::sync::Mutex<String>);
+impl enigma_mcp::extractor::Complete for Prompts {
+    fn sealed(&self) -> bool {
+        true // a stand-in: nothing leaves
+    }
+    fn complete_json(&self, prompt: &str) -> enigma_mcp::error::Result<Value> {
+        self.0.lock().unwrap().push_str(prompt);
+        Ok(json!({"exchanges": []}))
+    }
+}
+
+#[test]
+fn transcripts_tr_56() {
+    // 36 §1.6: what was heard goes to no agent wherever its note is listed: in a folder that the disk had before in
+    // other letters, or through a link elsewhere in the vault
+    const LOWER: &str = "Claude/transcripts/Chats/Sea (transcript).md";
+    const LINK: &str = "Notes/talk.md";
+    // two turns that hold clips, so that the note reads as a chat wherever its path does not say what it is
+    let note = transcript();
+    let marked = format!("\u{FEFF}{}", note.replace('\n', "\r\n"));
+    for (place, text) in [(LOWER, &note), (LOWER, &marked), (LINK, &note)] {
+        let f = Fix::new(&[(SEA, &three_chat()), ("Notes/mine.md", "---\ntype: transcript\n---\n\n# A meeting\n\nminutes the owner keeps\n"), (if place == LINK { T } else { place }, text)]);
+        if place == LINK {
+            std::os::unix::fs::symlink(f.vault.path().join(T), f.vault.path().join(LINK)).unwrap();
+        }
+        let v = Vault::open(f.vault.path()).unwrap();
+        assert!(enigma_mcp::search::walk(&v, None).unwrap().iter().any(|(_, rel)| rel == place), "the walk lists {place}");
+        for drawers in ["off", "on"] {
+            std::fs::write(f.rig.state.join("switches.json"), json!({"seal": "on", "drawers": drawers}).to_string()).unwrap();
+            enigma_mcp::switches::refresh_call(&f.rig.state);
+            let scan = enigma_mcp::indexer::scan_notes(&v).unwrap();
+            assert!(scan.contains_key(SEA) && scan.contains_key("Notes/mine.md") && !scan.contains_key(place), "{place}, drawers {drawers}: {:?}", scan.keys());
+        }
+        let packs = enigma_mcp::stages::packs(&v).unwrap();
+        assert!(packs.iter().any(|(_, n, _)| n == SEA) && packs.iter().all(|(_, _, t)| !t.contains("zebra quantum crossing")), "{place}: the re-read");
+        let seen = Prompts(std::sync::Mutex::new(String::new()));
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        let _ = enigma_mcp::keys::stage(&v, &f.rig.state, "m", &seen, later);
+        let sent = seen.0.lock().unwrap().clone();
+        assert!(sent.contains("--- exchange ") && !sent.contains("zebra quantum crossing"), "{place}: the search keys");
+    }
+}

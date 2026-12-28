@@ -424,7 +424,7 @@ only while `merge_model` is not `off` and is left as it is when the switch goes 
 ## 8. organizer_journal.jsonl
 
 One compact File JSON object per line, each line ending in `\n`. Moves are
-appended; an undo rewrites the whole file with the entry's `undone` set to
+appended, each in one write and on a line of its own also after a line that was cut short; an undo rewrites the whole file with the entry's `undone` set to
 true. Blank lines are ignored when reading; a missing file means no entries.
 
 | Key | Value |

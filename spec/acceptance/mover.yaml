@@ -29,3 +29,5 @@ cases:
   - id: MV-17 a note saved while its rewrite is being written beside it
     then: the move fails, the save stays and the moved note is at its old place
   - id: MV-16 a rewritten note keeps its permissions, and one that is a link stays a link (POSIX)
+  - id: MV-18 a journal line that was cut short
+    then: the next move's record starts a line of its own; an earlier move can still be undone, and the undo writes the cut line back as it is

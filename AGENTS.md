@@ -147,8 +147,8 @@ first copies the vault to `.enigma-snapshots` in the home folder and keeps the l
 Show `enigma-mcp schedule print --job night <vault> --at <HH:MM>`, then run
 `enigma-mcp schedule install --job night <vault> --at <HH:MM>`. Done when it prints `scheduled:` or
 `already installed:`.
-Under Full with a no to question 3, end both commands with `-- --no-embed`: without the model files the night
-would end every time with "the embedding step needs attention". When the files are fetched later, install again
+Under Full with a no to question 3, end both commands with `-- --no-embed`: without the model files the first
+night would end with "the embedding step needs attention", and later nights would only log it. When the files are fetched later, install again
 without it and with `--force`, then fill the passage store as in question 11.
 
 **At the end**

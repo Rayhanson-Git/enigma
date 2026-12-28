@@ -446,3 +446,19 @@ fn cutover_co_16() {
     assert_eq!(t.read("install/enigma-mcp"), before);
     assert_eq!(std::fs::read_dir(t.p("backups")).unwrap().count(), 0, "no backup was made");
 }
+
+#[test]
+fn cutover_co_18() {
+    // 26 §4: the program that comes back knows no transcript notes, so the rollback names the folder that holds them
+    for held in [false, true] {
+        let t = Tree::new();
+        t.run("cutover.sh", &t.p("cutover.conf"), &[]);
+        if held {
+            write_file(&t.p(""), "vault/Claude/Transcripts/Chats/A (transcript).md", "---\ntype: transcript\n---\n\n");
+        }
+        let (code, out) = t.run("rollback.sh", &t.backup(), &[]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(out.contains("vault/Claude/Transcripts holds transcript notes"), held, "{out}");
+        assert!(!held || (out.contains("sends them to the cloud agent") && t.p("vault/Claude/Transcripts/Chats/A (transcript).md").is_file()), "{out}");
+    }
+}

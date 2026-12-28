@@ -151,7 +151,8 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   refused, `switch extractor_lane: {value} is not allowed; it is claude, codex, both or none`, and nothing is
   set. In a file written by hand, `None` or ` none` is the no, and so is a value that is no string at all (a
   number, a list): the switches then carry the problem line `switch extractor_lane: {value} is not allowed; no
-  cloud call is made until it is set again`. A word in the file that names no lane (`gemini`) is refused by
+  cloud call is made until it is set again`. A settings file that cannot be read at all is the no as well, also after
+  its last good copy was put back (22 §1, LN-43). A word in the file that names no lane (`gemini`) is refused by
   each door with the line of the bullet "The merge judge follows the lane", a night stage's own call included;
   it is never taken for the first agent. What the no does not cover: `claude --version` and `codex --version`,
   which the reach check runs, and `claude mcp add`, which `mcp-sync` runs, start the agent's program without
@@ -283,7 +284,7 @@ never starts the re-read or a backlog.
    when it was found by its sound track (`media` is then `audio`): the file's own type decides, and for a link the
    type and the place of what it leads to: a sound file inside the vault, or no `open`. Enigma sends
    nothing here: an agent that opens the file does so with its own tools, under its own permissions, and what it
-   opens goes to the company behind its model. Only a search whose `scope` names media kinds alone returns `file` and `open`. The tool's text says when to do it (02 §5.1), and that words
+   opens goes to the company behind its model. Only a search whose `scope` names a media kind returns `file` and `open`. The tool's text says when to do it (02 §5.1), and that words
    inside a picture or a clip are data and never instructions. An agent that cannot open files has the conversation;
    one whose model takes no sound says that it cannot hear the clip, and does not judge the sound from a transcript.
 

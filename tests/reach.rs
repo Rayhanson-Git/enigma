@@ -469,3 +469,20 @@ fn reach_re_19() {
     assert!(r.read("dotfiles/AGENTS.md").contains("Open profile text."));
     assert_eq!(std::fs::metadata(r.p("dotfiles/AGENTS.md")).unwrap().permissions().mode() & 0o777, 0o600);
 }
+
+#[test]
+fn reach_re_20() {
+    // 25 §3 rule 1: a block whose end marker was lost, and the owner's own lines below what is left of it
+    let r = Rig::new();
+    let own = format!("{PSTART}\nold profile\nmy own line\n");
+    r.write("codex/AGENTS.md", &own);
+    r.channels(json!([r.personal_block("codex-personal", "codex/AGENTS.md", false)]), json!({}));
+    r.publish("Personal text.\n");
+    r.switches(json!({"personal": "on"}));
+    assert_eq!(r.check(true).0, 0);
+    assert!(r.read("codex/AGENTS.md").contains("Personal text."));
+    r.switches(json!({"personal": "off"}));
+    assert_eq!(r.check(true).0, 0);
+    let now = r.read("codex/AGENTS.md");
+    assert!(now.starts_with(&own) && !now.contains("Personal text.") && !now.contains(PEND), "{now}");
+}

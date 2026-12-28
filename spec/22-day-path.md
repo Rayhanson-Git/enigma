@@ -81,7 +81,9 @@ would have. The copy is **usable** when it is there and is a JSON object.
 
 - A damaged `switches.json` with a usable copy: the keys are read from the copy, each checked as above, and
   the first line of `problems` is `{path of switches.json}: damaged; the last good copy (switches.good.json)
-  is in use`.
+  is in use`. Its `extractor_lane` is not taken: the owner may have written his no (27 §2) into the file that cannot
+  be read, so while the file is damaged, with or without a copy, no cloud call is made, as after a recorded no. No
+  line says so beside the one above.
 - A read never writes. No server, hook or night step puts the file back; only `switch --restore` does.
 - The copy is as old as the last set. What was written into `switches.json` by hand is not in it until the
   next `switch NAME VALUE`.
@@ -100,13 +102,15 @@ error (14 §1).
 
 | `switches.json` | What is changed | stdout, one line | Exit |
 |---|---|---|---|
-| damaged, with a usable copy | the damaged bytes are kept beside it as `switches.damaged-{YYYYMMDD-HHMMSS}.json` (local time, mode 600); then the copy's bytes are put in place, byte for byte: a temporary file, mode 600, a rename | `switches.json was damaged; the last good copy was put back` | 0 |
+| damaged, with a usable copy | the damaged bytes are kept beside it as `switches.damaged-{YYYYMMDD-HHMMSS}.json` (local time, mode 600); then the copy's bytes are put in place, byte for byte: a temporary file, mode 600, a rename. A copy under which notes would be sent to a cloud agent (it names a lane that is no `none`, or it is `lite` and names none, 27 §2) is put back with `extractor_lane` as `none` and every other key as it was | `switches.json was damaged; the last good copy was put back` | 0 |
 | a JSON object, or missing | nothing | `switches.json is not damaged; nothing was changed` | 0 |
 | damaged, without a usable copy | nothing | `switches.json is damaged and there is no good copy to put back; the defaults are in use` | 1 |
 | damaged, with a usable copy that cannot be put back: the damaged bytes cannot be read, so they cannot be kept, or a file cannot be written | `switches.json` is left as it is | `switches.json is damaged and could not be put back; the last good copy is in use` | 1 |
 
 In the second row, when the file holds n > 0 values that are not allowed, one more line follows:
-`settings not allowed: {n}`. These lines are what the night reads (17 §3.2 step 6). In the last row the
+`settings not allowed: {n}`. These lines are what the night reads (17 §3.2 step 6). When the copy came back with
+`none`, one line on stderr says so and names the command that records a lane again (LN-43): the night restores before
+its sweep, so without this a no in a file with one wrong comma would send every new note that same night. In the last row the
 reason is one line on stderr as well, and every read goes on taking the keys from the copy. A damaged file
 whose bytes cannot be read cannot be kept, so it is never replaced: nothing is changed. When the kept file
 was written and the copy then could not be put in place, the kept file stays.

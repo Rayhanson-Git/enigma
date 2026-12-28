@@ -24,7 +24,7 @@ pub fn packs(v: &Vault) -> Result<Vec<(String, String, String)>> {
     let mut out = vec![];
     for (abs, rel) in crate::search::walk(v, None)? {
         let Ok(text) = crate::vault::read_lenient(&abs) else { continue };
-        if !matches!(crate::passages::kind(&rel, Some(&text)), NoteKind::Chat | NoteKind::Note | NoteKind::Session) {
+        if !matches!(crate::passages::kind(&rel, Some(&text)), NoteKind::Chat | NoteKind::Note | NoteKind::Session) || crate::picture_notes::written(&text) {
             continue;
         }
         let units = crate::passages::raw_units(&rel, &text, crate::night_embed::MAX_CHARS);

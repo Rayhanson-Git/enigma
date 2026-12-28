@@ -439,3 +439,53 @@ fn lanes_ln_42() {
         assert_eq!((r.runs("claude"), r.runs("codex")), (0, 0));
     }
 }
+
+#[test]
+fn lanes_ln_43() {
+    // 22 §1: the owner may have written his no into the file that cannot be read, so its good copy sends nothing,
+    // neither while it is in use nor once `switch --restore` has put it back, as every night does before its sweep
+    const DAMAGED: &str = "{\"extractor_lane\": \"none\",}";
+    let no_cloud = |r: &Rig| enigma_mcp::switches::Switches::load(r.state.path()).no_cloud();
+    let file = |r: &Rig| -> Value { serde_json::from_slice(&std::fs::read(r.state.path().join("switches.json")).unwrap()).unwrap() };
+    // under lite no recorded lane means the default agent, so a copy that names none sends too
+    for copy in [json!({"mode": "lite", "extractor_lane": "claude"}), json!({"mode": "lite"}), json!({"mode": "full", "extractor_lane": "claude"}), json!({"extractor_lane": "both"})] {
+        let r = Rig::new();
+        r.switches(copy.clone());
+        std::fs::rename(r.state.path().join("switches.json"), r.state.path().join("switches.good.json")).unwrap();
+        std::fs::write(r.state.path().join("switches.json"), DAMAGED).unwrap();
+        let sends_nothing = |when: &str| {
+            assert!(no_cloud(&r), "{copy} {when}");
+            assert_eq!(lanes::stage_agent(r.state.path()).err().map(|e| e.kind), Some(Kind::Deferred), "{copy} {when}");
+            let (code, out) = r.index(&["--backend", "claude"]);
+            assert!(code == 0 && out.contains("3 notes wait"), "{copy} {when}: {out}");
+            cli(&r, &["librarian", r.vault.path().to_str().unwrap(), "--confirm-first-run", "--max-moves", "0"]);
+            assert_eq!((r.runs("claude"), r.runs("codex")), (0, 0), "{copy} {when}: no program starts");
+        };
+        sends_nothing("while the copy is in use");
+        let (code, out) = cli(&r, &["switch", "--restore"]);
+        assert_eq!(code, 0, "{out}");
+        // the night takes only the whole answer for a finding (17 §3.2 step 6): the word about the lane is on stderr
+        assert!(out.starts_with("switches.json was damaged; the last good copy was put back\nenigma-mcp switch: extractor_lane is none now"), "{copy}: {out}");
+        sends_nothing("after the restore");
+        // every other key is the copy's, and the lane is his to record again
+        let mut want: Value = serde_json::from_slice(&std::fs::read(r.state.path().join("switches.good.json")).unwrap()).unwrap();
+        want["extractor_lane"] = json!("none");
+        assert_eq!(file(&r), want, "{copy}");
+        cli(&r, &["switch", "extractor_lane", "claude"]);
+        r.index(&[]);
+        assert!(r.runs("claude") > 0, "{copy}: this rig would see a call");
+    }
+    // a copy that sends nothing comes back byte for byte, its own no included
+    for copy in ["{\"mode\":\"full\",\n \"daily_calls\":\"60\"}", "{\"mode\":\"lite\",\n \"extractor_lane\":\"none\"}"] {
+        let r = Rig::new();
+        std::fs::write(r.state.path().join("switches.good.json"), copy).unwrap();
+        std::fs::write(r.state.path().join("switches.json"), DAMAGED).unwrap();
+        assert_eq!(cli(&r, &["switch", "--restore"]), (0, "switches.json was damaged; the last good copy was put back\n".to_string()));
+        assert_eq!(std::fs::read_to_string(r.state.path().join("switches.json")).unwrap(), copy);
+    }
+    // and with no copy to use, a flag that names an agent opens no door either
+    let r = Rig::new();
+    std::fs::write(r.state.path().join("switches.json"), DAMAGED).unwrap();
+    let (_, out) = r.index(&["--backend", "claude"]);
+    assert!(no_cloud(&r) && r.runs("claude") == 0, "{out}");
+}

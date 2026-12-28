@@ -36,6 +36,8 @@ the personal profile. Paths are absolute. A missing or unreadable `reach.json` â
 installed), so the owner runs it by hand, and the blocks and the OpenClaw gate change only when it runs:
 
 1. **Present.** A block is present when its file holds the start marker, then the end marker on a later line.
+   The block runs from the last start marker before that end marker: the lines below a start marker whose end marker
+   was lost are the owner's (RE-20).
 2. **Put back.** A block that is missing, with `--apply`: the file is first copied to
    `{file}.enigma-{YYYYMMDD-HHMMSS}.bak`, then the block (start marker, master text, end marker) is appended at the
    end, through a temporary file and a rename. The report has the line `put back the Enigma block {name} in

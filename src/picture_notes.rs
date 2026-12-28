@@ -62,6 +62,12 @@ pub fn text(turns: &[Turn]) -> String {
     format!("{HEAD}{}", turns.iter().map(block).collect::<Vec<_>>().join("\n"))
 }
 
+/// Is this text a note the transcribe step wrote (36 §1.6)? Its head and its first heading, whatever its path.
+pub fn written(note: &str) -> bool {
+    let mut lines = note.strip_prefix('\u{FEFF}').unwrap_or(note).lines();
+    HEAD.lines().all(|head| lines.next() == Some(head)) && lines.next().is_some_and(|line| HEADING.is_match(line))
+}
+
 static HEADING: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^### (\d+)\. (.+?)(?: \((\[(?:clip|picture)\]\(.*)\))? - (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})$").expect("valid pattern"));
 // a link is taken as it stands: another program may have written a path into it that is not encoded (a sorter that

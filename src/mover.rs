@@ -187,14 +187,17 @@ pub fn record_move(v: &Vault, state_dir: &Path, rec: &Value, share: f64, neighbo
         "neighbors": neighbours.iter().take(3).collect::<Vec<_>>(), "rewrites": rec["rewrites"], "undone": false,
     });
     let jp = journal_path(state_dir);
-    let mut f = fs::OpenOptions::new().append(true).create(true).open(&jp).map_err(|e| Error::io(&e, &jp))?;
-    writeln!(f, "{}", crate::json::compact(&line)).map_err(|e| Error::io(&e, &jp))?;
+    // one write, on a line of its own also after a line that was cut short
+    let own = fs::read(&jp).is_ok_and(|b| b.last().is_some_and(|c| *c != b'\n'));
+    let line = format!("{}{}\n", if own { "\n" } else { "" }, crate::json::compact(&line));
+    fs::OpenOptions::new().append(true).create(true).open(&jp).and_then(|mut f| f.write_all(line.as_bytes())).map_err(|e| Error::io(&e, &jp))?;
     ensure_log(v)?;
     let to = rec["to"].as_str().unwrap_or_default();
     let from = rec["from"].as_str().unwrap_or_default();
     crate::notes::append_line(v, LOG_NOTE, &format!("- {ts} \u{2014} moved [[{}|{}]] from \u{60}{from}\u{60} (share {share:.2})", strip_md(to), stem_of(to)))
 }
 
+/// The journal's lines: a line that is no record (cut short by a full disk) is carried as its own text.
 fn read_journal(state_dir: &Path) -> Result<Vec<Value>> {
     let jp = journal_path(state_dir);
     let text = match fs::read_to_string(&jp) {
@@ -202,10 +205,8 @@ fn read_journal(state_dir: &Path) -> Result<Vec<Value>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
         Err(e) => return Err(Error::io(&e, &jp)),
     };
-    text.lines()
-        .filter(|l| !l.trim().is_empty())
-        .map(|l| serde_json::from_str(l).map_err(|e| Error::new(Kind::InvalidData, format!("bad journal line in {}: {e}", jp.display()))))
-        .collect()
+    let record = |l: &str| serde_json::from_str(l).ok().filter(Value::is_object).unwrap_or_else(|| Value::String(l.into()));
+    Ok(text.lines().filter(|l| !l.trim().is_empty()).map(record).collect())
 }
 
 /// undo_move(path) (09 §5).
@@ -226,7 +227,7 @@ pub fn undo_move(v: &Vault, state_dir: &Path, path: &str, now: &DateTime) -> Res
     let paths: Vec<String> =
         entries[i]["rewrites"].as_array().into_iter().flatten().filter_map(|r| r["path"].as_str().map(String::from)).collect();
     entries[i]["undone"] = json!(true);
-    let text: String = entries.iter().map(|e| format!("{}\n", crate::json::compact(e))).collect();
+    let text: String = entries.iter().map(|e| e.as_str().map_or_else(|| crate::json::compact(e), String::from) + "\n").collect();
     rename(&to_abs, &from_abs)?;
     let done = reverse_rewrites(v, &from, &to, &paths)
         .and_then(|()| Manifest::rename_entry(state_dir, &to, &from))

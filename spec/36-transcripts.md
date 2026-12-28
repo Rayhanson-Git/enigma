@@ -44,6 +44,12 @@ answer and every file is exactly as before this file.
    agent through a stray copy. It stays the owner's file, found by its words like any derived note, and his to
    delete. (The passage rules keep their number: a vault with no such note is unchanged, and the night drops
    the rows of a note that is no longer embedded.)
+6. **Known by its text too.** Two transcript notes have a path that does not say what they are: one that the disk
+   lists in other letters (`Claude/transcripts/`, where a folder of that name was there before, on a disk that takes
+   both for one), and one that a link elsewhere in the vault leads to. So the graph step, the search keys and the
+   re-read also leave out every note that starts with the frontmatter of rule 3, `type: transcript` alone, and has a
+   turn heading of rule 3 as its next line, whatever its path, its line ends and a byte-order mark (TR-56). In search
+   such a note is what its path says. A note of the owner's with that frontmatter and other text is read as before.
 
 ## 2. Search
 
