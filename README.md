@@ -106,11 +106,13 @@ tested and built on all three by
   elevated-process check run for real in the second. A night started by Task Scheduler ended with the code its
   log shows. When the session that had started the model server ended, the server ended with it, and the next
   search started a new one. The sealed call worked with a real, signed-in `claude.exe`, with the default model
-  and with `ENIGMA_EXTRACT_MODEL=opus`. Not tried: a night started by Task Scheduler in a standard account. The setup
-  commands (`install-conventions`, `provision`, `mcp-sync`, `skill-sync`, `hook-sync`) were not run on that laptop, and
-  Obsidian was not installed on it: the checks used test vaults, which are plain folders of notes. On Windows those
-  commands are covered by the test suite, with stand-ins for `claude` and for the plugin downloads. Daily use is still
-  macOS only, so please open an issue for anything that behaves differently on Windows.
+  and with `ENIGMA_EXTRACT_MODEL=opus`. I ran the 2.1 checks there too, on the desktop and not elevated, the first run
+  and its scheduled nights included: 46 of 48 passed and 2 could not run in that setup. Not tried: a night started by
+  Task Scheduler in a standard account. Of the setup commands, `install-conventions`, `skill-sync` and `hook-sync` ran
+  there on a test vault and an empty home folder; `provision` and `mcp-sync` did not run on that laptop, and Obsidian
+  was not installed on it: the test vaults are plain folders of notes. On Windows those two commands are covered by the
+  test suite, with stand-ins for `claude` and for the plugin downloads. Daily use is still macOS only, so please open an
+  issue for anything that behaves differently on Windows.
 - The night is one command on all three systems, and `enigma-mcp schedule install --job night` puts it into launchd,
   systemd or Task Scheduler (see [The night on each system](#the-night-on-each-system)). The real Task Scheduler starts
   them on GitHub's Windows machine. For launchd and systemd I tested those entries with stand-ins; the real ones have
