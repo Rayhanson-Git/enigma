@@ -86,7 +86,7 @@ What is new, and what was wrong:
   clip sends it to the company behind that model. An agent that cannot hear is told to say so and not to guess from the
   words. No agent has been tried with this yet.
 - **Pictures are checked before anything could be sent.** With `captions` and `ocr` on, the night starts the text reader
-  on this machine for every picture and keeps a verdict for each in `gate/`. Nothing is sent.
+  on this machine for every picture it has embedded and keeps a verdict for each in `gate/`. Nothing is sent.
   - A picture in which the check found something is held for good. One that could not be read well enough is checked
     again when the reader or the rules change.
   - The night puts the pictures the check let pass on a page, 24 at a time. `enigma-night look VAULT` says where the

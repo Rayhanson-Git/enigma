@@ -253,12 +253,13 @@ fn first_run_fr_03() {
         ("enigma-mcp switch --vault <vault> keys_stage on", vec![]),
         ("enigma-mcp switch --vault <vault> search_keys on", vec![]),
         ("enigma-mcp switch --vault <vault> daily_calls <n>", vec![("<n>", "40")]),
-        ("enigma-mcp switch --vault <vault> captions off", vec![]),
+        ("enigma-mcp switch --vault <vault> captions on", vec![]),
+        ("enigma-mcp switch --vault <vault> ocr on", vec![]),
     ] {
         m.ok(template, &values);
     }
     let sw = m.switches();
-    for (key, value) in [("transcripts", "on"), ("extractor_lane", "claude"), ("agent_check", "on"), ("keys_stage", "on"), ("search_keys", "on"), ("daily_calls", "40"), ("captions", "off"), ("reread", "off"), ("second_rating", "off")] {
+    for (key, value) in [("transcripts", "on"), ("extractor_lane", "claude"), ("agent_check", "on"), ("keys_stage", "on"), ("search_keys", "on"), ("daily_calls", "40"), ("captions", "on"), ("ocr", "on"), ("reread", "off"), ("second_rating", "off")] {
         assert_eq!(sw[key], json!(value), "{key}");
     }
     assert_eq!(sw["claude_bin"], json!(claude));
