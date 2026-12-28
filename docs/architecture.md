@@ -377,6 +377,7 @@ since, for Full.
 | `helper.rs` | Starts, reaches and stops the `llama-server` that runs EmbeddingGemma 2 | 19 §3 |
 | `night_embed.rs`, `media.rs` | The night's embedding pass, and what of a picture, a sound file or a video is given to the model | 20 |
 | `documents.rs`, `picture_text.rs` | The text of PDFs and other documents, and the words read inside pictures | 32, 33 |
+| `time_phrase.rs`, `time_search.rs` | The time a question names, and what search does with it | 39 |
 | `attachments.rs` | The attachment sort: every export file gets its conversation, and links follow | 21 |
 | `lane.rs`, `media_map.rs`, `reader.rs` | The passage lane of search, media found by meaning, and bounded reads at an anchor | 22, 27 §4 |
 | `note_cache.rs` | The per-note search cache | 04 §9 |

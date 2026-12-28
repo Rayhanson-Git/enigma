@@ -239,6 +239,47 @@ impl Shape {
     }
 }
 
+/// May a plain search score this row by the query's vector (35 §1, 39 §3): the query's model and length, a passage of a
+/// candidate note (no key, media, document or picture-text row), not of an archived exchange?
+fn usable(r: &Vec32, model: &str, length: usize, archived: &HashSet<(String, String)>, corpus: &HashSet<&str>) -> bool {
+    let passage = r.kind != KEY && !is_media(&r.kind) && r.kind != crate::documents::KIND && r.kind != crate::picture_text::KIND;
+    let exchange = r.anchor.split('.').next().unwrap_or(&r.anchor);
+    r.model == model && r.vector.len() == length && passage && corpus.contains(r.path.as_str()) && (archived.is_empty() || !archived.contains(&(r.path.clone(), exchange.to_string())))
+}
+
+/// time_lane(rows, window) (39 §3): what is dated in the window, by meaning, spread over it; each note with the
+/// anchor of the exchange that placed it.
+pub fn time_lane(root: &Path, rows: &[Vec32], archived: &HashSet<(String, String)>, model: &str, q: &[f32], corpus: &HashSet<&str>, window: &crate::time_phrase::Window) -> Vec<(String, String)> {
+    let q = unit(q);
+    let mut hashes: HashMap<&str, &str> = HashMap::new();
+    // spread asks for the window again; here it spares the notes outside it their hash
+    let dated = |r: &Vec32| {
+        // a chat's title has the note's date and is no exchange
+        if matches!(r.kind.as_str(), "chat" | "transcript") && r.anchor.split('.').next() == Some("head") {
+            return None;
+        }
+        let days = crate::time_search::days(r.date.as_deref()?).filter(|(first, last)| window.first <= *first && *last <= window.last)?;
+        // 36 §2.2: a transcript's row is its conversation's
+        let path = crate::transcripts::chat_of(&r.path).unwrap_or_else(|| r.path.clone());
+        corpus.contains(path.as_str()).then_some((path, days))
+    };
+    let mut found = vec![];
+    for r in rows.iter().filter(|r| usable(r, model, q.len(), archived, corpus)) {
+        let Some((path, days)) = dated(r) else { continue };
+        let score = r.vector.iter().zip(&q).map(|(a, b)| a * b).sum();
+        hashes.insert(&r.path, &r.note_hash);
+        // 36 §2.3: a transcript's windows are not its chat's: only the exchange is named
+        let anchor = if path == r.path { r.anchor.as_str() } else { r.anchor.split('.').next().unwrap_or(&r.anchor) };
+        found.push((r.path.as_str(), crate::time_search::Row { path, anchor: anchor.to_string(), days, score }));
+    }
+    // only notes as the night read them
+    let fresh: HashSet<&str> = hashes.into_iter().filter(|(path, hash)| file_hash(&root.join(path)).as_deref() == Some(*hash)).map(|(path, _)| path).collect();
+    let rows = found.into_iter().filter(|(path, _)| fresh.contains(path)).map(|(_, row)| row).collect();
+    let mut lane = crate::time_search::spread(rows, window);
+    lane.truncate(crate::time_search::DEPTH);
+    lane
+}
+
 /// note_lane(...) (35 §1): the candidate notes ranked by the night's stored vectors against the query vector, at most
 /// the lane's 50, scores above zero only; and the candidate notes with no usable row, which get no place. A usable row
 /// is one the passage lane may score in a plain search: the query's model and length, a passage of a note (no key,
@@ -255,12 +296,7 @@ pub fn note_lane(
     let q = unit(q);
     // per note its rows' scores in the store's order (path, then place in the note), and its note hash
     let mut by_note: std::collections::BTreeMap<&str, (Vec<f32>, &str)> = Default::default();
-    for r in rows {
-        let passage = r.kind != KEY && !is_media(&r.kind) && r.kind != crate::documents::KIND && r.kind != crate::picture_text::KIND;
-        let exchange = r.anchor.split('.').next().unwrap_or(&r.anchor);
-        if r.model != model || r.vector.len() != q.len() || !passage || !corpus.contains(r.path.as_str()) || (!archived.is_empty() && archived.contains(&(r.path.clone(), exchange.to_string()))) {
-            continue;
-        }
+    for r in rows.iter().filter(|r| usable(r, model, q.len(), archived, corpus)) {
         let score: f32 = r.vector.iter().zip(&q).map(|(a, b)| a * b).sum();
         by_note.entry(&r.path).or_insert_with(|| (vec![], &r.note_hash)).0.push(score);
     }

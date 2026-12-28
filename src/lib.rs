@@ -70,6 +70,8 @@ pub mod stages;
 pub mod store;
 pub mod switches;
 pub mod text;
+pub mod time_phrase;
+pub mod time_search;
 pub mod transcripts;
 pub mod vault;
 pub mod yaml;

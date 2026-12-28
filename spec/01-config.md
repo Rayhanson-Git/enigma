@@ -26,6 +26,7 @@ including empty and unset, is off.
 | `ENIGMA_AUTO_CLEANUP` | at sweep start when no CLI flag decides | off | Truthy: the Librarian applies mechanical graph repairs. | 08 |
 | `ENIGMA_OWNER` | when conventions are installed without an owner argument | the system account's full name, else `the vault owner` | Owner name placed in the constitution and the root guides. | 15 |
 | `ENIGMA_LAUNCHCTL` | each launchctl command of `schedule` | `/bin/launchctl` | Path of the launchctl binary that `schedule` runs; tests point it at a stub. | 15 §9.2 |
+| `ENIGMA_TODAY` | each search with `time_search` not `off` | the local day | A day `YYYY-MM-DD` that stands for today, for measuring on a copy; a text that is no date counts as unset. | 39 §2 |
 | `CLAUDE_SETTINGS_PATH` | hook-sync | `~/.claude/settings.json` | Claude Code settings file that hook-sync inspects or edits. Name kept because it is that tool's file. | 15 |
 | `HF_HOME`, `HF_HUB_CACHE`, `HF_HUB_OFFLINE` | model load | Hugging Face defaults | Model cache location and offline mode. | §8 |
 | `HOME` (POSIX), `USERPROFILE` (Windows) | state-dir derivation, default paths | — | The user's home directory. | §4 |

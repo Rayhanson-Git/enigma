@@ -51,6 +51,7 @@ With no `scope`, search fuses lanes (04 §7, 22 §2). The lanes, by name:
 | `passages` | the passage lane (22 §2) |
 | `keys` | the keys lane (27 §5): the passage lane's notes by their keys, at a lower weight; only with `search_keys` on and `passages` used |
 | `phrase` | the substring lane (04 §7) |
+| `time` | the time lane (39 §3): what is dated in the time a question names; in every mode of the router, only with `time_search` on, such a time and `passages` used |
 
 - **`off`.** Today's lanes: `words`, `meaning`, `passages` when used, `keys` with it (27 §5), `phrase` only when `words` is empty.
 - **`on`.** The router opens a lane only where it applies: `words` always; `passages` when used, and `keys` with it (27 §5); `meaning` only
@@ -150,7 +151,7 @@ While the router is not `off`, `librarian_status` gains `lanes`: one line naming
 (names of §2's table; documents count inside `passages`, shown as `passages with documents` (32 §6), and so
 does picture text once its threshold is recorded, shown as `passages with picture text` or after the documents,
 `passages with documents and picture text` (33 §5); `keys` is named after `passages` while `search_keys` is on
-(27 §5); `phrase` is named under `all`,
+(27 §5), and `time` after them while `time_search` is not `off` (39); `phrase` is named under `all`,
 where it is always open), the router's mode and the scopes, for example `words, meaning, passages; router on; scopes chats, media,
 archive, code`. The kinds of 22 §5 step 5 are not named there: they are always accepted. With `note_lane` on, the meaning lane is named as 35 §4 says. Nothing is added to the session-start hook.
 

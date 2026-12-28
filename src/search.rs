@@ -814,6 +814,14 @@ pub fn in_window(date: Option<&str>, window: Option<(&str, &str)>) -> bool {
     }
 }
 
+/// A note's dates as days (39 §4 rule 2): a chat's turns, or the note's own.
+fn dates(rel: &str, text: &str) -> Vec<(jiff::civil::Date, jiff::civil::Date)> {
+    if crate::passages::kind(rel, Some(text)) == crate::passages::Kind::Chat {
+        return crate::passages::turn_dates(text).into_iter().filter_map(crate::time_search::days).collect();
+    }
+    crate::night_embed::note_date(rel, text).as_deref().and_then(crate::time_search::days).into_iter().collect()
+}
+
 /// A note's dates for the window (22 §5 step 2).
 fn dated(rel: &str, text: &str, window: (&str, &str)) -> bool {
     if matches!(crate::passages::kind(rel, Some(text)), crate::passages::Kind::Chat | crate::passages::Kind::Transcript) {
@@ -851,7 +859,7 @@ pub fn hybrid_meaning(
     limit: i64,
     meaning: Option<Meaning>,
 ) -> Result<Vec<Value>> {
-    searched(v, state_dir, emb, query, tags, folder, limit, &Hints::default(), false, meaning).map(|(hits, _)| hits)
+    searched(v, state_dir, emb, query, tags, folder, limit, &Hints::default(), false, true, meaning).map(|(hits, _)| hits)
 }
 
 /// hybrid with the hints of 22 §5: `search_brain`, the one search that may return documents (32 §6).
@@ -881,7 +889,7 @@ pub fn hybrid_placed(
     limit: i64,
     hints: &Hints,
 ) -> Result<(Vec<Value>, HashSet<String>)> {
-    searched(v, state_dir, emb, query, tags, folder, limit, hints, true, None)
+    searched(v, state_dir, emb, query, tags, folder, limit, hints, true, true, None)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -895,6 +903,7 @@ fn searched(
     limit: i64,
     hints: &Hints,
     documents: bool,
+    timed: bool,
     meaning: Option<Meaning>,
 ) -> Result<(Vec<Value>, HashSet<String>)> {
     let sw = crate::switches::Switches::load(state_dir);
@@ -922,8 +931,8 @@ fn searched(
         let first_is_notes = kinds.as_deref().and_then(|k| k.first()).is_some_and(|k| notes.contains(k));
         // a negative limit leaves out the last hits of the merged list, so each family gives all it has
         let each = if limit < 0 { i64::MAX } else { limit };
-        let (n, n_placed) = searched(v, state_dir, emb, query, tags, folder, each, &one(&notes), documents, meaning)?;
-        let (m, m_placed) = searched(v, state_dir, emb, query, tags, folder, each, &one(&media), documents, meaning)?;
+        let (n, n_placed) = searched(v, state_dir, emb, query, tags, folder, each, &one(&notes), documents, false, meaning)?;
+        let (m, m_placed) = searched(v, state_dir, emb, query, tags, folder, each, &one(&media), documents, false, meaning)?;
         let hits = if first_is_notes { merged(n, m, limit) } else { merged(m, n, limit) };
         return Ok((hits, n_placed.into_iter().chain(m_placed).collect()));
     }
@@ -977,7 +986,7 @@ fn searched(
             Ok(hits) => return Ok((slice(hits, limit), HashSet::new())),
             Err(reason) => reason,
         };
-        let (mut hits, placed) = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, false, &archived, None, None, meaning)?;
+        let (mut hits, placed) = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, false, &archived, None, None, meaning, None)?;
         // no document and no picture stands in this result: the item is its first hit, or one of its own
         let first = notice_item(&mut hits, &placed);
         // 35 §1 step 5: the note lane's notice stays beside this one
@@ -985,6 +994,9 @@ fn searched(
         first["notice"] = json!(format!("media search was not used: {reason}{meaning}"));
         return Ok((hits, placed));
     }
+    // 39 §2: the time the question names; an explicit date wins, and only search_brain reads it
+    let plain = timed && documents && window.is_none() && code.is_none() && !corpus.is_empty() && sw.mode("time_search") != "off";
+    let time = plain.then(|| crate::time_phrase::read(query, crate::time_search::today())).flatten();
     // 32 §6: a document has no date and no tags, and comes under a scope only when `documents` is named; a folder keeps the documents below it
     let below = match folder.filter(|f| !f.is_empty()) {
         Some(f) => Some(v.rel_of(&v.resolve(f)?)).filter(|rel| !rel.is_empty()).map(|rel| format!("{rel}/")),
@@ -1011,7 +1023,7 @@ fn searched(
     }
     // 33 §5: picture text in search_brain's plain search only, and only with its threshold recorded
     let pictures = if documents && hints.scope.is_none() && window.is_none() { crate::picture_text::threshold(&sw) } else { None };
-    let (mut hits, placed) = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, true, &archived, may.then_some(&in_folder), pictures.as_ref(), meaning)?;
+    let (mut hits, placed) = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, true, &archived, may.then_some(&in_folder), pictures.as_ref(), meaning, time.as_ref())?;
     if let Some(c) = code {
         for hit in &mut hits {
             if let Some(mentions) = hit["path"].as_str().and_then(|p| c.get(p)) {
@@ -1040,6 +1052,7 @@ fn fused(
     documents: Option<&dyn Fn(&str) -> bool>,
     pictures: Option<&(f32, String)>,
     meaning: Option<Meaning>,
+    time: Option<&crate::time_phrase::Window>,
 ) -> Result<(Vec<Value>, HashSet<String>)> {
     let kept = sw.on("search_cache"); // 04 §9
     let ranked = if kept { rank_kept(&v.root, corpus, query, LANE_DEPTH) } else { rank(corpus, query, LANE_DEPTH) };
@@ -1111,13 +1124,26 @@ fn fused(
     if let Some(lane) = phrase {
         lanes.push(("phrase", lane));
     }
+    // 39 §3: with a window, and only beside the passage lane
+    let time = time.filter(|_| used.is_some());
+    let timed = match (time, used.and_then(|o| o.query.as_ref())) {
+        (Some(window), Some((model, q))) => crate::lane::snapshot(state_dir).map_or(vec![], |rows| crate::lane::time_lane(&v.root, &rows, archived, model, q, &in_corpus, window)),
+        _ => vec![],
+    };
+    if !timed.is_empty() {
+        lanes.push(("time", timed.iter().map(|(path, _)| path.clone()).collect()));
+    }
     // 36 §2.2: in every lane a transcript stands as its conversation
     let lanes: Vec<(&str, Vec<String>)> = lanes.into_iter().map(|(name, lane)| (name, crate::transcripts::folded(lane, &in_corpus))).collect();
     let fusion: Vec<(f64, &Vec<String>)> = lanes.iter().map(|(name, l)| (if *name == "keys" { KEYS_WEIGHT } else { 1.0 }, l)).collect();
     let texts: HashMap<&str, &str> = corpus.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
     // the anchors were numbered on the notes whole (29 §1)
     let whole: HashMap<&str, &str> = raw.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
-    let listed = with_documents(rrf_scored(&fusion, hit_weight), &placed, hit_weight);
+    let mut notes = rrf_scored(&fusion, hit_weight);
+    if let Some(window) = time.filter(|_| sw.mode("time_search") == "boosts") {
+        notes = crate::time_search::boosted(notes, |rel| dates(rel, texts.get(rel).copied().unwrap_or_default()), window, crate::time_search::today());
+    }
+    let listed = with_documents(notes, &placed, hit_weight);
     // 33 §5: the conversations found through a picture; one the list does not hold is new to it
     let found = used.map_or(vec![], |o| pictured(o, &texts, raw, archived));
     let new: HashSet<&str> = found.iter().map(|f| f.chat.as_str()).filter(|chat| !listed.iter().any(|hit| hit == chat)).collect();
@@ -1138,7 +1164,14 @@ fn fused(
                 return hit;
             }
             let document = used.is_some_and(|o| o.documents.contains(&rel));
-            let mut hit = match used.and_then(|o| o.anchors.get(&rel)).filter(|a| !a.is_empty()) {
+            // 39 §2: the exchange inside the window comes first
+            let own = used.and_then(|o| o.anchors.get(&rel));
+            let first = timed.iter().find(|(path, _)| *path == rel).map(|(_, anchor)| anchor);
+            let anchors: Option<Vec<String>> = match first {
+                Some(first) => Some(std::iter::once(first).chain(own.into_iter().flatten().filter(|a| a.split('.').next() != first.split('.').next())).take(crate::lane::ANCHORS).cloned().collect()),
+                None => own.cloned(),
+            };
+            let mut hit = match anchors.filter(|a| !a.is_empty()) {
                 // 32 §6 step 4: a document's excerpt comes from what the night stored, never from a converter
                 Some(anchors) if document => {
                     let unit = crate::lane::document_unit(state_dir, &rel, &anchors[0]).map(|(text, _)| text).unwrap_or_default();
@@ -1167,6 +1200,9 @@ fn fused(
                 hit["facts"] = json!(crate::facts::for_hit(list, &anchors));
             }
         }
+    }
+    if let Some(window) = time.filter(|_| !hits.is_empty()) {
+        notice_item(&mut hits, &put)["window"] = json!(format!("{}: {} to {}", window.words, window.first, window.last));
     }
     let small_notice = asked.get().and_then(|lane| lane.as_ref().err().cloned());
     // 35 §1 step 5: with the note lane, one notice says meaning search was not used; the passage lane's has its reason
@@ -1199,6 +1235,9 @@ pub fn lanes_line(state: &Path) -> String {
         });
         if sw.on("search_keys") {
             on.push("keys".into()); // 27 §5: a lane of their own
+        }
+        if sw.mode("time_search") != "off" {
+            on.push("time".into()); // 39 §3: used when a question names a time
         }
     }
     if sw.mode("router") == "all" {

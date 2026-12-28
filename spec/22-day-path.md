@@ -49,6 +49,7 @@ cached between calls. One search reads it once and its lanes go by that reading.
 | `picture_notes` | `off`, `on` | `off` | a conversation's transcript note links its pictures and holds the words the upload gate read in each picture that it clears (27 §7.5, 36 §8); only with `captions` and `ocr` on and not under `lite`: otherwise the night takes the pictures out of the notes and removes what was kept |
 | `spelled_words` | `off`, `on` | `off` | a word that was spelled out letter by letter is written as one word in transcript notes (36 §6) |
 | `transcripts` | `off`, `on` | `off` | the night step that hears the vault's voice clips on this machine and writes a transcript note per conversation (36 §5); how such notes are searched does not hang on it (36 §2) |
+| `time_search` | `off`, `on`, `boosts` | `off` | `on`: a question that names a time (`last week`, `in March`) also ranks what is dated in it (39); `boosts` moves close results by their day as well, which missed its mark and is not used (39 §4); an explicit `after` or `before` wins |
 | `speech_model` | a path | unset | the folder that holds the speech model's three files (36 §4.5, 15 §11) |
 | `picture_text_min`, `picture_text_model` | a non-empty string | unset | the calibrated lowest score of a picture's text in a plain search, and the model id it was measured on; with either unset a plain search does not use picture text (33 §6) |
 | `organizer_model`, `merge_model` | `propose`, `off`, `on` | `propose` (`off` under `lite`) | the organizer's vote and the choice of merge candidates on the Google model's stored vectors (34 §7): `propose` reports what the job would do and acts on nothing, `on` acts; either is not ready, and acts on nothing, without its settings or a usable store (34 §6) |
@@ -219,7 +220,7 @@ query vector and a night vector are comparable. Its settings for the day path, a
 
 `search_brain` gains three optional arguments: `scope` (`chats` or `media`; since 2.1 the kinds of step 5),
 `after` and `before` (dates `YYYY-MM-DD`, both ends included). No tool is added. Without them, search is §2 and
-04 §7 unchanged. A `scope` that step 5 does not allow, or a date of another shape, is an error naming the
+04 §7 unchanged (with `time_search` on, a question that names a time adds a lane: 39). A `scope` that step 5 does not allow, or a date of another shape, is an error naming the
 argument.
 
 1. **`scope=chats`.** The candidates (04 §3) are the notes of kind `chat` (18 §1).
