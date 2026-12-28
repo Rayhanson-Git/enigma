@@ -496,3 +496,23 @@ fn sheets_sh_40() {
     upsert_(&d, &f(&[("org", s("Lumen")), ("Next Step", s("wait"))]));
     assert_eq!(read(&d, "Hiring/Roles/Lumen.md"), "---\norg: Lumen\nNext Step: wait\nagent: cowork\n---\n\nbody\n");
 }
+
+#[test]
+fn sheets_sh_41() {
+    // 10 §6 step 6: where a value ends is a guess in frontmatter that does not parse, so nothing is written there
+    let broken = ["org: \"Lumen\"\nstage: \"Found\nmy first line\nmy second line\nnotes: mine", "org: Lumen\nnotes: \"first\nstage: my own words\nlast\"\nstage: Found", "- a list\n- of mine"];
+    for fm in broken {
+        let d = jobs();
+        let text = format!("---\n{fm}\n---\n\nmy text\n");
+        write_file(d.path(), "Hiring/Roles/Row.md", &text);
+        // no key field: the row's own key cannot be read either, so the two match
+        let e = upsert(&open(&d), "roles", &f(&[("stage", s("Sent"))]), None, "cowork", &now()).unwrap_err();
+        assert!(e.kind == Kind::SheetError && e.msg.contains("Hiring/Roles/Row.md") && e.msg.contains("nothing was changed"), "{fm}: {}", e.msg);
+        assert_eq!(read(&d, "Hiring/Roles/Row.md"), text);
+    }
+    // frontmatter that holds only a comment is read, and is updated as before
+    let d = jobs();
+    write_file(d.path(), "Hiring/Roles/Row.md", "---\n# mine\n---\n\nmy text\n");
+    upsert_(&d, &f(&[("stage", s("Sent"))]));
+    assert!(read(&d, "Hiring/Roles/Row.md").starts_with("---\n# mine\nstage: Sent\nagent: cowork\n---\n\nmy text\n"));
+}

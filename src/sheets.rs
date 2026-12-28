@@ -611,6 +611,10 @@ pub fn upsert(v: &Vault, sheet: &str, fields: &[(Y, Y)], body: Option<&str>, age
     let text = v.read(&path)?;
     let stored = parse(&text)?;
     let (fm, body_text) = split_text(&text);
+    // where a value ends cannot be told in frontmatter that does not parse: a patch could take the owner's lines with it
+    if stored.is_empty() && fm.is_some_and(|f| f.lines().any(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))) {
+        return Err(err(format!("The frontmatter of {path} cannot be read; nothing was changed. Repair it by hand first.")));
+    }
     let mut changed = Map::new();
     let mut changes: Vec<(String, Y)> = Vec::new();
     for (k, val) in &merged {

@@ -139,3 +139,7 @@ cases:
     given: 'a sheet with the column "Next Step" and a row holding it as a block list with a comment between its items; then a row that holds the key in quotes'
     when: upsert with a new value, twice with different values
     then: the row holds the key once, with the last value; the old items are gone and the frontmatter re-parses
+  - id: SH-41
+    given: "a row whose frontmatter does not parse (an open quote over several lines, a line of a value that looks like a key, a list); then one whose frontmatter is a comment alone"
+    when: upsert with stage and no key field
+    then: SheetError naming the row, and the file is unchanged; the row with the comment is updated and keeps it

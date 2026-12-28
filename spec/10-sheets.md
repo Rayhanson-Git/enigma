@@ -182,6 +182,9 @@ log.
    after position 3, the frontmatter lines are the text from position 4 to that
    point (lines (00 §3.2)) and the body is the rest after the closing `---` with leading
    CRs, then leading LFs, removed; otherwise no lines and the whole text.
+   Frontmatter that holds anything but comments and empty lines, and from which no
+   field can be read → SheetError `The frontmatter of {path} cannot be read; nothing
+   was changed. Repair it by hand first.` (SH-41): step 8 could not tell where a value ends.
 7. changed = for each merged field whose normalised stored value differs from
    the incoming value: `{field: {from: normalised stored (null if absent), to:
    incoming}}`. Empty → return `{result: "updated", path, changed: {}}` without
