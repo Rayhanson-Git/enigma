@@ -10,7 +10,8 @@ param(
     [Parameter(Mandatory)] [string] $Cache,  # downloads kept between runs (actions/cache)
     [Parameter(Mandatory)] [string] $Logs,
     [string] $Stub = '',                     # claude.exe, the stand-in built from dev/ci/claude-stub.rs
-    [string] $Work = (Join-Path $env:RUNNER_TEMP 'enigma proof')
+    [string] $Work = (Join-Path $env:RUNNER_TEMP 'enigma proof'),
+    [int] $OtherPid = 0                      # AA-04: a model server that another account runs, under another file name
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -491,7 +492,24 @@ public static class NoWindow {
         Need ($units -eq $expected -and $units -match 'crème brûlée') "read '$units', expected '$expected'"
     } finally { if (-not $other.HasExited) { $other.Kill() } }
 }
-Report 'NOTRUN' 'AA-04' 'access denied (another account''s or an elevated process) reads as dead (the job runs elevated as the only account: every process opens)'
+Check 'AA-04' 'access denied (another account''s or an elevated process) reads as dead: its lock is forgotten, it is not ended, and a server of our own answers' {
+    if (-not $OtherPid) { Skip 'the job runs elevated as the only account: every process opens; give -OtherPid' }
+    Passed 'RM-02'
+    $alive = { $null -ne (Get-Process -Id $OtherPid -ErrorAction SilentlyContinue) }
+    Need (& $alive) "no process $OtherPid"
+    $handle = try { (Get-Process -Id $OtherPid).Handle } catch { $null }  # refused as an error or as nothing
+    Need (-not $handle) "process $OtherPid can be opened from this account, so it tests nothing"
+    Stop-Servers
+    Set-Content -LiteralPath (Join-Path $script:StateA 'helper.lock') -Value (@{ pid = $OtherPid; port = 9; load = 'text'; model = 'x'; server = $Server } | ConvertTo-Json -Compress) -NoNewline
+    $r = Run -Exe $Night -Argv @('stop', $VaultA) -Log 'aa04-stop' -Timeout 60
+    Need (-not $r.TimedOut -and $r.Code -eq 0) "stop: exit $($r.Code), $($r.Ms) ms: $(Short ($r.Out + $r.Err))"
+    Need ($null -eq (Lock $script:StateA)) 'the lock was kept'
+    $s = Mcp-Session -Vault $VaultA -Queries @('ladle of warm stock') -Until $ByPassages -Seconds 150 -Log 'aa04-search'
+    Need ((Why $s.Replies[$s.Replies.Count - 1]) -contains 'passages') 'no server of our own answered'
+    Need ((Lock $script:StateA).pid -ne $OtherPid) 'the lock names the other account''s process'
+    Need (& $alive) 'the other account''s process was ended'
+    Stop-Servers
+}
 Report 'NOTRUN' 'AA-05' 'a harness that kills its job may also kill the shared server (no agent harness with a job object here)'
 
 # ------------------------------------------------------------------ SC: the sealed cloud call

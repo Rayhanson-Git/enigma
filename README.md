@@ -96,9 +96,10 @@ tested and built on all three by
   command gets a Windows environment. Those parts pass the test suite in CI on Windows, with a stand-in model
   server. On every pull request I also run the release programs end to end on GitHub's Windows machine: the real
   llama.cpp server and model, the night script by hand and through Task Scheduler, and the sealed call with a
-  stand-in `claude.exe`. 39 of its 41 checks pass there, and the 2 that machine cannot run (an elevated or another
-  account's process, an agent harness that ends its job object) are listed as not run.
-- I ran the same checks once on a Windows 11 Pro laptop, with the programs GitHub built: from an elevated
+  stand-in `claude.exe`. It also goes through the first run, with the night started by Task Scheduler. 46 of its 48
+  checks pass there, and the 2 that machine cannot run (an elevated or another account's process, an agent harness
+  that ends its job object) are listed as not run.
+- I ran the checks of 2.0 once on a Windows 11 Pro laptop, with the programs GitHub built: from an elevated
   session, and from an ordinary desktop session that is not elevated. They passed in both, with the
   elevated-process check run for real in the second. A night started by Task Scheduler ended with the code its
   log shows. When the session that had started the model server ended, the server ended with it, and the next
