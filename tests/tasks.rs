@@ -169,3 +169,14 @@ fn tasks_tk_13() {
     enigma_mcp::notes::add_task(&open(&d), "call bob", None).unwrap();
     assert_eq!(read(&d, "Claude/Tasks.md"), "# Tasks\n\n- [ ] buy milk\n- [ ] call bob\n");
 }
+
+#[test]
+fn tasks_tk_14() {
+    // 00 §3.2: a line also ends at a lone CR and at U+2028; the task that is named gets the tick, no other
+    for end in ["\r", "\u{2028}"] {
+        let d = mini_vault();
+        write_file(d.path(), "Claude/Tasks.md", &format!("- [ ] first{end}- [ ] second{end}"));
+        assert_eq!(finish_task(&open(&d), "second", &now()).unwrap(), "- [x] second \u{2705} 2026-07-05");
+        assert_eq!(std::fs::read_to_string(d.path().join("Claude/Tasks.md")).unwrap(), format!("- [ ] first{end}- [x] second \u{2705} 2026-07-05{end}"));
+    }
+}

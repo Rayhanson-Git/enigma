@@ -667,7 +667,7 @@ removed by hand; what the held list holds stands after that too.
 
 ### 7.3 Released
 
-**Normative.** Acceptance: `acceptance/gate.yaml` (GT-19 to GT-22), `acceptance/media.yaml` (MD-03, MD-10 to MD-12).
+**Normative.** Acceptance: `acceptance/gate.yaml` (GT-19 to GT-22, GT-42), `acceptance/media.yaml` (MD-03, MD-10 to MD-12).
 Code: `src/gate.rs` (`Released`, `released`, `leaves`), `media_map::flagged`, `lane::media`,
 `stages::gate_lists`.
 
@@ -684,7 +684,11 @@ rules number and its cap (33 §1), with `|` between them. The file holds nothing
 - when `captions` or `ocr` is off: the stage that keeps the file then does not run, or reads nothing.
 
 **One answer.** `gate::released(state, switches)` reads the file once into a set, and every consumer asks
-that set and nothing else: `allows(hash)` for bytes it holds, `gate::leaves(set, file)` for a file. `leaves`
+that set and nothing else: `allows(hash)` for bytes it holds, `gate::leaves(set, file)` for a file. The set is
+the list less every hash with a no in `looks.tsv` as it stands at that moment, and it is empty when the answers
+cannot be read (§7.4): so a no holds at once, also while a night holds the stages' lock, after a run that was
+cut off before its last write, and over a list that was put back alone from a snapshot. Without a `looks.tsv`
+the list stands. `leaves`
 is no for a set that holds nothing, and then it touches no file: a vault with no released picture answers a
 search byte for byte as before and opens no picture for it. Otherwise it is no for a file that is not
 downloaded to this Mac (it is not hashed: that would fetch it, 24 §2), for one that is no regular file and
@@ -826,9 +830,9 @@ browser drew at the shown path at that moment: the command checks the bytes when
 owner looked, so a file changed and changed back in between is not seen. The page draws a picture's pixels;
 the bytes that are released may hold more (the place and time a camera wrote into the file, further frames).
 Nothing shows that the owner scrolled to every picture of a page: a page holds 24 so that he can. A yes is
-taken back only by adding a `no` line to `looks.tsv` by hand; it holds from the next `enigma-night look VAULT`
-(which removes `released.tsv` when `looks.tsv` cannot be read: it may hold a `no`)
-or the next run of the stage. `looks.tsv` cannot be rebuilt from anything: a state folder
+taken back only by adding a `no` line to `looks.tsv` by hand; it holds from that moment (§7.3), and the next
+`enigma-night look VAULT` or run of the stage takes the hash out of the list too (`look` removes `released.tsv`
+when `looks.tsv` cannot be read: it may hold a `no`). `looks.tsv` cannot be rebuilt from anything: a state folder
 that is put back from a snapshot has the answers of that day. Opening the page fetches a shown picture that
 is no longer downloaded. A picture in the held list is never shown again (§7.2): also when a later fix of
 the rules would clear it, and also when the hold was a false alarm. A picture that was held because too

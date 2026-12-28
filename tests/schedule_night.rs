@@ -128,6 +128,11 @@ mod command {
             c.arg("schedule").args(args).env("HOME", self.home()).env("ENIGMA_SCHEDULE_AS", self.1);
             c.env("ENIGMA_LAUNCHCTL", &stub).env("ENIGMA_SYSTEMCTL", &stub).env("ENIGMA_SCHTASKS", &stub).output().unwrap()
         }
+        /// The scheduler refuses this one word and does the rest.
+        fn refuse(&self, word: &str) {
+            let calls = self.0.path().join("calls");
+            std::fs::write(self.0.path().join("scheduler"), format!("#!/bin/sh\necho \"$*\" >> '{}'\n[ \"$1\" != {word} ] || {{ echo 'Access is denied.' >&2; exit 1; }}\n", calls.display())).unwrap();
+        }
         fn calls(&self) -> Vec<String> {
             std::fs::read_to_string(self.0.path().join("calls")).map(|t| t.lines().map(String::from).collect()).unwrap_or_default()
         }
@@ -293,5 +298,20 @@ mod command {
         let o = s.go(&["install", "--job", "night", &vault, "--", "--home", &format!("/{}", "n".repeat(300))]);
         assert!(o.status.code() == Some(2) && err(&o).contains("261"), "{}", err(&o));
         assert!(s.calls().is_empty());
+    }
+
+    #[test]
+    fn schedule_night_np_58() {
+        // 37 §4: a task that Windows does not let go of is still scheduled, and the command says so
+        let s = S::new(SYSTEMS[2]);
+        s.refuse("/Delete");
+        let o = s.go(&["uninstall", "--job", "night"]);
+        assert_eq!(o.status.code(), Some(1), "{}", err(&o));
+        assert_eq!(err(&o).matches("Access is denied.; the task is still scheduled").count(), 2, "{}", err(&o));
+        // a task that is not there is no failure
+        let s = S::new(SYSTEMS[2]);
+        s.fail_with(1);
+        let o = s.go(&["uninstall", "--job", "night"]);
+        assert!(o.status.code() == Some(0) && err(&o).contains("it was probably not scheduled"), "{}", err(&o));
     }
 }

@@ -625,3 +625,70 @@ fn snapshot_np_50() {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn snapshot_np_55() {
+    // 37 §2 point 4: a folder the owner closed to others stays closed, in the snapshot and when it is put back
+    use std::os::unix::fs::PermissionsExt;
+    let d = sandbox(false);
+    let private = d.path().join("vault/Private");
+    put(d.path(), "vault/Private/a.md", "a\n");
+    std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let snap = PathBuf::from(take(&d, "14").out);
+    assert_eq!(mode(&snap.join("vault/Private")), 0o700);
+    std::fs::remove_dir_all(&private).unwrap();
+    assert_eq!(restore(&d, &["latest", "vault", "Private", "--apply"]).code, 0);
+    assert_eq!((mode(&private), std::fs::read_to_string(private.join("a.md")).unwrap().as_str()), (0o700, "a\n"));
+    // one note put back alone, its folder gone
+    std::fs::remove_dir_all(&private).unwrap();
+    assert_eq!(restore(&d, &["latest", "vault", "Private/a.md", "--apply"]).code, 0);
+    assert_eq!(mode(&private), 0o700);
+}
+
+#[cfg(unix)]
+#[test]
+fn snapshot_np_56() {
+    // 37 §2.1: nothing is read or written through a link on the way to the entry
+    use std::os::unix::fs::symlink;
+    let d = sandbox(false);
+    let p = |rel: &str| d.path().join(rel);
+    let text = |rel: &str| std::fs::read_to_string(p(rel)).unwrap();
+    // the snapshot holds a linked folder as a link, so its files are the live ones and were never copied
+    put(d.path(), "work/A.md", "old");
+    symlink(p("work"), p("vault/Linked")).unwrap();
+    assert_eq!(take(&d, "14").code, 0);
+    put(d.path(), "work/A.md", "new");
+    for apply in [&["latest", "vault", "Linked/A.md"][..], &["latest", "vault", "Linked/A.md", "--apply"]] {
+        let o = restore(&d, apply);
+        assert_eq!(o.code, 2, "{} {:?}", o.out, o.err);
+        assert!(o.err[0].starts_with("restore: Linked/A.md is not in "), "{:?}", o.err);
+    }
+    assert_eq!(text("work/A.md"), "new");
+    // the link itself is still put back
+    std::fs::remove_file(p("vault/Linked")).unwrap();
+    assert_eq!(restore(&d, &["latest", "vault", "Linked", "--apply"]).code, 0);
+    assert!(std::fs::symlink_metadata(p("vault/Linked")).unwrap().file_type().is_symlink());
+    // a folder that is a link to somewhere else by now
+    std::fs::rename(p("vault/Folder"), p("outside")).unwrap();
+    symlink(p("outside"), p("vault/Folder")).unwrap();
+    put(d.path(), "outside/In.md", "changed outside\n");
+    let o = restore(&d, &["latest", "vault", "Folder/In.md", "--apply"]);
+    assert_eq!((o.code, o.err), (2, vec!["restore: Folder/In.md lies behind a link in the vault folder; nothing was changed".to_string()]));
+    assert_eq!(text("outside/In.md"), "changed outside\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn snapshot_np_57() {
+    // 37 §2.1: a settings file that is a link to a credential file by now
+    let d = sandbox(false);
+    let p = |rel: &str| d.path().join(rel);
+    assert_eq!(take(&d, "14").code, 0);
+    std::fs::remove_file(p("home/.claude/settings.json")).unwrap();
+    std::os::unix::fs::symlink(p("home/.codex/auth.json"), p("home/.claude/settings.json")).unwrap();
+    let o = restore(&d, &["latest", "harness", ".claude/settings.json", "--apply"]);
+    assert_eq!((o.code, o.err), (2, vec!["restore: refusing credential file .claude/settings.json".to_string()]));
+    assert_eq!(std::fs::read_to_string(p("home/.codex/auth.json")).unwrap(), ".codex/auth.json");
+}

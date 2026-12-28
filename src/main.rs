@@ -557,15 +557,16 @@ fn fetch(vault: Option<PathBuf>, to: Option<PathBuf>, check: bool, names: Vec<St
         eprintln!("fetch: unknown model {unknown}; known: {}", models::names());
         return ExitCode::from(2);
     }
+    let rows: Vec<&models::Row> = models::TABLE.iter().filter(|r| names.is_empty() || names.iter().any(|n| n == r.name)).collect();
     let given = to.clone();
     let dir = match to {
         Some(dir) => dir,
+        None if rows.iter().all(|r| r.name == models::SMALL) => PathBuf::new(), // no row goes there
         None => match config::state_dir(vault.as_deref()) {
             Ok(state) => state.join("models"),
             Err(e) => return fail(e, 1),
         },
     };
-    let rows: Vec<&models::Row> = models::TABLE.iter().filter(|r| names.is_empty() || names.iter().any(|n| n == r.name)).collect();
     let base = std::env::var("ENIGMA_MODELS_BASE").ok().filter(|b| !b.is_empty()).unwrap_or_else(|| models::BASE.into());
     // the small model goes where its loader reads it; under --to it lies in DIR in the same layout
     let hub = given.unwrap_or_else(embed::hub_dir);

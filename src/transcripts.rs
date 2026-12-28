@@ -6,7 +6,9 @@ const SUFFIX: &str = " (transcript).md";
 /// chat_of(path) (36 §1.1): the chat a transcript note belongs to; nothing for any other path.
 pub fn chat_of(path: &str) -> Option<String> {
     let chat = path.strip_prefix(FOLDER)?.strip_suffix(SUFFIX)?;
-    (!chat.is_empty()).then(|| format!("{chat}.md"))
+    // on Windows a chat may end in .MD, and its note's name keeps that
+    let whole = crate::vault::is_md(chat) && !chat.ends_with(".md");
+    (!chat.is_empty()).then(|| if whole { chat.to_string() } else { format!("{chat}.md") })
 }
 
 /// Is this the path of a transcript note (36 §1.1)? chat_of without making the chat's path.

@@ -51,6 +51,10 @@ fn main() -> Res<()> {
     } else {
         let (head, rest) = template.split_once("{path}").ok_or("the instructions have no {path}")?;
         let (mid, tail) = rest.split_once("{content}").ok_or("the instructions have no {content}")?;
+        // the owner's recorded no closes this door too (27 §2)
+        if enigma_mcp::switches::Switches::load(Path::new(&a[2])).no_cloud() {
+            return Err(enigma_mcp::extractor::REFUSED.into());
+        }
         let cli = Cli::for_lane("claude", Path::new(&a[2]))?;
         if !cli.sealed() {
             return Err("the seal is off: no unsealed call reads a note".into());

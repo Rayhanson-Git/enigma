@@ -1,6 +1,6 @@
 //! Agent notes (03 §7) and tasks (03 §8).
 use crate::error::{Error, Kind, Result};
-use crate::text::{casefold, clock, collapse_ws, day, minute_stamp, quote_str, split_lines, strip};
+use crate::text::{casefold, clock, collapse_ws, day, minute_stamp, quote_str, split_keep_ends, split_lines, strip, without_end};
 use crate::vault::Vault;
 use crate::yaml::{Y, dump_block};
 use jiff::civil::{Date, DateTime};
@@ -173,13 +173,13 @@ pub fn finish_task(v: &Vault, content: &str, now: &DateTime) -> Result<String> {
     let read = || if file.is_file() { std::fs::read_to_string(&file).map_err(|e| Error::io(&e, &file)) } else { Ok(String::new()) };
     for _ in 0..3 {
         let old = read()?;
-        let lines: Vec<&str> = old.split_inclusive('\n').collect();
+        let lines = split_keep_ends(&old);
         // each open task: its line, where its box stands in that line, its text
         let open: Vec<(usize, usize, String)> = lines
             .iter()
             .enumerate()
             .filter_map(|(i, line)| {
-                let c = TASK.captures(line.trim_end_matches(['\r', '\n']))?;
+                let c = TASK.captures(without_end(line))?;
                 (&c[1] == " ").then(|| (i, c.get(1).map_or(0, |m| m.start()), collapse_ws(&c[2])))
             })
             .collect();
@@ -191,7 +191,7 @@ pub fn finish_task(v: &Vault, content: &str, now: &DateTime) -> Result<String> {
             [] => return Err(Error::new(Kind::NotFound, format!("no open task in {TASKS} matches {}", quote_str(content)))),
             many => return Err(Error::invalid(format!("{} open tasks match {}: give more of the task's text", many.len(), quote_str(content)))),
         };
-        let body = lines[at].trim_end_matches(['\r', '\n']);
+        let body = without_end(lines[at]);
         let done = format!("{}x{} \u{2705} {}", &body[..tick], &body[tick + 1..], day(now));
         let new: String = lines.iter().enumerate().map(|(i, line)| if i == at { format!("{done}{}", &line[body.len()..]) } else { line.to_string() }).collect();
         // the server holds the tasks lock; this second read is for a writer that takes none (a 2.0 server, an editor)

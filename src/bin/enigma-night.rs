@@ -140,7 +140,9 @@ fn night_settings(vault: PathBuf, args: enigma_mcp::night_run::Args) -> Result<e
     let night_run::Args { night, lock, root, keep, snapshot_home: home, file: files, max_moves, no_stages, no_embed, minutes, hear_minutes, no_hear } = args;
     let me = std::env::current_exe().unwrap_or_default();
     // no state folder is derived for a vault that cannot be read: the night says so and exits 2 before using one
-    let state = night.state_dir.or_else(|| Vault::open(&vault).ok().and_then(|v| state_dir(&v, None).ok())).unwrap_or_default();
+    // one that is named and cannot be made keeps its name, so that each step fails on it and none takes another folder
+    let named = || config::var("ENIGMA_STATE_DIR").map(PathBuf::from);
+    let state = night.state_dir.or_else(|| Vault::open(&vault).ok().and_then(|v| state_dir(&v, None).ok().or_else(named))).unwrap_or_default();
     let snapshot = Settings {
         vault: vault.clone(),
         state: state.clone(),

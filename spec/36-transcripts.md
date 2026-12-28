@@ -20,7 +20,8 @@ answer and every file is exactly as before this file.
 
 1. **Path.** The transcript note of the chat `{chat}.md` is `Claude/Transcripts/{chat} (transcript).md`, `{chat}`
    being the chat's vault-relative path without `.md`. **chat_of(path)** gives the chat's path for such a path
-   and nothing for any other; **path_of(chat)** is its inverse. The name differs from the chat's, so a link by
+   and nothing for any other; **path_of(chat)** is its inverse (on Windows a chat may end in `.MD`: its note's name
+   then keeps that ending, `{chat}.MD (transcript).md`). The name differs from the chat's, so a link by
    name to the chat still means the chat.
 2. **Kind.** Its kind is `transcript` (18 §1 rule 1a). It is embedded.
 3. **Shape.** After the frontmatter the note holds turn headings (18 §2) and nothing before the first. For every
@@ -63,7 +64,8 @@ No hit's `path` is ever a transcript note: what a clip said is found as the conv
    whose chat is not a candidate of this search is dropped from every lane.
 3. **The passage lane** (22 §2). In the passage ranking's candidate list the conversation stands once, at the
    first of the two places, and it is fresh (22 §2 step 4) when the note that took that place is. A transcript
-   changed since the night read it takes no place in this ranking. The
+   changed since the night read it takes no place in this ranking. One that is as the night read it, whose chat was
+   changed since and took the place, brings its conversation in through the other lane (§2.2). The
    conversation's anchors are those of the note that placed it; a fresh second note adds its own that are not
    there yet, up to three in all, one for an exchange. A transcript's anchors are its chat's (§1.4), so they
    point into the chat; a window of a long exchange of the transcript is named by its exchange alone (`t3.2` is

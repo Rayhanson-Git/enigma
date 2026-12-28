@@ -1019,8 +1019,7 @@ folder makes the second one stop instead of writing at the same time.
   - The look cannot stop a program that runs as you and has a shell. Such a program can read your files anyway.
   - Your yes cannot release a picture that is held. After the reader or the rules have changed you can have it judged
     again: take its line out of `gate/held.tsv` and out of `gate/verdicts.tsv`. A yes is taken back by adding a line to
-    `gate/looks.tsv` (the picture's hash, a tab, `no`) and running `enigma-night look <vault>`; until then, or until the
-    next night, the picture stays released.
+    `gate/looks.tsv` (the picture's hash, a tab, `no`). It holds from that moment.
 - Redaction takes known shapes of secret out of the text that goes to Codex. It does not know every shape, for example
   `pass:` before a plain value or a label in another language. Section 1 of
   [spec/27-powerhouse.md](spec/27-powerhouse.md) lists what it lets through.

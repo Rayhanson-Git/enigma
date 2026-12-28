@@ -190,12 +190,18 @@ impl Released {
     }
 }
 
-/// What is released now (27 §7.3): nothing with `captions` or `ocr` off, when the stage that keeps the list does not run or reads nothing.
+/// What is released now (27 §7.3): nothing with `captions` or `ocr` off, when the stage that keeps the list does not
+/// run or reads nothing. A no holds from the moment it stands in the answers, whatever the list still says (27 §7.4).
 pub fn released(state: &Path, switches: &Switches) -> Released {
     if !(switches.on("captions") && switches.on("ocr")) {
         return Released::default();
     }
-    std::fs::read_to_string(state.join(DIR).join(RELEASED)).map(|text| Released::read(&text)).unwrap_or_default()
+    let listed = std::fs::read_to_string(state.join(DIR).join(RELEASED)).map(|text| Released::read(&text)).unwrap_or_default();
+    if listed.is_empty() {
+        return listed;
+    }
+    // answers that cannot be read may hold a no
+    crate::look::looks(state).map_or_else(Released::default, |looks| Released(listed.0.into_iter().filter(|hash| looks.answer(hash) != Some(false)).collect()))
 }
 
 /// May this picture leave: are its bytes, as they are now, released (27 §7.3)? A set that holds nothing touches no file.

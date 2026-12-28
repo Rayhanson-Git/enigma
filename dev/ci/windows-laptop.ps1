@@ -32,7 +32,8 @@ if ($Do -eq 'other') {
     foreach ($t in $Tasks) { if (Get-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue) { throw "a scheduled task '$t' exists in this account; the test cannot run beside it" } }
     if (Get-Process -Name 'llama-server' -ErrorAction SilentlyContinue) { throw 'a llama-server is running in this account; the test cannot run beside it' }
     $hadPsCache = Test-Path -LiteralPath $PsCache
-    # the test account has to read all of this and write beside the night script; S-1-5-11 is every signed-in account
+    # the test account has to read all of this and write beside the night script; S-1-5-11 is every signed-in account.
+    # Only for a computer whose accounts are all yours: each of them can change these files until the folder is deleted
     & icacls.exe $Root /grant '*S-1-5-11:(OI)(CI)M' /T /C /Q | Out-Null
     if ($LASTEXITCODE) { throw 'the folder could not be opened to the other account' }
     Get-ChildItem -LiteralPath $Root -Recurse -File | Unblock-File
@@ -84,6 +85,7 @@ if ($Do -eq 'other') {
     $lives = if (Running $other) { 'still running' } else { 'NOT running any more' }
     Add-Content -LiteralPath (Join-Path $logs 'results.txt') -Value "LAPTOP the other account's model server: $lives"
     Write-Host "FINISHED: $(if ($code) { 'some checks FAILED' } else { 'no check failed' }). The other account's model server is $lives.`nThe results: $logs\results.txt"
+    exit $code
 } else {
     $o = Other
     if (Running $o) { Stop-Process -Id $o.pid; Write-Host 'The model server is ended.' } else { Write-Host 'The model server was not running (a restart or a sign-out ends it).' }

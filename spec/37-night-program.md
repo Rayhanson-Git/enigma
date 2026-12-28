@@ -92,7 +92,8 @@ The program differs from the script in these points, each on purpose:
    `.partial`; one of them that is a link is removed as a link, and what it points to is never touched.
 4. **Copying.** Files are copied with the system's own file copy, which clones a file where the file system
    can (APFS, Btrfs, XFS, ReFS), so there a snapshot takes no space until files change. Elsewhere (NTFS, ext4)
-   every kept snapshot is a full copy: `--keep` days cost that many times the vault's size.
+   every kept snapshot is a full copy: `--keep` days cost that many times the vault's size. A file and a folder keep
+   their permissions, in the snapshot and when they are put back (§2.1); the owner may always write in a copied folder.
 5. Where the system has no file modes (Windows), ROOT is created as any folder is.
 6. **The name.** The finished copy gets its name by a rename that is tried again on a lock error (03 §5.1). When it
    cannot be given, the partial folder is removed and the exit is 1.
@@ -131,6 +132,11 @@ slash; the credential rule reads it with `/`.
    `part or all of the present {REL} is missing there; the whole of it is {place under replaced}`.
 3. **A linked settings file** (KIND `harness`) is put back where the link leads, so the link stays. A snapshot that holds
    only the link (one taken before 2.1) → `restore: {REL} is only a link in {SNAPSHOT}; there is no copy to put back`, exit 2.
+   One that leads to a credential file now → the credential refusal, exit 2.
+4. **A link on the way.** A linked folder is kept as a link, so what lies behind it was never copied: a REL behind a
+   link in the snapshot → `restore: {REL} is not in {SNAPSHOT}/{KIND}`, exit 2. For KIND `vault` and `state`, a REL behind
+   a link in the target's folder → `restore: {REL} lies behind a link in the {KIND} folder; nothing was changed`, exit 2.
+   REL itself may be a link. (The script of 17 §3.1 has neither refusal.)
 
 ## 3. The night run and the morning check
 
@@ -145,7 +151,7 @@ texts. What `night.conf` named is given as arguments:
 
 | `night.conf` | Argument | Without it |
 |---|---|---|
-| `ENIGMA_VAULT_PATH`, `ENIGMA_STATE_DIR` | VAULT, `--state-dir` | the state folder of 01 §4 |
+| `ENIGMA_VAULT_PATH`, `ENIGMA_STATE_DIR` | VAULT, `--state-dir` | the state folder of 01 §4; one that `ENIGMA_STATE_DIR` names and that cannot be made keeps its name, so every step fails on it and none takes another folder |
 | `ENIGMA_BIN` | `--bin` | `enigma-mcp` in the folder of the running `enigma-night` |
 | `NIGHT_HOME` | `--home` | the folder `night` in the state folder |
 | `NIGHT_LOCK` | `--lock` | `/tmp/enigma-librarian.lock`, the scripts' own, so that a night of the scripts and a night of the program shut each other out; on Windows `enigma-librarian.lock` in the system's temporary folder, which outlives a restart: there a lock whose pid belongs to a program made after the pid was written is a dead night's |
@@ -241,7 +247,10 @@ Scheduler may read `%NAME%` as a variable and has no way to write a plain one.
 **uninstall**: no file (macOS, Linux) → `not installed: night`, exit 0. Otherwise the unload commands run (a
 failure is a warning), the files are removed with one line `removed: {file}` each, and on Linux
 `SYSTEMCTL --user daemon-reload` runs afterwards; a file that cannot be removed is an error line and exit 1
-after the rest is done. On Windows the delete commands always run. `--dry-run`
+after the rest is done. On Windows the delete commands always run; Task Scheduler answers alike for a task that is not
+there and one it does not let go of, so after a failed delete the task is asked for (`SCHTASKS /Query /TN {task}`), and
+one that is still there gives `error: {command} failed {why}; the task is still scheduled`, exit 1 after the rest is
+done. `--dry-run`
 prints `# would run:` and `# would remove` lines and changes nothing.
 
 No test and no build step runs the real `launchctl`, `systemctl` or `schtasks`; the entries have not been

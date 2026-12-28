@@ -434,3 +434,32 @@ fn models_mf_18() {
     assert!(heads.iter().any(|h| h.starts_with("get /taylorai/bge-micro-v2/resolve/3edf6d7de0faa426b09780416fe61009f26ae589/config.json ")), "{heads:?}");
 }
 
+
+#[cfg(unix)]
+#[test]
+fn models_mf_19() {
+    // 15 §11 step 2: a part that is a link is not written through
+    let (f, state) = (Files::new(), tempfile::tempdir().unwrap());
+    let (server, other) = (f.server(), state.path().join("other"));
+    std::fs::write(&other, "precious").unwrap();
+    std::os::unix::fs::symlink(&other, state.path().join("E.part")).unwrap();
+    let (lines, ok) = fetch(&f.rows()[..1], state.path(), &server.base, false);
+    assert!(!ok);
+    assert_eq!(lines, [format!("embed: {} is another file; move it away first", state.path().join("E.part").display())]);
+    assert_eq!((std::fs::read_to_string(&other).unwrap().as_str(), server.requests()), ("precious", 0));
+}
+
+#[test]
+fn models_mf_20() {
+    // 15 §11: the small model goes to the Hugging Face cache, so asking for it alone needs no vault and makes no state folder
+    let (home, cache) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let run = |args: &[&str]| {
+        let o = Command::new(bin()).args(args).env_remove("ENIGMA_STATE_DIR").env_remove("ENIGMA_VAULT_PATH").env("HOME", home.path()).env("USERPROFILE", home.path()).env("HF_HUB_CACHE", cache.path()).output().unwrap();
+        (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
+    };
+    let (code, out, err) = run(&["fetch", "--check", "small"]);
+    assert_eq!((code, out.lines().count()), (1, 3), "{err}");
+    assert!(out.starts_with("small config.json: missing\n") && !home.path().join(".enigma-mcp").exists(), "{out}{err}");
+    let (code, out, err) = run(&["fetch", "--check", "small", "embed"]);
+    assert!(code == 1 && out.is_empty() && err.contains("Cannot determine state directory"), "{out}{err}");
+}

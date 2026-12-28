@@ -553,13 +553,19 @@ pub fn uninstall_night(job: &Job) -> u8 {
         }
         return 0;
     }
+    let mut code = 0;
     for cmd in &plan.unload {
+        // Task Scheduler answers alike for a task that is not there and one it does not let go of, so it is asked
+        let there = || system == System::Windows && launch(&[cmd[0].as_str(), "/Query", "/TN", cmd[3].as_str()].map(String::from)).is_ok();
         match launch(cmd) {
             Ok(()) => println!("unloaded: {}", cmd.last().map_or("", String::as_str)),
+            Err(why) if there() => {
+                eprintln!("error: {} failed {why}; the task is still scheduled", shown(cmd));
+                code = 1;
+            }
             Err(why) => eprintln!("warning: {} failed {why}; it was probably not scheduled", shown(cmd)),
         }
     }
-    let mut code = 0;
     for p in present {
         match fs::remove_file(p) {
             Ok(()) => println!("removed: {}", p.display()),

@@ -75,6 +75,43 @@ pub fn list(root: &Path) -> Vec<String> {
     names
 }
 
+/// Makes a folder with the permissions of another, and its owner may always write in it (37 §2 point 4).
+fn folder_like(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+        fs::DirBuilder::new().mode(fs::symlink_metadata(from)?.mode() & 0o777 | 0o700).create(to)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = from;
+        fs::create_dir(to)
+    }
+}
+
+/// Makes the folders on the way to an entry that are not there, each like the snapshot's own.
+fn folders_like(from: &Path, to: &Path, way: &[String]) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    let (mut from, mut to) = (from.to_path_buf(), to.to_path_buf());
+    for part in way {
+        from.push(part);
+        to.push(part);
+        if !to.is_dir() {
+            folder_like(&from, &to)?;
+        }
+    }
+    Ok(())
+}
+
+/// Is a folder on the way to this entry a link (37 §2.1)? The entry itself may be one.
+fn behind_link(base: &Path, parts: &[String]) -> bool {
+    let mut at = base.to_path_buf();
+    parts.split_last().is_some_and(|(_, way)| way.iter().any(|part| {
+        at.push(part);
+        at.is_symlink()
+    }))
+}
+
 /// A folder and what is in it, or a file. A link is copied as a link and never followed.
 fn copy(from: &Path, to: &Path, skip: &[&str]) -> std::io::Result<()> {
     let kind = fs::symlink_metadata(from)?.file_type();
@@ -84,7 +121,7 @@ fn copy(from: &Path, to: &Path, skip: &[&str]) -> std::io::Result<()> {
         // shortcut: on Windows a link is passed over, copy it as a link when a vault there holds one
         Ok(())
     } else if kind.is_dir() {
-        fs::create_dir(to)?;
+        folder_like(from, to)?;
         for entry in fs::read_dir(from)? {
             let name = entry?.file_name();
             if !skip.iter().any(|left_out| name.as_os_str() == *left_out) {
@@ -327,9 +364,15 @@ pub fn restore(s: &Settings, r: &Restore, now: &DateTime) -> Done {
     }
     let inside: PathBuf = parts.iter().collect();
     let (src, dst) = (s.root.join(&name).join(r.kind).join(&inside), base.join(&inside));
-    let Ok(kind) = fs::symlink_metadata(&src).map(|m| m.file_type()) else {
+    let held = s.root.join(&name).join(r.kind);
+    // a linked folder is kept as a link, so what lies behind it is the live file and was never copied
+    let Some(kind) = fs::symlink_metadata(&src).ok().filter(|_| !behind_link(&held, &parts)).map(|m| m.file_type()) else {
         return failed(2, format!("restore: {rel} is not in {name}/{}", r.kind));
     };
+    // a settings folder in the home folder may be a link: there it is ordinary
+    if r.kind != "harness" && behind_link(base, &parts) {
+        return failed(2, format!("restore: {rel} lies behind a link in the {} folder; nothing was changed", r.kind));
+    }
     // a snapshot holds only the listed files; putting a folder back would swap a whole settings folder for those few
     if r.kind == "harness" && kind.is_dir() {
         return failed(2, "restore: harness files are restored one at a time".into());
@@ -339,6 +382,9 @@ pub fn restore(s: &Settings, r: &Restore, now: &DateTime) -> Done {
     }
     // a linked settings file is put back where the link leads, so the link stays (37 §2.1)
     let dst = if r.kind == "harness" && dst.is_symlink() { fs::canonicalize(&dst).map_or(dst, crate::config::plain) } else { dst };
+    if r.kind == "harness" && dst.file_name().is_some_and(|file| is_credential(&file.to_string_lossy())) {
+        return failed(2, format!("restore: refusing credential file {rel}"));
+    }
     let present = fs::symlink_metadata(&dst).is_ok();
     if !r.apply {
         let mut lines = Vec::new();
@@ -358,7 +404,7 @@ pub fn restore(s: &Settings, r: &Restore, now: &DateTime) -> Done {
     // the copy is made beside the target first, under a hidden name: when it fails, the target is still what it was
     let folder = dst.parent().unwrap_or(base).to_path_buf();
     let new = folder.join(format!(".{}.enigma-restore.{}", dst.file_name().unwrap_or_default().to_string_lossy(), std::process::id()));
-    if fs::create_dir_all(&folder).and_then(|()| copy(&src, &new, &[])).is_err() {
+    if folders_like(&held, base, &parts[..parts.len() - 1]).and_then(|()| copy(&src, &new, &[])).is_err() {
         let _ = remove(&new);
         return failed(1, format!("restore: cannot copy {rel} from {name}; nothing was changed"));
     }

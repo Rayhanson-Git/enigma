@@ -127,6 +127,9 @@ pub fn reserve(state: &Path, lane: &str) -> Result<()> {
         // 27 §9 step 8: the day's calls by agent
         if sw.on("agent_check") {
             let by = a.entry("by").or_insert(json!({}));
+            if !by.is_object() {
+                *by = json!({}); // edited by hand: a tally stops no call
+            }
             by[lane] = json!(by[lane].as_u64().unwrap_or(0) + 1);
         }
         Ok(())

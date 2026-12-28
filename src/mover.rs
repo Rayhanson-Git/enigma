@@ -123,7 +123,7 @@ pub fn move_note(v: &Vault, state_dir: &Path, old: &str, new: &str, protect: Opt
 }
 
 /// A note as move_note left it: (path, the bytes before, the bytes written).
-type Written = (PathBuf, Vec<u8>, Vec<u8>);
+pub type Written = (PathBuf, Vec<u8>, Vec<u8>);
 
 /// Turns the rewritten links back (09 §4.3 step 6): the old bytes, or in a note saved since only its links.
 fn rollback(written: &[Written], old: &str, new: &str) {
@@ -138,8 +138,8 @@ pub fn protected_paths(e: &Error) -> Vec<String> {
     e.msg.strip_prefix("move would edit protected notes: ").map(|s| s.split(", ").map(String::from).collect()).unwrap_or_default()
 }
 
-/// reverse_rewrites(old, new, paths) (09 §4.4).
-pub fn reverse_rewrites(v: &Vault, old: &str, new: &str, paths: &[String]) -> Result<()> {
+/// reverse_rewrites(old, new, paths) (09 §4.4). Each note it wrote is added to `written`.
+pub fn reverse_rewrites(v: &Vault, old: &str, new: &str, paths: &[String], written: &mut Vec<Written>) -> Result<()> {
     for p in paths {
         let abs = v.resolve(p)?;
         if !abs.is_file() {
@@ -149,6 +149,7 @@ pub fn reverse_rewrites(v: &Vault, old: &str, new: &str, paths: &[String]) -> Re
         let (b, n) = rewrite(&bytes, new, old);
         if n > 0 {
             replace(&abs, Some(&bytes), &b)?;
+            written.push((abs, bytes, b));
         }
     }
     Ok(())
@@ -229,12 +230,13 @@ pub fn undo_move(v: &Vault, state_dir: &Path, path: &str, now: &DateTime) -> Res
     entries[i]["undone"] = json!(true);
     let text: String = entries.iter().map(|e| e.as_str().map_or_else(|| crate::json::compact(e), String::from) + "\n").collect();
     rename(&to_abs, &from_abs)?;
-    let done = reverse_rewrites(v, &from, &to, &paths)
+    let mut written = Vec::new();
+    let done = reverse_rewrites(v, &from, &to, &paths, &mut written)
         .and_then(|()| Manifest::rename_entry(state_dir, &to, &from))
         .and_then(|()| replace(&journal_path(state_dir), None, text.as_bytes())); // temp file, then rename
     if let Err(e) = done {
         // the note goes back to where the move had put it, so that the undo can be asked for again
-        let _ = reverse_rewrites(v, &to, &from, &paths);
+        rollback(&written, &to, &from);
         let _ = rename(&from_abs, &to_abs);
         let _ = Manifest::rename_entry(state_dir, &from, &to);
         return Err(e);

@@ -124,6 +124,9 @@ fn transcripts_tr_47() {
         format!("{note}a line by hand\n"),
         note.replace("> one\n>\n", "> one\n"),
         note.replace("3 lines)", "4 lines)"),
+        // a line of the owner's in the place of a quoted one: the count of lines still holds
+        note.replace("> only pictures here", "Owner text that must stay"),
+        note.replace("> x\n", ">x\n"),
         note.replace("---\n\n### 1.", "---\n\nfirst a word\n\n### 1."),
         note.replace("[picture](../p4.png)", "[film](../p4.mov)"),
         note.replace("\n\n### 3.", "\n### 3."),

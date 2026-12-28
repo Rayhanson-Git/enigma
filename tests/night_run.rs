@@ -542,3 +542,27 @@ fn night_np_53() {
     let after = |secs| enigma_mcp::night_run::made_after(file_time(secs), at);
     assert!(after(1_700_000_002) && !after(1_700_000_001) && !after(1_699_999_000));
 }
+
+#[test]
+fn night_np_59() {
+    // 37 §3: a state folder that cannot be made (a disk that is not there) is still the one every step is told of
+    let d = tempfile::tempdir().unwrap();
+    let p = |rel: &str| d.path().join(rel).to_string_lossy().into_owned();
+    std::fs::create_dir_all(p("vault/Claude")).unwrap();
+    std::fs::create_dir_all(p("home")).unwrap();
+    std::fs::write(p("file"), "x").unwrap();
+    std::fs::write(p("bin"), format!("#!/bin/sh\necho \"[$ENIGMA_STATE_DIR]\" >> '{}'\nexit 1\n", p("told"))).unwrap();
+    std::fs::set_permissions(p("bin"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let state = p("file/state");
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_enigma-night"))
+        .args(["run", &p("vault"), "--home", &p("night"), "--root", &p("snaps"), "--snapshot-home", &p("home"), "--lock", &p("lock"), "--bin", &p("bin"), "--no-stages", "--no-embed", "--no-hear"])
+        .env("ENIGMA_STATE_DIR", &state)
+        .env_remove("ENIGMA_VAULT_PATH")
+        .env("HOME", p("home"))
+        .current_dir(d.path())
+        .output()
+        .unwrap();
+    assert_ne!(o.status.code(), Some(0));
+    let told = std::fs::read_to_string(p("told")).unwrap();
+    assert!(!told.is_empty() && told.lines().all(|l| l == format!("[{state}]")), "{told}");
+}

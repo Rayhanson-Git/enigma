@@ -668,7 +668,8 @@ when `--to` names one. Each of their lines starts `small {file}:`. When all thre
 `--check`), `{HUB}/models--TaylorAI--bge-micro-v2/refs/main` is written with the commit when that file does not
 exist or is empty, because the loader reads the snapshot it names (it is written whole, by a rename); one that
 names another snapshot is left as it is, with the line `small: {refs/main} names another snapshot; it was left
-as it is`; one that cannot be read gives `small: cannot read {refs/main}: {reason}`, exit 1. No switch goes with these rows. A
+as it is`; one that cannot be read gives `small: cannot read {refs/main}: {reason}`, exit 1. No switch goes with these rows. When
+they are the only ones asked for, no vault and no state folder is needed and none is made. A
 file's address is `{base}/{repository}/resolve/{commit}/{file}`; base is `https://huggingface.co`, or the value of
 `ENIGMA_MODELS_BASE` when it is set and not empty (a mirror, or a test's stand-in; a closing `/` is left off):
 the fingerprint decides what is accepted, not the address. Adding a model is adding a row.

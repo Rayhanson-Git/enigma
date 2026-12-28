@@ -268,7 +268,8 @@ match.
    entry, LF-terminated). If a part of step 3 after the file's move, or this
    step, fails: the links, the file and the manifest entry go back to what the
    move had made of them (ignoring errors) and the error is raised, so the same
-   undo can be asked for again.
+   undo can be asked for again. A rewritten note gets its bytes back as in §4.3 step 6: a link the owner wrote to the
+   old place since the move stays.
 5. Make sure the move log note exists and append
 
    ```text

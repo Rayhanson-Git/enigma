@@ -100,7 +100,8 @@ pub fn turns(note: &str) -> Option<Vec<Turn>> {
                 if written > 0 {
                     lines.next().filter(|empty| empty.is_empty())?;
                     for _ in 0..written {
-                        quoted.push(lines.next()?.to_string());
+                        // a line that is not quoted is the owner's: the note is not guessed at
+            quoted.push(lines.next().filter(|line| *line == ">" || line.starts_with("> "))?.to_string());
                     }
                 }
                 items.push(Item::Picture { link: picture[1].to_string(), lines: quoted, of });

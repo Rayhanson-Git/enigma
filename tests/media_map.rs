@@ -132,6 +132,7 @@ fn media_md_10() {
     let bare = [ask_in("chats,pictures", 2).1, ask_in("chats,pictures", -1).1];
     release(&f, &PICS);
     assert_eq!([ask_in("chats,pictures", 2).1, ask_in("chats,pictures", -1).1], [bare[0] + 2, bare[1] + 3]);
+    assert!(ask_in("pictures,chats", 2).0.iter().any(|h| h.get("file").is_some() && h.get("open").is_some()), "a mixed scope gives them too");
 }
 
 #[test]

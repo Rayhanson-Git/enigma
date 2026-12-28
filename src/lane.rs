@@ -539,13 +539,11 @@ pub fn run<'s>(
             let own_fresh = file_hash(&root.join(&h.path)).as_deref() == Some(h.note_hash.as_str());
             // 36 §2.3: a transcript's hit is its conversation's; one changed since the night takes no place
             let path = match crate::transcripts::chat_of(&h.path) {
-                Some(chat) if own_fresh && corpus.contains(chat.as_str()) => {
-                    fresh.insert(h.path.clone()); // it has its place through its chat: it takes none of the small lane's
-                    chat
-                }
+                Some(chat) if own_fresh && corpus.contains(chat.as_str()) => chat,
                 Some(_) => continue,
                 None => h.path.clone(),
             };
+            let chat = path.clone();
             let mut own = pointed.get(&h.path).cloned().unwrap_or(h.anchors);
             if path != h.path {
                 // its windows are not the chat's: only the exchange is named
@@ -564,6 +562,10 @@ pub fn run<'s>(
                         held.push(anchor);
                     }
                 }
+            }
+            // a transcript whose chat holds a fresh place takes none of the small lane's; one whose chat changed since does
+            if own_fresh && fresh.contains(&chat) {
+                fresh.insert(h.path);
             }
         }
         // 27 §5 step 2: the fresh notes of the passage ranking by their best key row; a key brings no note in

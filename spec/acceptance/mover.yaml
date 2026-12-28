@@ -31,3 +31,5 @@ cases:
   - id: MV-16 a rewritten note keeps its permissions, and one that is a link stays a link (POSIX)
   - id: MV-18 a journal line that was cut short
     then: the next move's record starts a line of its own; an earlier move can still be undone, and the undo writes the cut line back as it is
+  - id: MV-19 an undo whose manifest step fails, in a vault where the owner has since written a link to the old place
+    then: every file is what it was before the undo, that link too

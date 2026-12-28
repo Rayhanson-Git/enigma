@@ -287,7 +287,8 @@ argument.
    (step 7 and step 8), and the two lists are merged by place: the first hit of the family of the first value, the
    first of the other, the second of the first, and so on; a note already in the list keeps its first place and
    is the copy found first, as it stands (so `chats,pictures` gives a chat both found without `media`, and
-   `pictures,chats` gives it with `media`); then the limit, taken once on the merged list (a negative limit too). A `notice` from step 8 stays on its hit, also when the hit kept is the other family's copy (two
+   `pictures,chats` gives it with `media`); then the limit on the merged list (a negative limit too). Each search is
+   cut to the same limit first, so with `media_files` on several files of one chat can use up the media kinds' places. A `notice` from step 8 stays on its hit, also when the hit kept is the other family's copy (two
    notices are joined by `; `, a part both hold said once), and when the limit cuts its hit (it is then an item
    of its own); an item holding only a notice is not a hit: it comes after
    the merged hits.

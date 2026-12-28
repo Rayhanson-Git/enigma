@@ -489,3 +489,18 @@ fn lanes_ln_43() {
     let (_, out) = r.index(&["--backend", "claude"]);
     assert!(no_cloud(&r) && r.runs("claude") == 0, "{out}");
 }
+
+#[test]
+fn lanes_ln_44() {
+    // 27 §9 step 8: the tally by agent is only a tally; one that is no object is begun anew and stops no call
+    let r = Rig::new();
+    r.switches(json!({"agent_check": "on", "extractor_lane": "claude"}));
+    lanes::reserve(r.state.path(), "claude").unwrap();
+    let file = r.state.path().join("allowance.json");
+    let mut a: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    a["by"] = json!(false);
+    std::fs::write(&file, a.to_string()).unwrap();
+    lanes::reserve(r.state.path(), "claude").unwrap();
+    let a: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!((&a["used"], &a["by"]), (&json!(2), &json!({"claude": 1})), "{a}");
+}

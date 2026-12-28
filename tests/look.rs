@@ -210,3 +210,24 @@ fn gate_gt_40() {
     assert!(!gate.join("released.tsv").exists());
     look::hold(state.path()).unwrap();
 }
+
+#[test]
+fn gate_gt_42() {
+    // 27 §7.4: a no holds from the moment it is written: also while a night holds the lock, when a run is cut off
+    // before its last write, and over a released list that was put back alone from a snapshot
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path();
+    let (a, b) = (hash("a"), hash("b"));
+    std::fs::create_dir_all(state.join("gate")).unwrap();
+    std::fs::write(state.join("switches.json"), r#"{"captions": "on", "ocr": "on"}"#).unwrap();
+    std::fs::write(state.join("gate/released.tsv"), format!("{}\n{a}\n{b}\n", rules())).unwrap();
+    let released = || enigma_mcp::gate::released(state, &enigma_mcp::switches::Switches::load(state));
+    assert!(released().allows(&a) && released().allows(&b), "with no answers the list stands");
+    let lock = std::fs::File::create(state.join("stages.lock")).unwrap();
+    lock.lock().unwrap();
+    std::fs::write(state.join("gate/looks.tsv"), format!("looks 1\n{a}\tyes\n{b}\tyes\n{a}\tno\n")).unwrap();
+    look::hold(state).unwrap();
+    assert!(!released().allows(&a) && released().allows(&b), "the no holds though the night has the lock");
+    std::fs::write(state.join("gate/looks.tsv"), "looks 1\nnot a line\n").unwrap();
+    assert!(released().is_empty(), "answers that cannot be read may hold a no");
+}

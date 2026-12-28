@@ -86,7 +86,7 @@ fn mover_mv_04() {
 fn mover_mv_05() {
     let d = fixture();
     mv(&d, tempfile::tempdir().unwrap().path());
-    reverse_rewrites(&open(&d), "Signal.md", "02 - Orbit/Signal.md", &["02 - Orbit/Research.md".into()]).unwrap();
+    reverse_rewrites(&open(&d), "Signal.md", "02 - Orbit/Signal.md", &["02 - Orbit/Research.md".into()], &mut vec![]).unwrap();
     assert_eq!(read(&d, "02 - Orbit/Research.md"), RESEARCH);
 }
 
@@ -257,4 +257,18 @@ fn mover_mv_18() {
     assert_eq!(read(&d, "Inbox/Idea.md"), "an idea\n");
     let after: Vec<String> = journal().lines().map(String::from).collect();
     assert_eq!((after.len(), after[1].as_str(), after[2].as_str()), (3, cut, lines[2].as_str()), "the cut line is carried as it is");
+}
+
+#[test]
+fn mover_mv_19() {
+    // 09 §5 step 4: an undo that fails leaves a link the owner wrote to the old place since
+    let d = linked();
+    let (v, st) = (open(&d), tempfile::tempdir().unwrap());
+    let r = move_note(&v, st.path(), "Inbox/Idea.md", "Projects/Idea.md", None).unwrap();
+    record_move(&v, st.path(), &r, 0.9, &[], &now()).unwrap();
+    std::fs::write(d.path().join("Projects/Plan.md"), format!("{}was [[Inbox/Idea]]\n", read(&d, "Projects/Plan.md"))).unwrap();
+    let moved = snapshot(d.path());
+    std::fs::write(st.path().join("manifest.json"), "{ cut short").unwrap();
+    assert!(undo_move(&v, st.path(), "Projects/Idea.md", &now()).is_err());
+    assert_eq!(snapshot(d.path()), moved);
 }

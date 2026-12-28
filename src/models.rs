@@ -136,7 +136,8 @@ fn label(row: &Row) -> String {
 fn one(row: &Row, dir: &Path, base: &str, check: bool) -> (String, bool) {
     let dir = &in_folder(dir, row.folder);
     let (name, path, part) = (label(row), dir.join(row.file), dir.join(format!("{}.part", row.file)));
-    let other = || (format!("{name}: {} is another file; move it away first", path.display()), false);
+    let foreign = |file: &Path| (format!("{name}: {} is another file; move it away first", file.display()), false);
+    let other = || foreign(&path);
     // anything under the name counts, a link that leads nowhere included
     if fs::symlink_metadata(&path).is_ok() {
         let same = fs::metadata(&path).is_ok_and(|m| m.len() == row.bytes) && crate::store::file_sha256(&path).is_ok_and(|h| h == row.sha256);
@@ -144,6 +145,9 @@ fn one(row: &Row, dir: &Path, base: &str, check: bool) -> (String, bool) {
     }
     if check {
         return (format!("{name}: missing"), false);
+    }
+    if fs::symlink_metadata(&part).is_ok_and(|m| !m.is_file()) {
+        return foreign(&part);
     }
     // shortcut: no lock on the part, so two runs at once spoil each other's part and the check below refuses it (never a wrong file); lock it when something schedules fetches
     let had = fs::metadata(&part).map_or(0, |m| m.len());

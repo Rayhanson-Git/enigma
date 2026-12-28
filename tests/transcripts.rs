@@ -411,3 +411,21 @@ fn transcripts_tr_56() {
         assert!(sent.contains("--- exchange ") && !sent.contains("zebra quantum crossing"), "{place}: the search keys");
     }
 }
+
+#[test]
+fn transcripts_tr_57() {
+    // 36 §2.3: the chat was added to since the night and its transcript was not: found by meaning, the transcript
+    // still brings its chat, in the place its own row has in the small lane
+    let mut f = fix();
+    f.serve();
+    let model = f.model();
+    f.store(SEA, &model, &[("t1", &Q)]);
+    f.store(T, &model, &[("t3", &NEAR)]);
+    std::fs::write(f.rig.state.join("switches.json"), json!({"search_lane": "on"}).to_string()).unwrap();
+    let sea = f.vault.path().join(SEA);
+    std::fs::write(&sea, format!("{}\nadded since\n", std::fs::read_to_string(&sea).unwrap())).unwrap();
+    let hits = f.search("unfindable words", None);
+    let found = paths(&hits);
+    assert_eq!(found.iter().filter(|p| **p == SEA).count(), 1, "{found:?}");
+    assert!(!found.contains(&T), "{found:?}");
+}

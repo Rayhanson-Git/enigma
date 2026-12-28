@@ -270,3 +270,11 @@ fn night_lock_of_another_program_np_53() {
     std::thread::sleep(std::time::Duration::from_secs(1)); // a snapshot's name has the second in it
     assert_ne!(night(), Some(3), "a dead night's lock is taken");
 }
+
+#[test]
+fn transcripts_tr_58() {
+    // 36 §1.1: on Windows a chat may end in .MD; its transcript note leads back to it
+    for chat in ["Chats/A.MD", "Chats/A.md", "Chats/A.md.md"] {
+        assert_eq!(enigma_mcp::transcripts::chat_of(&enigma_mcp::transcripts::path_of(chat)).as_deref(), Some(chat));
+    }
+}
