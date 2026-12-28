@@ -80,5 +80,7 @@ switch off; a second run with the same answers changing nothing.
 
 The cases of `acceptance/first_run.yaml` replay §2's commands on a sandbox and check those lines where no
 download and no cloud call is needed; they also run the night that question 12 schedules, and its morning
-check, once. The model files, the agent's safety check and a real scheduler's entry
-are measured apart, on a copy, and recorded with the build.
+check, once. On Windows the proof (`dev/ci/windows-proof.ps1`, FW-01 to FW-07) runs the commands that need no Full
+model, no plugin download and no real agent, with a stand-in for `claude` that has to pass the safety check; there
+the real Task Scheduler starts the night and its morning check. The model files, a real agent's safety check and
+the real scheduler of the other systems are measured apart, on a copy, and recorded with the build.
