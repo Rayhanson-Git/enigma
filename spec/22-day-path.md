@@ -226,7 +226,8 @@ argument.
 1. **`scope=chats`.** The candidates (04 §3) are the notes of kind `chat` (18 §1).
 2. **Date window.** A candidate is kept when one of its dates lies in the window. A chat's dates are those of
    its turn headings (18 §2), read from the note as it is now; another note's date is its note date (20 §2); a
-   note without a date is left out. Dates are compared by their first 10 characters. In the passage lane a row outside the window does not
+   note without a date is left out. Dates are compared by their first 10 characters. A chat is judged with
+   its archived exchanges (29 §1), so it can be kept for the date of one that is not shown. In the passage lane a row outside the window does not
    score, so every anchor lies in the window.
 3. **`scope=media`.** Pictures, voice clips and video are found by their own vectors, and only through the
    passage lane (`search_lane` on and the lane used). Only rows of kind `image`, `audio` or `video` score
@@ -237,9 +238,8 @@ argument.
    file; its anchors are those of its best files, at most 3; its hit also has `media`, the kind of its best
    file; its excerpt is that of §2 step 6 with every link target left out: the text between `](` and its matching `)`,
    to the end of the line when the excerpt's length cut the target off, and the name in an embed `![[…]]`. A file no chat links is left out.
-   **A media file's own path is never returned**: until a later
-   release has checked what an image shows, a file may hold something that must not travel, and the
-   conversation is what an agent can read. A plain search that finds a picture by the words inside it (33 §5)
+   **A media file's own path is not returned** while `media_files` is off: a file may hold something that must
+   not travel, and the conversation is what an agent can read. With it on, 27 §4 step 3 says which hit names its file. A plain search that finds a picture by the words inside it (33 §5)
    follows the same rule: the conversation, `media`, never the file.
 4. **Media without the lane.** `scope=media` with the lane off, in shadow or not usable → the chats that
    `scope=chats` finds with `search_lane` off: the passage lane is not run for this search, even when it

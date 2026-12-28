@@ -43,8 +43,10 @@ A path that is recorded is a full path: the night starts with a short `PATH` (37
 | 12 | a sweep has run | When should the night run? (03:30 as shipped) | `enigma-mcp schedule install --job night VAULT --at HH:MM`; under Full with a no to question 3 the same with `-- --no-embed` at its end, because a night without the model files would end every time with `the embedding step needs attention` | nothing is scheduled |
 
 The upload switches, which a no to question 5 leaves off, all of them: `extractor_lane` is `none`, and
-`reread`, `keys_stage`, `captions` and `second_rating` are `off`. Nothing else sends a note, a picture, a clip
-or a video to a cloud agent (27 §2, §6, §7; 36 §3).
+`reread`, `keys_stage`, `captions` and `second_rating` are `off`. Nothing else in Enigma sends a note, a picture, a clip
+or a video to a cloud agent (27 §2, §6, §7; 36 §3). `media_files` sends nothing itself, but with it on a connected
+agent may open a released picture or any voice clip its search finds, and that sends the file to the company behind
+its model (27 §4 step 3). The guide does not turn it on: it says so with question 8 and at the end.
 
 When the model files are fetched later, the night is installed again without `-- --no-embed` and with
 `--force` (37 §4), and the passage store is filled once: `enigma-night embed VAULT --attended`.

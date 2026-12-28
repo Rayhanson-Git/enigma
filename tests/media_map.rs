@@ -147,15 +147,94 @@ fn media_md_11() {
     gate_switches(&f, "on", "on");
     let ask = |kind: &str| f.search_with("anything", &media()).unwrap().into_iter().find(|h| h["media"] == kind).unwrap_or_else(|| panic!("no {kind}"));
     let keys = |kind: &str| (ask(kind).get("file").is_some(), ask(kind).get("open").is_some());
-    assert_eq!((keys("image"), keys("audio"), keys("video")), ((false, false), (true, false), (true, false)), "not released");
+    assert_eq!((keys("image"), keys("audio"), keys("video")), ((false, false), (true, true), (true, false)), "not released");
     release(&f, &[PIC]);
-    assert_eq!((keys("image"), keys("audio"), keys("video")), ((true, true), (true, false), (true, false)));
+    assert_eq!((keys("image"), keys("audio"), keys("video")), ((true, true), (true, true), (true, false)));
+    let clip = std::path::PathBuf::from(ask("audio")["open"].as_str().unwrap());
+    assert_eq!(clip, Vault::open(f.vault.path()).unwrap().root.join("files/file_zzzzzzzz999-y.wav"));
+    assert_eq!(std::fs::read(&clip).unwrap(), b"wav");
     let open = std::path::PathBuf::from(ask("image")["open"].as_str().unwrap());
     assert!(open.is_absolute() && open.ends_with(PIC), "{open:?}");
     assert_eq!(open, Vault::open(f.vault.path()).unwrap().root.join(PIC));
     assert_eq!(std::fs::read(&open).unwrap(), b"png");
     std::fs::write(f.vault.path().join(PIC), "png, edited since").unwrap();
-    assert_eq!(keys("image"), (false, false), "other bytes");
+    assert_eq!((keys("image"), keys("audio")), ((false, false), (true, true)), "other bytes");
+}
+
+/// A chat that links one file, which has the given rows: (kind, vector).
+fn one_file(file: &str, rows: &[(&str, [f32; 4])]) -> Fix {
+    use enigma_mcp::store::{Row, Store, window_hash};
+    let talk = chat(&["hello", "hi", &format!("here ![x](../{file})"), "nice", "bye", "bye"]);
+    let mut f = Fix::new(&[("Chats/T.md", &talk), (file, "bytes")]);
+    let stored: Vec<Row> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, (kind, _))| Row { anchor: format!("m{i}"), kind: (*kind).into(), date: None, hash: window_hash(&f.model(), &format!("{file} {i}")) })
+        .collect();
+    let mut s = Store::open(&f.rig.state).unwrap();
+    s.replace(file, &sha256_hex(file.as_bytes()), &stored).unwrap();
+    for (row, (_, vector)) in stored.iter().zip(rows) {
+        s.put_vector(&row.hash, &f.model(), vector).unwrap();
+    }
+    drop(s);
+    f.serve();
+    gate_switches(&f, "off", "off");
+    f
+}
+
+fn only_hit(f: &Fix, scope: &str) -> Value {
+    let mut hits = f.search_with("anything", &Hints { scope: Some(scope.into()), ..Default::default() }).unwrap();
+    assert_eq!((hits.len(), &hits[0]["path"]), (1, &json!("Chats/T.md")), "{scope}: {hits:?}");
+    hits.remove(0)
+}
+
+#[test]
+fn media_md_14() {
+    // a film found by its sound track is still a film: the file's own type decides
+    for film in ["files/talk.mp4", "files/talk.mov"] {
+        let f = one_file(film, &[("video", AWAY), ("audio", Q)]);
+        for (scope, kind) in [("clips", "audio"), ("videos", "video")] {
+            let hit = only_hit(&f, scope);
+            assert_eq!((&hit["media"], &hit["file"], hit.get("open")), (&json!(kind), &json!(film), None));
+        }
+    }
+    for clip in ["files/c.m4a", "files/c.mp3", "files/c.ogg", "files/c.OPUS"] {
+        let hit = only_hit(&one_file(clip, &[("audio", Q)]), "clips");
+        assert!(hit["file"] == clip && hit.get("open").is_some(), "{hit}");
+    }
+}
+
+#[test]
+fn media_md_16() {
+    const LINK: &str = "files/voice.wav";
+    let f = one_file(LINK, &[("audio", Q)]);
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("other.wav"), "wav").unwrap();
+    for name in ["real.wav", "film.mp4", "private.png"] {
+        common::write_file(f.vault.path(), &format!("files/{name}"), "bytes");
+    }
+    let files = f.vault.path().join("files");
+    for (target, opens) in [
+        (files.join("real.wav"), true),
+        (files.join("film.mp4"), false),
+        (files.join("private.png"), false),
+        (outside.path().join("other.wav"), false),
+        (files.join("gone.wav"), false),
+    ] {
+        std::fs::remove_file(f.vault.path().join(LINK)).unwrap();
+        std::os::unix::fs::symlink(&target, f.vault.path().join(LINK)).unwrap();
+        assert_eq!(only_hit(&f, "clips").get("open").is_some(), opens, "{target:?}");
+    }
+}
+
+#[test]
+fn media_md_15() {
+    let f = fix(false);
+    for (scope, kinds) in [("media", vec!["audio", "image"]), ("clips", vec!["audio"])] {
+        let hits = f.search_with("anything", &Hints { scope: Some(scope.into()), ..Default::default() }).unwrap();
+        assert!(hits.iter().all(|h| h["path"] == "Chats/C.md" && kinds.iter().any(|k| h["media"] == *k)), "{scope}: {hits:?}");
+        assert!(!hits.is_empty() && hits.iter().all(|h| h.get("file").is_none() && h.get("open").is_none()), "{scope}: {hits:?}");
+    }
 }
 
 #[test]
