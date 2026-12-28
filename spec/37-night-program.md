@@ -87,7 +87,7 @@ The program differs from the script in these points, each on purpose:
 3. **Links.** VAULT and DIR themselves are followed: a snapshot of a vault named through a link holds the vault. So
    is an ENTRY, the script's too: an agent's settings file is often a link into a dotfiles folder, and the snapshot holds what it
    leads to (nothing, with the `skipped` line, when that is a credential file; the same line with the reason when the
-   ENTRY cannot be reached, and the snapshot goes on). A symbolic link in the vault or the state folder is copied as a link and never followed. The
+   ENTRY cannot be reached, and the snapshot goes on). A symbolic link in the vault or the state folder is copied as a link and never followed (on Windows it is left out). The
    pruning looks only at the entries of ROOT whose name is a snapshot's (`{YYYY-MM-DD}_{HHMMSS}`) or ends in
    `.partial`; one of them that is a link is removed as a link, and what it points to is never touched.
 4. **Copying.** Files are copied with the system's own file copy, which clones a file where the file system
@@ -166,7 +166,7 @@ texts. What `night.conf` named is given as arguments:
    `ENIGMA_NIGHT_INDEX_RUNNING` set to `yes` or `no` answers instead; it is for tests, which must not depend on
    what else the machine runs.
 4. **A step that a signal ended** counts with the exit code a shell shows for it, 128 plus the signal's number.
-5. **The morning check's retry line** quotes each value as 15 §6.3 does.
+5. **The morning check's retry line** quotes each value as 15 §6.3 does. It is written for a Unix shell on every system: on Windows the two variables are set by hand first.
 6. The snapshot's `restore` is §2.1, the hearing step §5 and the scheduler's entry §4.
 
 ## 4. Scheduling the night

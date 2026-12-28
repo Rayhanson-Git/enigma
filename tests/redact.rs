@@ -487,3 +487,9 @@ fn redact_rd_14() {
 fn redact_rd_15() {
     assert_eq!(enigma_mcp::redact::RULES, "3");
 }
+
+#[test]
+fn redact_rd_16() {
+    // a named limit (27 §1): when a rule for it comes, this case and the limit go together
+    stays(&["**Password:** hunter22", "**Password**: hunter22"]);
+}

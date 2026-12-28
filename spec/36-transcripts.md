@@ -215,7 +215,7 @@ no speech model is in memory. The night of the program runs it as its last step 
 
 A speaker who spells a word aloud is heard letter by letter, and the model writes the letters with hyphens
 between them (`B-L-A-N-E 3.0`). With the setting `spelled_words` on, such a word is written in the note as one
-word (`BLANE 3.0`). The setting is off by default, and off means every note is written exactly as §5.5 says.
+word (`BLANE 3.0`). The setting is on by default (off under `lite`), and off means every note is written exactly as §5.5 says.
 
 1. **Where.** The rule is applied when the note is written (§5.5), to each heard paragraph and to nothing
    else: never a heading, a clip's link or the silence line. What is kept in `transcripts.json` stays what
