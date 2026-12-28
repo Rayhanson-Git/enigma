@@ -372,6 +372,7 @@ impl Server {
                 Ret::Str(self.with_similar(&v, state().ok(), written, a.s("content")))
             }
             "write_note" => {
+                notes::may_write(&v, a.s("path"), a.b("overwrite"))?;
                 v.write(a.s("path"), a.s("content"), a.b("overwrite"), a.b("confirm_outside_claude"))?;
                 Ret::Str(a.s("path").to_string())
             }

@@ -15,3 +15,4 @@ cases:
   - {id: NO-09, when: "two log_session calls with title 'Standup' same day", then: "'… Standup.md' then '… Standup 2.md'; both indexed"}
   - {id: NO-10, when: "upsert_concept('postgres', …)", then: "extends Claude/Concepts/Postgres.md; only one file whose name casefolds to postgres.md"}
   - {id: NO-11, when: "frontmatter with project 'grid: outage [pipeline]' and tags ['odd\"tag', 'b:c']", then: "YAML re-parse yields exactly those values"}
+  - {id: NO-12, given: "an inbox note of the day, an Index.md and an Organizer.md whose last lines have no line break", when: "capture, log_session and an organizer move with its undo", then: "each old last line is unchanged and the new line stands on its own"}

@@ -245,7 +245,7 @@ Inputs: title, content, project, tags (default empty).
    write (§5.2) of frontmatter(project, tags, now, agent name) + content +
    `\n`. On NoteExists set stem = base + ` ` + n, increment n, and repeat; any
    other error surfaces.
-3. Append to `Claude/Index.md` the line
+3. Append to `Claude/Index.md`, as a line of its own (§8), the line
    `- [[{stem}]] — {project}: {title}\n` (title raw, not sanitised; the dash is
    U+2014 EM DASH with a space on each side).
 4. Return rel.
@@ -256,7 +256,7 @@ returns `Claude/Sessions/2026-07-05 Standup 2.md`.
 
 ### 7.4 capture
 
-Input: content. rel = `Claude/Inbox/{day(now)}.md`. Append
+Input: content. rel = `Claude/Inbox/{day(now)}.md`. Append, as a line of its own (§8),
 `- {clock(now)} {content}\n` (content raw, newlines included) and return rel.
 Example: `- 14:30 check bucket pricing\n`.
 
@@ -313,7 +313,9 @@ group by filename
 2. line = `- [ ] ` + collapse_whitespace(content).
 3. If due is non-null and non-empty, validate it (below) and append
    ` 📅 {due}` (space, U+1F4C5, space, due exactly as given) to line.
-4. Append line + `\n` to the tasks file. Return `Claude/Tasks.md`.
+4. Append line + `\n` to the tasks file as a line of its own: when the file's last byte is not a line break (an
+   editor adds none), one goes before the line, so that it never joins the owner's last line. `capture`, the index line of
+   `log_session`, `add_decision` and the organizer's log line (09 §5) do the same. Return `Claude/Tasks.md`.
 
 Step 1 happens before validation, so an invalid due still creates the seed.
 

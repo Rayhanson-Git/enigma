@@ -28,7 +28,14 @@ Description: `Write a note at any path. Paths outside Claude/ are rejected unles
 | confirm_outside_claude | boolean | false |
 | overwrite | boolean | false |
 
-Behaviour: the vault write of 03 §5.2. Returns `path` exactly as the caller
+Behaviour: two refusals of its own, then the vault write of 03 §5.2. A path with
+a colon in the name of a file or folder that is not there yet → VaultError
+`'{path}' has a colon in a new name, which Windows and Obsidian cannot hold. Choose a name without it.`
+(on NTFS the text would go into a hidden stream of another file); a note that
+already has such a name can still be replaced. `overwrite=true` on an existing
+`Claude/Decisions.md` → VaultError
+`'Claude/Decisions.md' is only ever appended to. Use add_decision.`
+Returns `path` exactly as the caller
 passed it (not normalised). Errors, in check order: escape; outside Claude/
 (message in 03 §3); directory; NoteExists
 `'{path}' already exists. Pass overwrite=true to replace it.`; IoError after

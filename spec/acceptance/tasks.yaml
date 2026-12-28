@@ -12,3 +12,4 @@ cases:
   - {id: TK-10, given: "a tasks file with CRLF line ends and no line break after its last task", when: "finish_task of that last task", then: "the line gains its tick and date and still has no line break; the CRLF lines are unchanged"}
   - {id: TK-11, given: "no Claude/Decisions.md", when: "add_decision('use  jiff\nfor dates')", then: "returns '- {today} — use jiff for dates'; the file is the seed of 15 followed by that line and a line break"}
   - {id: TK-12, given: "a Decisions.md that does not end with a line break", when: "add_decision twice", then: "after each call the old file is the unchanged start of the new file; the two lines stand on lines of their own, in order; add_decision('') → invalid-argument and the file is unchanged"}
+  - {id: TK-13, given: "a Tasks.md whose last line, '- [ ] buy milk', has no line break", when: "add_task('call bob')", then: "'- [ ] buy milk' and '- [ ] call bob' are two lines"}

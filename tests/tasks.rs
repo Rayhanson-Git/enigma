@@ -160,3 +160,12 @@ fn tasks_tk_12() {
     assert_eq!(read(&d, "Claude/Decisions.md"), third);
 }
 
+
+#[test]
+fn tasks_tk_13() {
+    // 03 §8 step 4: an editor adds no line break after the last line, and the new task must not join the owner's
+    let d = mini_vault();
+    write_file(d.path(), "Claude/Tasks.md", "# Tasks\n\n- [ ] buy milk");
+    enigma_mcp::notes::add_task(&open(&d), "call bob", None).unwrap();
+    assert_eq!(read(&d, "Claude/Tasks.md"), "# Tasks\n\n- [ ] buy milk\n- [ ] call bob\n");
+}

@@ -493,3 +493,45 @@ fn server_sv_18() {
     assert_eq!(text(&r), "Error executing tool recall_bundle: mode must be 'digest' or 'resume', got 'weekly'");
     m.close();
 }
+#[test]
+fn server_va_27() {
+    // 02 §5.14: on NTFS the text would go into a hidden stream of a file named "Rust"
+    let (d, _s, mut m) = mv_server(&[]);
+    std::fs::create_dir_all(d.path().join("Claude/Concepts")).unwrap();
+    let files = || std::fs::read_dir(d.path().join("Claude/Concepts")).unwrap().count();
+    let before = files();
+    let r = m.call("write_note", json!({"path": "Claude/Concepts/Rust: ownership.md", "content": "x"}));
+    assert!(is_error(&r) && text(&r).contains("has a colon in a new name"), "{}", text(&r));
+    assert_eq!(files(), before);
+    if cfg!(unix) {
+        write_file(d.path(), "Claude/A: b/C: d.md", "old");
+        for (path, overwrite) in [("Claude/A: b/C: d.md", true), ("Claude/A: b/New.md", false)] {
+            assert!(!is_error(&m.call("write_note", json!({"path": path, "content": "new", "overwrite": overwrite}))), "{path}");
+            assert_eq!(read(&d, path), "new");
+        }
+    }
+    m.close();
+}
+
+#[test]
+fn server_va_28() {
+    let (d, _s, mut m) = mv_server(&[]);
+    let _ = std::fs::remove_file(d.path().join("Claude/Decisions.md"));
+    let whole = json!({"path": "Claude/Decisions.md", "content": "# Decisions\n\n- 2026-01-02 \u{2014} one\n", "overwrite": true});
+    assert!(!is_error(&m.call("write_note", whole)));
+    let before = read(&d, "Claude/Decisions.md");
+    let mut names = vec!["Claude/Decisions.md", "Claude/./Decisions.md"];
+    if d.path().join("Claude/decisions.md").exists() {
+        names.push("Claude/decisions.md"); // a disk that does not tell upper from lower case
+    }
+    for path in names {
+        let r = m.call("write_note", json!({"path": path, "content": "gone", "overwrite": true}));
+        assert!(is_error(&r) && text(&r).contains("is only ever appended to. Use add_decision."), "{}", text(&r));
+    }
+    // without overwrite it is the refusal of any note that is there
+    let r = m.call("write_note", json!({"path": "Claude/Decisions.md", "content": "gone"}));
+    assert!(is_error(&r) && text(&r).contains("already exists"), "{}", text(&r));
+    assert_eq!(read(&d, "Claude/Decisions.md"), before);
+    m.close();
+}
+

@@ -26,6 +26,28 @@ pub fn frontmatter(project: &str, tags: &[String], created: &DateTime, agent: &s
     format!("---\n{yaml}---\n\n")
 }
 
+/// may_write(path, overwrite) (02 §5.14): what write_note refuses before 03 §5.2.
+pub fn may_write(v: &Vault, rel: &str, overwrite: bool) -> Result<()> {
+    let target = v.resolve(rel)?;
+    // the file itself, however its name was typed: a disk may not tell upper from lower case
+    let same = |a: &std::path::Path, b: &std::path::Path| matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b);
+    if overwrite && same(&target, &v.resolve(DECISIONS)?) {
+        return Err(Error::vault(format!("'{DECISIONS}' is only ever appended to. Use add_decision.")));
+    }
+    // on Windows a colon names a hidden stream of the file before it: the note would be written and never seen
+    let missing = target.ancestors().take_while(|p| !p.exists()).filter_map(|p| p.file_name());
+    if missing.map(|name| name.to_string_lossy()).any(|name| name.contains(':')) {
+        return Err(Error::vault(format!("'{rel}' has a colon in a new name, which Windows and Obsidian cannot hold. Choose a name without it.")));
+    }
+    Ok(())
+}
+
+/// Appends one line that starts on a line of its own (03 §8): a file whose last line has no line break gets one first.
+pub(crate) fn append_line(v: &Vault, rel: &str, line: &str) -> Result<()> {
+    let open = std::fs::read(v.resolve(rel)?).is_ok_and(|bytes| bytes.last().is_some_and(|last| *last != b'\n'));
+    v.append(rel, &format!("{}{line}\n", if open { "\n" } else { "" }), false).map(drop)
+}
+
 pub fn log_session(v: &Vault, title: &str, content: &str, project: &str, tags: &[String], now: &DateTime, agent: &str) -> Result<String> {
     let base = format!("{} {}", day(now), safe_filename(title));
     let text = format!("{}{content}\n", frontmatter(project, tags, now, agent));
@@ -41,13 +63,13 @@ pub fn log_session(v: &Vault, title: &str, content: &str, project: &str, tags: &
             Err(e) => return Err(e),
         }
     };
-    v.append("Claude/Index.md", &format!("- [[{stem}]] \u{2014} {project}: {title}\n"), false)?;
+    append_line(v, "Claude/Index.md", &format!("- [[{stem}]] \u{2014} {project}: {title}"))?;
     Ok(rel)
 }
 
 pub fn capture(v: &Vault, content: &str, now: &DateTime) -> Result<String> {
     let rel = format!("Claude/Inbox/{}.md", day(now));
-    v.append(&rel, &format!("- {} {content}\n", clock(now)), false)?;
+    append_line(v, &rel, &format!("- {} {content}", clock(now)))?;
     Ok(rel)
 }
 
@@ -121,7 +143,7 @@ pub fn add_task(v: &Vault, content: &str, due: Option<&str>) -> Result<String> {
         validate_due(d)?;
         line.push_str(&format!(" \u{1F4C5} {d}"));
     }
-    v.append(TASKS, &format!("{line}\n"), false)?;
+    append_line(v, TASKS, &line)?;
     Ok(TASKS.into())
 }
 
@@ -195,9 +217,7 @@ pub fn add_decision(v: &Vault, content: &str, now: &DateTime) -> Result<String> 
         }
     }
     let line = format!("- {} \u{2014} {text}", day(now));
-    // a file that does not end with a line break gets one first, so the new line never joins an old one
-    let open = std::fs::read(&file).is_ok_and(|bytes| bytes.last().is_some_and(|last| *last != b'\n'));
-    v.append(DECISIONS, &format!("{}{line}\n", if open { "\n" } else { "" }), false)?;
+    append_line(v, DECISIONS, &line)?;
     Ok(line)
 }
 
