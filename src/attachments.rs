@@ -893,7 +893,11 @@ fn undo_run(v: &Vault, states: &[PathBuf], run: &Path, journal: &mut Journal) ->
         }
         // changed since the sort: the change stays, only the links go back
         let new = if crate::vault::is_md(&w.path) {
-            repoint(&w.path, &String::from_utf8_lossy(&now), &back).0.into_bytes()
+            match (repoint(&w.path, &String::from_utf8_lossy(&now), &back), std::str::from_utf8(&now)) {
+                ((_, 0), _) => now.clone(),
+                (_, Err(_)) => return refuse(format!("{} is not valid UTF-8, so its links cannot be pointed back; save it as UTF-8 and run the undo again", w.path)),
+                ((text, _), Ok(_)) => text.into_bytes(),
+            }
         } else {
             catalog_rewrite(&now, &back, &w.path)?.0
         };

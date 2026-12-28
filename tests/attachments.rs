@@ -793,3 +793,21 @@ fn attachments_as_17() {
     let plan = attachments::plan(&ex.v(), "Exp", &[CATALOG.to_string()]).unwrap();
     assert!(plan.moves.iter().any(|(from, _)| from == &format!("{S}/notes.md")));
 }
+
+#[test]
+fn attachments_as_30() {
+    // 21 §6: a note changed since the sort that is no longer valid UTF-8 is never written back with other bytes
+    let ex = ex();
+    ex.sort().unwrap();
+    let beta = ex.vault.join(BETA);
+    let latin = [std::fs::read(&beta).unwrap(), b"caf\xe9\n".to_vec()].concat();
+    std::fs::write(&beta, &latin).unwrap();
+    let e = attachments::undo(&ex.v(), &ex.states(), true).expect_err("its links cannot be pointed back");
+    assert!(e.msg.contains("Beta.md") && e.msg.contains("not valid UTF-8"), "{e}");
+    assert_eq!(std::fs::read(&beta).unwrap(), latin);
+    // with no link to point back there is nothing to write, and the undo goes on
+    std::fs::write(&beta, b"caf\xe9\n").unwrap();
+    ex.undo(true);
+    assert_eq!(std::fs::read(&beta).unwrap(), b"caf\xe9\n");
+    assert_eq!(ex.journal()["status"], json!("undone"));
+}

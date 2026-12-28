@@ -220,3 +220,15 @@ fn consolidate_co_12() {
         assert_eq!(before, after, "{broken}");
     }
 }
+
+#[test]
+fn consolidate_co_13() {
+    // 07 §4: a canonical note that can take no alias keeps the duplicate, whose aliases would be lost with it
+    let d = mini_vault();
+    let (plain, dup) = ("# One\n\nMy own text.\n", "---\nentity: topic\naliases: [Uno, Eins]\n---\n\n# Two\n\n## Mentions\n\n## Relations\n");
+    write_file(d.path(), "Claude/Graph/Topics/One.md", plain);
+    write_file(d.path(), "Claude/Graph/Topics/Two.md", dup);
+    apply_merge(&open(&d), &Merge { ty: "topic".into(), canonical: "One".into(), duplicates: vec!["Two".into()] }, &now()).unwrap();
+    assert_eq!(read(&d, "Claude/Graph/Topics/One.md"), plain);
+    assert_eq!(read(&d, "Claude/Graph/Topics/Two.md"), dup);
+}

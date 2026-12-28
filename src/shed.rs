@@ -115,7 +115,14 @@ pub fn undo(v: &Vault, state: &Path, apply: bool) -> Result<Value> {
     if !apply {
         return Ok(json!({"copy": copy, "differ": names}));
     }
-    let replaced = copy.join("replaced");
+    // a second undo of one copy must not write over what the first set aside
+    let mut replaced = copy.join("replaced");
+    for n in 2.. {
+        if !replaced.exists() {
+            break;
+        }
+        replaced = copy.join(format!("replaced-{n}"));
+    }
     for (c, live, name) in &differ {
         if live.is_file() {
             let keep = replaced.join(name);

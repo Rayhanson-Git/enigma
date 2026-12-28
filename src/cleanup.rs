@@ -1,5 +1,5 @@
 //! Graph deletion and orphan cleanup (12).
-use crate::error::{Kind, Result};
+use crate::error::{Error, Kind, Result};
 use crate::graph::{self, Graph, MENTIONS, RELATIONS, RELATION_RE, resolve_redirect, section_lines, stem, strip_md, truthy};
 use crate::indexer::{Manifest, scan_notes};
 use crate::text::{display, minute_stamp, split_keep_ends, strip};
@@ -119,6 +119,24 @@ fn status(v: &Vault, path: &str) -> Target {
     }
 }
 
+/// How many entity notes the graph cache holds a row for (08 §4).
+pub fn live_notes(v: &Vault) -> Result<usize> {
+    let mut n = 0;
+    for (abs, _) in graph_notes(v)? {
+        n += usize::from(!frozen(&parse(&read_lenient(&abs)?)?));
+    }
+    Ok(n)
+}
+
+/// The text of a note that is written back afterwards; None when it is not valid UTF-8, since a lenient reading drops bytes.
+fn exact(abs: &Path) -> Result<Option<String>> {
+    let bytes = std::fs::read(abs).map_err(|e| Error::io(&e, abs))?;
+    if std::str::from_utf8(&bytes).is_err() {
+        return Ok(None);
+    }
+    read_lenient(abs).map(Some)
+}
+
 fn frozen(meta: &[(Y, Y)]) -> bool {
     truthy(get(meta, "merged_into")) || truthy(get(meta, "retired"))
 }
@@ -135,7 +153,7 @@ pub fn repair_relations(v: &Vault, limit: i64, dry: bool) -> Result<(i64, i64)> 
         if fixed + removed >= limit {
             break;
         }
-        let text = read_lenient(&abs)?;
+        let Some(text) = exact(&abs)? else { continue };
         if frozen(&parse(&text)?) {
             continue;
         }
@@ -194,7 +212,7 @@ pub fn retire_note(v: &Vault, rel: &str, now: &DateTime, reason: &str) -> Result
 pub fn flatten_stubs(v: &Vault, now: &DateTime, dry: bool) -> Result<(i64, i64)> {
     let (mut flattened, mut retired) = (0, 0);
     for (abs, rel) in graph_notes(v)? {
-        let text = read_lenient(&abs)?;
+        let Some(text) = exact(&abs)? else { continue };
         let mut meta = parse(&text)?;
         if !truthy(get(&meta, "merged_into")) || truthy(get(&meta, "retired")) {
             continue;

@@ -733,3 +733,14 @@ fn librarian_lb_41() {
     assert!(m.failures.len() == 25 && m.failures.values().all(|f| f.attempts == 0));
     assert!(!res["steps"]["cleanup"].is_null());
 }
+
+#[test]
+fn librarian_lb_42() {
+    // 08 §4: a note whose frontmatter does not parse stands in the cache and is counted, so a fresh cache is consistent
+    let r = Rig::mv();
+    r.org("Acme", "S.");
+    write_file(r.d.path(), "Claude/Graph/Topics/Broken.md", "---\nentity: topic\nnote: a: b\n---\n\n# Broken\n");
+    graph::rebuild(&open(&r.d), &r.st().join("graph.db")).unwrap();
+    let state = load_state(r.st()).unwrap();
+    assert_eq!(health_of(&r, &state, json!({}))["cache_consistency"], json!({"db_entities": 2, "md_entities": 2, "consistent": true}));
+}

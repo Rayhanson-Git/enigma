@@ -166,7 +166,8 @@ at what is there now:
   modification time back: byte for byte what it was. One that was changed since keeps the change: only its
   links are pointed back, and the summary names it. Its new bytes are staged and it is looked at once more right before the rename, as in §5: a
   save made while the undo worked on it stays, and the undo stops there, before any file is moved back; run
-  again, it takes that save as the change to keep. One that is gone is left. One that cannot be read stops
+  again, it takes that save as the change to keep. One with a link to point back that is not valid UTF-8 stops the
+  undo in the same way (AS-30). One that is gone is left. One that cannot be read stops
   the undo before any file is moved back; once it can be read, the undo is run again and finishes;
 - folders the sort created are removed when empty, folders it removed are made again;
 - note hashes in each `manifest.json` are put back where they are still the ones the sort wrote.

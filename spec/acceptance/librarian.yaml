@@ -98,3 +98,6 @@ cases:
   - id: LB-41 an outage ends the drain and uses up no attempt
     given: "30 notes; the extractor fails every note with ExtractorError 'login expired'"
     then: "one applying sweep: steps.index is null; errors.index is 'ExtractorError: index outage: all 25 notes tried failed (login expired); no attempt was counted'; the extractor was called exactly 25 times (one round, not 40); every failure record has attempts 0; the cleanup step still ran"
+  - id: LB-42
+    given: "an entity note and one whose frontmatter does not parse, and a fresh graph cache"
+    then: "cache_consistency is {db_entities: 2, md_entities: 2, consistent: true}"

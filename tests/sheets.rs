@@ -541,3 +541,21 @@ fn sheets_sh_42() {
         assert_eq!(read(&d, "Hiring/Roles/Row.md"), text);
     }
 }
+
+#[test]
+fn sheets_sh_43() {
+    // 10 §6 step 9: what the check on the new text must not refuse, and a key that stands twice
+    for own in ["notes: |\n  text\n  ", "notes: |\n", "notes: |+\n  text\n\n", "ratio: .nan"] {
+        let d = jobs();
+        write_file(d.path(), "Hiring/Roles/Row.md", &format!("---\norg: Lumen\ntitle: DE\nstage: Found\n{own}\n---\n\nmy text\n"));
+        upsert_(&d, &f(&[("org", s("Lumen")), ("title", s("DE")), ("stage", s("Sent"))]));
+        let t = read(&d, "Hiring/Roles/Row.md");
+        assert!(t.contains("stage: Sent\n") && t.contains(own.trim_end()), "{own:?}: {t}");
+    }
+    // the last of two is the one that counts, so it is the one replaced
+    let d = jobs();
+    write_file(d.path(), "Hiring/Roles/Row.md", "---\norg: Lumen\ntitle: DE\nstage: Found\nstage: Sent\n---\n\nmy text\n");
+    upsert_(&d, &f(&[("org", s("Lumen")), ("title", s("DE")), ("stage", s("Found"))]));
+    let t = read(&d, "Hiring/Roles/Row.md");
+    assert!(t.starts_with("---\norg: Lumen\ntitle: DE\nstage: Found\nstage: Found\nagent: cowork\n---\n"), "{t}");
+}

@@ -634,7 +634,8 @@ pub fn upsert(v: &Vault, sheet: &str, fields: &[(Y, Y)], body: Option<&str>, age
     sets.push(("agent".into(), s(agent)));
     for (k, val) in &sets {
         let new = fm_line(k, val);
-        match lines.iter().position(|l| top_key(l) == Some(k.as_str())) {
+        // of a key that stands twice the last one counts
+        match lines.iter().rposition(|l| top_key(l) == Some(k.as_str())) {
             Some(i) => {
                 let end = value_end(&lines, i);
                 lines.splice(i..end, new.lines().map(String::from));
@@ -652,7 +653,12 @@ pub fn upsert(v: &Vault, sheet: &str, fields: &[(Y, Y)], body: Option<&str>, age
     // written in braces, or indented, frontmatter cannot be changed line by line
     let back = parse(&out)?;
     let is_set = |k: &Y| sets.iter().any(|(set, _)| *set == display(k));
-    if sets.iter().any(|(k, _)| get(&back, k).is_none()) || stored.iter().any(|(k, val)| !is_set(k) && !back.iter().any(|(k2, val2)| k2 == k && val2 == val)) {
+    // the line breaks that end a text depend on what follows it, and a NaN is not equal to itself
+    let kept = |a: &Y, b: &Y| match (a, b) {
+        (Y::Str(a), Y::Str(b)) => a.trim_end_matches('\n') == b.trim_end_matches('\n'),
+        _ => quoted(a) == quoted(b),
+    };
+    if sets.iter().any(|(k, _)| get(&back, k).is_none()) || stored.iter().any(|(k, val)| !is_set(k) && !back.iter().any(|(k2, val2)| k2 == k && kept(val2, val))) {
         return Err(err(format!("The frontmatter of {path} cannot be changed line by line; nothing was changed. Write it as `key: value` lines first.")));
     }
     v.write(&path, &out, true, true)?;

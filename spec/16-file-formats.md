@@ -165,7 +165,8 @@ All non-string scalars are written plain.
      by space; ch = `-` followed by space → flow and block indicator.
    - i > 0: ch in `, ? [ ] { }` → flow indicator; ch = `:` → flow indicator,
      and block indicator if followed by space; ch = `#` preceded by space →
-     flow and block indicator.
+     flow and block indicator; ch = `-` preceded by space at the last position →
+     flow indicator (`[O -, b]` does not parse).
 2. *Characters.* line break characters are LF, U+0085, U+2028, U+2029. A
    character is **special** if it is not LF and not in U+0020..U+007E
    (this includes tab, CR and every non-ASCII character, because output is

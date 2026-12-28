@@ -191,7 +191,8 @@ log.
 8. Patch the lines with the changed values, then patch `agent`. *Patching*: a
    line starting a top-level key whose key is being set is replaced by its new
    line, and the further lines of its old value are dropped (block lists); keys
-   not found are appended in order. Other lines stay byte-identical.
+   not found are appended in order. Of a key that stands twice the last line is
+   the one replaced, since it is the one that counts. Other lines stay byte-identical.
    A line starts a top-level key when it does not begin with white space, `#`
    or a list item (`- `) and holds a colon followed by white space or the end of
    the line; the key is the text before the first such colon, or the text
@@ -202,7 +203,8 @@ log.
 9. Append the status log line when `status` changed. Overwrite with `---` LF +
    lines joined by LF + LF `---` LF LF + body (confirmed outside Claude/). First the new
    text is parsed: when a key that was set is not in it, or another stored field is gone or
-   has another value (frontmatter in braces, or indented) → SheetError `The frontmatter of
+   has another value (frontmatter in braces, or indented; the line breaks at the end of a text
+   do not count, SH-43) → SheetError `The frontmatter of
    {path} cannot be changed line by line; nothing was changed. Write it as `key: value`
    lines first.` (SH-42).
 10. Return `{result: "updated", path, changed}`.

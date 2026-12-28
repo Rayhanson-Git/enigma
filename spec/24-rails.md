@@ -127,7 +127,7 @@ on, the kind (18 §1) decides instead; the ignored folder stays, as an ignore an
 6. **Undo.** `enigma-mcp shed VAULT --undo [--apply]` takes the newest copy (never a `.partial-` one). Without `--apply` it lists the
    files that differ. With `--apply` it takes the caretaker lock before it chooses the copy and compares (busy →
    nothing happens), so no file changes between its comparison and its restoring; it first copies the present versions of those files to
-   `shed-undo/{stamp}/replaced/`, then puts the copy's `manifest.json`, `graph.db` and every entity note that
+   `shed-undo/{stamp}/replaced/` (`replaced-2/`, `replaced-3/` and so on for a further undo of the same copy, DR-11), then puts the copy's `manifest.json`, `graph.db` and every entity note that
    differs back. Nothing is deleted: an entity note made after the copy stays.
 
 ## 5. Delegation

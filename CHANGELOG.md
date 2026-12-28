@@ -40,7 +40,15 @@ What is new, and what was wrong:
     everything in it was lost; retiring or merging such a note did the same. These notes are left as they are now, until
     the frontmatter is repaired. Mentions and relations are still added below it.
   - `sheet_upsert` could take lines out of a row like that, and could make a row unreadable whose frontmatter stands in
-    braces or is indented. It changes nothing there now and names the row.
+    braces or is indented. It changes nothing there now and names the row. Of a property that stands twice it changes the
+    last one, which is the one that counts.
+  - An alias that ends in a dash after a space (`O -`) made an entity note's frontmatter unreadable at the next new alias.
+  - Merging into an entity note without frontmatter lost the aliases of the note that was merged. Such a merge is left out.
+  - The repair of relations dropped bytes that are not valid UTF-8 from a note it wrote back. It leaves such a note alone.
+    The undo of an attachment sort did the same to a note saved since the sort; it stops there now and names the note.
+  - A line you ticked in `Claude/Archive.md` while `enigma-mcp archive --apply` was reading the vault was written over. The
+    run stops now, and can be run again.
+  - A second `enigma-mcp shed --undo --apply` of the same copy wrote over what the first had set aside. Each keeps its own.
   - A line added to a file whose last line had no line break was joined to that line. Tasks, captures, the session
     index and the organizer's log now start on a line of their own.
   - The mover reads each note again right before it rewrites its links, so a save made during a move stays. A move that

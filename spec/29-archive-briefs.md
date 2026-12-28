@@ -15,7 +15,8 @@ normal search, at read time.
   with `Archive` and ends `.md`): a tick in any copy restores. Regenerating keeps every existing line and tick:
   the list's text stays word for word, each line with its own date, and the new lines are appended to it in one
   atomic write (03 §5.2). A line or tick that stands only in a conflict copy keeps counting from there. A list
-  file that exists but cannot be read refuses the run and nothing changes. A search goes on without it, and since its
+  file that exists but cannot be read refuses the run and nothing changes; so does one that is not, right before the
+  write, what it was when the run read it (AR-13). A search goes on without it, and since its
   exchanges then show again, the list counts in the search's notice as a note that could not be read (24 §2).
 - **Who is listed** (`enigma-mcp archive VAULT [--apply]`): a chat exchange whose first-family value (27 §5) and
   second-family value (28 §3) are both 2 or lower, or that the owner approved in `archive-approved.txt` in the

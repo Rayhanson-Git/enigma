@@ -147,3 +147,7 @@ cases:
     given: "rows whose frontmatter is a flow mapping on one line, a JSON object over several lines, or indented; a row with U+2028 and U+0085 inside a value; a row behind a byte-order mark and one whose fence is never closed"
     when: upsert with the key fields and a new stage; for the last two with stage alone
     then: SheetError naming the row and the file unchanged, but for the row with the separators, which is updated and keeps that value
+  - id: SH-43
+    given: "rows whose last property is a block text that ends in empty lines, or .nan; a row with the changed column written twice"
+    when: upsert with the key fields and a new stage
+    then: updated, the owner's property kept; of the two lines the last is replaced

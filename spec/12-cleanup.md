@@ -74,7 +74,8 @@ the pass.
 | stub without canonical, or gone | line dropped, *removed* += 1 |
 
 A changed file is overwritten (not when `dry`). Lines are never touched outside
-the relation grammar, and every other byte is kept.
+the relation grammar, and every other byte is kept. So a note that is not valid UTF-8, of which a lenient reading
+drops bytes, is skipped here and in §4.2 (CL-19).
 
 ### 4.2 flatten_stubs(now, dry = false) → {flattened, retired_stubs}
 

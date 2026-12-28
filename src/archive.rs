@@ -159,6 +159,12 @@ pub fn propose(v: &Vault, state: &Path, apply: bool, today: &str) -> Result<Vec<
             body.push_str(l);
             body.push('\n');
         }
+        crate::faults::at("archive_look");
+        // the owner may have ticked a line while the whole vault was read
+        let was = copies.iter().find(|(p, _)| *p == file).and_then(|(_, t)| t.as_deref().ok());
+        if std::fs::read_to_string(&file).ok().as_deref() != was {
+            return Err(Error::invalid(format!("refused: {NOTE} changed while the vault was read; nothing changed, run it again")));
+        }
         v.write(NOTE, &body, true, false)?;
     }
     Ok(shown)

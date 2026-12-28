@@ -411,7 +411,7 @@ pub fn health(v: &Vault, st: &Path, state: &Map<String, Value>, steps: &Map<Stri
     h.insert(
         "cache_consistency".into(),
         check(|| {
-            let md = consolidate::gather(v)?.len();
+            let md = crate::cleanup::live_notes(v)?;
             if !db.exists() {
                 return Ok(json!({"db_entities": null, "md_entities": md, "consistent": md == 0}));
             }

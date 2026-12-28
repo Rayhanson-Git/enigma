@@ -373,19 +373,16 @@ fn dup_note(v: &Vault, ty: &str, d: &str) -> Result<Option<String>> {
 
 /// Applying a merge (07 §4).
 pub fn apply_merge(v: &Vault, m: &Merge, now: &DateTime) -> Result<()> {
-    let canon = match find_entity_note(v, &m.ty, &m.canonical)? {
-        // it can take no alias, and a duplicate's would be lost with the duplicate
-        Some(rel) if unreadable(&v.read(&rel)?)? => None,
-        found => found,
-    };
+    let canon = find_entity_note(v, &m.ty, &m.canonical)?;
     for d in &m.duplicates {
         let dup = dup_note(v, &m.ty, d)?;
         let (Some(canon), Some(dup)) = (canon.as_deref(), dup) else { continue };
         if dup == canon {
             continue;
         }
-        let text = v.read(&dup)?;
-        if unreadable(&text)? {
+        let (text, into) = (v.read(&dup)?, v.read(canon)?);
+        // a canonical note without readable frontmatter takes no alias, and a duplicate's would be lost with the duplicate
+        if unreadable(&text)? || unreadable(&into)? || crate::vault::fence_end(&into).is_none() {
             continue;
         }
         for line in section_lines(&text, MENTIONS) {

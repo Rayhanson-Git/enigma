@@ -500,6 +500,8 @@ fn choose_style(s: &str, flow: bool, key: bool) -> Style {
                 flow_ind = true;
                 block_ind = true;
             }
+            // `[O -, b]` does not parse
+            flow_ind |= c == '-' && preceded && i == n - 1;
         }
         if is_break(c) {
             line_breaks = true;
@@ -945,6 +947,12 @@ m: {k: 1}
 ");
         assert_eq!(dump_flow_leaf(&[(s("a"), s("x")), (s("merged_into"), s("y"))]), "{a: x, merged_into: y}
 ");
+        // a dash at the end would stand right before a comma or a bracket, which does not parse
+        let dash = Y::Seq(vec![s("O -"), s("Rh -")]);
+        let out = dump_flow_leaf(&[(s("aliases"), dash.clone())]);
+        assert_eq!(out, "aliases: ['O -', 'Rh -']\n");
+        assert_eq!(parse_doc(&out).unwrap().unwrap().get("aliases"), Some(&dash));
+        assert_eq!(line("O -"), "k: O -\n");
         let long: Vec<Y> = (0..20).map(|i| s(&format!("alias{i}"))).collect();
         let out = dump_flow_leaf(&[(s("aliases"), Y::Seq(long.clone()))]);
         assert!(out.lines().nth(1).unwrap().starts_with("  alias"), "{out}");

@@ -195,8 +195,8 @@ For merge (type, canonical, duplicates), with one timestamp `now` for the run:
      for the first stem whose casefold equals d's casefold — again none if
      that note is a stub or tombstone; none if there is no such file. Aliases
      are not consulted.
-   - Skip d when the dup note is none, equals canon, or canon is none, and when the properties of either are
-     unreadable (05 §2.6, CO-12): the dup note becomes a stub, so its aliases must have been read and taken over.
+   - Skip d when the dup note is none, equals canon, or canon is none, when the properties of either are
+     unreadable (05 §2.6, CO-12), and when canon has no closed frontmatter (CO-13): the dup note becomes a stub, so its aliases must have been read and taken over.
    - For each section line (05 §2.3) of the dup note's `## Mentions`: insert it
      into canon's Mentions with marker = the line up to its first `|` plus `|`
      (the whole line plus `|` when it has none).

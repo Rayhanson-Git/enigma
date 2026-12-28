@@ -323,3 +323,21 @@ fn cleanup_cl_18() {
     apply_retirements(&v, st.path(), None, &now13()).unwrap();
     assert_eq!(read(&d, "Claude/Graph/Topics/Broken.md"), text);
 }
+
+#[test]
+fn cleanup_cl_19() {
+    // 12 §4: a note that is not valid UTF-8 is not written back: the reading for a scan drops such bytes
+    let d = mini_vault();
+    note(&d, "Source", "", "", &uses("Ghost"));
+    note(&d, "Good", "", "", &uses("Ghost"));
+    stub(&d, "Lost", "Ghost");
+    let bytes = |name: &str| std::fs::read(d.path().join(format!("{ORGS}/{name}.md"))).unwrap();
+    for name in ["Source", "Lost"] {
+        let text = [bytes(name), b"caf\xe9\n".to_vec()].concat();
+        std::fs::write(d.path().join(format!("{ORGS}/{name}.md")), text).unwrap();
+    }
+    let before = (bytes("Source"), bytes("Lost"));
+    assert_eq!(repair_relations(&open(&d), 200, false).unwrap(), (0, 1), "the good note is still repaired");
+    assert_eq!(flatten_stubs(&open(&d), &now13(), false).unwrap(), (0, 0));
+    assert_eq!((bytes("Source"), bytes("Lost")), before);
+}

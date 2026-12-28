@@ -158,3 +158,19 @@ fn archive_ar_12() {
     assert!(e.msg.contains("facts/ledger.json cannot be read"), "{}", e.msg);
     assert!(!d.path().join("Claude/Archive.md").exists());
 }
+
+#[test]
+fn archive_ar_13() {
+    // 29 §1: a line ticked while the vault is read stays: the run stops instead of writing the older list back
+    let (d, st) = setup();
+    let old = "# Archive\n\n- [ ] [[Chats/Long#t7]] 2026-10-02\n";
+    write_file(d.path(), "Claude/Archive.md", old);
+    let (file, ticked) = (d.path().join("Claude/Archive.md"), old.replace("[ ]", "[x]"));
+    let (to, text) = (file.clone(), ticked.clone());
+    enigma_mcp::faults::act("archive_look", move || std::fs::write(to, text).unwrap());
+    let e = archive::propose(&Vault::open(d.path()).unwrap(), st.path(), true, "2026-11-19");
+    enigma_mcp::faults::reset();
+    assert!(e.is_err_and(|e| e.msg.contains("changed while the vault was read")));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), ticked);
+    assert_eq!(archive::propose(&Vault::open(d.path()).unwrap(), st.path(), true, "2026-11-19").unwrap().len(), 1, "run again, it finishes");
+}
