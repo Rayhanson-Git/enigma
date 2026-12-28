@@ -210,9 +210,14 @@ fn line_at(profile: &str, line: &str) -> Option<(usize, Option<String>)> {
 }
 
 fn approved(v: &Vault, source: &str) -> bool {
-    !source.starts_with("Claude/Inbox/")
-        && crate::passages::kind(source, None) != crate::passages::Kind::Derived
-        && v.resolve(source).is_ok_and(|p| p.is_file())
+    // judged by the file it names, however the reply spelled its path
+    let Some(real) = v.resolve(source).ok().and_then(|p| p.canonicalize().ok()).filter(|p| p.is_file()).map(crate::config::plain) else { return false };
+    if !real.starts_with(&v.root) {
+        return false; // its place in the vault cannot be told
+    }
+    // the inbox by its place too: it may be a link, or stand on the disk in other letters
+    let inbox = v.root.join("Claude/Inbox").canonicalize().map(crate::config::plain);
+    !inbox.is_ok_and(|inbox| real.starts_with(inbox)) && crate::passages::kind(&v.rel_of(&real), None) != crate::passages::Kind::Derived
 }
 
 /// The ledger before it is rewritten: only a missing file is empty; one that cannot be read would drop every proposal, tick and untick.
@@ -263,7 +268,7 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &DateTime)
         return Ok(format!("focus: not sent to {lane}: the text is sensitive"));
     }
     crate::lanes::reserve(state, lane)?;
-    let reply = complete.complete_json(&text)?;
+    let reply = complete.complete_json(&text).inspect_err(|e| crate::lanes::halt_on_limit(state, lane, e))?;
     // the owner may have withdrawn the profile, or published another, while the model answered: his act stands,
     // and nothing of this reply is kept: no proposal, no pinned reference, no profile (28 §1)
     if crate::profile::published(state).as_deref() != Some(profile.as_str()) {

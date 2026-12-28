@@ -53,7 +53,7 @@ fn with_allowance<T>(state: &Path, f: impl FnOnce(&mut Map<String, Value>) -> Re
     }
     let out = f(&mut a)?;
     let tmp = state.join(format!("{FILE}.{}.tmp", std::process::id()));
-    std::fs::write(&tmp, crate::json::indented(&Value::Object(a))).and_then(|_| std::fs::rename(&tmp, &file)).map_err(|e| Error::io(&e, &file))?;
+    crate::vault::write_synced(&tmp, crate::json::indented(&Value::Object(a))).and_then(|_| std::fs::rename(&tmp, &file)).map_err(|e| Error::io(&e, &file))?;
     Ok(out)
 }
 
@@ -85,6 +85,13 @@ pub fn halt(state: &Path, lane: &str) -> Result<Date> {
         halts[lane] = json!(until.to_string());
         Ok(until)
     })
+}
+
+/// Rests the lane when a call of its own ended at a usage limit (27 §9 step 4), so that no later step of the night asks again.
+pub fn halt_on_limit(state: &Path, lane: &str, e: &Error) {
+    if e.kind == Kind::UsageLimit {
+        let _ = halt(state, lane); // a halt that cannot be written costs the next step one more refused call
+    }
 }
 
 /// reserve(state, lane): one call counted before it starts, under the lock (27 §2).

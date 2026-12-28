@@ -274,3 +274,25 @@ fn keys_ky_08() {
     let p = enigma_mcp::keys::stage(&v, &f.rig.state, "m", &Twice, later).unwrap();
     assert_eq!((p.calls, p.keyed, p.left), (1, 1, 1));
 }
+
+struct Limit;
+impl Complete for Limit {
+    fn sealed(&self) -> bool {
+        true // a stand-in: nothing leaves
+    }
+    fn complete_json(&self, _: &str) -> Result<Value> {
+        Err(enigma_mcp::error::Error::new(enigma_mcp::error::Kind::UsageLimit, "limit"))
+    }
+}
+
+#[test]
+fn keys_ky_12() {
+    // 27 §9 step 4: no later step of the night asks an agent that is at its limit
+    let f = Fix::new(&[("Chats/C.md", &three_chat())]);
+    std::fs::write(f.rig.state.join("switches.json"), r#"{"seal": "on"}"#).unwrap();
+    let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    let p = enigma_mcp::keys::stage(&v, &f.rig.state, "m", &Limit, later).unwrap();
+    assert_eq!((p.calls, p.stopped.as_deref()), (1, Some("limit")));
+    assert!(enigma_mcp::lanes::halted(&f.rig.state, Limit.lane()));
+}

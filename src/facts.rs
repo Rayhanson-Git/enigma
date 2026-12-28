@@ -187,15 +187,20 @@ fn when(s: &Source) -> When {
 }
 
 /// The exchanges that state a fact stated again elsewhere (31 §4): the archive never lists them.
-pub fn restated(state: &Path) -> HashSet<(String, String)> {
+/// A ledger that is there and cannot be read is an error: without it nothing says what to protect.
+pub fn restated(state: &Path) -> Result<HashSet<(String, String)>> {
     let none = HashSet::new();
-    load(state)
+    let facts = match read(state) {
+        None if state.join(FILE).exists() => return Err(Error::invalid(format!("refused: {FILE} cannot be read; nothing changed"))),
+        facts => facts.unwrap_or_default(),
+    };
+    Ok(facts
         .iter()
         .flat_map(|f| {
             let shown = visible(f, &none);
             if shown.len() >= 2 { shown.into_iter().map(|s| (s.path.clone(), s.anchor.clone())).collect() } else { vec![] }
         })
-        .collect()
+        .collect())
 }
 
 /// A note's facts newest first, each with the exchanges of that note that state it.

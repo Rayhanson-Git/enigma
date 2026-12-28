@@ -77,7 +77,7 @@ fn load(file: &Path) -> Result<Value> {
 /// The re-read's progress, written whole (temporary file, rename): a kill never leaves half a file (27 §6).
 fn save(file: &Path, st: &Value) -> Result<()> {
     let tmp = file.with_extension(format!("json.{}.tmp", std::process::id()));
-    std::fs::write(&tmp, crate::json::indented(st)).and_then(|_| std::fs::rename(&tmp, file)).map_err(|e| Error::io(&e, file))
+    crate::vault::write_synced(&tmp, crate::json::indented(st)).and_then(|_| std::fs::rename(&tmp, file)).map_err(|e| Error::io(&e, file))
 }
 
 /// reread(v, state, extractor, deadline, now) (27 §6) → its progress line.
@@ -362,7 +362,12 @@ pub fn gate_lists(v: &Vault, state: &Path, pictures: &[String], reader: &Reader,
         return Ok(format!("captions: 0 pictures released; {verdicts}{unheld}{old}; {TAIL}"));
     };
     // 27 §7.4: what this run's clear verdicts and the owner's answers release, the pictures that wait, and their page
-    let now = released(clear.iter().map(|(hash, _)| hash.clone()).collect(), &for_good);
+    // the answers once more: a no written by hand while the pictures were read holds in this run already
+    let latest = look::looks(state);
+    let now: BTreeSet<String> = released(clear.iter().map(|(hash, _)| hash.clone()).collect(), &for_good)
+        .into_iter()
+        .filter(|hash| latest.as_ref().is_some_and(|looks| looks.answer(hash) == Some(true)))
+        .collect();
     write(gate::RELEASED, &look::released_text(&now))?;
     let mut seen = BTreeSet::new();
     let wait: Vec<look::Line> = clear.iter().filter(|(hash, _)| seen.insert(hash)).cloned().collect();

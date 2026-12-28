@@ -472,7 +472,7 @@ fn profile(action: &str, file: Option<PathBuf>) -> ExitCode {
                 }
             };
             println!(
-                "{} characters (at most {}). Once published, interactive sessions allowed by the switches start with it; no group chat, scheduled job, headless run or Enigma child process starts with it. With the switch profile_refresh on, a sealed Claude call each night reads the whole profile to keep it current.",
+                "{} characters (at most {}). Once published, interactive sessions allowed by the switches start with it; no group chat, scheduled job, headless run or Enigma child process starts with it. With the switch profile_refresh on, a sealed cloud call each night reads the whole profile to keep it current: by Claude, or with agent_check on by the agent that extractor_lane names.",
                 text.chars().count(),
                 enigma_mcp::profile::CAP
             );

@@ -11,8 +11,8 @@ night (it refuses without `seal`; it counts against the daily allowance, 27 §2)
 `Claude/Decisions.md` dated in the last 14 days. Never `Claude/Inbox/`, never a clipped or derived note: a note is judged
 by the place it really is at, so a link in `Claude/Sessions/` to a note elsewhere is left out.
 The call's prompt holds the whole published profile, then these sources: the model must see the lines it may
-replace (§2, 31 §5). It is the only model call Enigma makes that reads the published profile. It goes to the
-Claude lane only and does not depend on `personal`; under `full` it is made only once a lane is recorded
+replace (§2, 31 §5). It is the only model call Enigma makes that reads the published profile. It goes to
+Claude, or with `agent_check` on to the recorded lane's agent (27 §9 step 7), and does not depend on `personal`; under `full` it is made only once a lane is recorded
 (27 §2); a reply that is not JSON is asked for once more with the
 same prompt (06 §5.7).
 The reply's `focus` (at most 5 lines, at most 1,200 characters, cut at the last whole line) replaces the
@@ -40,7 +40,8 @@ The same reply may hold `proposals`: `{old, new, source}`, where `old` is a whol
 replacement and `source` a vault path. `old` and `new` are each one non-empty line (no line break of 00 §3.2) and neither is a heading (it does
 not start with `#`), so a proposal never adds, renames or moves a section. A proposal is kept in `profile/proposals.json` with an id, the section
 (the nearest `## ` heading above `old`), the date and `status` `pending`, only when `source` exists and is not
-in `Claude/Inbox/` and not derived (18 §1). The switch `timebound_sections` (default `What he is building`,
+in `Claude/Inbox/` and not derived (18 §1). The file is judged by the place it is
+  at, however the reply spelled its path. The switch `timebound_sections` (default `What he is building`,
 `Current focus`) names the time-bound sections. The ledger is written whole (temporary file, mode 600, rename).
 One that exists but cannot be read or parsed is not an empty one: it is left as it is, the focus stops before
 its call, and the apply, `tick` and `untick` stop, each with a line naming the file. The ledger has one

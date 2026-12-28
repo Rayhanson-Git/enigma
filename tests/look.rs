@@ -197,3 +197,16 @@ fn gate_gt_31() {
     look::hold(state).unwrap();
     assert_eq!(std::fs::read_to_string(gate.join("released.tsv")).unwrap(), format!("{}\n", rules()));
 }
+
+#[test]
+fn gate_gt_40() {
+    // 27 §7.4: answers that cannot be read may hold a no, so nothing stays released
+    let state = tempfile::tempdir().unwrap();
+    let gate = state.path().join("gate");
+    std::fs::create_dir_all(&gate).unwrap();
+    std::fs::write(gate.join("released.tsv"), format!("{}\n{}\n", rules(), hash("a picture"))).unwrap();
+    std::fs::write(gate.join("looks.tsv"), "looks 1\nnot a line\n").unwrap();
+    look::hold(state.path()).unwrap();
+    assert!(!gate.join("released.tsv").exists());
+    look::hold(state.path()).unwrap();
+}

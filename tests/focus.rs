@@ -507,6 +507,7 @@ fn focus_fc_20() {
     let p = published(&st);
     assert!(p.contains("- He builds Lanternfish.") && p.contains("- He lives in Boston."), "{p}");
 }
+
 #[test]
 fn focus_fc_21() {
     // 28 §1: never an inbox note and never a derived one, wherever in the folder it is reached from
@@ -526,3 +527,59 @@ fn focus_fc_21() {
     }
 }
 
+#[test]
+fn focus_fc_22() {
+    // 28 §2: a source is judged by the file it names, however the reply spelled its path
+    let (d, st) = setup();
+    write_file(d.path(), "Claude/Inbox/x.md", "- 10:00 a thought");
+    write_file(d.path(), "Claude/Sessions/2026-07-04 Work.md", "He moved.");
+    let from = |source: &str| json!({"old": "- He lives in New York.", "new": format!("- He moved, says {source}."), "source": source});
+    // the one that is kept comes first, so that nothing about the others can hide it
+    let sources = ["Claude/Sessions/2026-07-04 Work.md", "Claude/./Inbox/x.md", "Claude//Inbox/x.md", "Claude/Sessions/../Inbox/x.md", "claude/inbox/x.md"];
+    let stub = Stub { reply: json!({"focus": ["Work"], "proposals": sources.map(from)}), seen: Mutex::new(String::new()) };
+    focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &common::local_now()).unwrap();
+    let kept: Vec<Value> = focus::proposals(st.path()).iter().map(|p| p["source"].clone()).collect();
+    assert_eq!(kept, ["Claude/Sessions/2026-07-04 Work.md"]);
+    // an inbox that the disk holds in other letters
+    let (d, st) = setup();
+    let _ = std::fs::remove_dir_all(d.path().join("Claude/Inbox"));
+    write_file(d.path(), "Claude/inbox/x.md", "- 10:00 a thought");
+    let stub = Stub { reply: json!({"focus": ["Work"], "proposals": [from("Claude/Inbox/x.md"), from("Claude/inbox/x.md")]}), seen: Mutex::new(String::new()) };
+    focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &common::local_now()).unwrap();
+    let same = d.path().join("Claude/Inbox/x.md").is_file(); // or this disk tells upper from lower case, and it is no inbox
+    assert_eq!(focus::proposals(st.path()).is_empty(), same);
+    // an inbox that is a link: neither by its own name nor by the folder's
+    #[cfg(unix)]
+    {
+        let (d, st) = setup();
+        write_file(d.path(), "Thoughts/x.md", "- 10:00 a thought");
+        let _ = std::fs::remove_dir_all(d.path().join("Claude/Inbox"));
+        std::os::unix::fs::symlink(d.path().join("Thoughts"), d.path().join("Claude/Inbox")).unwrap();
+        write_file(d.path(), "Claude/Sessions/snapshots/2026-07-04.md", "A copy.");
+        std::os::unix::fs::symlink(d.path().join("Claude/Sessions/snapshots/2026-07-04.md"), d.path().join("Claude/Sessions/2026-07-04 Copy.md")).unwrap();
+        let stub = Stub { reply: json!({"focus": ["Work"], "proposals": (["Claude/Inbox/x.md", "Claude/./Inbox/x.md", "Thoughts/x.md", "Claude/Sessions/2026-07-04 Copy.md"].map(from))}), seen: Mutex::new(String::new()) };
+        focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &common::local_now()).unwrap();
+        assert!(focus::proposals(st.path()).is_empty(), "{:?}", focus::proposals(st.path()));
+    }
+}
+
+/// An agent whose call ends at its usage limit.
+struct Limit;
+impl Complete for Limit {
+    fn sealed(&self) -> bool {
+        true // a stand-in: nothing leaves
+    }
+    fn complete_json(&self, _: &str) -> Result<Value> {
+        Err(enigma_mcp::error::Error::new(enigma_mcp::error::Kind::UsageLimit, "limit"))
+    }
+}
+
+#[test]
+fn focus_ky_12() {
+    // 27 §9 step 4: no later step of the night asks an agent that is at its limit
+    let (d, st) = setup();
+    write_file(d.path(), "Claude/Sessions/2026-07-04 Work.md", "Work.");
+    assert!(!enigma_mcp::lanes::halted(st.path(), Limit.lane()));
+    assert!(focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &Limit, &common::local_now()).is_err());
+    assert!(enigma_mcp::lanes::halted(st.path(), Limit.lane()));
+}

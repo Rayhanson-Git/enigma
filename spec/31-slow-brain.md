@@ -75,7 +75,8 @@ rule of similarity sets it: `replaced` waits for the labelling job.
 **Normative.** Acceptance: `acceptance/slow_brain.yaml`. Code: `src/archive.rs`. Switch: `facts`.
 
 With the switch on, an exchange that states a fact with evidence 2 or more (stated again in another exchange) is
-never listed by the archive (29 §1). The count only protects; it never lists an exchange.
+never listed by the archive (29 §1). The count only protects; it never lists an exchange. A ledger that is there and
+cannot be read says nothing about what to protect, so the archive refuses: `refused: facts/ledger.json cannot be read; nothing changed`.
 
 ## 5. The profile's focus by small checked edits
 

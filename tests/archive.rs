@@ -144,3 +144,17 @@ fn archive_ar_10() {
     let lines = archive::propose(&Vault::open(d.path()).unwrap(), st.path(), true, "2026-11-19").unwrap();
     assert_eq!(lines, ["- [ ] [[Chats/Long#t3]] 2026-11-19"]);
 }
+
+#[test]
+fn archive_ar_12() {
+    // 31 §4: a ledger that cannot be read says nothing about what to protect
+    let (d, st) = setup();
+    let v = Vault::open(d.path()).unwrap();
+    std::fs::write(st.path().join("switches.json"), r#"{"facts": "on"}"#).unwrap();
+    assert_eq!(archive::propose(&v, st.path(), false, "2026-11-18").unwrap().len(), 1, "no ledger yet: the list as before");
+    std::fs::create_dir_all(st.path().join("facts")).unwrap();
+    std::fs::write(st.path().join("facts/ledger.json"), "{ cut short").unwrap();
+    let e = archive::propose(&v, st.path(), true, "2026-11-18").unwrap_err();
+    assert!(e.msg.contains("facts/ledger.json cannot be read"), "{}", e.msg);
+    assert!(!d.path().join("Claude/Archive.md").exists());
+}

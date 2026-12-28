@@ -193,7 +193,8 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   1. Its lane rests (a halt to a later day): no call is made.
   2. The call is reserved before it starts, as an extraction call is, and so is its one retry (06 §5.7). A
      refused reservation makes no call.
-  3. A reply that is a usage limit halts the lane, as an extraction reply does.
+  3. A reply that is a usage limit halts the lane, as an extraction reply does. So does a usage limit in the focus
+     refresh and in the keys stage: no later step of the night asks that agent again.
 
   Each of the three ends the pass at that batch. That batch and every batch after it are not judged and
   wait. No further program starts: in 1 and at a refused first call none started for that batch; in 3, and
@@ -794,7 +795,8 @@ the page could not be written, and the next night writes it` at step 5. So whate
 released and never more. A `no` is never replaced by a later `yes`. A second run with the code of a page
 whose pictures have their answers finds another page and is refused.
 
-**The stage** (§7.2) reads `looks.tsv` once. Its first write of a run is `released.tsv` with those hashes of
+**The stage** (§7.2) reads `looks.tsv` when it starts, and once more before the last write of `released.tsv`: a
+`no` written by hand while the pictures were read holds in that run. Its first write of a run is `released.tsv` with those hashes of
 the file it found that have a clear verdict in the record under this run's stamp, as the record stands before
 the reading, a yes, and no line in the held list: so with a new stamp, with `ocr` off, with a reader that says no version, and with
 answers that cannot be read, it is the rules line alone, and no hash comes into the list in this write. When the reading ends it writes the lists and the record as before, then
@@ -814,6 +816,7 @@ owner looked, so a file changed and changed back in between is not seen. The pag
 the bytes that are released may hold more (the place and time a camera wrote into the file, further frames).
 Nothing shows that the owner scrolled to every picture of a page: a page holds 24 so that he can. A yes is
 taken back only by adding a `no` line to `looks.tsv` by hand; it holds from the next `enigma-night look VAULT`
+(which removes `released.tsv` when `looks.tsv` cannot be read: it may hold a `no`)
 or the next run of the stage. `looks.tsv` cannot be rebuilt from anything: a state folder
 that is put back from a snapshot has the answers of that day. Opening the page fetches a shown picture that
 is no longer downloaded. A picture in the held list is never shown again (§7.2): also when a later fix of

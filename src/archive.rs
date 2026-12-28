@@ -46,8 +46,11 @@ pub fn lines(v: &Vault) -> BTreeMap<(String, String), bool> {
 }
 
 /// The archived exchanges now: listed and not ticked anywhere, each also under its chat's transcript note (36 §2.4).
+/// A list that cannot be read is counted as a note that could not be, so the caller hears that its exchanges may show again.
 pub fn archived(v: &Vault) -> HashSet<(String, String)> {
-    lines(v).into_iter().filter(|(_, t)| !t).flat_map(|((path, anchor), _)| [(crate::transcripts::path_of(&path), anchor.clone()), (path, anchor)]).collect()
+    let copies = copies(v);
+    copies.iter().filter(|(_, t)| t.is_err()).for_each(|(path, _)| crate::guards::skip(path));
+    merge(copies.iter().filter_map(|(_, t)| t.as_deref().ok())).into_iter().filter(|(_, t)| !t).flat_map(|((path, anchor), _)| [(crate::transcripts::path_of(&path), anchor.clone()), (path, anchor)]).collect()
 }
 
 /// A note's text without its archived exchanges (29 §1: the keyword lane and excerpts read this).
@@ -118,7 +121,7 @@ pub fn propose(v: &Vault, state: &Path, apply: bool, today: &str) -> Result<Vec<
     }
     let existing = merge(copies.iter().filter_map(|(_, t)| t.as_deref().ok()));
     // 31 §4: an exchange whose fact is stated again elsewhere is never listed
-    let restated = if crate::switches::Switches::load(state).on("facts") { crate::facts::restated(state) } else { HashSet::new() };
+    let restated = if crate::switches::Switches::load(state).on("facts") { crate::facts::restated(state)? } else { HashSet::new() };
     let (mut new, mut live) = (vec![], HashSet::new());
     for (abs, rel) in crate::search::walk(v, None)? {
         let Ok(text) = crate::vault::read_lenient(&abs) else { continue };

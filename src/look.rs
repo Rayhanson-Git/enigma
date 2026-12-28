@@ -261,9 +261,12 @@ fn take_out(dir: &Path, looks: &Looks) -> std::io::Result<()> {
 /// A no holds at once (27 §7.4): the answers as they stand now, a hand-written no too, are applied to the released
 /// list. Nothing is done while a night holds the lock: its run applies them.
 pub fn hold(state: &Path) -> std::io::Result<()> {
-    match (locked(state)?, looks(state)) {
-        (Some(_lock), Some(looks)) => take_out(&state.join(gate::DIR), &looks),
-        _ => Ok(()),
+    let Some(_lock) = locked(state)? else { return Ok(()) };
+    let dir = state.join(gate::DIR);
+    match looks(state) {
+        Some(looks) => take_out(&dir, &looks),
+        // answers that cannot be read may hold a no: nothing stays released
+        None => std::fs::remove_file(dir.join(gate::RELEASED)).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }),
     }
 }
 

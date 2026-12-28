@@ -112,6 +112,7 @@ pub fn stage(v: &Vault, state: &Path, model: &str, complete: &dyn Complete, dead
         let reply = match complete.complete_json(&format!("{PROMPT}{body}")) {
             Ok(r) => r,
             Err(e) if matches!(e.kind, Kind::UsageLimit | Kind::RunFailure | Kind::CapReached) => {
+                crate::lanes::halt_on_limit(state, lane, &e);
                 prog.stopped = Some(e.msg);
                 break;
             }

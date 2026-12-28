@@ -1064,3 +1064,18 @@ fn gate_gt_37() {
     assert_eq!(run(&rig, &ALL, &reader, later()), looked(1, 2, 0, 0, "", (0, 0, 0, 1), &kept_words(0, 0)));
     assert_eq!(kept(&rig), none(&stamp("eng")));
 }
+
+#[test]
+fn gate_gt_41() {
+    // 27 §7.4: a no written by hand while the pictures are read holds in this run already
+    let rig = new_rig();
+    let a = picture(&rig, A, Some(PLAIN));
+    switches(&rig, "on", "on");
+    run(&rig, &[A], &reader(&rig), later());
+    answer(&rig, &[(&a, "yes")]);
+    picture(&rig, D, Some("Tide table for the harbour this week"));
+    let does = format!("case \"$1\" in --version) echo '{VERSION}';; *) printf '{}\\tno\\n' >> '{}'; cat \"$1.says\";; esac", sha256_hex(&a), rig.state.join("gate/looks.tsv").display());
+    run(&rig, &[A, D], &program(&rig, "late", &does), later());
+    assert!(gate_file(&rig, "looks.tsv").ends_with("\tno\n"), "the no was not written while the reader worked");
+    assert_eq!(gate_file(&rig, "released.tsv"), format!("{}\n", gate::rules()));
+}

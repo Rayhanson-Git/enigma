@@ -493,6 +493,7 @@ fn server_sv_18() {
     assert_eq!(text(&r), "Error executing tool recall_bundle: mode must be 'digest' or 'resume', got 'weekly'");
     m.close();
 }
+
 #[test]
 fn server_va_27() {
     // 02 §5.14: on NTFS the text would go into a hidden stream of a file named "Rust"
@@ -535,3 +536,19 @@ fn server_va_28() {
     m.close();
 }
 
+#[test]
+fn server_ar_11() {
+    // 29 §1: with a list that cannot be read the archived exchanges show again, and the caller must hear of it
+    let (d, _s, mut m) = mv_server(&[]);
+    let notice = |m: &mut Mcp, scope: Option<&str>| -> Option<String> {
+        let hits = objects(&m.call("search_brain", json!({"query": "pipeline", "scope": scope})));
+        hits.first().and_then(|h| h["notice"].as_str()).map(String::from)
+    };
+    assert_eq!(notice(&mut m, None), None);
+    std::fs::write(d.path().join("Claude/Archive.md"), b"# Archive\n\n- [ ] [[Daily#n1]] 2026-07-05 \xff\n").unwrap();
+    for scope in [None, Some("chats,media")] {
+        let said = notice(&mut m, scope).unwrap_or_default();
+        assert!(said.starts_with("1 note(s) could not be read"), "{scope:?}: {said}");
+    }
+    m.close();
+}
