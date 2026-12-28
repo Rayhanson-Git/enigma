@@ -276,7 +276,7 @@ fn usage_fail(sub: &str, msg: &str) -> ExitCode {
     ExitCode::from(2)
 }
 
-const FIRST_RUN: &str = "no Librarian sweep has run on this vault yet. Run it with --dry-run, review the report, then run once by hand with --confirm-first-run before scheduling it.";
+const FIRST_RUN: &str = "no Librarian sweep has run on this vault yet. Run it with --dry-run, review the report, then run once by hand with --confirm-first-run --max-moves 0 before scheduling it.";
 
 /// enigma-mcp librarian (14 §2).
 fn librarian(vault: &Path, dry_run: bool, max_moves: Option<i64>, auto_cleanup: bool, confirm_first_run: bool) -> ExitCode {

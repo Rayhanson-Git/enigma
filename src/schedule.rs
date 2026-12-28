@@ -96,7 +96,7 @@ pub fn install(job: &Job, vault: &Path) -> u8 {
     let swept = config::derived_state_dir(&root).is_ok_and(|st| librarian::state_path(&st).exists());
     if job.name == "librarian" && !swept {
         eprintln!(
-            "warning: no Librarian sweep has run on this vault yet; the scheduled sweep will refuse until you run \"enigma-mcp librarian {v} --dry-run\", review the report, then run \"enigma-mcp librarian {v} --confirm-first-run\""
+            "warning: no Librarian sweep has run on this vault yet; the scheduled sweep will refuse until you run \"enigma-mcp librarian {v} --dry-run\", review the report, then run \"enigma-mcp librarian {v} --confirm-first-run --max-moves 0\""
         );
     }
     if job.name == "librarian" {
@@ -439,7 +439,7 @@ pub fn install_night(job: &Job, vault: &Path, at: (u32, u32), extra: &[String]) 
     let state = args.night.state_dir.clone().map_or_else(|| config::derived_state_dir(&root), Ok);
     if !state.is_ok_and(|st| librarian::state_path(&st).exists()) {
         eprintln!(
-            "warning: no Librarian sweep has run on this vault yet; the night's sweep will refuse until you run \"enigma-mcp librarian {v} --dry-run\", review the report, then run \"enigma-mcp librarian {v} --confirm-first-run\""
+            "warning: no Librarian sweep has run on this vault yet; the night's sweep will refuse until you run \"enigma-mcp librarian {v} --dry-run\", review the report, then run \"enigma-mcp librarian {v} --confirm-first-run --max-moves 0\""
         );
     }
     if system == System::Mac

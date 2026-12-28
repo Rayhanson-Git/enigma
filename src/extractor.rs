@@ -18,6 +18,8 @@ const TIMEOUT_SECS: u64 = 120;
 const VERSION_SECS: u64 = 10;
 /// Why nothing is sent under full with no lane recorded (27 §2).
 pub const NO_LANE: &str = "no cloud lane is recorded";
+/// The same stop after the owner's recorded no (27 §2).
+pub const REFUSED: &str = "extractor_lane is none: nothing is sent";
 
 /// Turns one note into an extraction; tests substitute fakes.
 pub trait Extract: Send + Sync {
@@ -516,9 +518,10 @@ impl Cli {
         Ok(Cli { allowance: Some(state.to_path_buf()), ..cli })
     }
 
-    /// The extractor of full with no lane recorded (27 §2): it starts nothing, and every note or batch it is given waits.
-    pub(crate) fn no_lane() -> Cli {
-        Cli { backend: String::new(), model: String::new(), which: which_box(), runner: Box::new(run_process), seal: None, allowance: None, counted: false }
+    /// The extractor of full with no lane recorded, or of the recorded no (27 §2): it starts nothing, and every note or
+    /// batch it is given waits. `why` stands where a model's name would: it is what the stop says.
+    pub(crate) fn no_lane(why: &str) -> Cli {
+        Cli { backend: String::new(), model: why.into(), which: which_box(), runner: Box::new(run_process), seal: None, allowance: None, counted: false }
     }
 
     /// The consolidation extractor (06 §5.8), sealed when switched (24 §1): the merge judge. A recorded lane
@@ -527,7 +530,7 @@ impl Cli {
         let model = raw_var("ENIGMA_CONSOLIDATE_MODEL").unwrap_or_else(|| "sonnet".into());
         // the owner's recorded no (27 §2): the judge reads nothing, whatever the flag or the mode
         if state.is_some_and(|st| crate::switches::Switches::load(st).no_cloud()) {
-            return Ok(Cli::no_lane());
+            return Ok(Cli::no_lane(REFUSED));
         }
         // a flag with an unknown name skips the lane, so Cli::new refuses it by name as before
         let state_known = state.filter(|_| backend.is_none_or(|b| crate::agents::get(b).is_some()));
@@ -537,7 +540,7 @@ impl Cli {
         };
         // under full the judge reads only a recorded lane: with none it makes no call and its batches wait
         if lane.is_none() && state_known.is_some_and(|st| crate::switches::Switches::load(st).mode("mode") == "full") {
-            return Ok(Cli::no_lane());
+            return Ok(Cli::no_lane(NO_LANE));
         }
         let cli = Cli::new(lane.or(backend), &model, which_box(), Box::new(run_process))?.sealed_by(state);
         // 27 §9 step 5: a judge no lane names is checked here; one a lane names was checked when the lane was read
@@ -579,7 +582,7 @@ impl Complete for Cli {
     fn complete_json(&self, prompt: &str) -> Result<Value> {
         // full with no lane: a reached cap's stop, so the note or the batch waits and costs no attempt (27 §2)
         if self.backend.is_empty() {
-            return Err(Error::new(Kind::CapReached, NO_LANE));
+            return Err(Error::new(Kind::CapReached, self.model.clone()));
         }
         let Some(state) = self.allowance.as_deref().filter(|_| self.counted) else { return self.ask(prompt) };
         let lane = self.backend.as_str();

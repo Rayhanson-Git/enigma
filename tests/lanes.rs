@@ -349,7 +349,7 @@ fn lanes_ln_40() {
             r.switches(json!({"mode": mode, "seal": null, "extractor_lane": "none"}));
             let (code, out) = r.index(extra);
             assert_eq!((code, r.runs("claude"), r.runs("codex")), (0, 0, 0), "{mode} {extra:?}: {out}");
-            assert!(out.contains("3 notes wait") && r.failures() == json!({}), "{mode} {extra:?}: {out}");
+            assert!(out.contains("extractor_lane is none: nothing is sent; 3 notes wait") && !out.contains("no cloud lane is recorded") && r.failures() == json!({}), "{mode} {extra:?}: {out}");
             assert!(!r.state.path().join(lanes::FILE).exists(), "{mode}: nothing is reserved");
         }
     }
@@ -376,10 +376,17 @@ fn lanes_ln_41() {
         let r = Rig::new();
         r.switches(json!({"mode": mode, "extractor_lane": "none"}));
         let e = lanes::stage_agent(r.state.path()).err().expect("a stage makes no call");
-        assert_eq!(e.kind, Kind::Deferred, "{}", e.msg);
+        assert_eq!((e.kind, e.msg.as_str()), (Kind::Deferred, "extractor_lane is none: nothing is sent"), "{mode}");
+        // a re-read left on from an earlier yes
+        r.switches(json!({"mode": mode, "extractor_lane": "none", "reread": "on", "reread_snapshot": r.vault.path()}));
+        let ex = lanes::extractor(None, r.state.path()).unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        let e = enigma_mcp::stages::reread(&enigma_mcp::vault::Vault::open(r.vault.path()).unwrap(), r.state.path(), ex.as_ref(), later, &enigma_mcp::text::now()).unwrap_err();
+        assert_eq!(e.msg, "extractor_lane is none: nothing is sent", "{mode}");
         for merge_model in ["off", "propose", "on"] {
             r.switches(json!({"mode": mode, "extractor_lane": "none", "merge_model": merge_model}));
-            assert!(Cli::consolidation(None, Some(r.state.path())).unwrap().extract("A.md", "# A\n\nbody\n").is_err(), "{mode} {merge_model}: the judge reads nothing");
+            let e = Cli::consolidation(None, Some(r.state.path())).unwrap().extract("A.md", "# A\n\nbody\n").expect_err("the judge reads nothing");
+            assert_eq!((e.kind, e.msg.as_str()), (Kind::CapReached, "extractor_lane is none: nothing is sent"), "{mode} {merge_model}");
             assert!(Cli::consolidation(Some("claude"), Some(r.state.path())).unwrap().extract("A.md", "# A\n\nbody\n").is_err(), "{mode} {merge_model}: a named judge neither");
         }
         let vault = r.vault.path().to_str().unwrap();

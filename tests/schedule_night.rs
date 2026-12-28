@@ -270,6 +270,7 @@ mod command {
         assert_eq!(o.status.code(), Some(0), "{}", err(&o));
         assert!(plan.files.iter().all(|(_, text)| out(&o).contains(text.as_str())), "{}", out(&o));
         assert!(err(&o).contains("no Librarian sweep has run on this vault yet; the night's sweep will refuse until you run"), "{}", err(&o));
+        assert!(err(&o).contains("--confirm-first-run --max-moves 0\""), "{}", err(&o));
         // macOS: one job that sweeps
         let s = S::new(SYSTEMS[0]);
         let agents = s.home().join("Library/LaunchAgents");

@@ -190,7 +190,7 @@ fn schedule_sc_08() {
     assert!(err(&o).starts_with("warning: no Librarian sweep has run on this vault yet;"), "{}", err(&o));
     let o = s.go(&["install", "--job", "librarian", v.to_str().unwrap()]);
     assert_eq!(o.status.code(), Some(0));
-    assert!(err(&o).contains("--confirm-first-run"));
+    assert!(err(&o).contains("--confirm-first-run --max-moves 0\""), "{}", err(&o));
     // with a Librarian state in the derived state dir the warning goes
     s.go(&["uninstall", "--job", "librarian"]);
     let hex = derived(&s, &v);

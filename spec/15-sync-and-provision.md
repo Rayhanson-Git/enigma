@@ -519,7 +519,7 @@ sweep already indexes. Only the Librarian template carries the first-run note:
 <!-- Enigma Librarian sweep. Install only one of com.enigma.librarian and
      com.enigma.index: this sweep already indexes. A never-swept vault refuses
      a scheduled run: first run "enigma-mcp librarian <vault> --dry-run" by
-     hand, review the report, then run once with --confirm-first-run.
+     hand, review the report, then run once with --confirm-first-run --max-moves 0.
      Install with: enigma-mcp schedule install --job librarian VAULT
      (or fill in {BIN}, {VAULT} and {HOME}, copy to
      ~/Library/LaunchAgents/com.enigma.librarian.plist, then
@@ -533,7 +533,7 @@ sweep already indexes. Only the Librarian template carries the first-run note:
     <string>{BIN}</string>
     <string>librarian</string>
     <string>{VAULT}</string>
-    <!-- a night proposes moves and makes none; raise it by hand to let it file notes -->
+    <!-- a night moves no note; raise it by hand to let it file notes -->
     <string>--max-moves</string>
     <string>0</string>
   </array>
@@ -583,7 +583,7 @@ exit 1) and HOME. Printed commands quote each word as in 15 §6.3 (POSIX).
    - JOB is `librarian` and the Librarian state file (08, 16 §7) does not exist
      in the state dir the job will use (01 §4 derived from HOME and the vault,
      ignoring `ENIGMA_STATE_DIR`, which the job does not get) →
-     `warning: no Librarian sweep has run on this vault yet; the scheduled sweep will refuse until you run "enigma-mcp librarian {vault} --dry-run", review the report, then run "enigma-mcp librarian {vault} --confirm-first-run"`;
+     `warning: no Librarian sweep has run on this vault yet; the scheduled sweep will refuse until you run "enigma-mcp librarian {vault} --dry-run", review the report, then run "enigma-mcp librarian {vault} --confirm-first-run --max-moves 0"`;
    - JOB is `librarian`, always, after the line above →
      `warning: the librarian job runs the Librarian only, not the night's snapshot, stages and embedding; the night job runs them all: enigma-mcp schedule install --job night VAULT`.
 2. *Refusals* (stderr `error: {message}` + LF, exit 2, nothing written or run):

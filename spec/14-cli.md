@@ -73,7 +73,7 @@ taken unless `--dry-run`. Prints the report as indented File JSON + LF; exit 0.
    scheduled job of 15 passes `--max-moves 0`, as the night does (17 §3.2).
 2. Not `--dry-run`, not `--confirm-first-run`, and no Librarian state file in
    the vault's state dir → usage error
-   `no Librarian sweep has run on this vault yet. Run it with --dry-run, review the report, then run once by hand with --confirm-first-run before scheduling it.`
+   `no Librarian sweep has run on this vault yet. Run it with --dry-run, review the report, then run once by hand with --confirm-first-run --max-moves 0 before scheduling it.`
    Nothing is written (not even `Claude/Librarian.md`).
 3. Run the sweep (08 §5) under the caretaker lock unless `--dry-run`;
    `--auto-cleanup` forces auto-cleanup on, otherwise `ENIGMA_AUTO_CLEANUP`

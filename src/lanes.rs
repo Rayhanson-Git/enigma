@@ -269,7 +269,10 @@ pub fn stage_agent(state: &Path) -> Result<Cli> {
     if let Some(word) = lane.as_deref().filter(|l| *l != "both" && crate::agents::get(l).is_none()) {
         return Err(bad_lane(word));
     }
-    if sw.no_cloud() || (sw.mode("mode") == "full" && lane.is_none()) {
+    if sw.no_cloud() {
+        return Err(Error::new(Kind::Deferred, crate::extractor::REFUSED));
+    }
+    if sw.mode("mode") == "full" && lane.is_none() {
         return Err(Error::new(Kind::Deferred, "no cloud lane is recorded; no call was made (enigma-mcp switch extractor_lane claude)".to_string()));
     }
     let first = &crate::agents::AGENTS[0];
@@ -288,7 +291,7 @@ pub fn extractor(backend: Option<&str>, state: &Path) -> Result<Box<dyn Extract>
     let sw = Switches::load(state);
     // the owner's recorded no closes every door first: no flag, variable or mode opens one
     if sw.no_cloud() {
-        return Ok(Box::new(Cli::no_lane()));
+        return Ok(Box::new(Cli::no_lane(crate::extractor::REFUSED)));
     }
     let full = sw.mode("mode") == "full";
     let mode = sw.lane();
@@ -304,7 +307,7 @@ pub fn extractor(backend: Option<&str>, state: &Path) -> Result<Box<dyn Extract>
     let mode = match mode.or(named) {
         Some(m) => m,
         // under full no lane is built in: nothing is sent and the notes wait as under a reached cap (27 §2)
-        None if full => return Ok(Box::new(Cli::no_lane())),
+        None if full => return Ok(Box::new(Cli::no_lane(crate::extractor::NO_LANE))),
         None => crate::agents::DEFAULT.into(),
     };
     if mode != "both" && crate::agents::get(&mode).is_none() {

@@ -136,10 +136,12 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   `agent_check` on they call the lane's agent (§9 step 7).
 - **The recorded no.** `extractor_lane none` is the owner's answer that nothing goes to a cloud agent (the first
   run records it, 38 §2). It is not a lane: wherever this section says "no lane recorded", `none` counts as
-  that. And it closes every door, under `lite` as under `full`, whatever `--backend` or `ENIGMA_EXTRACTOR`
-  names: indexing starts no program and ends with `no cloud lane is recorded; {n} notes wait`, costing no
-  attempt and reserving nothing; the merge judge reads nothing and its batches wait, whatever `merge_model`
-  is; a night stage's own call is not made; `enigma-mcp agent-check`, with or without a name, exits 2 with
+  that, except for the words of the lines below. And it closes every door, under `lite` as under `full`, whatever `--backend` or `ENIGMA_EXTRACTOR`
+  names: indexing starts no program and ends with `extractor_lane is none: nothing is sent; {n} notes wait`, costing
+  no attempt and reserving nothing; the merge judge reads nothing and its batches wait, whatever `merge_model`
+  is, with `stopped` `extractor_lane is none: nothing is sent`; a night stage's own call is not made, and its line is
+  `{focus|re-read|keys}: extractor_lane is none: nothing is sent`. So no line after a no reads like a setup that was left
+  unfinished, and none but `mode` and `agent-check`, which the owner runs, names the command that records a yes; `enigma-mcp agent-check`, with or without a name, exits 2 with
   `enigma-mcp agent-check: extractor_lane is none: no cloud call is made (enigma-mcp switch extractor_lane
   claude records a yes)`; and `enigma-mcp mode` prints `cloud: extractor_lane is none: nothing is sent and
   notes wait (enigma-mcp switch extractor_lane claude records a yes)` in place of its other cloud line
@@ -206,7 +208,8 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   after a stop: `stopped`, which is
   `cap reached: {used} of {cap} calls today`, `cap reached: {used} of {cap} Codex calls this week` or
   `the {lane} lane rests until {date} after a usage limit`, or under `full` with no lane
-  `no cloud lane is recorded` (LN-35, LN-36); and `waiting_batches`, the number of batches not
+  `no cloud lane is recorded` (LN-35, LN-36), or after a recorded no, in either mode,
+  `extractor_lane is none: nothing is sent` (LN-41); and `waiting_batches`, the number of batches not
   judged. The stop and these two keys hold on every way the judge is reached: `consolidate` with and without
   `--apply`, `consolidate_graph` in the server and as a delegated child, and the Librarian's consolidate step
   with `merge_model` `off`, `propose` or `on`. A dry run asks the judge too, so its calls are counted and

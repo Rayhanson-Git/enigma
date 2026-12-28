@@ -566,7 +566,7 @@ fn librarian_lb_30() {
     let env = [("PATH", path.as_str()), ("ENIGMA_EXTRACTOR", "codex")];
     let o = cli(d.path(), st.path(), &[], &env);
     assert_eq!(o.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&o.stderr).contains("--confirm-first-run"));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("--confirm-first-run --max-moves 0 before scheduling it"));
     assert!(!d.path().join(REPORT_NOTE).exists());
     assert!(!state_path(st.path()).exists());
     let o = cli(d.path(), st.path(), &["--confirm-first-run"], &env);
