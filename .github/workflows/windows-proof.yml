@@ -108,6 +108,19 @@ jobs:
           & $pwsh @do clean
           $results = Get-Content "$env:RUNNER_TEMP/proof-logs/standard-account/results.txt" -Raw
           if ($results -match '(?m)^FAIL ' -or $results -notmatch '(?m)^PASS AA-04 ' -or $results -notmatch 'model server: still running') { exit 1 }
+      # the same kit for a real desktop: unpack it as C:\EnigmaTest and run laptop.ps1 (other, check, clean)
+      - name: Keep the kit
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-laptop-kit
+          path: |
+            C:\EnigmaTest\laptop.ps1
+            C:\EnigmaTest\repo
+            C:\EnigmaTest\programs
+            C:\EnigmaTest\pwsh
+          include-hidden-files: true   # the kit reads its fingerprints from repo\.github
+          retention-days: 30
+          if-no-files-found: error
       - name: Keep the logs
         if: always()
         uses: actions/upload-artifact@v4

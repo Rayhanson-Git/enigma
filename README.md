@@ -98,22 +98,23 @@ tested and built on all three by
   llama.cpp server and model, the night script by hand and through Task Scheduler, and the sealed call with a
   stand-in `claude.exe`. It also goes through the first run, with the night started by Task Scheduler. 46 of its 48
   checks pass there, and the 2 that machine cannot run (an elevated or another account's process, an agent harness
-  that ends its job object) are listed as not run.
+  that ends its job object) are listed as not run. The same proof then runs in a standard account, outside the
+  Administrators group, while another account runs a model server: 42 of the 48 pass, that server is left alone, and
+  6 do not run, 5 of them because nobody is signed in to a desktop there.
 - I ran the checks of 2.0 once on a Windows 11 Pro laptop, with the programs GitHub built: from an elevated
   session, and from an ordinary desktop session that is not elevated. They passed in both, with the
   elevated-process check run for real in the second. A night started by Task Scheduler ended with the code its
   log shows. When the session that had started the model server ended, the server ended with it, and the next
   search started a new one. The sealed call worked with a real, signed-in `claude.exe`, with the default model
-  and with `ENIGMA_EXTRACT_MODEL=opus`. Not tried: a standard account that is not in the Administrators group,
-  and a process of another account. The setup commands (`install-conventions`, `provision`, `mcp-sync`,
-  `skill-sync`, `hook-sync`) were not run on that laptop either, and Obsidian was not installed on it: the checks used test
-  vaults, which are plain folders of notes. On Windows those commands are covered by the test suite, with
-  stand-ins for `claude` and for the plugin downloads. Daily use is still macOS only, so please open an issue for anything that
-  behaves differently on Windows.
+  and with `ENIGMA_EXTRACT_MODEL=opus`. Not tried: a night started by Task Scheduler in a standard account. The setup
+  commands (`install-conventions`, `provision`, `mcp-sync`, `skill-sync`, `hook-sync`) were not run on that laptop, and
+  Obsidian was not installed on it: the checks used test vaults, which are plain folders of notes. On Windows those
+  commands are covered by the test suite, with stand-ins for `claude` and for the plugin downloads. Daily use is still
+  macOS only, so please open an issue for anything that behaves differently on Windows.
 - The night is one command on all three systems, and `enigma-mcp schedule install --job night` puts it into launchd,
-  systemd or Task Scheduler (see [The night on each system](#the-night-on-each-system)). I tested those entries with
-  stand-ins for the three schedulers; a real one has not started them yet. The older `librarian` and `index` jobs
-  are macOS only.
+  systemd or Task Scheduler (see [The night on each system](#the-night-on-each-system)). The real Task Scheduler starts
+  them on GitHub's Windows machine. For launchd and systemd I tested those entries with stand-ins; the real ones have
+  not started them yet. The older `librarian` and `index` jobs are macOS only.
 - Not on Windows: the personal profile is not shown at session start there, because the list of parent programs that decides who may see it
   cannot be read. The `onboard` tool can still give it, when you turn on `onboard_personal` and list the agent in
   `onboard_agents`.
