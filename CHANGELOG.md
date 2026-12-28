@@ -18,7 +18,7 @@ Restart running servers after the update. Read these before you start:
 - `gate/cleared.txt` is no longer read. A picture named there is released by nothing until you say yes to it at the
   look.
 - An installed Librarian job keeps its old text until you install it again with `--force`. A new one passes
-  `--max-moves 0`, so it proposes moves and makes none; an older one has no limit.
+  `--max-moves 0`, so it moves no note; an older one has no limit.
 - If you run the night from your own copy of `dev/night/`, copy the new scripts over it. Or remove your old scheduler
   entry and use `enigma-mcp schedule install --job night VAULT`.
 - If your vault's path is a link, snapshots taken by the old `dev/night/snapshot.sh` hold no notes. Take a new one with

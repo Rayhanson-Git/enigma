@@ -421,8 +421,7 @@ a note hides nothing of what a clip said or a cleared picture showed).
 7. **Named limits.**
    - The words in a note are those of the latest pass. A picture that is held, kept back or changed after it
      keeps its words in the note until the next pass. The stages' pass covers every note; the transcribe
-     step's covers the notes of chats with a kept clip alone. Where the stages do not run (the `librarian` job alone, as in the README's Lite setup; a
-     night with its stages step turned off) nothing takes words out of the notes and nothing removes the kept
+     step's covers the notes of chats with a kept clip alone. Where the stages do not run (the `librarian` job alone; a night with its stages step turned off) nothing takes words out of the notes and nothing removes the kept
      words: `enigma-night stages VAULT --attended` does it once.
    - The night's snapshot (17 §3.1) copies the vault and the state folder before the stages run. So the
      snapshot of the night in which a picture was held or kept back, or the words were switched off, still

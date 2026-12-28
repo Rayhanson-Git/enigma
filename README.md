@@ -579,8 +579,11 @@ enigma-mcp librarian "/path/to/vault" --dry-run
 ```
 
 ```bash
-enigma-mcp librarian "/path/to/vault" --confirm-first-run
+enigma-mcp librarian "/path/to/vault" --confirm-first-run --max-moves 0
 ```
+
+With `--max-moves 0` it moves none of your notes. To make the moves the preview named, run
+`enigma-mcp organize "/path/to/vault"`; in Full that also needs `organizer_model` set to `on`.
 
 **6. Schedule the night.** See the next part.
 
@@ -679,7 +682,7 @@ above has all of these on Windows too.
 
 ## Choose Lite
 
-Lite needs no model server, no `enigma-night` work and no passage store.
+Lite needs no model server, no embedding run and no passage store.
 
 **1. Set the mode.**
 
@@ -712,24 +715,30 @@ enigma-mcp fetch small
 It goes into the Hugging Face cache, where Enigma reads it. A copy you already fetched with `hf download` is
 found there and nothing is downloaded.
 
-**3. Build the graph.** It indexes 25 notes per run; repeat it until the output shows `"remaining": 0`:
+**3. Build the graph.** Record who reads your notes and a daily limit, then index:
 
 ```bash
-ENIGMA_EXTRACTOR=claude enigma-mcp index "/path/to/vault"
+enigma-mcp switch --vault "/path/to/vault" extractor_lane claude
+enigma-mcp switch --vault "/path/to/vault" daily_calls 60
+enigma-mcp index "/path/to/vault"
 ```
 
-On Windows, set `$env:ENIGMA_EXTRACTOR = "claude"` on its own line, then run the same command. Without the
-variable Lite uses `codex`. Set the same variable in the server's environment too.
+`index` reads up to 25 notes per run. Repeat it until the output shows `"remaining": 0`. Past the day's limit, the rest
+wait for the next day.
 
-**4. Schedule the Librarian.** In Lite the night is the Librarian alone. Run it once by hand first, as in step 5 of
-[Set up Full](#set-up-full).
+To use Codex in Lite, record neither: a recorded `codex` reads nothing there. With no lane, `index` uses `codex`, with no
+daily limit, but the night uses `claude`. Set `ENIGMA_EXTRACTOR=codex` in the environment your scheduler gives its
+jobs to change that.
 
-- On macOS: `enigma-mcp schedule install --job librarian` (see [Scheduled maintenance](#scheduled-maintenance)),
-  or `librarian-nightly.sh`, whose embedding and stages steps print `lite: nothing to do`.
-- On Linux: `enigma-mcp librarian "/path/to/vault"` from cron or a systemd timer.
-- On Windows: `enigma-mcp.exe librarian "C:\path\to\vault"` from Task Scheduler, or `night-windows.cmd`, whose
-  stages and embedding steps run no stage and no embedding in Lite (the stages step only takes pictures' words out
-  of transcript notes, if Full wrote any).
+**4. Run the Librarian once by hand, then schedule the night.** Preview and confirm it as in step 5 of
+[Set up Full](#set-up-full). Then use the same command as in Full, on macOS, Linux and Windows:
+
+```bash
+enigma-mcp schedule install --job night "/path/to/vault" --at 03:30
+```
+
+In Lite the night takes the snapshot and runs the Librarian. Its embedding and stages steps do nothing, except that
+the stages step takes pictures' words out of transcript notes, if Full wrote any.
 
 To go back, run `enigma-mcp mode --vault "/path/to/vault" full` and follow [Set up Full](#set-up-full). With no
 lane recorded, its last line says that notes wait and gives the daily limit in effect.
@@ -1133,7 +1142,7 @@ The first two are on by default. The others are off until you set them.
 | `ENIGMA_MAX_MOVES` (0) | The most notes one `organize_vault(apply=true)` call from an agent may move. At 0 the call refreshes suggestions and moves nothing. |
 | `ENIGMA_NO_TOOL_APPLY=1` | Agents keep the note-writing tools but cannot run `organize_vault(apply=true)`, `consolidate_graph(apply=true)` or `index_brain(force=true)`. Only you, at the terminal, or the nightly run can. |
 | `ENIGMA_READONLY=1` | The server offers only the 15 read-only tools. |
-| `librarian --max-moves N` | Caps the notes one nightly run may move. `0` means suggest only. |
+| `librarian --max-moves N` | Caps the notes one run may move. `0` moves none. A move it is sure of is then left out, not listed as a suggestion; `enigma-mcp organize <vault> --dry-run` shows it. |
 | `librarian --auto-cleanup` or `ENIGMA_AUTO_CLEANUP=1` | The nightly run applies the mechanical graph repairs itself instead of only reporting them. |
 
 ## Many agents, one vault

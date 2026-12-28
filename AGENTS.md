@@ -23,7 +23,9 @@ Rust). Use the absolute paths of `target/release/enigma-mcp` and `target/release
 
 **1. "Where is your vault?"**
 Run `enigma-mcp install-conventions <vault>` and show the list it prints. It adds the `Claude/` folders and the
-guides and overwrites nothing. Done when it exits 0.
+guides and overwrites nothing. Two of the guides, `CLAUDE.md` and `AGENTS.md`, go in the vault's top folder, and they
+name the owner by the full name of this computer's account; set `ENIGMA_OWNER` for that one command to use another name.
+Done when it exits 0.
 
 **2. "Full or Lite?"**
 Full finds notes by meaning and by words; it needs 1.5 GB of model files and the program `llama-server`
@@ -32,8 +34,10 @@ Full finds notes by meaning and by words; it needs 1.5 GB of model files and the
   `where.exe llama-server` on Windows; one that was only unpacked is not found that way, so ask for its folder) and
   record it: `enigma-mcp switch --vault <vault> eg2_server <path>`. When it is not installed,
   say so, show the install command from the README's "Set up Full", and wait for the user.
-- Lite: `enigma-mcp mode --vault <vault> lite`.
-Done when `enigma-mcp mode --vault <vault>` prints the answer.
+- Lite: `enigma-mcp mode --vault <vault> lite`. It says that waiting notes go to codex with no daily limit: that is what
+  Lite does while question 5 has no answer. Nothing is sent before question 11, and questions 5 and 7 come first.
+The command also prints a `next:` line; leave it, question 3 covers it. Done when
+`enigma-mcp mode --vault <vault>` prints the answer.
 
 **3. "May I download the model files now?"**
 Say the size first: Full, two files, 1.5 GB; Lite, one small model, 34 MB, without which Lite cannot run. Every
@@ -45,7 +49,8 @@ file is checked against a fingerprint built into Enigma.
   the user why. Done when every line of the fetch says `ok` or `fetched`. A line that says `cut off` means run it again.
 
 **4. Full only: "Should voice clips be written out as text, on this machine?"**
-Nothing leaves the machine for this. It needs 1.6 GB more.
+Nothing leaves the machine for this. It needs 1.6 GB more, and the program `ffmpeg` for every clip that is not a plain
+WAV file: check for it, and say so when it is missing.
 - Yes: `enigma-mcp fetch --vault <vault> speech`, the `enigma-mcp switch` line it prints for `speech_model`,
   then `enigma-mcp switch --vault <vault> transcripts on`.
 - No: `enigma-mcp switch --vault <vault> transcripts off`.
@@ -76,7 +81,8 @@ Recommend no, unless the user mostly looks for old conversations.
 - No: the same two with `off`.
 
 **7. After a yes to 5: "How many cloud calls a day, at most?"**
-60 is built in under Full. Lite has no limit until one is recorded, so always run the command there. Record the answer:
+60 is built in under Full. Lite has no limit until one is recorded, so always run the command there. Suggest
+60. A note takes one call, or two when the first answer cannot be used. Record the answer:
 `enigma-mcp switch --vault <vault> daily_calls <n>`.
 
 **8. After a yes to 5, Full only: "May pictures be sent to that agent to be described?"**
@@ -97,25 +103,42 @@ Show `enigma-mcp provision <vault> --check` first. Yes: `enigma-mcp provision <v
 plugins into the vault. No: nothing is downloaded.
 
 **10. "Which of your agents should be connected?"**
-- Claude Code: `enigma-mcp mcp-sync --vault <vault> --check`, then the same without `--check`; then
-  `enigma-mcp skill-sync` and `enigma-mcp hook-sync --install`. Run each with `--check` first when the user
-  already has skills or hooks. The session-start hook reads the vault's path from `ENIGMA_VAULT_PATH` in the
-  environment Claude Code starts with, and loads nothing without it: ask the user to set it there.
+- Claude Code: `enigma-mcp mcp-sync --vault <vault> --check`, then the same without `--check`. A `MISSING` line names
+  a server that is not registered yet, and exit code 1 from the check means that at least one is missing or differs
+  (`DRIFTED`). Say first that it also registers two companion servers of other makers, `fetch` (web pages) and `arxiv`
+  (papers), which `uvx` downloads and runs. When the user wants only Enigma, use the `claude mcp add` line of the
+  README's "MCP client configuration" instead.
+- Then the skills: `enigma-mcp skill-sync`, with `--check` first when the user already has skills.
+- Then ask about the two hooks on their own: one shows recent notes when a session starts, the other reminds the agent to
+  log its work at the end. Yes: `enigma-mcp hook-sync --install`, with `--check` first when the user already has hooks.
+  Done when `enigma-mcp hook-sync --check` lists both under `present`. The first hook loads nothing until Claude Code
+  knows the vault: ask the user to add `"env": {"ENIGMA_VAULT_PATH": "<vault>"}` to `~/.claude/settings.json`, beside
+  `"hooks"`, or to the `"env"` that is there.
 - Any other agent: show the user the lines from the README's "MCP client configuration". Give each agent its
   own `ENIGMA_AGENT_NAME`.
 
 **11. When no sweep has run on this vault: "Here is what the first tidy-up would do. Go ahead?"**
 `enigma-mcp schedule print --job night <vault>` warns `no Librarian sweep has run on this vault yet` while none
 has. Then run `enigma-mcp librarian <vault> --dry-run` and show its report before you ask. After a yes to question 5
-say this too: the first sweep sends notes to that agent right away, up to the day's limit.
-- Yes, **once**: `enigma-mcp librarian <vault> --confirm-first-run`. Under Full with the model files fetched,
-  fill the passage store next: `enigma-night embed <vault> --attended`. Tell the user first that it can take a
-  long time on a large vault. It stops after 55 minutes (`--minutes <n>` changes that): run it again to go on, or leave
-  the rest to the nights.
+say this too: the first sweep sends notes to that agent right away, up to the day's limit. In the report, `moved` means
+"would move", `manifest_drift` counts notes that no agent has read yet (after a no to question 5 it stays so),
+`stale_embeddings`, a number only under Lite, counts notes that search by meaning does not know yet, and "Google
+model" is the embedding model on this machine.
+- Yes, **once**: `enigma-mcp librarian <vault> --confirm-first-run --max-moves 0`. It moves none of the user's notes. Done
+  when it exits 0. When only its `index` step failed, check that the agent's program is signed in; the notes wait, the
+  next night tries them again, and question 12 may go on.
+- When the preview named notes to move, show each with its new folder and ask about them on their own. A yes to all of
+  them is `enigma-mcp organize <vault>`, which moves the notes that `enigma-mcp organize <vault> --dry-run` names. Every
+  move can be taken back with the `undo_move` tool. Under Full it moves nothing while `organizer_model` is `propose`,
+  as shipped.
+- Under Full with the model files fetched, fill the passage store next: `enigma-night embed <vault> --attended`. Tell
+  the user first that it can take a long time on a large vault. It stops after 55 minutes (`--minutes <n>` changes
+  that): run it again to go on, or leave the rest to the nights.
 - No: skip question 12. The night will not run before a first sweep.
 
 **12. "When should the night run?"**
-Once a day, while the computer is on; 03:30 as shipped. The morning check follows 95 minutes later.
+Once a day, while the computer is on; 03:30 as shipped. The morning check follows 95 minutes later. Say that each night
+first copies the vault to `.enigma-snapshots` in the home folder and keeps the last 14 dates.
 Show `enigma-mcp schedule print --job night <vault> --at <HH:MM>`, then run
 `enigma-mcp schedule install --job night <vault> --at <HH:MM>`. Done when it prints `scheduled:` or
 `already installed:`.
@@ -132,8 +155,8 @@ without it and with `--force`, then fill the passage store as in question 11.
 
 Tell the user what only they can do:
 
-- Open the vault in Obsidian once and turn off Restricted Mode (Settings, Community plugins).
-- Finish the LiveSync plugin's setup if they want sync.
+- After a yes to question 9: open the vault in Obsidian once and turn off Restricted Mode (Settings, Community plugins),
+  and finish the LiveSync plugin's setup if they want sync.
 - Restart their agents so the new server is loaded.
 - On macOS, with the vault in iCloud Drive, Desktop, Documents or Downloads: give `enigma-night` Full Disk Access
   (System Settings, Privacy & Security). `schedule install` warns when it is needed, and the night cannot read the vault

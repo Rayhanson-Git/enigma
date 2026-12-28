@@ -151,7 +151,7 @@ fn connect_tidy_schedule(m: &mut Machine) {
     let warned = m.ok("enigma-mcp schedule print --job night <vault>", &[]);
     assert!(warned.contains("no Librarian sweep has run on this vault yet"), "{warned}");
     m.ok("enigma-mcp librarian <vault> --dry-run", &[]);
-    m.ok("enigma-mcp librarian <vault> --confirm-first-run", &[]);
+    m.ok("enigma-mcp librarian <vault> --confirm-first-run --max-moves 0", &[]);
     let quiet = m.ok("enigma-mcp schedule print --job night <vault> --at <HH:MM>", &[("<HH:MM>", "02:40")]);
     assert!(!quiet.contains("no Librarian sweep has run"), "after the first sweep the warning is gone: {quiet}");
 }

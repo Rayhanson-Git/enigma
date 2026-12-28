@@ -269,7 +269,7 @@ flowchart LR
   lk -->|yes| s1
 
   subgraph steps["Seven steps; a failed step is recorded and the next still runs"]
-    s1["1 Index<br/>25 notes per round,<br/>up to 40 rounds"] --> s2["2 Organize<br/>move up to --max-moves,<br/>suggest the rest"]
+    s1["1 Index<br/>25 notes per round,<br/>up to 40 rounds"] --> s2["2 Organize<br/>move up to --max-moves,<br/>suggest the unsure ones"]
     s2 --> s3["3 Cache<br/>rebuild graph.db<br/>if anything changed"]
     s3 --> s4["4 Cleanup<br/>report repairs; apply<br/>with --auto-cleanup"]
     s4 --> s5["5 Consolidate<br/>propose merges,<br/>never apply"]
