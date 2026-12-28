@@ -214,7 +214,8 @@ forgetting an environment variable cannot switch it off.
 - Refusal is the error `VaultError: staged build refuses live path: {path}`. It is raised before anything is
   created or written, by: opening a vault root (§3), resolving the state directory (§4, both the explicit and
   the derived one), the commands that take a vault without opening it that way (`install-conventions`,
-  `provision`, `evals --init-live`), and the commands that write agent settings: `mcp-sync` (its config file), `skill-sync`
+  `provision`, `evals --init-live`), `enigma-night run`, `morning`, `snapshot take` and `snapshot restore` (the vault, the state folder, the
+  snapshot folder and the night's folder, before the log, the stamp and the lock; exit 2), and the commands that write agent settings: `mcp-sync` (its config file), `skill-sync`
   (its destination), `hook-sync` (the settings file) and `schedule` (the `Library/LaunchAgents` and `.enigma-mcp` folders under the home folder).
 - Installing a build is done by moving the binary out of the folder tree that holds `.enigma-staged`; the
   same bytes then run unstaged. `.enigma-staged` names private paths and is never committed.

@@ -90,9 +90,10 @@ exit and the text on stdout are the alert. `ALERT_CMD` is an extra for setups wi
 
 `dev/night/snapshot.sh take` → prints the new snapshot's path.
 
+0. A `SNAPSHOT_FILES` entry that is empty, a full path, or has a `..` part → exit 2 with a line that names it; nothing is made.
 1. SNAP = `SNAPSHOT_ROOT/{YYYY-MM-DD}_{HHMMSS}` (local time). `SNAPSHOT_ROOT` is created with mode 700 when
    missing; SNAP is built as `SNAP.partial` and renamed when complete, so a folder without that suffix is whole.
-2. Copied into SNAP: the vault as `vault/`, the state folder when it exists as `state/` (without `caretaker.lock`), and each
+2. Copied into SNAP (the vault, the state folder and each entry followed when they are links themselves): the vault as `vault/`, the state folder when it exists as `state/` (without `caretaker.lock`), and each
    existing `SNAPSHOT_FILES` entry as `harness/{entry}`. Copies are copy-on-write clones where the file system
    has them (`cp -c` on APFS), so a snapshot takes no space until files change.
 3. **Credential rule.** A file is a credential file when its name, lowercased, is `auth.json`,

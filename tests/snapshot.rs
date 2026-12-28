@@ -196,10 +196,15 @@ fn snapshot_np_13() {
 /// dev/night/snapshot.sh on a sandbox, with a night.conf that names its folders.
 #[cfg(unix)]
 fn script(d: &TempDir, args: &[&str]) -> Ran {
+    script_of(d, "vault", "state", &ENTRIES, args)
+}
+
+#[cfg(unix)]
+fn script_of(d: &TempDir, vault: &str, state: &str, files: &[&str], args: &[&str]) -> Ran {
     let p = |rel: &str| d.path().join(rel).to_string_lossy().into_owned();
     let conf = format!(
         "ENIGMA_BIN=/bin/false\nENIGMA_VAULT_PATH=\"{}\"\nENIGMA_STATE_DIR=\"{}\"\nNIGHT_HOME=\"{}\"\nSNAPSHOT_ROOT=\"{}\"\nSNAPSHOT_HOME=\"{}\"\nSNAPSHOT_FILES=({})\n",
-        p("vault"), p("state"), p("night"), p("snaps"), p("home"), ENTRIES.join(" ")
+        p(vault), p(state), p("night"), p("snaps"), p("home"), files.join(" ")
     );
     std::fs::write(d.path().join("night.conf"), conf).unwrap();
     ran(Command::new("bash").arg(concat!(env!("CARGO_MANIFEST_DIR"), "/dev/night/snapshot.sh")).args(args).env("ENIGMA_NIGHT_CONF", d.path().join("night.conf")).env("LC_ALL", "C").output().unwrap())
@@ -404,3 +409,219 @@ fn snapshot_np_18() {
     assert_eq!(replaced(&ours), replaced(&theirs));
 }
 
+
+/// The commands' own library calls, where a test needs a step to fail.
+mod in_process {
+    use super::*;
+    use enigma_mcp::faults::{self, Fault};
+    use enigma_mcp::snapshot::{Restore, Settings, restore, take};
+
+    fn settings(d: &TempDir, files: &[&str]) -> Settings {
+        let p = |rel: &str| d.path().join(rel);
+        Settings { vault: p("vault"), state: p("state"), root: p("snaps"), keep: 14, home: p("home"), files: files.iter().map(|f| f.to_string()).collect() }
+    }
+
+    fn back(s: &Settings, rel: &str) -> (u8, String) {
+        let done = restore(s, &Restore { name: "latest", kind: "vault", rel, apply: true }, &enigma_mcp::text::now());
+        (done.code, done.out.unwrap_or_default() + &done.err.join("\n"))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn snapshot_np_48() {
+        use std::os::unix::fs::PermissionsExt;
+        if unsafe { libc::geteuid() } == 0 {
+            return; // no mode stops root
+        }
+        let d = sandbox(false);
+        put(d.path(), "vault/Locked/sub/y.md", "as snapshotted\n");
+        let s = settings(&d, &[]);
+        assert_eq!(take(&s, &enigma_mcp::text::now()).code, 0);
+        put(d.path(), "vault/Locked/sub/y.md", "written after the snapshot\n");
+        let locked = d.path().join("vault/Locked");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let (code, line) = back(&s, "Locked");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!((code, line.as_str()), (1, "restore: cannot keep the present Locked; nothing was changed"));
+        assert_eq!(std::fs::read_to_string(locked.join("sub/y.md")).unwrap(), "written after the snapshot\n");
+        // across volumes the copy is whole before the removal fails half-way: the line says where the whole of it is
+        faults::reset();
+        faults::arm("restore_move", Fault::Os(18), 1);
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let (code, line) = back(&s, "Locked");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let kept = line.strip_prefix("restore: cannot keep the present Locked; part or all of the present Locked is missing there; the whole of it is ").unwrap_or_else(|| panic!("{line}"));
+        assert_eq!((code, std::fs::read_to_string(PathBuf::from(kept).join("sub/y.md")).unwrap().as_str()), (1, "written after the snapshot\n"));
+        std::fs::set_permissions(kept, std::fs::Permissions::from_mode(0o755)).unwrap(); // or the sandbox stays behind
+    }
+
+    #[test]
+    fn snapshot_np_52() {
+        faults::reset();
+        let d = sandbox(false);
+        let s = settings(&d, &[]);
+        faults::arm("snapshot_name", Fault::Os(if cfg!(windows) { 32 } else { 13 }), 1); // a lock error: tried again
+        assert_eq!(take(&s, &enigma_mcp::text::now()).code, 0);
+        let whole = std::fs::read_dir(d.path().join("snaps")).unwrap().count();
+        faults::arm("snapshot_name", Fault::Os(if cfg!(windows) { 1117 } else { 5 }), 1);
+        assert_eq!(take(&s, &(enigma_mcp::text::now() + jiff::Span::new().seconds(5))).code, 1);
+        assert_eq!(std::fs::read_dir(d.path().join("snaps")).unwrap().count(), whole, "the copy without a name stayed behind");
+    }
+
+    #[test]
+    fn snapshot_np_49() {
+        const OTHER_VOLUME: i32 = if cfg!(windows) { 17 } else { 18 };
+        const IO: i32 = if cfg!(windows) { 1117 } else { 5 };
+        faults::reset();
+        let made = || {
+            let d = sandbox(false);
+            let s = settings(&d, &[]);
+            assert_eq!(take(&s, &enigma_mcp::text::now()).code, 0);
+            put(d.path(), "vault/Folder/In.md", "inner changed\n");
+            (d, s)
+        };
+        let present = |d: &TempDir| std::fs::read_to_string(d.path().join("vault/Folder/In.md")).ok();
+
+        let (d, s) = made();
+        faults::arm("restore_move", Fault::Os(OTHER_VOLUME), 1);
+        assert_eq!(back(&s, "Folder").0, 0);
+        assert_eq!(present(&d).as_deref(), Some("inner\n"));
+        assert!(replaced(&d).iter().any(|(path, text)| path.ends_with("vault/Folder/In.md") && text == "inner changed\n"), "{:?}", replaced(&d));
+
+        let (d, s) = made();
+        faults::arm("restore_place", Fault::Os(IO), 1);
+        assert_eq!(back(&s, "Folder"), (1, "restore: cannot put Folder in place; nothing was changed".into()));
+        assert_eq!(present(&d).as_deref(), Some("inner changed\n"));
+
+        let (d, s) = made();
+        faults::arm("restore_move", Fault::Short(0), 1); // the way there goes through
+        faults::arm("restore_move", Fault::Os(IO), 1); // the way back does not
+        faults::arm("restore_place", Fault::Os(IO), 1);
+        let (code, line) = back(&s, "Folder");
+        assert_eq!(code, 1);
+        let kept = line.strip_prefix("restore: cannot put Folder in place; part or all of the present Folder is missing there; the whole of it is ").unwrap_or_else(|| panic!("{line}"));
+        assert_eq!(std::fs::read_to_string(Path::new(kept).join("In.md")).unwrap(), "inner changed\n");
+        assert_eq!(present(&d), None);
+    }
+}
+
+#[test]
+fn snapshot_np_47() {
+    let d = sandbox(false);
+    let p = |rel: &str| d.path().join(rel).to_string_lossy().into_owned();
+    let file = p("home/.claude/settings.json");
+    for entry in [file.as_str(), "../x", ""] {
+        let line = format!("--file must be a path under the home folder, such as .claude/settings.json: {entry}");
+        let o = program(&["take", &p("vault"), "--state-dir", &p("state"), "--root", &p("snaps"), "--home", &p("home"), "--file", entry]);
+        assert_eq!((o.code, o.err), (2, vec![format!("snapshot: {line}")]));
+        #[cfg(unix)]
+        {
+            let o = Command::new(env!("CARGO_BIN_EXE_enigma-mcp"))
+                .args(["schedule", "print", "--job", "night", &p("vault"), "--", "--file", entry])
+                .env("HOME", p("home"))
+                .env("ENIGMA_SCHEDULE_AS", "linux")
+                .output()
+                .unwrap();
+            assert_eq!(o.status.code(), Some(2));
+            assert!(String::from_utf8_lossy(&o.stderr).contains(&line), "{}", String::from_utf8_lossy(&o.stderr));
+        }
+    }
+    #[cfg(unix)]
+    for entry in [file.as_str(), "../x", "''"] {
+        let o = script_of(&d, "vault", "state", &[entry], &["take"]);
+        assert_eq!(o.code, 2, "{:?}", o.err);
+        assert!(o.err[0].starts_with("snapshot: SNAPSHOT_FILES must be paths under the home folder"), "{:?}", o.err);
+    }
+    assert!(!d.path().join("snaps").exists());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), ".claude/settings.json");
+}
+
+#[cfg(unix)]
+#[test]
+fn snapshot_np_46() {
+    use std::os::unix::fs::symlink;
+    let linked = [".claude/settings.json", ".codex/config.toml", ".claude/gone.json"];
+    for by_script in [false, true] {
+        let d = sandbox(false);
+        let p = |rel: &str| d.path().join(rel).to_string_lossy().into_owned();
+        symlink(p("vault"), p("vault-link")).unwrap();
+        symlink(p("state"), p("state-link")).unwrap();
+        put(d.path(), "home/dotfiles/claude.json", "from the dotfiles");
+        for (link, to) in [(linked[0], "home/dotfiles/claude.json"), (linked[1], "home/.codex/auth.json"), (linked[2], "home/nothing")] {
+            let _ = std::fs::remove_file(p(&format!("home/{link}")));
+            symlink(p(to), p(&format!("home/{link}"))).unwrap();
+        }
+        let taken = if by_script {
+            script_of(&d, "vault-link", "state-link", &linked, &["take"])
+        } else {
+            program(&["take", &p("vault-link"), "--state-dir", &p("state-link"), "--root", &p("snaps"), "--home", &p("home"), "--file", linked[0], "--file", linked[1], "--file", linked[2]])
+        };
+        assert_eq!((taken.code, taken.err), (0, vec!["snapshot: skipped .codex/config.toml (credential file or folder)".to_string()]));
+        let snap = PathBuf::from(&taken.out);
+        let held = tree(&snap);
+        for (path, text) in [("vault/Note.md", "note one\n"), ("vault/Folder/In.md", "inner\n"), ("harness/.claude/settings.json", "from the dotfiles")] {
+            assert_eq!(held.get(path).map(String::as_str), Some(text), "{path} (script: {by_script}): {held:?}");
+        }
+        assert!(held.contains_key("state/manifest.json") && !held.values().any(|v| v.starts_with("link to ")), "{held:?}");
+        put(d.path(), "home/dotfiles/claude.json", "changed since");
+        assert_eq!(restore(&d, &["latest", "harness", linked[0], "--apply"]).code, 0);
+        assert!(std::fs::symlink_metadata(p("home/.claude/settings.json")).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_to_string(p("home/dotfiles/claude.json")).unwrap(), "from the dotfiles");
+        // a snapshot from before 2.1 holds the link alone
+        std::fs::remove_file(snap.join("harness/.claude/settings.json")).unwrap();
+        symlink(p("home/dotfiles/claude.json"), snap.join("harness/.claude/settings.json")).unwrap();
+        let o = restore(&d, &["latest", "harness", linked[0], "--apply"]);
+        assert_eq!(o.code, 2);
+        assert!(o.err[0].contains("is only a link in"), "{:?}", o.err);
+        assert_eq!(std::fs::read_to_string(p("home/dotfiles/claude.json")).unwrap(), "from the dotfiles");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn snapshot_np_54() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = sandbox(false);
+    let p = |rel: &str| d.path().join(rel).to_string_lossy().into_owned();
+    put(d.path(), "home/shut/AGENTS.md", "x");
+    std::fs::set_permissions(p("home/shut"), std::fs::Permissions::from_mode(0o000)).unwrap();
+    let o = program(&["take", &p("vault"), "--state-dir", &p("state"), "--root", &p("snaps"), "--home", &p("home"), "--file", ".claude/settings.json/AGENTS.md", "--file", "shut/AGENTS.md", "--file", ".codex/config.toml"]);
+    std::fs::set_permissions(p("home/shut"), std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(o.code, 0, "{:?}", o.err);
+    assert!(o.err.len() == 1 && o.err[0].starts_with("snapshot: skipped shut/AGENTS.md ("), "{:?}", o.err);
+    let held = tree(&PathBuf::from(&o.out));
+    assert!(held.contains_key("vault/Note.md") && held.contains_key("harness/.codex/config.toml"), "{held:?}");
+    // the script asks `readlink -f` of a link only: a macOS before 12.3 has none
+    let d = sandbox(false);
+    put(d.path(), "bin/readlink", "#!/bin/sh\nexit 1\n");
+    std::fs::set_permissions(d.path().join("bin/readlink"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    script_of(&d, "vault", "state", &[".claude/settings.json"], &["list"]);
+    let path = format!("{}:{}", d.path().join("bin").display(), std::env::var("PATH").unwrap());
+    let o = ran(Command::new("bash").arg(concat!(env!("CARGO_MANIFEST_DIR"), "/dev/night/snapshot.sh")).arg("take").env("ENIGMA_NIGHT_CONF", d.path().join("night.conf")).env("PATH", path).output().unwrap());
+    assert_eq!((o.code, &o.err), (0, &vec![]));
+    assert!(tree(&PathBuf::from(&o.out)).contains_key("harness/.claude/settings.json"));
+}
+
+#[test]
+fn snapshot_np_50() {
+    let d = sandbox(false);
+    let state = d.path().join("state");
+    let o = Command::new(env!("CARGO_BIN_EXE_enigma-night")).current_dir(d.path().join("vault")).args(["snapshot", "take", ".", "--root", "snaps", "--state-dir"]).arg(&state).output().unwrap();
+    let o = ran(o);
+    assert_eq!((o.code, o.err), (2, vec!["snapshot: the snapshot folder must lie outside the vault and the state folder".to_string()]));
+    assert!(!d.path().join("vault/snaps").exists());
+    #[cfg(unix)]
+    {
+        let p = |rel: &str| d.path().join(rel).to_string_lossy().into_owned();
+        std::os::unix::fs::symlink(p("vault"), p("linked")).unwrap();
+        let o = program(&["take", &p("linked"), "--state-dir", &p("state"), "--root", &p("vault/snaps"), "--home", &p("home")]);
+        assert_eq!(o.code, 2, "{:?}", o.err);
+        assert!(!d.path().join("vault/snaps").exists());
+        // the same folder typed in other letters, where the disk takes them for the same
+        if d.path().join("VAULT").exists() {
+            let o = program(&["take", &p("VAULT"), "--state-dir", &p("state"), "--root", &p("VAULT/snaps"), "--home", &p("home")]);
+            assert_eq!(o.code, 2, "{:?}", o.err);
+            assert!(!d.path().join("vault/snaps").exists());
+        }
+    }
+}

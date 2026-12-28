@@ -40,6 +40,24 @@ pub fn is_credential(entry: &str) -> bool {
     })
 }
 
+/// The plain parts of a path under a folder; nothing for one that is empty, full, or climbs out with a `..` part, on
+/// any system's way of writing it.
+fn parts_of(rel: &str) -> Option<Vec<String>> {
+    use std::path::Component;
+    let parts: Option<Vec<String>> = Path::new(rel)
+        .components()
+        .filter(|c| !matches!(c, Component::CurDir))
+        .map(|c| if let Component::Normal(part) = c { Some(part.to_string_lossy().into_owned()) } else { None })
+        .collect();
+    parts.filter(|parts| !parts.is_empty())
+}
+
+/// The refusal of the first `--file` entry that is no path under HOME (37 §2 point 2). Joined to a folder, a full path
+/// is itself: the copy would be written over the file it is made of.
+pub fn bad_entry(files: &[String]) -> Option<String> {
+    files.iter().find(|entry| parts_of(entry).is_none()).map(|entry| format!("--file must be a path under the home folder, such as .claude/settings.json: {entry}"))
+}
+
 /// Is this a snapshot's name, `{YYYY-MM-DD}_{HHMMSS}`?
 fn dated(name: &str) -> bool {
     name.len() == 17
@@ -84,19 +102,19 @@ fn copy(from: &Path, to: &Path, skip: &[&str]) -> std::io::Result<()> {
 
 /// Removes one entry of the snapshot folder: a link as a link, a folder with what is in it. `remove_dir_all` does not
 /// follow links either, so nothing outside the snapshot folder is ever reached.
-fn remove(entry: &Path) {
-    let _ = match fs::symlink_metadata(entry) {
+fn remove(entry: &Path) -> std::io::Result<()> {
+    match fs::symlink_metadata(entry) {
         Ok(m) if m.is_dir() => fs::remove_dir_all(entry),
         Ok(_) => fs::remove_file(entry),
         Err(_) => Ok(()),
-    };
+    }
 }
 
 /// Leftover partial folders go, and the snapshots older than the newest `keep` dates, unless pinned (17 §3.1 step 4).
 fn prune(root: &Path, keep: usize) {
     for entry in fs::read_dir(root).into_iter().flatten().flatten() {
         if entry.file_name().to_string_lossy().ends_with(".partial") {
-            remove(&entry.path());
+            let _ = remove(&entry.path());
         }
     }
     let names = list(root);
@@ -105,7 +123,7 @@ fn prune(root: &Path, keep: usize) {
     for name in &names {
         // a pinned snapshot is the net under something that cannot be redone, so no age removes it
         if !kept.contains(&name[..10]) && !root.join(name).join("PINNED").exists() {
-            remove(&root.join(name));
+            let _ = remove(&root.join(name));
         }
     }
 }
@@ -115,13 +133,24 @@ pub fn take(s: &Settings, now: &DateTime) -> Done {
     if s.keep == 0 {
         return failed(2, "snapshot: --keep must be a whole number above 0".into());
     }
-    let place = |p: &Path| crate::vault::resolve_path(p);
-    let (root, inside) = (place(&s.root), [place(&s.vault), place(&s.state)]);
+    if let Some(line) = bad_entry(&s.files) {
+        return failed(2, format!("snapshot: {line}"));
+    }
+    // the folders themselves: a link in their place would be copied as the link it is, with nothing in it
+    let real = |p: &Path| fs::canonicalize(p).map_or_else(|_| p.to_path_buf(), crate::config::plain);
+    let (vault, state) = (real(&s.vault), real(&s.state));
+    // as the disk spells it, also the folder that is not there yet: a name typed in other letters is the same folder
+    let place = |p: &Path| {
+        let full = crate::vault::resolve_path(&std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()));
+        let there = full.ancestors().find(|a| a.exists()).unwrap_or(&full);
+        full.strip_prefix(there).map_or_else(|_| full.clone(), |rest| real(there).join(rest))
+    };
+    let (root, inside) = (place(&s.root), [place(&vault), place(&state)]);
     if inside.iter().any(|p| !p.as_os_str().is_empty() && (crate::vault::within(&root, p) || crate::vault::within(p, &root))) {
         return failed(2, "snapshot: the snapshot folder must lie outside the vault and the state folder".into());
     }
     let cannot = |what: &str, part: &Path| {
-        remove(part);
+        let _ = remove(part);
         failed(1, format!("snapshot: cannot copy {what}"))
     };
     if !s.root.is_dir() {
@@ -142,19 +171,28 @@ pub fn take(s: &Settings, now: &DateTime) -> Done {
     if let Err(e) = fs::create_dir(&part) {
         return failed(1, format!("snapshot: cannot make {}: {e}", part.display()));
     }
-    if copy(&s.vault, &part.join("vault"), &[]).is_err() {
+    if copy(&vault, &part.join("vault"), &[]).is_err() {
         return cannot("the vault", &part);
     }
-    if s.state.is_dir() && copy(&s.state, &part.join("state"), &LEFT_OUT).is_err() {
+    if state.is_dir() && copy(&state, &part.join("state"), &LEFT_OUT).is_err() {
         return cannot("the state folder", &part);
     }
     let mut err = Vec::new();
     for entry in &s.files {
         let from = s.home.join(entry);
-        if fs::symlink_metadata(&from).is_err() {
-            continue;
+        match fs::metadata(&from) {
+            Ok(_) => {}
+            // not there, or a link that leads nowhere
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => continue,
+            // one settings file is no reason for a night without a snapshot
+            Err(e) => {
+                err.push(format!("snapshot: skipped {entry} ({e})"));
+                continue;
+            }
         }
-        if from.is_dir() || is_credential(entry) {
+        // an agent's settings file may be a link into a dotfiles folder: what is backed up is the file it names
+        let from = real(&from);
+        if from.is_dir() || is_credential(entry) || from.file_name().is_some_and(|name| is_credential(&name.to_string_lossy())) {
             err.push(format!("snapshot: skipped {entry} (credential file or folder)"));
             continue;
         }
@@ -163,7 +201,9 @@ pub fn take(s: &Settings, now: &DateTime) -> Done {
             return cannot(entry, &part);
         }
     }
-    if let Err(e) = fs::rename(&part, &snap) {
+    // on Windows a scanner may hold a file of the fresh copy for a moment
+    if let Err(e) = crate::vault::retry("snapshot_name", || fs::rename(&part, &snap)) {
+        let _ = remove(&part);
         return failed(1, format!("snapshot: cannot name {}: {e}", snap.display()));
     }
     prune(&s.root, s.keep);
@@ -238,26 +278,32 @@ fn differences(theirs: &Path, ours: &Path, lines: &mut Vec<String>) {
     }
 }
 
-/// Moves an entry; across volumes, where a rename cannot, it is copied and then removed.
-fn move_entry(from: &Path, to: &Path) -> std::io::Result<()> {
-    if fs::rename(from, to).is_ok() {
-        return Ok(());
+/// How a move failed.
+enum Unmoved {
+    /// Nothing was moved.
+    Whole,
+    /// The copy is whole, and what it was made of could not be removed, or not all of it.
+    Partly,
+}
+
+/// Moves an entry to a place where nothing is; across volumes, where a rename cannot, it is copied and then removed.
+/// Any other failed rename moves nothing: a folder that cannot be renamed is one whose files must not go either.
+fn move_entry(from: &Path, to: &Path) -> Result<(), Unmoved> {
+    match crate::faults::os("restore_move").and_then(|()| fs::rename(from, to)) {
+        Ok(()) => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices && fs::symlink_metadata(to).is_err() => {}
+        Err(_) => return Err(Unmoved::Whole),
     }
-    copy(from, to, &[]).inspect_err(|_| remove(to))?;
-    remove(from);
-    Ok(())
+    if copy(from, to, &[]).is_err() {
+        let _ = remove(to);
+        return Err(Unmoved::Whole);
+    }
+    remove(from).map_err(|_| Unmoved::Partly)
 }
 
 /// restore(settings, what, now) (37 §2.1): one file or folder of a snapshot, shown beside the present one or put back.
 pub fn restore(s: &Settings, r: &Restore, now: &DateTime) -> Done {
-    use std::path::Component;
-    // the path as its plain parts: none may climb out of the part it names, on any system's way of writing it
-    let parts: Option<Vec<String>> = Path::new(r.rel)
-        .components()
-        .filter(|c| !matches!(c, Component::CurDir))
-        .map(|c| if let Component::Normal(part) = c { Some(part.to_string_lossy().into_owned()) } else { None })
-        .collect();
-    let Some(parts) = parts.filter(|parts| !parts.is_empty()) else {
+    let Some(parts) = parts_of(r.rel) else {
         return failed(2, "restore: bad path".into());
     };
     let base = match r.kind {
@@ -288,6 +334,11 @@ pub fn restore(s: &Settings, r: &Restore, now: &DateTime) -> Done {
     if r.kind == "harness" && kind.is_dir() {
         return failed(2, "restore: harness files are restored one at a time".into());
     }
+    if r.kind == "harness" && kind.is_symlink() {
+        return failed(2, format!("restore: {rel} is only a link in {name}; there is no copy to put back"));
+    }
+    // a linked settings file is put back where the link leads, so the link stays (37 §2.1)
+    let dst = if r.kind == "harness" && dst.is_symlink() { fs::canonicalize(&dst).map_or(dst, crate::config::plain) } else { dst };
     let present = fs::symlink_metadata(&dst).is_ok();
     if !r.apply {
         let mut lines = Vec::new();
@@ -308,22 +359,25 @@ pub fn restore(s: &Settings, r: &Restore, now: &DateTime) -> Done {
     let folder = dst.parent().unwrap_or(base).to_path_buf();
     let new = folder.join(format!(".{}.enigma-restore.{}", dst.file_name().unwrap_or_default().to_string_lossy(), std::process::id()));
     if fs::create_dir_all(&folder).and_then(|()| copy(&src, &new, &[])).is_err() {
-        remove(&new);
+        let _ = remove(&new);
         return failed(1, format!("restore: cannot copy {rel} from {name}; nothing was changed"));
     }
     let kept = present.then(|| s.root.join("replaced").join(format!("{}-{}", now.strftime("%Y-%m-%d_%H%M%S"), std::process::id())).join(r.kind).join(&inside));
-    if let Some(kept) = &kept
-        && kept.parent().map(fs::create_dir_all).transpose().and_then(|_| move_entry(&dst, kept)).is_err()
-    {
-        remove(&new);
-        return failed(1, format!("restore: cannot keep the present {rel}; nothing was changed"));
-    }
-    if fs::rename(&new, &dst).is_err() {
-        if let Some(kept) = &kept {
-            let _ = move_entry(kept, &dst);
+    // a present entry that is not whole any more is named with the place where the whole of it is
+    let missing = |kept: &Path| format!("part or all of the present {rel} is missing there; the whole of it is {}", kept.display());
+    if let Some(kept) = &kept {
+        let moved = kept.parent().map(fs::create_dir_all).transpose().map_err(|_| Unmoved::Whole).and_then(|_| move_entry(&dst, kept));
+        if let Err(how) = moved {
+            let _ = remove(&new);
+            let rest = if matches!(how, Unmoved::Whole) { "nothing was changed".to_string() } else { missing(kept) };
+            return failed(1, format!("restore: cannot keep the present {rel}; {rest}"));
         }
-        remove(&new);
-        return failed(1, format!("restore: cannot put {rel} in place; nothing was changed"));
+    }
+    if crate::faults::os("restore_place").and_then(|()| fs::rename(&new, &dst)).is_err() {
+        let back = kept.as_ref().filter(|kept| matches!(move_entry(kept, &dst), Err(Unmoved::Whole)));
+        let _ = remove(&new);
+        let rest = back.map_or("nothing was changed".to_string(), |kept| missing(kept));
+        return failed(1, format!("restore: cannot put {rel} in place; {rest}"));
     }
     Done { out: Some(format!("restored {}", dst.display())), err: vec![], code: 0 }
 }

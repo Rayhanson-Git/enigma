@@ -126,8 +126,16 @@ enum Cmd {
     },
 }
 
+/// The staged guard (01 §10) for what a snapshot reads whole and where it writes; a no-op for an installed program.
+fn refuse_live(s: &enigma_mcp::snapshot::Settings) -> Result<()> {
+    use enigma_mcp::config::{refuse_live, refuse_live_tree};
+    // no state folder is known for a vault that cannot be read
+    [&s.vault, &s.state].into_iter().filter(|p| !p.as_os_str().is_empty()).try_for_each(|p| refuse_live_tree(p))?;
+    refuse_live(&s.root)
+}
+
 /// The settings of a night run or a morning check (37 §3). A vault that cannot be read still gets its lines.
-fn night_settings(vault: PathBuf, args: enigma_mcp::night_run::Args) -> enigma_mcp::night_run::Run {
+fn night_settings(vault: PathBuf, args: enigma_mcp::night_run::Args) -> Result<enigma_mcp::night_run::Run> {
     use enigma_mcp::{config, night_run, snapshot::Settings};
     let night_run::Args { night, lock, root, keep, snapshot_home: home, file: files, max_moves, no_stages, no_embed, minutes, hear_minutes, no_hear } = args;
     let me = std::env::current_exe().unwrap_or_default();
@@ -141,8 +149,11 @@ fn night_settings(vault: PathBuf, args: enigma_mcp::night_run::Args) -> enigma_m
         home: home.unwrap_or_else(config::home),
         files: if files.is_empty() { enigma_mcp::snapshot::FILES.map(String::from).to_vec() } else { files },
     };
-    night_run::Run {
-        home: night.home.unwrap_or_else(|| state.join("night")),
+    refuse_live(&snapshot)?;
+    let home = night.home.unwrap_or_else(|| state.join("night"));
+    config::refuse_live(&home)?;
+    Ok(night_run::Run {
+        home,
         lock: lock.unwrap_or_else(night_run::default_lock),
         bin: night.bin.unwrap_or_else(|| me.with_file_name(if cfg!(windows) { "enigma-mcp.exe" } else { "enigma-mcp" })),
         night_bin: config::var("ENIGMA_NIGHT_BIN").map_or(me, PathBuf::from),
@@ -155,7 +166,7 @@ fn night_settings(vault: PathBuf, args: enigma_mcp::night_run::Args) -> enigma_m
         embed: !no_embed,
         minutes,
         hear: (!no_hear).then_some(hear_minutes),
-    }
+    })
 }
 
 #[derive(Subcommand)]
@@ -225,6 +236,7 @@ fn snapshot(action: Snap) -> Result<i32> {
             };
             let files = if file.is_empty() { snapshot::FILES.map(String::from).to_vec() } else { file };
             let settings = Settings { vault, state, root: root(at), keep, home: home.unwrap_or_else(enigma_mcp::config::home), files };
+            refuse_live(&settings)?;
             snapshot::take(&settings, &enigma_mcp::text::now())
         }
         Snap::Restore { vault, name, kind, rel, state_dir: given, root: at, home, apply } => {
@@ -235,6 +247,7 @@ fn snapshot(action: Snap) -> Result<i32> {
                 (None, Err(_)) => PathBuf::new(),
             };
             let settings = Settings { vault, state, root: root(at), keep: 1, home: home.unwrap_or_else(enigma_mcp::config::home), files: vec![] };
+            refuse_live(&settings)?;
             snapshot::restore(&settings, &snapshot::Restore { name: &name, kind: &kind, rel: &rel, apply }, &enigma_mcp::text::now())
         }
         Snap::List { root: at } => Done { out: Some(snapshot::list(&root(at)).join("\n")).filter(|names| !names.is_empty()), err: vec![], code: 0 },
@@ -618,8 +631,8 @@ fn main() -> ExitCode {
         }
         Cmd::Attachments { vault, export, catalog, state_dir, apply, undo } => attachments(&vault, &export, &catalog, state_dir, apply, undo),
         Cmd::Links { vault, list } => links(&vault, list),
-        Cmd::Run { vault, args } => return ExitCode::from(enigma_mcp::night_run::run(&night_settings(vault, args))),
-        Cmd::Morning { vault, night } => return ExitCode::from(enigma_mcp::night_run::morning(&night_settings(vault, enigma_mcp::night_run::Args::of(night)))),
+        Cmd::Run { vault, args } => night_settings(vault, args).map(|r| enigma_mcp::night_run::run(&r).into()),
+        Cmd::Morning { vault, night } => night_settings(vault, enigma_mcp::night_run::Args::of(night)).map(|r| enigma_mcp::night_run::morning(&r).into()),
         Cmd::Look { vault, code, state_dir } => look(&vault, code, state_dir),
         Cmd::Snapshot { action } => snapshot(action),
         Cmd::Stop { vault, state_dir: given } => Vault::open(&vault).and_then(|v| state_dir(&v, given)).map(|state| {

@@ -79,14 +79,23 @@ The program differs from the script in these points, each on purpose:
    `caretaker.lock` is: the fetch (15 §11) puts gigabytes there, and it can fetch them again.
 2. **Refused before anything is written** (exit 2): `--keep 0` →
    `snapshot: --keep must be a whole number above 0`; a ROOT that lies inside the vault or the state folder,
-   or that holds either → `snapshot: the snapshot folder must lie outside the vault and the state folder`.
-3. **Links.** A symbolic link in the vault or the state folder is copied as a link and never followed. The
+   or that holds either → `snapshot: the snapshot folder must lie outside the vault and the state folder` (all three as
+   full paths, their links followed); an ENTRY that is empty, a full path, or has a `..` part →
+   `snapshot: --file must be a path under the home folder, such as .claude/settings.json: {entry}`. Joined to a folder a
+   full path is itself, so the copy would empty the very file it is to save. `schedule install --job night` (§4)
+   refuses such an ENTRY with the same words.
+3. **Links.** VAULT and DIR themselves are followed: a snapshot of a vault named through a link holds the vault. So
+   is an ENTRY, the script's too: an agent's settings file is often a link into a dotfiles folder, and the snapshot holds what it
+   leads to (nothing, with the `skipped` line, when that is a credential file; the same line with the reason when the
+   ENTRY cannot be reached, and the snapshot goes on). A symbolic link in the vault or the state folder is copied as a link and never followed. The
    pruning looks only at the entries of ROOT whose name is a snapshot's (`{YYYY-MM-DD}_{HHMMSS}`) or ends in
    `.partial`; one of them that is a link is removed as a link, and what it points to is never touched.
 4. **Copying.** Files are copied with the system's own file copy, which clones a file where the file system
    can (APFS, Btrfs, XFS, ReFS), so there a snapshot takes no space until files change. Elsewhere (NTFS, ext4)
    every kept snapshot is a full copy: `--keep` days cost that many times the vault's size.
 5. Where the system has no file modes (Windows), ROOT is created as any folder is.
+6. **The name.** The finished copy gets its name by a rename that is tried again on a lock error (03 §5.1). When it
+   cannot be given, the partial folder is removed and the exit is 1.
 
 ### 2.1 Putting a copy back
 
@@ -116,7 +125,12 @@ slash; the credential rule reads it with `/`.
    `restore: cannot keep the present {REL}; nothing was changed`, exit 1. Then the copy takes the target's
    place by rename, and the line is `restored {target}`. When that rename fails the kept target is moved
    back and the line is `restore: cannot put {REL} in place; nothing was changed`, exit 1 (the script exits 1
-   without a line). A move falls back to a copy and a removal where the two places are on different volumes.
+   without a line). A move falls back to a copy and a removal where the two places are on different volumes, and
+   only there: any other move that fails has moved nothing and removes nothing. Where a removal then fails, or the
+   kept target cannot be moved back, the line does not say that nothing was changed; after the `;` it ends in
+   `part or all of the present {REL} is missing there; the whole of it is {place under replaced}`.
+3. **A linked settings file** (KIND `harness`) is put back where the link leads, so the link stays. A snapshot that holds
+   only the link (one taken before 2.1) → `restore: {REL} is only a link in {SNAPSHOT}; there is no copy to put back`, exit 2.
 
 ## 3. The night run and the morning check
 

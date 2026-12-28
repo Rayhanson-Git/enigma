@@ -44,20 +44,30 @@ pin() {
 }
 
 take() {
-  local snap part entry
+  local snap part entry vault
+  # joined to a folder, a path with .. parts leads out of it; a full path would only be passed over
+  for entry in ${SNAPSHOT_FILES[@]+"${SNAPSHOT_FILES[@]}"}; do
+    case "/$entry/" in
+      // | //* | */../*)
+        echo "snapshot: SNAPSHOT_FILES must be paths under the home folder, such as .claude/settings.json: $entry" >&2
+        return 2
+        ;;
+    esac
+  done
   [ -d "$SNAPSHOT_ROOT" ] || mkdir -m 700 -p "$SNAPSHOT_ROOT" || return 1
   snap="$SNAPSHOT_ROOT/$(date '+%F_%H%M%S')"
   part="$snap.partial"
   # names have one-second resolution; mv into an existing folder would nest the copy inside it
   [ ! -e "$snap" ] || { echo "snapshot: $snap already exists" >&2; return 1; }
   mkdir "$part" || return 1
-  if ! clone "$ENIGMA_VAULT_PATH" "$part/vault"; then
+  # the folder itself: a link in its place would be copied as the link it is, with nothing in it
+  if ! { vault="$(CDPATH='' cd -- "$ENIGMA_VAULT_PATH" && pwd -P)" && clone "$vault" "$part/vault"; }; then
     echo "snapshot: cannot copy the vault" >&2
     rm -rf "$part"
     return 1
   fi
   if [ -d "$ENIGMA_STATE_DIR" ]; then
-    if ! clone "$ENIGMA_STATE_DIR" "$part/state"; then
+    if ! clone "$(CDPATH='' cd -- "$ENIGMA_STATE_DIR" && pwd -P)" "$part/state"; then
       echo "snapshot: cannot copy the state folder" >&2
       rm -rf "$part"
       return 1
@@ -66,11 +76,12 @@ take() {
   fi
   for entry in ${SNAPSHOT_FILES[@]+"${SNAPSHOT_FILES[@]}"}; do
     [ -e "$SNAPSHOT_HOME/$entry" ] || continue
-    if [ -d "$SNAPSHOT_HOME/$entry" ] || is_credential "$entry"; then
+    if [ -d "$SNAPSHOT_HOME/$entry" ] || is_credential "$entry" ||
+      { [ -L "$SNAPSHOT_HOME/$entry" ] && is_credential "$(basename "$(readlink -f "$SNAPSHOT_HOME/$entry" || echo secret)")"; }; then
       echo "snapshot: skipped $entry (credential file or folder)" >&2
       continue
     fi
-    if ! { mkdir -p "$part/harness/$(dirname "$entry")" && clone "$SNAPSHOT_HOME/$entry" "$part/harness/$entry"; }; then
+    if ! { mkdir -p "$part/harness/$(dirname "$entry")" && cp -L "$SNAPSHOT_HOME/$entry" "$part/harness/$entry"; }; then
       echo "snapshot: cannot copy $entry" >&2
       rm -rf "$part"
       return 1

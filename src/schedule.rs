@@ -369,6 +369,9 @@ fn morning_words(extra: &[String]) -> Result<(crate::night_run::Args, Vec<String
     if let Some((option, _)) = paths.filter_map(|(o, p)| Some((o, p.as_ref()?))).find(|(_, p)| !p.is_absolute()) {
         return Err(format!("{option} must be a full path: a scheduled job does not start in your folder"));
     }
+    if let Some(line) = crate::snapshot::bad_entry(&args.file) {
+        return Err(line);
+    }
     let words = shared.iter().filter_map(|(o, p)| Some([o.to_string(), p.as_ref()?.display().to_string()])).flatten().collect();
     Ok((args, words))
 }
