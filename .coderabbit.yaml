@@ -17,7 +17,10 @@ reviews:
     - "!Cargo.lock"
     - "!target/**"
     - "!assets/**"
-    - "!spec/fixtures/**"
+    # A pull request of more than 100 files after these filters is not reviewed at all. Without the specification and
+    # the tests, a whole release stays under that, and all of the program is still read.
+    - "!spec/**"
+    - "!tests/**"
     - "!**/*.png"
     - "!**/*.jpg"
     - "!**/*.jpeg"
