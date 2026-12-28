@@ -389,7 +389,8 @@ fn transcripts_tr_56() {
     // two turns that hold clips, so that the note reads as a chat wherever its path does not say what it is
     let note = transcript();
     let marked = format!("\u{FEFF}{}", note.replace('\n', "\r\n"));
-    for (place, text) in [(LOWER, &note), (LOWER, &marked), (LINK, &note)] {
+    let old_mac = note.replace('\n', "\r");
+    for (place, text) in [(LOWER, &note), (LOWER, &marked), (LOWER, &old_mac), (LINK, &note)] {
         let f = Fix::new(&[(SEA, &three_chat()), ("Notes/mine.md", "---\ntype: transcript\n---\n\n# A meeting\n\nminutes the owner keeps\n"), (if place == LINK { T } else { place }, text)]);
         if place == LINK {
             std::os::unix::fs::symlink(f.vault.path().join(T), f.vault.path().join(LINK)).unwrap();

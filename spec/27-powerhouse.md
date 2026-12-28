@@ -147,6 +147,8 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   claude records a yes)`; and `enigma-mcp mode` prints `cloud: extractor_lane is none: nothing is sent and
   notes wait (enigma-mcp switch extractor_lane claude records a yes)` in place of its other cloud line
   (LN-40, LN-41). Under `lite` an unset lane keeps the behaviour above, as before.
+  It holds in a run that has begun, too (LN-45): the settings are read again before each call, counted or not, so
+  after a no the run makes no further call and stops as above. A call already with the agent is not called back.
   The no fails closed (LN-42). `enigma-mcp switch extractor_lane VALUE` takes `claude`, `codex`, `both` or
   `none`, whatever the case and with spaces around it left off, and records the plain word; any other value is
   refused, `switch extractor_lane: {value} is not allowed; it is claude, codex, both or none`, and nothing is

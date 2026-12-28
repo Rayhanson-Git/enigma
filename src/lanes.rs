@@ -103,6 +103,10 @@ pub fn used_today(state: &Path) -> Result<(u64, Option<u64>)> {
 
 pub fn reserve(state: &Path, lane: &str) -> Result<()> {
     let sw = Switches::load(state);
+    // a no that was recorded while the run was under way holds from its next call (27 §2)
+    if sw.no_cloud() {
+        return Err(Error::new(Kind::CapReached, crate::extractor::REFUSED));
+    }
     // the agent's weekly budget, when it has one: (its title, the cap if one is set)
     let weekly = crate::agents::get(lane).and_then(|a| Some((a.title, number(&sw, a.week_cap?))));
     let cap = number(&sw, "daily_calls");

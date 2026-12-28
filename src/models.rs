@@ -149,7 +149,7 @@ fn one(row: &Row, dir: &Path, base: &str, check: bool) -> (String, bool) {
     if fs::symlink_metadata(&part).is_ok_and(|m| !m.is_file()) {
         return foreign(&part);
     }
-    // shortcut: no lock on the part, so two runs at once spoil each other's part and the check below refuses it (never a wrong file); lock it when something schedules fetches
+    // shortcut: no lock on the part, so two runs at once can spoil each other's part, even one just checked; the next fetch then calls the file another one. Lock it when something schedules fetches
     let had = fs::metadata(&part).map_or(0, |m| m.len());
     // a part that is whole needs no request: it is checked as one that just arrived
     let length = match if had == row.bytes { Ok(had) } else { transfer(row, dir, &part, base, had) } {

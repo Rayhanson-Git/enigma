@@ -770,7 +770,8 @@ The mode sets the engine. `enigma-mcp switch` refuses the seven settings the mod
 the mode. These are the settings worth a decision:
 
 - The cloud lane, `extractor_lane`: which command reads new notes. In Full, nothing is sent until it is set.
-  `extractor_lane none` records a no: nothing is sent in Full or in Lite, and notes wait.
+  `extractor_lane none` records a no: nothing is sent in Full or in Lite, and notes wait. A run that has begun
+  makes no further call either.
 - The daily limit, `daily_calls`: the most cloud calls in a day. Full has 60 built in; Lite has no limit unless
   you set one. The night's re-read uses at most half of it.
 - The profile, `personal`: whether your published profile is shown at session start. See the table above.

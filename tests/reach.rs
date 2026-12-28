@@ -486,3 +486,19 @@ fn reach_re_20() {
     let now = r.read("codex/AGENTS.md");
     assert!(now.starts_with(&own) && !now.contains("Personal text.") && !now.contains(PEND), "{now}");
 }
+
+#[test]
+fn reach_re_21() {
+    // 25 §3 rule 2: a master that holds one of its own marker lines could not be taken out whole again, so it is not written
+    for line in [PSTART, PEND] {
+        let r = Rig::new();
+        r.write("codex/AGENTS.md", "mine\n");
+        r.channels(json!([r.personal_block("codex-personal", "codex/AGENTS.md", false)]), json!({}));
+        r.publish(&format!("Before.\n {line}\nAfter.\n"));
+        r.switches(json!({"personal": "on"}));
+        let (code, report) = r.check(true);
+        assert!(code == 0 && report.to_string().contains("could not put back the Enigma block codex-personal"), "{report}");
+        assert_eq!(r.read("codex/AGENTS.md"), "mine\n", "{line}");
+        assert_eq!(r.check(true).0, 3, "the second night is an alert");
+    }
+}

@@ -25,8 +25,9 @@ impl Rig {
         for (name, reply, prose) in [("claude", REPLY_CLAUDE, PROSE_CLAUDE), ("codex", REPLY_CODEX, "no json here")] {
             let out = r.dir.path().canonicalize().unwrap();
             let script = format!(
-                "#!/bin/bash\necho run >> \"{o}/{name}.runs\"\ncat > /dev/null\nm=\"$(cat \"{o}/{name}.mode\" 2>/dev/null)\"\nif [ \"$m\" = limit ]; then echo \"Error: You have hit your usage limit\" >&2; exit 1; fi\nif [ \"$m\" = jsonlimit ]; then printf '%s' '{{\"type\":\"result\",\"is_error\":true,\"result\":\"Claude AI usage limit reached|1700000000\"}}'; exit 1; fi\nif [ \"$m\" = prose ]; then printf '%s' '{prose}'; exit 0; fi\nprintf '%s' '{reply}'\n",
-                o = out.display()
+                "#!/bin/bash\necho run >> \"{o}/{name}.runs\"\ncat > /dev/null\nif [ -f \"{o}/during.json\" ]; then cp \"{o}/during.json\" \"{s}/switches.json\"; fi\nm=\"$(cat \"{o}/{name}.mode\" 2>/dev/null)\"\nif [ \"$m\" = limit ]; then echo \"Error: You have hit your usage limit\" >&2; exit 1; fi\nif [ \"$m\" = jsonlimit ]; then printf '%s' '{{\"type\":\"result\",\"is_error\":true,\"result\":\"Claude AI usage limit reached|1700000000\"}}'; exit 1; fi\nif [ \"$m\" = prose ]; then printf '%s' '{prose}'; exit 0; fi\nprintf '%s' '{reply}'\n",
+                o = out.display(),
+                s = r.state.path().display()
             );
             std::fs::write(out.join(name), script).unwrap();
             make_executable(&out.join(name));
@@ -503,4 +504,27 @@ fn lanes_ln_44() {
     lanes::reserve(r.state.path(), "claude").unwrap();
     let a: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     assert_eq!((&a["used"], &a["by"]), (&json!(2), &json!({"claude": 1})), "{a}");
+}
+
+#[test]
+fn lanes_ln_45() {
+    // 27 §2: a no recorded while a run is under way holds from its next call, in a lane, under both, under a cap, and
+    // under lite with neither, where no call is counted; so does a settings file damaged meanwhile
+    let cases = [json!({"extractor_lane": "claude"}), json!({"extractor_lane": "both"}), json!({"mode": "lite", "daily_calls": "9"}), json!({"mode": "lite"})];
+    for (case, during) in cases.iter().flat_map(|c| [(c, "{\"extractor_lane\": \"none\"}"), (c, "{\"extractor_lane\": \"none\",}")]) {
+        let r = Rig::new();
+        r.switches(case.clone());
+        std::fs::copy(r.state.path().join("switches.json"), r.state.path().join("switches.good.json")).unwrap();
+        std::fs::write(r.dir.path().join("during.json"), during).unwrap();
+        let (code, out) = r.index(&[]);
+        assert_eq!((r.runs("claude"), r.runs("codex")), (1, 0), "{case} {during}: {out}");
+        // under both the first note is not whole yet, so it waits too
+        let left = if case["extractor_lane"] == "both" { 3 } else { 2 };
+        assert!(code == 0 && out.contains(&format!("extractor_lane is none: nothing is sent; {left} notes wait")), "{case} {during}: {out}");
+        assert_eq!(r.failures(), json!({}), "{case} {during}: no attempt is used");
+        // the count every other caller goes through: the judge, the keys, the focus, the check
+        let before = std::fs::read(r.state.path().join("allowance.json")).ok();
+        assert_eq!(lanes::reserve(r.state.path(), "claude").err().map(|e| (e.kind, e.msg)), Some((Kind::CapReached, "extractor_lane is none: nothing is sent".into())));
+        assert_eq!(std::fs::read(r.state.path().join("allowance.json")).ok(), before, "nothing is counted");
+    }
 }

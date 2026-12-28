@@ -41,9 +41,10 @@ installed), so the owner runs it by hand, and the blocks and the OpenClaw gate c
 2. **Put back.** A block that is missing, with `--apply`: the file is first copied to
    `{file}.enigma-{YYYYMMDD-HHMMSS}.bak`, then the block (start marker, master text, end marker) is appended at the
    end, through a temporary file and a rename. The report has the line `put back the Enigma block {name} in
-   {file}`. A block that is present is never rewritten. A file that is there but cannot be read as text
-   (not UTF-8, or no permission) is left as it is and counts as a failed put-back (rule 3): only a file
-   that does not exist is started from nothing.
+   {file}`. A block that is present is never rewritten. A master with a line that is one of the block's own markers is
+   not written, because the block could not be told apart again: it counts as a failed put-back (RE-21).
+   A file that is there but cannot be read as text (not UTF-8, or no permission) is left as it is and counts as a
+   failed put-back (rule 3): only a file that does not exist is started from nothing.
 3. **Twice.** `reach-state.json` in the state folder counts, per block, the nights a put-back failed (the
    file could not be written, or the block is still missing after it). A count of 2 or more → exit 3 with
    `alert: the Enigma block {name} could not be put back twice`. A take-out (rule 4) that fails is counted the same

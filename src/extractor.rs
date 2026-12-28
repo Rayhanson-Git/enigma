@@ -207,6 +207,8 @@ pub struct Cli {
     which: Which,
     runner: Runner,
     seal: Option<Seal>,
+    /// The state folder whose recorded no (27 §2) is looked up again before each call.
+    state: Option<PathBuf>,
     /// The state folder whose allowance (27 §2) counts the retry; the caller reserves the first call.
     allowance: Option<PathBuf>,
     /// The merge judge under a recorded lane or cap: it reserves its own first call too and follows the halts (27 §2).
@@ -291,7 +293,7 @@ impl Cli {
         if crate::agents::get(&backend).is_none() {
             return Err(err(format!("Unknown backend: {backend}")));
         }
-        Ok(Cli { backend, model: model.into(), which, runner, seal: None, allowance: None, counted: false })
+        Ok(Cli { backend, model: model.into(), which, runner, seal: None, state: None, allowance: None, counted: false })
     }
 
     /// Its row of the agents table; an extractor with no lane (27 §2) has none.
@@ -306,6 +308,7 @@ impl Cli {
     /// The same extractor, sealed when the switch `seal` is on in this state folder (24 §1).
     pub fn sealed_by(mut self, state: Option<&std::path::Path>) -> Cli {
         self.seal = state.and_then(Seal::from_switches);
+        self.state = state.map(PathBuf::from);
         self
     }
 
@@ -521,7 +524,7 @@ impl Cli {
     /// The extractor of full with no lane recorded, or of the recorded no (27 §2): it starts nothing, and every note or
     /// batch it is given waits. `why` stands where a model's name would: it is what the stop says.
     pub(crate) fn no_lane(why: &str) -> Cli {
-        Cli { backend: String::new(), model: why.into(), which: which_box(), runner: Box::new(run_process), seal: None, allowance: None, counted: false }
+        Cli { backend: String::new(), model: why.into(), which: which_box(), runner: Box::new(run_process), seal: None, state: None, allowance: None, counted: false }
     }
 
     /// The consolidation extractor (06 §5.8), sealed when switched (24 §1): the merge judge. A recorded lane
@@ -556,6 +559,10 @@ impl Cli {
     }
 
     fn invoke(&self, prompt: &str) -> Result<String> {
+        // under lite a call may be uncounted, so the no is not left to `lanes::reserve` alone
+        if self.state.as_deref().is_some_and(|st| crate::switches::Switches::load(st).no_cloud()) {
+            return Err(Error::new(Kind::CapReached, REFUSED));
+        }
         // 27 §1: text for Codex is always redacted, whoever calls
         let redacted;
         let prompt = if self.agent().is_ok_and(|a| a.redacted) {

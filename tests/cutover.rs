@@ -478,4 +478,14 @@ fn cutover_co_18() {
         let (code, out) = t.run("rollback.sh", &b, &[]);
         assert!(code == 0 && out.contains("vault/Claude/Transcripts holds transcript notes"), "{out}");
     }
+    // a backup that names the vault in neither way: the word is general, and it is still said
+    let t = Tree::new();
+    std::fs::remove_dir_all(t.p("vault/Claude/Graph")).unwrap();
+    t.run("cutover.sh", &t.p("cutover.conf"), &[]);
+    let b = t.backup();
+    let sums = std::fs::read_to_string(b.join("SHA256SUMS")).unwrap();
+    std::fs::write(b.join("SHA256SUMS"), sums.lines().filter(|l| !l.ends_with(" ./VAULT_PATH")).map(|l| format!("{l}\n")).collect::<String>()).unwrap();
+    std::fs::remove_file(b.join("VAULT_PATH")).unwrap();
+    let (code, out) = t.run("rollback.sh", &b, &[]);
+    assert!(code == 0 && out.contains("this backup does not name the vault") && out.contains("Claude/Transcripts"), "{out}");
 }

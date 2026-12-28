@@ -174,7 +174,9 @@ pub fn check(state: &Path, apply: bool) -> Result<(Value, i32)> {
                 let master = std::fs::read_to_string(&b.master).unwrap_or_default();
                 let sep = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
                 let new = format!("{text}{sep}{}\n{}\n{}\n", b.start, master.trim_end(), b.end);
-                let ok = readable && !master.trim().is_empty() && rewrite(&b.file, &new).is_ok() && std::fs::read_to_string(&b.file).is_ok_and(|t| span(&t, &b).is_some());
+                // a marker line inside the text would leave part of it behind when the block is taken out
+                let clear = !master.lines().any(|line| line.trim() == b.start || line.trim() == b.end);
+                let ok = readable && clear && !master.trim().is_empty() && rewrite(&b.file, &new).is_ok() && std::fs::read_to_string(&b.file).is_ok_and(|t| span(&t, &b).is_some());
                 if ok {
                     action = "put back";
                     lines.push(format!("put back the Enigma block {} in {}", b.name, b.file.display()));

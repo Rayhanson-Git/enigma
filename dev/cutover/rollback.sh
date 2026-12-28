@@ -35,7 +35,9 @@ else # a backup from an older cutover.sh names the vault only through its graph
   vault="$(awk -F'\t' '$1 == "vault/Claude/Graph" { print $2 }' "$backup/WHERE")"
   vault="${vault%/Claude/Graph}"
 fi
-if [ -n "$vault" ] && [ -d "$vault/Claude/Transcripts" ]; then
+if [ -z "$vault" ]; then
+  say "this backup does not name the vault: if the vault holds a folder Claude/Transcripts (what was said in voice clips), a program older than 2.1 reads it as ordinary notes and sends them to the cloud agent. Move that folder out of the vault before the next night if you do not want that"
+elif [ -d "$vault/Claude/Transcripts" ]; then
   say "$vault/Claude/Transcripts holds transcript notes (what was said in voice clips): a program older than 2.1 reads them as ordinary notes and sends them to the cloud agent. Move that folder out of the vault before the next night if you do not want that"
 fi
 say "rolled back from $backup; servers started since the cutover still run the new build until the agents that started them are restarted (stale-check.sh does not find these: it looks for servers older than the cutover)"

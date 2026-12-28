@@ -64,7 +64,12 @@ pub fn text(turns: &[Turn]) -> String {
 
 /// Is this text a note the transcribe step wrote (36 §1.6)? Its head and its first heading, whatever its path.
 pub fn written(note: &str) -> bool {
-    let mut lines = note.strip_prefix('\u{FEFF}').unwrap_or(note).lines();
+    let note = note.strip_prefix('\u{FEFF}').unwrap_or(note);
+    if !note.starts_with("---") {
+        return false;
+    }
+    let note = crate::text::normalize_newlines(note);
+    let mut lines = note.lines();
     HEAD.lines().all(|head| lines.next() == Some(head)) && lines.next().is_some_and(|line| HEADING.is_match(line))
 }
 
