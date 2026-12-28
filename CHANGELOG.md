@@ -19,6 +19,9 @@ Restart running servers after the update. Read these before you start:
   look.
 - An installed Librarian job keeps its old text until you install it again with `--force`. A new one passes
   `--max-moves 0`, so it moves no note; an older one has no limit.
+- The command that Enigma prints for a vault's first tidy-up now ends in `--max-moves 0` too, so it moves no note.
+  Without that, a first run by hand in Lite moves every note it is sure belongs in another folder, notes you have
+  already filed included. The README's Lite steps now schedule the whole night, not the Librarian alone.
 - If you run the night from your own copy of `dev/night/`, copy the new scripts over it. Or remove your old scheduler
   entry and use `enigma-mcp schedule install --job night VAULT`.
 - If your vault's path is a link, snapshots taken by the old `dev/night/snapshot.sh` hold no notes. Take a new one with

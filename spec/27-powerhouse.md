@@ -140,7 +140,7 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   names: indexing starts no program and ends with `extractor_lane is none: nothing is sent; {n} notes wait`, costing
   no attempt and reserving nothing; the merge judge reads nothing and its batches wait, whatever `merge_model`
   is, with `stopped` `extractor_lane is none: nothing is sent`; a night stage's own call is not made, and its line is
-  `{focus|re-read|keys}: extractor_lane is none: nothing is sent`. So no line after a no reads like a setup that was left
+  `{focus|re-read|keys}: extractor_lane is none: nothing is sent` (the keys stage names missing model settings first). So no line after a no reads like a setup that was left
   unfinished, and none but `mode` and `agent-check`, which the owner runs, names the command that records a yes; `enigma-mcp agent-check`, with or without a name, exits 2 with
   `enigma-mcp agent-check: extractor_lane is none: no cloud call is made (enigma-mcp switch extractor_lane
   claude records a yes)`; and `enigma-mcp mode` prints `cloud: extractor_lane is none: nothing is sent and

@@ -557,8 +557,8 @@ sealed call, because `node` is not on its `PATH`. On any system, set `claude_bin
 enigma-mcp.exe switch --vault "C:\path\to\vault" claude_bin "C:\path\to\claude.exe"
 ```
 
-`index` reads up to 25 notes per run. Repeat it until the output shows `"remaining": 0`. The calls are sealed and
-at most 60 a day; past that, the rest wait for the next day. Without a lane, `index` makes no call and prints
+`index` reads up to 25 notes per run. Repeat it until the output shows `"remaining": 0` and no `stopped` line. The calls
+are sealed and at most 60 a day; past that, `stopped` says `cap reached` and the notes it counts wait for the next day. Without a lane, `index` makes no call and prints
 `no cloud lane is recorded; N notes wait`. The merge judge of `consolidate` and the night's sweep also waits for a
 recorded lane: in Full, `--backend` does not stand in for one there.
 
@@ -703,7 +703,8 @@ next: the small model (34 MB), fetched and checked into the Hugging Face cache: 
 ```
 
 If you are coming from Full, notes that were waiting for a lane go out at the next `index` without the seal and
-with no daily limit. To limit them, set `extractor_lane claude` or `daily_calls N` first.
+with no daily limit. To limit them, set `extractor_lane claude` and `daily_calls N` first, as in step 3; with
+`daily_calls` alone, `index` reads nothing in Lite.
 
 **2. Fetch the small model once** (three files, 34 MB). Each file is checked against a fingerprint built into
 Enigma and refused when it does not match:
@@ -723,8 +724,12 @@ enigma-mcp switch --vault "/path/to/vault" daily_calls 60
 enigma-mcp index "/path/to/vault"
 ```
 
-`index` reads up to 25 notes per run. Repeat it until the output shows `"remaining": 0`. Past the day's limit, the rest
-wait for the next day.
+`index` reads up to 25 notes per run. Repeat it until the output shows `"remaining": 0` and no `stopped` line. A
+`stopped` line that says `cap reached` means that the day's limit is used up: the notes it counts wait for the next day.
+
+On macOS and Linux the night looks for `claude` on a short `PATH`: `~/.local/bin`, `/usr/local/bin`, `/usr/bin` and
+`/bin`, and on macOS `/opt/homebrew/bin` too. If yours is somewhere else, link it into `~/.local/bin`; Lite does not
+read `claude_bin`.
 
 To use Codex in Lite, record neither: a recorded `codex` reads nothing there. With no lane, `index` uses `codex`, with no
 daily limit, but the night uses `claude`. Set `ENIGMA_EXTRACTOR=codex` in the environment your scheduler gives its
@@ -874,7 +879,7 @@ HF_HUB_OFFLINE = "1"
 | `ENIGMA_VAULT_PATH` | required | The vault the server opens |
 | `ENIGMA_STATE_DIR` | `~/.enigma-mcp/<hash of the vault path>/` | Where caches and the Librarian's state live |
 | `ENIGMA_AGENT_NAME` | `claude` | The name stamped on notes and sheet rows this server writes |
-| `ENIGMA_EXTRACTOR` | `codex` | Lite only: which model command extracts entities, `codex` or `claude`. Full ignores it and uses `extractor_lane` |
+| `ENIGMA_EXTRACTOR` | `codex` | Lite only, and only while no `extractor_lane` is recorded: which model command extracts entities, `codex` or `claude`. The night uses `claude` when it is unset. Full ignores it |
 | `ENIGMA_EXTRACT_MODEL` | `haiku` | Model for extraction (`claude` only) |
 | `ENIGMA_CONSOLIDATE_MODEL` | `sonnet` | Model for judging duplicate entities (`claude` only) |
 | `ENIGMA_OWNER` | your system account's full name | Owner name written into a new vault's constitution and guides |
@@ -891,7 +896,7 @@ These run from a terminal and are never offered to agents as tools.
 | Command | What it does |
 |---|---|
 | `enigma-mcp librarian <vault> [--dry-run] [--max-moves N] [--auto-cleanup] [--confirm-first-run]` | The Librarian's sweep: index, organize, cleanup, consolidate, health and report |
-| `enigma-mcp index <vault> [--backend claude\|codex] [--batch N] [--force] [--retry-failures] [--rebuild-only]` | Index notes, or rebuild `graph.db` from the Markdown. In Full, `--backend` is used only when no lane is recorded; a recorded `extractor_lane` wins |
+| `enigma-mcp index <vault> [--backend claude\|codex] [--batch N] [--force] [--retry-failures] [--rebuild-only]` | Index notes, or rebuild `graph.db` from the Markdown. `--backend` is used only when no lane is recorded; a recorded `extractor_lane` wins |
 | `enigma-mcp organize <vault> [--dry-run]` | Only the filing step |
 | `enigma-mcp cleanup <vault> [--apply-repairs] [--apply-retirements]` | Report deleted notes and orphaned entities; repair on request |
 | `enigma-mcp consolidate <vault> [--apply]` | Suggest merges of duplicate entities; apply on request. In Full the judge needs a recorded lane |
@@ -949,7 +954,7 @@ enigma-mcp schedule install --job librarian "/path/to/vault"
 
 | Job | Runs |
 |---|---|
-| `librarian` | The Librarian's sweep, every day at 04:00. It includes indexing, but no snapshot, stages or embedding: in Full, install the `night` job instead (see [The night on each system](#the-night-on-each-system)). `schedule` prints a warning line that says so. |
+| `librarian` | The Librarian's sweep, every day at 04:00. It includes indexing, but no snapshot, stages or embedding: install the `night` job instead (see [The night on each system](#the-night-on-each-system)). `schedule` prints a warning line that says so. |
 | `index` | Indexing only, every day at 04:30. It never moves a file. |
 | `night` | The whole night, on macOS, Linux and Windows: snapshot, sweep, stages and embedding at 03:30, and the morning check 95 minutes later. `--at HH:MM` sets another time. Words after `--` are passed to `enigma-night run`, for example `-- --max-moves 5`. |
 

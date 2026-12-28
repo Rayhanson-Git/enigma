@@ -13,7 +13,7 @@ commands under it. `spec/38-first-run.md` is the rule; this section is how to fo
 - **A no runs its "No" line only.** A question whose condition fails is skipped.
 - **Read before you ask:** `enigma-mcp switch --vault <vault>` shows the values in force, built-in ones included. A
   value there is no proof that the user chose it, so ask anyway. Skip a command only when its value already equals the
-  answer. Every command below is safe to run again, except the two marked **once**.
+  answer. Every command below is safe to run again, except the three marked **once**.
 - **Record full paths.** The night starts with a short `PATH`.
 - `<vault>` is the path the user gave you: ask for it, and run commands only against that vault. On Windows use
   PowerShell and the names `enigma-mcp.exe` and `enigma-night.exe`.
@@ -70,7 +70,10 @@ publishes a profile, each night that profile, the start of recent session notes,
   counted cloud call. Show its line. An agent that fails is never used: nothing is sent and notes wait. Tell the user
   so. Codex CLI 0.173.0 fails this check, because it still offers tools; Claude passed it.
 - Under Lite, say before recording a yes that Lite has no safety check and no sealed call. A recorded Codex reads
-  nothing under Lite and the notes wait, so offer Claude or no there.
+  nothing under Lite and the notes wait, so offer Claude or no there. Lite does not read `claude_bin`: it looks for
+  `claude` on `PATH`. On macOS and Linux the night's `PATH` holds only `~/.local/bin`, `/usr/local/bin`, `/usr/bin`,
+  `/bin` and, on macOS, `/opt/homebrew/bin`. When `claude` is in none of them, say so and offer to link it into
+  `~/.local/bin`.
 
 **6. After a yes to 5, Full only: "May the night also send chat exchanges, to write short search keys?"**
 Conversations are already read under question 5; this sends each exchange once more. Say both sides. Keys put the right
@@ -128,9 +131,11 @@ model" is the embedding model on this machine.
   when it exits 0. When only its `index` step failed, check that the agent's program is signed in; the notes wait, the
   next night tries them again, and question 12 may go on.
 - When the preview named notes to move, show each with its new folder and ask about them on their own. A yes to all of
-  them is `enigma-mcp organize <vault>`, which moves the notes that `enigma-mcp organize <vault> --dry-run` names. Every
-  move can be taken back with the `undo_move` tool. Under Full it moves nothing while `organizer_model` is `propose`,
-  as shipped.
+  them is, **once**, `enigma-mcp organize <vault>`, which moves the notes that `enigma-mcp organize <vault> --dry-run`
+  names. After a yes to only some, ask the user to put `organize: false` in the properties of each note that should
+  stay, and run it only when a new `--dry-run` names just the others. Every move can be taken back with the
+  `undo_move` tool, which an agent has once it is connected and restarted. Under Full it moves nothing while
+  `organizer_model` is `propose`, as shipped.
 - Under Full with the model files fetched, fill the passage store next: `enigma-night embed <vault> --attended`. Tell
   the user first that it can take a long time on a large vault. It stops after 55 minutes (`--minutes <n>` changes
   that): run it again to go on, or leave the rest to the nights.

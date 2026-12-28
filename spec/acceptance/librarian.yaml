@@ -70,7 +70,7 @@ cases:
   - id: LB-29 CLI exit on failure
     then: any step error -> exit 1
   - id: LB-30 first apply guard
-    then: no state file, no --dry-run, no --confirm-first-run -> usage error exit 2, Claude/Librarian.md not created; with --confirm-first-run -> apply; once state exists -> apply without the flag
+    then: no state file, no --dry-run, no --confirm-first-run -> usage error exit 2 with 'run once by hand with --confirm-first-run --max-moves 0 before scheduling it', Claude/Librarian.md not created; with --confirm-first-run -> apply; once state exists -> apply without the flag
   - id: LB-31 auto-cleanup pass-through
     then: --auto-cleanup sets auto_cleanup=true for the sweep
   - id: LB-32 backstop stamping
