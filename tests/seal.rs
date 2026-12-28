@@ -244,3 +244,16 @@ fn seal_sl_12() {
     assert!(sent.contains("upper ![x](DATA:IMAGE/PNG;BASE64,[inline media removed]) case"), "the type's letter case does not matter: {sent}");
     assert!(sent.contains("named ![y](data:image/png;name=shot.png;base64,[inline media removed]) too"), "a parameter of the type does not matter: {sent}");
 }
+
+#[test]
+fn seal_sl_14() {
+    // 24 §1 rule 8: a payload that starts only on the line after the comma stays home too
+    let s = Stub::new("claude");
+    s.switches(json!({}));
+    let line = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkQVR42mNkAAAAAA==";
+    let note = format!("# A\n\n<img src=\"data:image/png;base64,\n    {line}\n    {line}\">\nthe picture ends here\ndata:image/png;base64,\nthis is prose and it stays\n");
+    Cli::extraction(Some("claude"), Some(s.state.path())).unwrap().extract("A.md", &note).unwrap();
+    let sent = s.file("stdin");
+    assert!(!sent.contains(line), "a payload was sent");
+    assert!(sent.contains("base64,[inline media removed]\">\nthe picture ends here\ndata:image/png;base64,\nthis is prose and it stays"), "{sent}");
+}

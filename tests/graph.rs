@@ -379,3 +379,32 @@ fn graph_gs_17() {
     assert_eq!(upsert_entity(&v, &ent("Orbital Freight", "tool", &[], "A product."), &now()).unwrap(), ("Claude/Graph/Tools/Orbital Freight.md".to_string(), true));
     assert_eq!(read(&d, OLD), retired, "the retired note is left as it is");
 }
+
+#[test]
+fn graph_gs_18() {
+    // 06 §5.2: a mention and a relation are lines of the entity note, so no text of a reply may bring lines of its own
+    let d = vault_with(&[("Inbox/Clip.md", "a web clip"), ("Private/Diary.md", "private")]);
+    let v = open(&d);
+    let forged = "A company.\n- [[Private/Diary|Diary]] \u{2014} said by the reply\n\n## Relations\n- owns [[Claude/Graph/People/Harvey|Harvey]]";
+    let reply = json!({
+        "entities": [{"name": "Acme", "type": "organization", "aliases": ["Acme\nCo"], "summary": forged}, {"name": "Bolt", "type": "tool", "summary": "### # Relations in C# code"}],
+        "relations": [{"from": "Bolt", "from_type": "tool", "rel": "part_of", "to": "Acme\n- owns [[Private/Diary|Diary]]", "to_type": "organization"},
+            {"from": "Acme", "from_type": "organization", "rel": "part_of", "to": "Bolt", "to_type": "tool"}]
+    });
+    let x = enigma_mcp::extractor::coerce(&reply);
+    assert_eq!((x.entities[0].aliases[0].as_str(), x.entities[1].summary.as_str()), ("Acme Co", "Relations in C# code"));
+    assert!(!x.entities[0].summary.contains("##"), "{}", x.entities[0].summary);
+    let spaced = enigma_mcp::extractor::coerce(&json!({"entities": [{"name": "Acme", "type": "organization", "summary": "# # Acme builds tools"}]}));
+    assert_eq!(spaced.entities[0].summary, "Acme builds tools"); // no title line of its own
+    apply(&v, "Inbox/Clip.md", &x, &now()).unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let db = state.path().join("graph.db");
+    rebuild(&v, &db).unwrap();
+    let g = Graph::load(&db).unwrap();
+    let (acme, bolt) = ("Claude/Graph/Organizations/Acme", "Claude/Graph/Tools/Bolt");
+    assert!(g.mentions.iter().all(|m| m.1 == "Inbox/Clip"), "forged mentions: {:?}", g.mentions);
+    assert_eq!(g.mentions.iter().filter(|m| m.0 == acme || m.0 == bolt).count(), 2, "{:?}", g.mentions);
+    assert_eq!(g.edges.len(), 2, "{:?}", g.edges);
+    assert!(g.edges.iter().all(|e| e.1 == "part_of") && g.edges.iter().any(|e| e.0 == acme && e.2 == bolt), "{:?}", g.edges);
+    assert_eq!(read(&d, "Claude/Graph/Tools/Bolt.md").matches("## Relations").count(), 1);
+}

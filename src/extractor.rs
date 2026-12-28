@@ -1,7 +1,7 @@
 //! The LLM extractor (06 §5): CLI backends, invocation, reply parsing.
 use crate::error::{Error, Kind, Result};
 use crate::graph::{Entity, Extraction, Relation};
-use crate::text::{display, split_lines, strip};
+use crate::text::{collapse_ws, display, split_lines, strip};
 use crate::yaml::Y;
 use regex::Regex;
 use serde_json::Value;
@@ -96,10 +96,19 @@ fn falsy(v: Option<&Value>) -> bool {
     }
 }
 
-/// display() of a field, trimmed; falsy → empty.
+/// What starts a section: a graph note's are found by these words wherever they stand (05 §4 point 1).
+static HEADING_MARK: LazyLock<Regex> = LazyLock::new(|| Regex::new("##+ ").expect("static regex"));
+
+/// A reply's text on one line and with no heading in it: a graph note's mentions and relations are lines under two
+/// headings (05 §2), and a reply must write none of its own.
+fn one_line(v: &Value) -> String {
+    HEADING_MARK.replace_all(&collapse_ws(&display(&json_to_y(v))), "").into_owned()
+}
+
+/// one_line() of a field; falsy → empty.
 fn field(o: &serde_json::Map<String, Value>, k: &str) -> String {
     let v = o.get(k);
-    if falsy(v) { String::new() } else { strip(&display(&json_to_y(v.unwrap_or(&Value::Null)))).to_string() }
+    if falsy(v) { String::new() } else { one_line(v.unwrap_or(&Value::Null)) }
 }
 
 fn known(v: String, set: &[&str], fallback: &str) -> String {
@@ -121,7 +130,7 @@ pub fn coerce(reply: &Value) -> Extraction {
         }
         let aliases: Vec<String> = match o.get("aliases") {
             Some(Value::String(s)) => s.chars().map(String::from).collect(), // edge case: a string is iterated per character
-            Some(Value::Array(a)) => a.iter().map(|v| strip(&display(&json_to_y(v))).to_string()).collect(),
+            Some(Value::Array(a)) => a.iter().map(one_line).collect(),
             _ => vec![],
         };
         // 06 §5.2: a type nobody listed is no topic; the entity is not kept
@@ -133,7 +142,8 @@ pub fn coerce(reply: &Value) -> Extraction {
             name,
             ty,
             aliases: aliases.into_iter().map(|a| strip(&a).to_string()).filter(|a| !a.is_empty()).collect(),
-            summary: field(o, "summary"),
+            // a line that starts with a `#` is the note's title (05 §2.3)
+            summary: strip(field(o, "summary").trim_start_matches(['#', ' '])).to_string(),
         });
     }
     for o in objects(reply, "relations") {
@@ -268,9 +278,9 @@ fn raw_var(name: &str) -> Option<String> {
 }
 
 /// The payload of an inline base64 picture, sound or film (24 §1 rule 8); a wrapped payload's further lines are
-/// long runs of the base64 letters with no space, which no line of prose is.
+/// long runs of the base64 letters with no space, which no line of prose is. It may start on the line after the comma.
 static INLINE_MEDIA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"((?i:data:(?:image|audio|video)/[a-z0-9.+-]+(?:;[^;,\s]*)*?;base64,))[A-Za-z0-9+/=]+(?:\r?\n[A-Za-z0-9+/=]{40,})*").expect("static regex"));
+    LazyLock::new(|| Regex::new(r"((?i:data:(?:image|audio|video)/[a-z0-9.+-]+(?:;[^;,\s]*)*?;base64,))(?:[A-Za-z0-9+/=]+|\s*[A-Za-z0-9+/=]{40,})(?:\r?\n[ \t]*[A-Za-z0-9+/=]{40,})*").expect("static regex"));
 
 impl Cli {
     /// Only the backend name is checked here; the executable is looked up at each invocation.

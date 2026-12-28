@@ -146,13 +146,18 @@ An *extraction* is `{entities: [...], relations: [...]}`.
 
 Entities (from the reply's `entities`; null/absent/false → none; items that are
 not objects are skipped):
+- Every text of a reply is put on one line and holds no heading: white space collapsed (00 §3.3), then each run of
+  two or more `#` with the space after it left out, wherever this section says *trimmed*. In a graph note each mention
+  and each relation is a line under its heading, found by the heading's words wherever they stand (05 §4 point 1), so a
+  line break or a heading in a reply would write lines nobody read, or hide the real ones. `C# code` stays.
 - name = display() of `name` (null/false/0/empty → empty), trimmed; empty → drop.
 - type = display() of `type`, trimmed, lower-cased; not a known type → drop. Until 2.1 such an entity became a
   `topic`, so a type the model made up was filed under a type it never had; the instructions call it invalid
   (§5.3), and an invalid entity is not kept.
 - aliases = each element of `aliases` (null/absent → none) as display(), trimmed,
   empties dropped. A string value is iterated character by character (edge case).
-- summary = display() of `summary` (falsy → empty), trimmed.
+- summary = display() of `summary` (falsy → empty), trimmed, without the `#` characters and spaces it begins with (it stands on a
+  line of its own in a new note, where `# ` starts the title).
 Result order: `{name, type, aliases, summary}`.
 
 Relations (from `relations`, same container rules):

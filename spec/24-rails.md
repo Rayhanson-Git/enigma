@@ -50,7 +50,8 @@ CLIs' own help and documents; it is **unproven against a real login** until the 
    is `image/…`, `audio/…` or `video/…` in base64 (in any letter case, with or without parameters such as
    `;name=…` before `;base64`) is replaced by `[inline media removed]`; the
    `data:{type};base64,` before it stays, and so does every other `data:` URI and all other text. A payload
-   wrapped over lines is taken with its further lines (runs of 40 or more base64 letters with no space). The
+   wrapped over lines is taken with its further lines (runs of 40 or more base64 letters with no space, indented or
+   not), also when it starts only on a line after the comma. The
    note itself is never changed. A call that is not sealed sends the text as before.
 
 ## 2. Read guards
