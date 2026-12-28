@@ -23,7 +23,6 @@ fn re(p: &str) -> Regex {
 static DATE: LazyLock<Regex> = LazyLock::new(|| re(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"));
 static TRACKING: LazyLock<Regex> = LazyLock::new(|| re(r"^(utm_.*|ref|src|gh_src|lever-origin)$"));
 static URL: LazyLock<Regex> = LazyLock::new(|| re(r"^(?:([A-Za-z][A-Za-z0-9+.-]*):)?(?://([^/?#]*))?([^?#]*)(?:\?([^#]*))?(?:#(.*))?$"));
-static TOP_KEY: LazyLock<Regex> = LazyLock::new(|| re(r"^([A-Za-z_][\w-]*):"));
 static LOG_HEAD: LazyLock<Regex> = LazyLock::new(|| re(r"^## Log[ \t]*$"));
 static HEADING: LazyLock<Regex> = LazyLock::new(|| re(r"^#{1,6} "));
 static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| re(r"\{([^{}]*)\}"));
@@ -491,6 +490,37 @@ pub fn match_row(v: &Vault, sc: &Schema, fields: &[(Y, Y)]) -> Result<(Option<St
 
 // ------------------------------------------------------------------ writing
 
+/// The top-level key a frontmatter line starts (10 §6 step 8), as YAML reads it: any name before a colon that a space
+/// or the line's end follows, its quotes left out. A continued value, a list item and a comment start none.
+fn top_key(line: &str) -> Option<&str> {
+    let first = line.chars().next()?;
+    if matches!(first, '"' | '\'') {
+        // the quote that closes the name: not one written with a backslash, or twice, inside it
+        let (mut at, inner) = (0, &line[1..]);
+        while let Some(c) = inner[at..].chars().next() {
+            let twice = c == '\'' && first == '\'' && inner[at + 1..].starts_with('\'');
+            if c == first && !twice {
+                return inner[at + 1..].trim_start().starts_with(':').then_some(&inner[..at]);
+            }
+            let pair = twice || (c == '\\' && first == '"');
+            at += c.len_utf8() + if pair { inner[at + 1..].chars().next().map_or(0, char::len_utf8) } else { 0 };
+        }
+        return None;
+    }
+    if first.is_whitespace() || first == '#' || line == "-" || line.starts_with("- ") {
+        return None;
+    }
+    let colon = line.match_indices(':').find(|(i, _)| line[i + 1..].chars().next().is_none_or(char::is_whitespace))?.0;
+    Some(line[..colon].trim_end())
+}
+
+/// Where the value of the key at `at` ends: before the next key, and before the comments and empty lines above that key.
+fn value_end(lines: &[String], at: usize) -> usize {
+    let next = lines.iter().skip(at + 1).position(|l| top_key(l).is_some()).map_or(lines.len(), |n| n + at + 1);
+    let above = lines[at + 1..next].iter().rev().take_while(|l| l.starts_with('#') || l.trim().is_empty()).count();
+    next - above
+}
+
 /// One frontmatter line (or a block) for key: value (10 §6).
 fn fm_line(k: &str, v: &Y) -> String {
     match v {
@@ -600,9 +630,9 @@ pub fn upsert(v: &Vault, sheet: &str, fields: &[(Y, Y)], body: Option<&str>, age
     sets.push(("agent".into(), s(agent)));
     for (k, val) in &sets {
         let new = fm_line(k, val);
-        match lines.iter().position(|l| TOP_KEY.captures(l).is_some_and(|c| &c[1] == k)) {
+        match lines.iter().position(|l| top_key(l) == Some(k.as_str())) {
             Some(i) => {
-                let end = lines.iter().skip(i + 1).position(|l| TOP_KEY.is_match(l)).map_or(lines.len(), |j| j + i + 1);
+                let end = value_end(&lines, i);
                 lines.splice(i..end, new.lines().map(String::from));
             }
             None => lines.extend(new.lines().map(String::from)),

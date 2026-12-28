@@ -461,3 +461,38 @@ fn sheets_sh_38() {
     assert_eq!(invalid_rows(&open(&d)).unwrap(), 1);
     assert_eq!(invalid_rows(&open(&mini_vault())).unwrap(), 0);
 }
+
+#[test]
+fn sheets_sh_39() {
+    // 10 §6 step 8: the owner's own property is a key whatever its name is, never part of the value above it
+    let d = jobs();
+    let path = "Hiring/Roles/Lumen - DE.md";
+    let kept = ["Date Applied: 2026-01-01", "channel: Referral", "agent: claude", "# mine", "", "Follow Up: 2027-01-05", "\"Quoted: name\": 1", "2nd call: no", "Gr\u{f6}\u{df}e: 3"];
+    write_file(d.path(), path, &format!("---\norg: Lumen\ntitle: DE\nstage: Found\n{}\n---\n\nbody\n", kept.join("\n")));
+    let r = upsert_(&d, &f(&[("org", s("Lumen")), ("title", s("DE")), ("stage", s("Sent"))]));
+    assert_eq!(r["changed"], json!({"stage": {"from": "Found", "to": "Sent"}}));
+    let after = kept.join("\n").replace("agent: claude", "agent: cowork");
+    let t = read(&d, path);
+    assert!(t.starts_with(&format!("---\norg: Lumen\ntitle: DE\nstage: Sent\n{after}\n---\n")), "{t}");
+    // right below a value that changes, a quoted name that holds its own quote, or a backslash
+    for line in ["'Bob''s call: notes': 2027-02-01", "\"\\\"Can't miss\\\" list\": yes", "\"a \\\\\": 1", "'b\\': 2"] {
+        write_file(d.path(), path, &format!("---\norg: Lumen\ntitle: DE\nstage: Found\nagent: claude\n{line}\n---\n\nbody\n"));
+        upsert_(&d, &f(&[("org", s("Lumen")), ("title", s("DE")), ("stage", s("Sent"))]));
+        let t = read(&d, path);
+        assert!(t.contains(&format!("\nagent: cowork\n{line}\n---\n")), "{t}");
+    }
+}
+
+#[test]
+fn sheets_sh_40() {
+    let d = mini_vault();
+    write_file(d.path(), "Hiring/Roles/_schema.md", "---\nsheet: roles\nfilename: \"{org}\"\nkey: [org]\ncolumns:\n  org: {type: string, required: true}\n  Next Step: {type: string}\n---\nx\n");
+    write_file(d.path(), "Hiring/Roles/Lumen.md", "---\norg: Lumen\nNext Step:\n- call\n# later\n- write\nOwn Note: kept\n---\n\nbody\n");
+    for step in ["apply", "wait"] {
+        upsert_(&d, &f(&[("org", s("Lumen")), ("Next Step", s(step))]));
+        assert_eq!(read(&d, "Hiring/Roles/Lumen.md"), format!("---\norg: Lumen\nNext Step: {step}\nOwn Note: kept\nagent: cowork\n---\n\nbody\n"));
+    }
+    write_file(d.path(), "Hiring/Roles/Lumen.md", "---\norg: Lumen\n\"Next Step\": call\n---\n\nbody\n");
+    upsert_(&d, &f(&[("org", s("Lumen")), ("Next Step", s("wait"))]));
+    assert_eq!(read(&d, "Hiring/Roles/Lumen.md"), "---\norg: Lumen\nNext Step: wait\nagent: cowork\n---\n\nbody\n");
+}
