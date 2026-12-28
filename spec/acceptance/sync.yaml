@@ -468,6 +468,8 @@ cases:
         }
       - "an existing smart_env.json (e.g. {\"user\": \"tweaked\"}) is left untouched and not reported"
       - "bundled per-plugin overlays (none ship today) would go to .obsidian/plugins/<id>/data.json only when absent, reported as '<id>/data.json', in sorted id order before the smart-env entry"
+  - id: PV-14 a stop between the files
+    then: "with main.js impossible to write, the install fails and manifest.json is not there or is the old one; once it can be written, the next run installs the plugin"
 
   - id: PV-09 provision a fresh vault
     when: "provision an empty vault with a fetcher serving good assets for all 14 plugins"

@@ -1265,6 +1265,20 @@ fn sync_pv_07() {
 }
 
 #[test]
+fn sync_pv_14() {
+    // 15 §7.2: the manifest's version says the plugin is whole, so it is written last
+    let d = tempfile::tempdir().unwrap();
+    let (p, f) = dataview();
+    let dir = d.path().join(".obsidian/plugins/dataview");
+    fs::create_dir_all(dir.join("main.js")).unwrap(); // a folder in the file's place: it cannot be written
+    assert!(provision::install_plugin(d.path(), &p, &f).is_err());
+    assert!(!dir.join("manifest.json").exists());
+    fs::remove_dir(dir.join("main.js")).unwrap();
+    assert_eq!(provision::install_plugin(d.path(), &p, &f).unwrap(), "installed");
+    assert!(dir.join("main.js").is_file() && dir.join("manifest.json").is_file());
+}
+
+#[test]
 fn sync_pv_08() {
     let v = tempfile::tempdir().unwrap();
     assert_eq!(provision::overlays(v.path()).unwrap(), [".smart-env/smart_env.json"]);

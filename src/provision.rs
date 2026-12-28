@@ -132,6 +132,8 @@ pub fn install_plugin(vault: &Path, p: &Plugin, fetch: &dyn Fetch) -> Result<&'s
     }
     let dir = plugin_dir(vault, &p.id);
     fs::create_dir_all(&dir).map_err(|e| Error::io(&e, &dir))?;
+    // the manifest last: its version is what says the plugin is whole (15 §7.2), so a stop in between is repaired by the next run
+    got.sort_by_key(|(file, _)| file.as_str() == "manifest.json");
     for (file, bytes) in got {
         let path = dir.join(file);
         fs::write(&path, bytes).map_err(|e| Error::io(&e, &path))?;

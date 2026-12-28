@@ -69,7 +69,8 @@ taken unless `--dry-run`. Prints the report as indented File JSON + LF; exit 0.
 
 `enigma-mcp librarian VAULT [--dry-run] [--max-moves N] [--auto-cleanup] [--confirm-first-run]`
 
-1. `--max-moves` < 0 → usage error `--max-moves must be >= 0`.
+1. `--max-moves` < 0 → usage error `--max-moves must be >= 0`. Without it the command has no cap of its own; the
+   scheduled job of 15 passes `--max-moves 0`, as the night does (17 §3.2).
 2. Not `--dry-run`, not `--confirm-first-run`, and no Librarian state file in
    the vault's state dir → usage error
    `no Librarian sweep has run on this vault yet. Run it with --dry-run, review the report, then run once by hand with --confirm-first-run before scheduling it.`

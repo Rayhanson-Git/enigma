@@ -17,6 +17,9 @@
     <string>{BIN}</string>
     <string>librarian</string>
     <string>{VAULT}</string>
+    <!-- a night proposes moves and makes none; raise it by hand to let it file notes -->
+    <string>--max-moves</string>
+    <string>0</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>

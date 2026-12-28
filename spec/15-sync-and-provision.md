@@ -333,8 +333,9 @@ never requested); the first failure stops: absent →
 `{id}: {file} sha256 {actual} does not match lock {expected} — refusing`. After
 all verify, the release manifest's `id` must equal the plugin id, else
 `{id}: release manifest declares id '{display(declared)}' — refusing`. Only then
-create `.obsidian/plugins/<id>/` and write each asset's bytes → `installed`. A
-refusal writes nothing.
+create `.obsidian/plugins/<id>/` and write each asset's bytes, `manifest.json` last → `installed`. A
+refusal writes nothing. The manifest's version is what says that the plugin is whole, so a run that was stopped
+between two files is repaired by the next one.
 
 **enable_plugins(ids)**: existing = `.obsidian/community-plugins.json` list (absent
 → []); added = ids not in existing (order kept); if any, write existing +
@@ -532,6 +533,9 @@ sweep already indexes. Only the Librarian template carries the first-run note:
     <string>{BIN}</string>
     <string>librarian</string>
     <string>{VAULT}</string>
+    <!-- a night proposes moves and makes none; raise it by hand to let it file notes -->
+    <string>--max-moves</string>
+    <string>0</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
