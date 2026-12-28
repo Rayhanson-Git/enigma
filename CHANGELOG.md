@@ -1,5 +1,125 @@
 # Changelog
 
+## 2.1.0
+
+**If you upgrade.** Nothing you have written changes, and the settings recorded in `switches.json` keep their values.
+Restart running servers after the update. Read these before you start:
+
+- Under Full two new parts are on: time search and spelled-out words. Lite gets no new engine part. Everything that
+  would send a picture, a clip or more of your text to an agent is off until you switch it on.
+- `search_keys`, if you had recorded it as `on`, now ranks keys in a lane of their own (below).
+- Notes that already lie under `Claude/Transcripts/` are treated differently, in Lite too. One whose name ends in
+  ` (transcript).md` is shown as its conversation, or not at all. Any other note there is still found by its words, but
+  the night never sends it to an agent, and under Full it is not embedded. Move such notes first if you want them
+  treated as before.
+- If you use Hermes and `reach.json` lacks its `hermes` entry or `cron_dir`, the next `enigma-mcp reach check --apply`
+  takes a personal block marked `quiet_hermes` out of Hermes. Add the missing line and run it again: the block comes
+  back when Hermes has no messaging platform and no scheduled job.
+- `gate/cleared.txt` is no longer read. A picture named there is released by nothing until you say yes to it at the
+  look.
+- An installed Librarian job keeps its old text until you install it again with `--force`. A new one passes
+  `--max-moves 0`, so it proposes moves and makes none; an older one has no limit.
+- If you run the night from your own copy of `dev/night/`, copy the new scripts over it. Or remove your old scheduler
+  entry and use `enigma-mcp schedule install --job night VAULT`.
+- If your vault's path is a link, snapshots taken by the old `dev/night/snapshot.sh` hold no notes. Take a new one with
+  `enigma-night snapshot take VAULT`.
+
+What is new, and what was wrong:
+
+- **Fixed: data that could be lost.** These faults were in 2.0.3 too.
+  - `sheet_upsert` dropped a property you had added to a row yourself when it stood right under a changed column and its
+    name held a space, began with a digit or was not plain English letters (`Date Applied`). Any name is kept now, and
+    so are the comments and empty lines above it.
+  - A line added to a file whose last line had no line break was joined to that line. Tasks, captures, the session
+    index and the organizer's log now start on a line of their own.
+  - The mover reads each note again right before it rewrites its links, so a save made during a move stays. A move that
+    fails at its last step is taken back, and so is an undo that fails.
+  - `write_note` refuses to overwrite `Claude/Decisions.md`, which is only ever added to. It also refuses a new name
+    with a colon: on Windows the text went into a hidden stream of another file.
+  - `hook-sync`, the delivery check and the mover keep a file's permissions and write through a link. Before, they could
+    make the file readable to others or replace the link. `hook-sync` refuses a settings file that is not UTF-8.
+  - `dev/night/snapshot.sh` saved only the link when the vault, the state folder or a settings file was one, and ended
+    with exit code 0. It now saves what the link leads to, and skips a link to a credential file.
+  - State files are on the disk before they replace the old ones, so a power loss leaves no empty file that stops every
+    later night. `provision` writes a plugin's manifest last, so the next run repairs an install that was cut short.
+- **Fixed: what could reach an agent or the graph.**
+  - Up to 2.0.3 the redaction of text sent to Codex let four shapes of secret through: a password in a link, a value
+    under a `pw` or `_pass` label, an `Authorization` value and a cookie. All four are taken out now. Text sent to
+    Claude is not redacted. Section 1 of `spec/27-powerhouse.md` lists what it still lets through, for example a label
+    in bold (`**Password:** …`).
+  - Each text of a model's reply is put on one line, without its heading marks, before it goes into a graph note. A line
+    break in a reply could write mentions and relations nobody had read.
+  - An inline picture whose data starts on the line after the comma is kept out of a cloud call as well.
+  - The profile's focus reads session notes only by where they really are, so a link to an inbox note is left out. A
+    change the model proposes to your profile is kept only when its source is really outside `Claude/Inbox/`.
+  - The delivery check counts Hermes as busy when `reach.json` is incomplete. A personal block that cannot be taken out
+    is reported, and the second time `reach check --apply` fails on it the alert is raised. A variable in
+    `personal_deny` counts as set when it is empty.
+  - `profile publish` says which agent reads the profile each night. It always said Claude.
+- **Fixed: failures that said nothing.**
+  - A usage limit met by the focus or the keys stage rests that agent: Claude until the next day, Codex until
+    Monday. Each later step used to spend one more call.
+  - An `Archive.md` that cannot be read is counted in the search's notice as a note that could not be read, since its
+    exchanges then show again. A fact ledger that cannot be read stops the `archive` command, because nothing then says
+    which exchanges to protect.
+- **Search.**
+  - *Time search* (`time_search`, on under Full). A question that names a time in English (`last week`, `in March`,
+    `three days ago`) also ranks what is dated in that time. No result is removed for its date. On 66 questions that
+    name a time, the right note came first 52 times instead of 30, and was in the top ten all 66 times instead of 63.
+    Two found their note lower. `spec/39-time-search.md` lists the phrases.
+  - *Search keys* (`search_keys`, off) rank a conversation by short sentences and questions written about it. In 2.0 a
+    key could push better results out of the first ten; keys now rank in a lane of their own. It is a trade. On 1,130
+    test questions with every conversation keyed, 55 more had the right result first. On 147 questions I had really
+    asked, where the right result is a saved note, 22 found it lower and none higher. Writing the keys (`keys_stage`)
+    is off as well, because it sends chat exchanges to your agent.
+  - The `scope` of `search_brain` takes one kind or several joined by commas: chats, notes, sessions, entities,
+    documents, pictures, clips, videos.
+  - A search with no hits still shows its notices.
+- **Voice clips as text** (`transcripts`, off). A speech model on your machine writes what was said in a conversation's
+  clips into a note under `Claude/Transcripts/`, and search finds the clip as its conversation. Nothing is sent.
+  `enigma-mcp fetch speech` gets the model (1.6 GB). A names file tells the model which names to expect, and a word
+  spelled out letter by letter is written as one word (`spelled_words`, on under Full). With my clips written out, the
+  right result came first for 758 of the 1,130 questions instead of 741. Two or three seconds of music can come out as
+  a word nobody said. A note in which nothing was said changes no search result.
+- **How a clip sounds** (`media_files`, off). With the setting on, a search for clips gives your agent the whole path of
+  each one it finds, so you can ask about its tone. The agent has to be one whose model takes sound, and opening the
+  clip sends it to the company behind that model. An agent that cannot hear is told to say so and not to guess from the
+  words. No agent has been tried with this yet.
+- **Pictures are checked before anything could be sent.** With `captions` and `ocr` on, the night starts the text reader
+  on this machine for every picture and keeps a verdict for each in `gate/`. Nothing is sent.
+  - A picture in which the check found something is held for good. One that could not be read well enough is checked
+    again when the reader or the rules change.
+  - The night puts the pictures the check let pass on a page, 24 at a time. `enigma-night look VAULT` says where the
+    page is, and with the page's code it asks for your answers. Only your yes there releases a picture, by the hash of
+    its bytes, and it counts from the next night on. With `media_files` on, a search for pictures then gives a connected
+    agent the picture's whole path. An agent that opens it sends it to the company behind its model.
+  - The check does not catch everything. Of 46 made-up private screens in other languages it held 21, and it lets text
+    it cannot judge through: `spec/27-powerhouse.md`, section 7.1.
+  - `picture_notes` (off) writes the words of every picture the check let pass into the conversation's note, without
+    your look, and links every picture there by its path. It missed the bar I set for it, so it stays off.
+- **The night is a program.** `enigma-night run` does the whole night on macOS, Linux and Windows: snapshot, Librarian,
+  stages, embedding and, when switched on, the clips. `enigma-night morning` checks that it finished.
+  `enigma-mcp schedule install --job night VAULT` puts both into launchd, systemd or Task Scheduler.
+  `enigma-night snapshot` takes, lists, pins and restores snapshots. `restore` first says which files differ. It changes
+  nothing without `--apply`, and it keeps the present file beside the snapshots. The scripts still work.
+- **The first run.** An agent sets Enigma up by asking up to twelve questions, one at a time (`AGENTS.md`). A no stays
+  off. `enigma-mcp fetch` downloads the model files over HTTPS and keeps a file only when its size and SHA-256 match
+  the built-in list. `extractor_lane none` records that no note may be sent.
+- **An agent is tested before the night uses it** (`agent_check`, off). `enigma-mcp agent-check` makes one sealed call
+  with a planted file and a planted instruction. An agent that reads the file, follows the instruction or uses a tool
+  is not used. Claude passed. Codex CLI 0.173.0 fails, because it still offers tools.
+- **Two new tools,** 27 in all: `finish_task` ticks one open task, and `add_decision` adds one dated line to the
+  decision log.
+- **Extraction** is told to keep lasting things. Programs have a type of their own, `tool`, and a thing of an unknown
+  type is left out instead of being filed as a topic. On notes it had not seen, it filed one thing under a wrong type,
+  where my bar was none. I kept it.
+- **Under the hood.** Dates use `jiff`, and `chrono` is gone. A lock is given up by an explicit unlock. Two servers take
+  turns on the tasks file. The model server's lock records when it was started, so another program with its number is
+  never stopped.
+- **Tried and left out.** Three local rerankers and a search lane over the graph. Two of the rerankers helped on my own
+  questions, but the three took between half a second and 13 seconds a search on the processor. A faster one is the next
+  piece of work.
+
 ## 2.0.3
 
 One build now has two modes, Full and Lite, and Full is the default. This is the first 2.x version published as a

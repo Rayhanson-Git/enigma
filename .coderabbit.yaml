@@ -118,6 +118,30 @@ reviews:
         - Overwriting or corrupting a user's existing config file instead of merging into it.
         - Installing a job or hook that runs a binary from a location another user can write.
 
+    - path: "src/models.rs"
+      instructions: |-
+        Fetches model files over HTTPS. The server's answer is untrusted. Flag:
+        - A file put under its final name before its size and SHA-256 equal the built-in ones.
+        - A redirect or an address that leaves HTTPS, and a transfer with no upper size.
+        - A name or a link in the target folder that makes it write somewhere else.
+
+    - path: "src/{redact,gate,look,picture_words,picture_notes,media_map,lanes,agents,focus,keys,stages}.rs"
+      instructions: |-
+        What may leave the machine. Notes, words read in pictures, words heard in clips and model replies are
+        untrusted data. Flag:
+        - A note, picture, clip or path that reaches a cloud agent or a search hit although a setting, a held
+          verdict, a missing yes of the owner or a failed safety check forbids it.
+        - An error, an unreadable file or an unknown value that is read as permission.
+        - A model's reply written into a note without being cut to its expected shape.
+        - A sealed call started with tools, a user's environment or a working folder that holds files.
+
+    - path: "src/{night_run,snapshot,transcripts,speech}.rs"
+      instructions: |-
+        The night program, its snapshots and speech to text. Flag:
+        - A snapshot or restore that can delete, overwrite or follow a link out of the user's files.
+        - A failed step that ends with exit code 0, and a child process left running.
+        - A transcript that is sent anywhere or replaces a note the program did not write.
+
     - path: "src/launchd/**"
       instructions: |-
         launchd job definitions installed on the user's Mac. Flag a job that runs a path the user does not own,

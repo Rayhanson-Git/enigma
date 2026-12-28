@@ -228,20 +228,20 @@ def architecture():
     g.append(zone(40, 28, 1000, 76, 'WHO CALLS IT', MUTE))
     g.append(node(220, 44, 200, 44, 'Agents', 'MCP over stdio') + node(440, 44, 200, 44, 'You', 'at a terminal') + node(780, 44, 240, 44, 'A scheduler', 'once a night'))
     g.append(zone(40, 150, 680, 188, 'enigma-mcp', BLUE))
-    g.append(node(64, 194, 196, 56, 'MCP server', '25 tools') + node(280, 194, 196, 56, 'Operator commands', '22 of them') + node(496, 194, 200, 56, 'Librarian', 'the nightly sweep'))
+    g.append(node(64, 194, 196, 56, 'MCP server', '27 tools') + node(280, 194, 196, 56, 'Operator commands', '25 of them') + node(496, 194, 200, 56, 'Librarian', 'the nightly sweep'))
     g.append(node(64, 266, 632, 52, 'Write rules · search · graph · organizer · profile', 'one library, shared by both programs'))
     g.append(zone(760, 150, 280, 188, 'enigma-night', CYAN))
-    g.append(node(784, 194, 232, 36, 'embed', None, CYAN, mono=True) + node(784, 238, 232, 36, 'stages', None, CYAN, mono=True) + node(784, 282, 232, 36, 'attachments', None, CYAN, mono=True))
+    g.append(node(784, 194, 232, 36, 'run', None, CYAN, mono=True) + node(784, 238, 232, 36, 'stages, embed', None, CYAN, mono=True) + node(784, 282, 232, 36, 'transcribe, look', None, CYAN, mono=True))
     g.append(zone(40, 392, 480, 196, 'THE VAULT: SOURCE OF TRUTH', GREEN))
     g.append(node(64, 436, 432, 56, 'Markdown notes', 'yours to read, edit, move and back up', GREEN) + node(64, 508, 432, 56, 'Claude/Graph/', 'one note per entity', GREEN))
     g.append(zone(560, 392, 480, 196, 'STATE FOLDER: REBUILT FROM THE NOTES', CYAN))
     for i, (name, sub) in enumerate([('graph.db', 'the graph, cached'), ('passages.db', 'passage vectors'), ('manifest.json', 'what was indexed'), ('switches.json', 'yours, not derived')]):
         g.append(node(584 + (i % 2) * 224, 436 + (i // 2) * 72, 208, 56, name, sub, CYAN if i < 3 else MUTE, mono=True))
     g.append(zone(1056, 150, 184, 438, 'MODELS', VIOLET))
-    g.append(node(1068, 194, 160, 76, 'EmbeddingGemma 2', 'local, loopback', VIOLET, size=14) + node(1068, 430, 160, 76, 'claude or codex', 'tools off, sealed', VIOLET, size=14))
+    g.append(node(1068, 194, 160, 76, 'EmbeddingGemma 2', 'local, loopback', VIOLET, size=14) + node(1068, 430, 160, 76, 'claude or codex', 'tools limited, sealed', VIOLET, size=14))
     g.append(t(1148, 298, 'embeds passages', 13.5, 400, MUTE, 'middle') + t(1148, 316, 'and questions', 13.5, 400, MUTE, 'middle') + t(1148, 534, 'reads new notes,', 13.5, 400, MUTE, 'middle') + t(1148, 552, 'under a daily limit', 13.5, 400, MUTE, 'middle'))
-    return svg('architecture', 616, ''.join(g), 'Enigma 2.0 architecture',
-               'Agents call the MCP server over stdio, you run operator commands at a terminal, and a scheduler starts the night. Two programs share one library: enigma-mcp with its MCP server, operator commands and Librarian, and enigma-night with its embed, stages and attachments commands. The vault of Markdown notes and entity notes is the source of truth; the state folder holds what is rebuilt from it (graph.db, passages.db, manifest.json) plus switches.json. A local EmbeddingGemma 2 model embeds passages and queries on loopback; a claude or codex command reads new notes with its tools off, sealed and under a daily limit.')
+    return svg('architecture', 616, ''.join(g), 'Enigma 2.1 architecture',
+               'Agents call the MCP server over stdio, you run operator commands at a terminal, and a scheduler starts the night. Two programs share one library: enigma-mcp with its MCP server, operator commands and Librarian, and enigma-night with its run, stages, embed, transcribe and look commands. The vault of Markdown notes and entity notes is the source of truth; the state folder holds what is rebuilt from it (graph.db, passages.db, manifest.json) plus switches.json. A local EmbeddingGemma 2 model embeds passages and queries on loopback; a claude or codex command reads new notes with its tools limited, sealed and under a daily limit.')
 
 
 def night():

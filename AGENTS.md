@@ -11,8 +11,9 @@ commands under it. `spec/38-first-run.md` is the rule; this section is how to fo
 - **Record, never edit.** Every setting is the user's own answer, written by `enigma-mcp switch`. Leave
   `switches.json` to the program.
 - **A no runs its "No" line only.** A question whose condition fails is skipped.
-- **Read before you ask:** `enigma-mcp switch --vault <vault>` shows what is recorded. An answer that is already
-  recorded needs no command. Every command below is safe to run again, except the two marked **once**.
+- **Read before you ask:** `enigma-mcp switch --vault <vault>` shows the values in force, built-in ones included. A
+  value there is no proof that the user chose it, so ask anyway. Skip a command only when its value already equals the
+  answer. Every command below is safe to run again, except the two marked **once**.
 - **Record full paths.** The night starts with a short `PATH`.
 - `<vault>` is the path the user gave you: ask for it, and run commands only against that vault. On Windows use
   PowerShell and the names `enigma-mcp.exe` and `enigma-night.exe`.
@@ -27,8 +28,9 @@ guides and overwrites nothing. Done when it exits 0.
 **2. "Full or Lite?"**
 Full finds notes by meaning and by words; it needs 1.5 GB of model files and the program `llama-server`
 (llama.cpp). Lite finds by words and a 34 MB model. Suggest Full on a machine with 16 GB of memory or more.
-- Full: `enigma-mcp mode --vault <vault> full`. Then find `llama-server` (`command -v llama-server`, or `where`
-  on Windows) and record it: `enigma-mcp switch --vault <vault> eg2_server <path>`. When it is not installed,
+- Full: `enigma-mcp mode --vault <vault> full`. Then find `llama-server` (`command -v llama-server`, or
+  `where.exe llama-server` on Windows; one that was only unpacked is not found that way, so ask for its folder) and
+  record it: `enigma-mcp switch --vault <vault> eg2_server <path>`. When it is not installed,
   say so, show the install command from the README's "Set up Full", and wait for the user.
 - Lite: `enigma-mcp mode --vault <vault> lite`.
 Done when `enigma-mcp mode --vault <vault>` prints the answer.
@@ -39,8 +41,8 @@ file is checked against a fingerprint built into Enigma.
 - Yes, Full: `enigma-mcp fetch --vault <vault> embed media`, then run each `enigma-mcp switch` line it prints
   after `next:`, adding `--vault <vault>`.
 - Yes, Lite: `enigma-mcp fetch --vault <vault> small`.
-- No: fetch nothing. Under Full, search waits for the files. Under Lite, stop here and tell the user why.
-Done when every line of the fetch says `ok` or `fetched`. A line that says `cut off` means run it again.
+- No: fetch nothing. Under Full, search finds by words only until the files are there. Under Lite, stop here and tell
+  the user why. Done when every line of the fetch says `ok` or `fetched`. A line that says `cut off` means run it again.
 
 **4. Full only: "Should voice clips be written out as text, on this machine?"**
 Nothing leaves the machine for this. It needs 1.6 GB more.
@@ -49,34 +51,46 @@ Nothing leaves the machine for this. It needs 1.6 GB more.
 - No: `enigma-mcp switch --vault <vault> transcripts off`.
 
 **5. "May an agent in the cloud read your notes at night: Claude, Codex, or no?"**
-It reads each new or changed note once and writes down the people, projects and topics in it. Without it,
-search still works.
+It reads each new or changed note once, saved conversations included, and writes down the people, projects and topics
+in it. Say what else a yes sends: to see which entities are the same, their names, types and aliases; and once the user
+publishes a profile, each night that profile, the start of recent session notes, the open tasks and recent decisions
+(`profile_refresh`, on under Full). Without a yes, search still works.
 - No: `enigma-mcp switch --vault <vault> extractor_lane none`. Nothing is sent, in Full or in Lite. Skip
   questions 6, 7 and 8.
 - Claude: `enigma-mcp switch --vault <vault> extractor_lane claude` and
-  `enigma-mcp switch --vault <vault> claude_bin <path>` (the full path of `claude`). For Codex use `codex` and
-  `codex_bin`.
+  `enigma-mcp switch --vault <vault> claude_bin <path>` (the full path of `claude`). For Codex use `codex`,
+  `codex_bin` and `codex_home` (a folder that only Enigma's Codex calls use).
 - Under Full, a yes also runs the safety check, **once**:
   `enigma-mcp switch --vault <vault> agent_check on`, then `enigma-mcp agent-check --vault <vault>`. It is one
-  counted cloud call. Show its line. An agent that fails is never used; tell the user so.
-- Under Lite, say before recording a yes that Lite has no safety check and no sealed call.
+  counted cloud call. Show its line. An agent that fails is never used: nothing is sent and notes wait. Tell the user
+  so. Codex CLI 0.173.0 fails this check, because it still offers tools; Claude passed it.
+- Under Lite, say before recording a yes that Lite has no safety check and no sealed call. A recorded Codex reads
+  nothing under Lite and the notes wait, so offer Claude or no there.
 
 **6. After a yes to 5, Full only: "May the night also send chat exchanges, to write short search keys?"**
-It makes old conversations easier to find.
+Conversations are already read under question 5; this sends each exchange once more. Say both sides. Keys put the right
+old conversation first more often: 55 more of 1,130 test questions. On 147 questions the owner had really asked, where
+the right result was a saved note, 22 found it lower and none higher. The writing uses calls from the daily limit.
+Recommend no, unless the user mostly looks for old conversations.
 - Yes: `enigma-mcp switch --vault <vault> keys_stage on` and `enigma-mcp switch --vault <vault> search_keys on`.
 - No: the same two with `off`.
 
 **7. After a yes to 5: "How many cloud calls a day, at most?"**
-60 is the shipped value. Record the answer: `enigma-mcp switch --vault <vault> daily_calls <n>`.
+60 is built in under Full. Lite has no limit until one is recorded, so always run the command there. Record the answer:
+`enigma-mcp switch --vault <vault> daily_calls <n>`.
 
 **8. After a yes to 5, Full only: "May pictures be sent to that agent to be described?"**
-Say plainly that none is sent today: a picture could go out only after a check of the text read in it for
-secrets, code, passwords, identity or payment words and card numbers, and after the owner has looked at the
-pictures themselves and said yes to them (`enigma-night look`); the step that would send them is not built. Say this too: after a yes at that look, and with `media_files` on, any
-connected agent whose search finds the picture gets its path and may open it, which sends it to the company
-behind that agent's model. The check does not catch everything. Voice clips and video are
-never sent.
-- Yes: `enigma-mcp switch --vault <vault> captions on`. No: the same with `off`.
+Say plainly that none is sent today: a picture could go out only after a check of the text read in it for secrets, code,
+passwords, identity or payment words and card numbers, and after the owner has looked at the pictures themselves and
+said yes to them (`enigma-night look`); the step that would send them is not built. Say this too: after a yes at that
+look, and with `media_files` on, any connected agent whose search finds the picture gets its path and may open it, which
+sends it to the company behind that agent's model. The check does not catch everything. Enigma sends no voice clip and
+no video. But `media_files`, once on, also gives a connected agent the path of every voice clip its search finds, and
+the place in the vault of every video, with no check and no look before it: an agent whose model takes sound can then
+listen when the user asks how a clip sounds, which sends that clip to the company behind the model.
+- Yes: `enigma-mcp switch --vault <vault> captions on`. The check reads the pictures with the program `tesseract`: when
+  it is installed, also `enigma-mcp switch --vault <vault> ocr on`. Without both every picture stays held.
+- No: `enigma-mcp switch --vault <vault> captions off`.
 
 **9. "Should Obsidian get the recommended plugins?"**
 Show `enigma-mcp provision <vault> --check` first. Yes: `enigma-mcp provision <vault>`, which downloads 14
@@ -85,37 +99,45 @@ plugins into the vault. No: nothing is downloaded.
 **10. "Which of your agents should be connected?"**
 - Claude Code: `enigma-mcp mcp-sync --vault <vault> --check`, then the same without `--check`; then
   `enigma-mcp skill-sync` and `enigma-mcp hook-sync --install`. Run each with `--check` first when the user
-  already has skills or hooks.
+  already has skills or hooks. The session-start hook reads the vault's path from `ENIGMA_VAULT_PATH` in the
+  environment Claude Code starts with, and loads nothing without it: ask the user to set it there.
 - Any other agent: show the user the lines from the README's "MCP client configuration". Give each agent its
   own `ENIGMA_AGENT_NAME`.
 
 **11. When no sweep has run on this vault: "Here is what the first tidy-up would do. Go ahead?"**
 `enigma-mcp schedule print --job night <vault>` warns `no Librarian sweep has run on this vault yet` while none
-has. Then run `enigma-mcp librarian <vault> --dry-run` and show its report before you ask.
+has. Then run `enigma-mcp librarian <vault> --dry-run` and show its report before you ask. After a yes to question 5
+say this too: the first sweep sends notes to that agent right away, up to the day's limit.
 - Yes, **once**: `enigma-mcp librarian <vault> --confirm-first-run`. Under Full with the model files fetched,
   fill the passage store next: `enigma-night embed <vault> --attended`. Tell the user first that it can take a
-  long time on a large vault.
+  long time on a large vault. It stops after 55 minutes (`--minutes <n>` changes that): run it again to go on, or leave
+  the rest to the nights.
 - No: skip question 12. The night will not run before a first sweep.
 
 **12. "When should the night run?"**
 Once a day, while the computer is on; 03:30 as shipped. The morning check follows 95 minutes later.
 Show `enigma-mcp schedule print --job night <vault> --at <HH:MM>`, then run
-`enigma-mcp schedule install --job night <vault> --at <HH:MM>`. Done when it prints `scheduled:`.
+`enigma-mcp schedule install --job night <vault> --at <HH:MM>`. Done when it prints `scheduled:` or
+`already installed:`.
 Under Full with a no to question 3, end both commands with `-- --no-embed`: without the model files the night
 would end every time with "the embedding step needs attention". When the files are fetched later, install again
-without it and with `--force`, then fill the passage store once: `enigma-night embed <vault> --attended`.
+without it and with `--force`, then fill the passage store as in question 11.
 
 **At the end**
 1. Show every setting: `enigma-mcp switch --vault <vault>`, with the user's answer beside each one you set.
 2. Run one search and show the result: `enigma-mcp search --vault <vault> "<words from a note the user names>"`.
    Under Full it finds by words at once; the result says when meaning was not used yet.
-3. Say what stayed off and the command that turns each on.
+3. Say what stayed off and the command that turns each on. `media_files` is one of them: this guide never turns it
+   on. Say what question 8 says about it before you do.
 
 Tell the user what only they can do:
 
 - Open the vault in Obsidian once and turn off Restricted Mode (Settings, Community plugins).
 - Finish the LiveSync plugin's setup if they want sync.
 - Restart their agents so the new server is loaded.
+- On macOS, with the vault in iCloud Drive, Desktop, Documents or Downloads: give `enigma-night` Full Disk Access
+  (System Settings, Privacy & Security). `schedule install` warns when it is needed, and the night cannot read the vault
+  without it. On Linux, for nights while logged out: `loginctl enable-linger`.
 
 ## Using Enigma once it is installed
 
