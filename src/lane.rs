@@ -19,8 +19,8 @@ const MEDIA: [&str; 3] = ["image", "audio", "video"];
 pub const KEY: &str = "key";
 /// Why the lane is not used when rows of the query's model exist and none may score (22 §2 step 2).
 const NONE_MAY: &str = "no row of the passage store may score in this search (its date window, scope or archived exchanges)";
-/// A markdown link target, dropped from a media hit's excerpt (22 §5 step 3).
-static TARGET: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\]\([^)\n]*\)").expect("valid pattern"));
+/// The name in an embed, dropped from a media hit's excerpt as a link's target is (22 §5 step 3).
+static EMBED: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"!\[\[[^\]\n]*").expect("valid pattern"));
 
 /// One row of the store with its vector.
 pub struct Vec32 {
@@ -594,7 +594,15 @@ pub fn run<'s>(
 
 /// An excerpt with every link target left out (22 §5 step 3): a media file's path is never returned.
 pub fn without_targets(excerpt: &str) -> String {
-    TARGET.replace_all(excerpt, "]").into_owned()
+    let (mut out, mut at) = (String::with_capacity(excerpt.len()), 0);
+    while let Some(found) = excerpt[at..].find("](") {
+        let start = at + found + 2;
+        out.push_str(&excerpt[at..start - 1]);
+        // a target the excerpt's length cut off has no end: the rest of its line is the target
+        at = crate::attachments::target_end(excerpt, start).map_or_else(|| excerpt[start..].find('\n').map_or(excerpt.len(), |n| start + n), |end| end + 1);
+    }
+    out.push_str(&excerpt[at..]);
+    EMBED.replace_all(&out, "![[").into_owned()
 }
 
 /// Does a chat's unit lie in the window (22 §5 step 2)? Its date is that of its first turn heading; the head has none.

@@ -8,7 +8,8 @@ Code: `src/focus.rs`, `src/bin/enigma-night.rs`, `src/main.rs`. The profile is 2
 With the switch `profile_refresh` on and a profile published, the stage `focus` makes **one sealed call** a
 night (it refuses without `seal`; it counts against the daily allowance, 27 §2). Its sources are only: notes of
 `Claude/Sessions/` changed in the last 14 days, the open tasks of `Claude/Tasks.md`, and the lines of
-`Claude/Decisions.md` dated in the last 14 days. Never `Claude/Inbox/`, never a clipped or derived note.
+`Claude/Decisions.md` dated in the last 14 days. Never `Claude/Inbox/`, never a clipped or derived note: a note is judged
+by the place it really is at, so a link in `Claude/Sessions/` to a note elsewhere is left out.
 The call's prompt holds the whole published profile, then these sources: the model must see the lines it may
 replace (§2, 31 §5). It is the only model call Enigma makes that reads the published profile. It goes to the
 Claude lane only and does not depend on `personal`; under `full` it is made only once a lane is recorded

@@ -507,3 +507,22 @@ fn focus_fc_20() {
     let p = published(&st);
     assert!(p.contains("- He builds Lanternfish.") && p.contains("- He lives in Boston."), "{p}");
 }
+#[test]
+fn focus_fc_21() {
+    // 28 §1: never an inbox note and never a derived one, wherever in the folder it is reached from
+    let (d, st) = setup();
+    write_file(d.path(), "Claude/Sessions/2026-07-04 Work.md", "The real session.");
+    write_file(d.path(), "Claude/Sessions/snapshots/x.md", "A derived copy.");
+    write_file(d.path(), "Claude/Sessions/DREAMS.md", "A generated dream.");
+    write_file(d.path(), "Claude/Inbox/2026-07-04.md", "A passing thought.");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(d.path().join("Claude/Inbox/2026-07-04.md"), d.path().join("Claude/Sessions/Linked.md")).unwrap();
+    let stub = Stub { reply: json!({"focus": ["Work"]}), seen: Mutex::new(String::new()) };
+    focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &common::local_now()).unwrap();
+    let seen = stub.seen.lock().unwrap().clone();
+    assert!(seen.contains("The real session."), "{seen}");
+    for text in ["A derived copy.", "A generated dream.", "A passing thought."] {
+        assert!(!seen.contains(text), "{text} was sent");
+    }
+}
+

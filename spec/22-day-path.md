@@ -235,7 +235,8 @@ argument.
    link in a unit inside the window counts (a unit's date is that of its first turn heading; the head has none),
    so every anchor lies in the window as in step 2. A chat scores its best
    file; its anchors are those of its best files, at most 3; its hit also has `media`, the kind of its best
-   file; its excerpt is that of §2 step 6 with every link target left out. A file no chat links is left out.
+   file; its excerpt is that of §2 step 6 with every link target left out: the text between `](` and its matching `)`,
+   to the end of the line when the excerpt's length cut the target off, and the name in an embed `![[…]]`. A file no chat links is left out.
    **A media file's own path is never returned**: until a later
    release has checked what an image shows, a file may hold something that must not travel, and the
    conversation is what an agent can read. A plain search that finds a picture by the words inside it (33 §5)

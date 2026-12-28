@@ -170,6 +170,11 @@ pub fn sources(v: &Vault, today: Date) -> String {
     let since = today - 14.days();
     let mut out = String::new();
     for (abs, rel) in crate::search::walk(v, Some("Claude/Sessions")).unwrap_or_default() {
+        // judged by where the note really is: a link in the folder may name an inbox or a derived note
+        let real = v.resolve(&rel).map(|p| v.rel_of(&p)).unwrap_or_default();
+        if !real.starts_with("Claude/Sessions/") || crate::passages::kind(&real, None) == crate::passages::Kind::Derived {
+            continue;
+        }
         let fresh = std::fs::metadata(&abs).and_then(|m| m.modified()).is_ok_and(|t| jiff::Timestamp::try_from(t).is_ok_and(|t| t.to_zoned_datetime(jiff::tz::TimeZone::system()).date() >= since));
         if fresh && let Ok(t) = crate::vault::read_lenient(&abs) {
             out.push_str(&format!("\n--- {rel} ---\n{}\n", t.chars().take(1500).collect::<String>()));
