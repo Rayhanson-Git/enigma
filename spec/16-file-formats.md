@@ -28,17 +28,21 @@ The state dir is `~/.enigma-mcp/<digest>/` or `ENIGMA_STATE_DIR` (01 §4).
 | `embed.lock` | empty file, OS lock | night embedding (20 §2) | — | 20 §2 |
 | `caretaker.lock` | empty file, OS lock | caretakers (03 §10) | — | §10 |
 | `tasks.lock` | empty file, OS lock | add_task and finish_task through the server (03 §8) | — | §10 |
+| `switches.json` | JSON, the owner's settings | `enigma-mcp switch` (with `--restore` too, which the night runs), `mode`, and the owner by hand (22 §1) | yes (temp + rename) | 22 §1 |
+| `speech_names.txt` | one name a line | the owner (36 §7) | — | 36 §7 |
 | `switches.good.json` | the bytes of the last `switches.json` that `enigma-mcp switch NAME VALUE` wrote | `enigma-mcp switch NAME VALUE` only (22 §1) | yes (temp + rename) | 22 §1 |
 | `switches.damaged-{YYYYMMDD-HHMMSS}.json` | the bytes of a damaged `switches.json`, as they were | `enigma-mcp switch --restore` (22 §1) | yes (temp + rename) | 22 §1 |
 
 All text files are UTF-8 with LF line endings on every OS. Everything except
 the journal, the Librarian state, the organizer suggestions state (which
 holds the acknowledged suggestions) and the attachment sort's run folders
-(without them a sort cannot be undone) is derived and may be deleted. The
-two `switches.*` files above are not derived either: the good copy is what a
-damaged `switches.json` is read from and put back from (without it every
-part is off), and a kept damaged file is only for the owner to look at.
-Neither is ever deleted by Enigma.
+(without them a sort cannot be undone) is derived and may be deleted. `switches.json` and
+`speech_names.txt` hold what the owner chose and are not derived. The good copy and
+the damaged one are not derived either: the good copy is what a
+damaged `switches.json` is read from and put back from (without it the
+defaults of Full are in use and no cloud call is made), and a kept damaged file is only for the owner to look at.
+Neither is ever deleted by Enigma. A file that another part of the
+specification describes (the profile, `gate/`, the call counts) follows that part.
 
 ## 2. YAML
 

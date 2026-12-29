@@ -5,44 +5,25 @@ Every file is one self-contained SVG: system fonts, no script, no outside refere
 file and stops under prefers-reduced-motion; without motion each file shows its complete, final frame.
 The logo's shapes are read from assets/logo.svg, so the mark is drawn in one place only.
 """
-import pathlib, sys
+import math, pathlib, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ASSETS = ROOT / 'assets'
-W = 1280
+N = 960  # the canvas: no text under 19 on it, so a phone shows 7 px or more
 BG, PANEL, CARD, LINE = '#05071A', '#0B1130', '#101A3E', '#25315F'
 BLUE, DEEP, CYAN, TEXT, MUTE, OFF = '#6FA0FF', '#3D6BE0', '#5ED0E6', '#E6ECFF', '#8FA3D6', '#5A6690'
-GREEN, RED, VIOLET = '#5EC28F', '#F0635B', '#A78BFA'
+GREEN, RED, VIOLET, AMBER = '#5EC28F', '#F0635B', '#A78BFA', '#E6B450'
 SANS = "-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
 MONO = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace"
 
+EASE, SPRING = 'cubic-bezier(.16,1,.3,1)', 'cubic-bezier(.34,1.45,.55,1)'
 CSS = '''
-.r{animation:e-rise 1s cubic-bezier(.16,1,.3,1) both}
-@keyframes e-rise{from{transform:translateY(10px)}to{transform:none}}
 .f{stroke-linecap:round;stroke-dasharray:4 96;animation:e-flow 5s linear infinite}
 @keyframes e-flow{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}
-.m{animation:e-march 1.4s linear infinite}
-@keyframes e-march{to{stroke-dashoffset:-16}}
-.p{animation:e-pulse 7s ease-in-out infinite}
-@keyframes e-pulse{0%,100%{opacity:1}50%{opacity:.8}}
-.s{transform-box:fill-box;transform-origin:center;animation:e-spin 70s linear infinite}
-@keyframes e-spin{to{transform:rotate(360deg)}}
-.q{animation:e-step 8s infinite}
-@keyframes e-step{0%,2%{opacity:0}6%,22%{opacity:1}28%,100%{opacity:0}}
-.x1{animation:e-scan1 9s infinite}.x2{animation:e-scan2 9s infinite}.x3{animation:e-hit 9s infinite}
-@keyframes e-scan1{0%,63%{opacity:0}66%,71%{opacity:1}74%,100%{opacity:0}}
-@keyframes e-scan2{0%,72%{opacity:0}75%,80%{opacity:1}83%,100%{opacity:0}}
-@keyframes e-hit{0%,58%{opacity:1}62%,90%{opacity:0}94%,100%{opacity:1}}
-.b{animation:e-beam 9s infinite}
-@keyframes e-beam{0%,58%{stroke-dasharray:100;stroke-dashoffset:0;opacity:1}62%{stroke-dasharray:100;stroke-dashoffset:100;opacity:0}63%,84%{stroke-dasharray:100;stroke-dashoffset:100;opacity:1}92%,100%{stroke-dasharray:100;stroke-dashoffset:0;opacity:1}}
-.c{animation:e-card 9s infinite}
-@keyframes e-card{0%,58%{opacity:1;transform:none}62%,93%{opacity:0;transform:translateY(8px);animation-timing-function:cubic-bezier(.16,1,.3,1)}99%,100%{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){*{animation:none!important}.f{visibility:hidden}}
 '''
+STILL = '@media (prefers-reduced-motion:reduce){*{animation:none!important}.f{visibility:hidden}}'
 
-DEFS = f'''<radialGradient id="glow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="{BLUE}" stop-opacity=".36"/><stop offset=".55" stop-color="{DEEP}" stop-opacity=".10"/><stop offset="1" stop-color="{DEEP}" stop-opacity="0"/></radialGradient>
-<pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="{LINE}" opacity=".7"/></pattern>
-<linearGradient id="mRed" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5E0E0D"/><stop offset="0.22" stop-color="#A31C1B"/><stop offset="0.42" stop-color="#F0635B"/><stop offset="0.5" stop-color="#FFD2CC"/><stop offset="0.58" stop-color="#E0423F"/><stop offset="0.8" stop-color="#8E1716"/><stop offset="1" stop-color="#4A0B0A"/></linearGradient>
+DEFS = f'''<linearGradient id="mRed" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5E0E0D"/><stop offset="0.22" stop-color="#A31C1B"/><stop offset="0.42" stop-color="#F0635B"/><stop offset="0.5" stop-color="#FFD2CC"/><stop offset="0.58" stop-color="#E0423F"/><stop offset="0.8" stop-color="#8E1716"/><stop offset="1" stop-color="#4A0B0A"/></linearGradient>
 <linearGradient id="mGreen" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0E2419"/><stop offset="0.25" stop-color="#1E3A2C"/><stop offset="0.45" stop-color="#5E947A"/><stop offset="0.52" stop-color="#CFE6DA"/><stop offset="0.6" stop-color="#4F8068"/><stop offset="0.82" stop-color="#1C3528"/><stop offset="1" stop-color="#0A1A12"/></linearGradient>
 <linearGradient id="mSteel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4B4944"/><stop offset="0.22" stop-color="#8A8780"/><stop offset="0.44" stop-color="#DAD6CD"/><stop offset="0.5" stop-color="#FFFFFF"/><stop offset="0.58" stop-color="#C9C4B9"/><stop offset="0.8" stop-color="#77736B"/><stop offset="1" stop-color="#3A3835"/></linearGradient>'''
 
@@ -69,204 +50,301 @@ def wire(d, col=BLUE, dim=.32, flow=True, delay=0.0, sw=1.6):
     return out
 
 
-def dashed(d, col=CYAN, delay=0.0, sw=1.6):
-    return f'<path d="{d}" fill="none" stroke="{col}" stroke-width="{sw}" stroke-dasharray="3 5" opacity=".75" class="m" style="animation-delay:{delay:.2f}s"/>'
-
-
-def logo(cx, cy, size):
+def logo(cx, cy, size, turn=''):
+    """The mark. With turn, the class that makes its three arcs step round like a rotor."""
     s = (ASSETS / 'logo.svg').read_text(encoding='utf-8')
     body = s[s.index('<path fill="var(--signal)"'):s.rindex('</svg>')].strip()
     ring_at = body.index('<circle cx="128" cy="128" r="67.2"')
     arcs, rest = body[:ring_at], body[ring_at:]
     ring, rest = rest[:rest.index('/>') + 2], rest[rest.index('/>') + 2:]
     arcs = arcs.replace('fill="var(--signal)"', 'fill="url(#mRed)"').replace('fill="var(--forest)"', 'fill="url(#mGreen)"').replace('fill="var(--ink)"', 'fill="url(#mSteel)"')
-    ring = ring.replace('var(--steel)', MUTE).replace('/>', ' class="s"/>')
+    ring = ring.replace('var(--steel)', MUTE)
     rest = rest.replace('var(--ink)', '#F2F5FF').replace('var(--signal)', 'url(#mRed)')
     k = size / 256
-    return f'<g transform="translate({cx - size / 2:.1f} {cy - size / 2:.1f}) scale({k:.4f})">{arcs}{ring}{rest}</g>'
+    return f'<g transform="translate({cx - size / 2:.1f} {cy - size / 2:.1f}) scale({k:.4f})"><g class="{turn}" style="transform-origin:128px 128px">{arcs}</g>{ring}{rest}</g>'
 
 
-def svg(name, h, body, title, desc):
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {h}" width="{W}" height="{h}" role="img" aria-labelledby="{name}-title {name}-desc">'
+def svg(name, h, body, title, desc, w=N, css=''):
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" aria-labelledby="{name}-title {name}-desc">'
             f'<title id="{name}-title">{esc(title)}</title><desc id="{name}-desc">{esc(desc)}</desc>'
-            f'<defs><style>{CSS}</style>{DEFS}<clipPath id="clip"><rect width="{W}" height="{h}" rx="20"/></clipPath></defs>'
-            f'<g clip-path="url(#clip)"><rect width="{W}" height="{h}" fill="{BG}"/><rect width="{W}" height="{h}" fill="url(#dots)"/>{body}</g></svg>\n')
+            f'<defs><style>{css}{STILL}</style>{DEFS if "url(#m" in body else ""}<clipPath id="clip"><rect width="{w}" height="{h}" rx="20"/></clipPath></defs>'
+            f'<g clip-path="url(#clip)"><rect width="{w}" height="{h}" fill="{BG}"/>{body}</g></svg>\n')
 
 
-def rows(x, y, w, names, mono=False, delay0=0.0):
-    out = []
-    for i, name in enumerate(names):
-        out.append(f'<g class="r" style="animation-delay:{delay0 + i * .06:.2f}s">' + box(x, y + i * 42, w, 34, 10) + t(x + 18, y + i * 42 + 22, name, 14.5, 500, font=MONO if mono else SANS) + '</g>')
-    return ''.join(out)
+def anim(cls, secs, *frames, ease=EASE):
+    """One looping class. frames: (percent, css). A figure's plain attributes are its final frame."""
+    keys = ''.join(f'{p}%{{{css}}}' for p, css in frames)
+    return f'.{cls}{{animation:k-{cls} {secs}s {ease} infinite}}@keyframes k-{cls}{{{keys}}}'
 
 
-def hero():
-    """Agents on one side, one memory on the other, and the parts of Full running below, Lite's marked."""
-    agents = ['Claude Code', 'Codex', 'OpenClaw', 'Hermes', 'Any MCP client']
-    memory = ['Notes in Markdown', 'Knowledge graph', 'Tasks and decisions', 'Session logs', 'Passage store']
-    g = [f'<circle cx="640" cy="170" r="210" fill="url(#glow)" class="p"/>']
-    for i in range(5):
-        y = 101 + i * 42
-        g.append(wire(f'M324 {y} C 440 {y}, 430 170, 564 170', BLUE, delay=i * .9))
-        g.append(wire(f'M716 170 C 850 170, 840 {y}, 956 {y}', CYAN, delay=2.4 + i * .9))
-    g.append(box(48, 36, 276, 268, 16, PANEL, LINE) + t(70, 68, 'Your agents', 18, 600) + rows(66, 84, 240, agents))
-    g.append(box(956, 36, 276, 268, 16, PANEL, LINE) + t(978, 68, 'One shared memory', 18, 600) + rows(974, 84, 240, memory, delay0=.2))
-    g.append(logo(640, 170, 172))
-    g.append(box(566, 270, 148, 34, 17, PANEL, BLUE, 1) + t(640, 292, 'enigma-mcp', 15, 600, anchor='middle', font=MONO))
-    g.append(box(48, 328, 1184, 112, 16, PANEL, LINE))
-    g.append(t(72, 358, 'FULL, THE DEFAULT', 12.5, 700, BLUE, sp=2.4) + t(1208, 358, 'every part below runs in Full; the ones marked Lite also run in Lite', 13.5, 400, MUTE, 'end'))
-    parts = [('Word search', 1), ('Passage search', 0), ('Night embedding', 0), ('Documents', 0), ('The graph', 1), ('Librarian', 1), ('Guards', 1)]
-    widths = [round(len(n) * 7.8 + 46 + 36 * lite) for n, lite in parts]
-    gap = (1208 - 72 - sum(widths)) / (len(parts) - 1)
-    x = 72
-    for i, ((name, lite), w) in enumerate(zip(parts, widths)):
-        g.append(box(x, 376, w, 36, 18, CARD, CYAN, 1.2) + f'<circle cx="{x + 18}" cy="394" r="4" fill="{CYAN}" class="p" style="animation-delay:-{i * .9:.1f}s"/>' + t(x + 30, 399, name, 14, 500, TEXT))
-        if lite:
-            g.append(t(x + w - 16, 398, 'Lite', 11.5, 600, MUTE, 'end', sp=.4))
-        x += w + gap
-    return svg('hero', 470, ''.join(g), 'Enigma MCP: one memory for every agent, with the parts of Full running',
-               'Claude Code, Codex, OpenClaw, Hermes and any other MCP client connect through enigma-mcp to one shared memory: notes in Markdown, a knowledge graph, tasks and decisions, session logs and a passage store. Below, the parts of Full, the default mode, are shown running: word search, passage search, night embedding, documents, the graph, the Librarian and guards. Word search, the graph, the Librarian and guards also run in Lite.')
+def shows(cls, secs, at, dy=10, gone=6):
+    """Hidden from `gone` percent, back at `at` percent, then it stays to the end of the loop."""
+    off = f'opacity:0;transform:translateY({dy}px)'
+    return anim(cls, secs, (0, 'opacity:1;transform:none'), (gone, 'opacity:1;transform:none'), (gone + 2, off), (at, off), (at + 4, 'opacity:1;transform:none'), (100, 'opacity:1;transform:none'), ease=SPRING)
 
 
-def shifts():
-    """Two shifts: what every call does by day, and what the night does once, on the same machine."""
-    g = [f'<circle cx="640" cy="212" r="230" fill="url(#glow)" class="p"/>']
-    g.append(f'<path d="M640 104 A108 108 0 0 0 640 320" fill="none" stroke="{BLUE}" stroke-width="2.4" stroke-linecap="round"/>')
-    g.append(f'<path d="M640 104 A108 108 0 0 1 640 320" fill="none" stroke="{CYAN}" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="2 9"/>')
-    g.append(t(64, 66, 'BY DAY', 12.5, 700, BLUE, sp=2.4) + t(64, 96, 'Every agent asks one memory', 23, 600))
-    for i, name in enumerate(['Claude Code', 'Codex', 'OpenClaw', 'Hermes']):
-        y = 122 + i * 46
-        g.append(wire(f'M240 {y + 18} C 330 {y + 18}, 330 212, 396 212', BLUE, delay=i * 1.1))
-        g.append(f'<g class="r" style="animation-delay:{i * .06:.2f}s">' + box(64, y, 176, 36, 10) + t(84, y + 23, name, 14.5) + '</g>')
-    g.append(wire('M520 212 H 564', BLUE, dim=.6, flow=False))
-    g.append(box(396, 176, 124, 72, 12, PANEL, BLUE, 1.4) + t(458, 206, 'search', 15, 600, anchor='middle') + t(458, 229, 'in milliseconds', 13.5, 500, MUTE, 'middle'))
-    g.append(t(64, 330, 'Words, meaning and the exact passage,', 14, 400, MUTE) + t(64, 350, 'with the reason each hit matched.', 14, 400, MUTE))
-    g.append(t(1216, 66, 'BY NIGHT', 12.5, 700, CYAN, 'end', sp=2.4) + t(1216, 96, 'The vault reads itself', 23, 600, anchor='end'))
-    for i, name in enumerate(['Snapshot', 'Librarian sweep', 'Night stages', 'Embed passages']):
-        y = 122 + i * 46
-        g.append(dashed(f'M1040 {y + 18} C 950 {y + 18}, 950 212, 884 212', CYAN, delay=i * .2))
-        g.append(f'<g class="r" style="animation-delay:{.2 + i * .06:.2f}s">' + box(1040, y, 176, 36, 10) + t(1060, y + 23, name, 14.5) + t(1202, y + 23, str(i + 1), 12.5, 600, CYAN, 'end', MONO) + '</g>')
-        g.append(box(1040, y, 176, 36, 10, 'none', CYAN, 1.6, cls='q', style=f'animation-delay:{i * 2}s', extra=' opacity="0"'))
-    g.append(dashed('M760 212 H 716', CYAN))
-    g.append(box(760, 176, 124, 72, 12, PANEL, CYAN, 1.4) + t(822, 206, 'passages.db', 13.5, 600, anchor='middle', font=MONO) + t(822, 229, 'rebuildable', 13.5, 500, MUTE, 'middle'))
-    g.append(t(1216, 330, 'On your machine, with a local model.', 14, 400, MUTE, 'end') + t(1216, 350, 'No note is uploaded to be embedded.', 14, 400, MUTE, 'end'))
-    g.append(logo(640, 212, 176))
-    g.append(box(512, 376, 256, 36, 18, PANEL, BLUE, 1) + t(640, 399, 'enigma-mcp · enigma-night', 14, 600, anchor='middle', font=MONO))
-    return svg('shifts', 440, ''.join(g), 'How Enigma 2.0 works: a day shift and a night shift',
-               'By day every agent searches one memory through enigma-mcp and gets an answer in milliseconds. By night, on the same machine, the vault is snapshotted, swept by the Librarian, run through the night stages and embedded into the passage store by enigma-night with a local model.')
+def para(x, y, lines, size=22, w=400, fill=TEXT, lead=1.32, **kw):
+    return ''.join(t(x, round(y + i * size * lead, 1), s, size, w, fill, **kw) for i, s in enumerate(lines))
 
 
-def passage():
-    """The passage: a search lands on the paragraph, and the hit says which one and why."""
-    g = [f'<circle cx="300" cy="220" r="260" fill="url(#glow)" class="p"/>']
-    g.append(t(64, 74, 'PASSAGE SEARCH', 12.5, 700, BLUE, sp=2.4) + t(64, 108, 'The paragraph, not just the file', 23, 600))
-    g.append(box(64, 150, 416, 44, 22, PANEL, BLUE, 1.4) + t(86, 177, 'search_brain("what did we decide on backups?")', 13, 500, TEXT, font=MONO))
-    for i, name in enumerate(['words', 'meaning', 'passages']):
-        g.append(box(64 + i * 112, 218, 104, 34, 17, PANEL, BLUE if i < 2 else CYAN, 1.2) + t(116 + i * 112, 240, name, 13.5, 500, anchor='middle'))
-    g.append(t(64, 300, 'Three rankings are merged by position.', 15, 500) + t(64, 326, 'The passage ranking reads vectors the night stored.', 14, 400, MUTE) + t(64, 346, 'By day only the question itself is embedded.', 14, 400, MUTE))
-    g.append(box(560, 44, 412, 352, 16, PANEL, LINE) + t(584, 76, 'Projects/Backups.md', 13, 500, MUTE, font=MONO))
-    slots, y = [], 96
-    for k, h in enumerate([52, 52, 84, 52]):
-        slots.append((y, h))
-        g.append(box(576, y, 380, h, 10, CARD, LINE, 1))
-        for r in range((h - 20) // 16):
-            g.append(f'<rect x="596" y="{y + 14 + r * 16}" width="{[330, 300, 344, 250][(k + r) % 4]}" height="6" rx="3" fill="{MUTE}" opacity=".28"/>')
-        y += h + 10
-    for k, cls, base in ((0, 'x1', 0), (1, 'x2', 0), (2, 'x3', 1)):
-        sy, sh = slots[k]
-        lines = ''.join(f'<rect x="596" y="{sy + 14 + r * 16}" width="{[330, 300, 344, 250][(k + r) % 4]}" height="6" rx="3" fill="{TEXT}" opacity=".85"/>' for r in range((sh - 20) // 16))
-        g.append(f'<g class="{cls}" opacity="{base}">' + box(576, sy, 380, sh, 10, '#12224F', CYAN, 1.6) + f'<rect x="576" y="{sy}" width="5" height="{sh}" rx="2" fill="{CYAN}"/>' + lines + '</g>')
-    ly = slots[2][0] + slots[2][1] / 2
-    g.append(f'<path d="M480 172 C 536 172, 520 {ly}, 576 {ly}" fill="none" stroke="{CYAN}" stroke-width="2.2" pathLength="100" class="b"/>')
-    g.append(f'<path d="M956 {ly} C 986 {ly}, 976 220, 1004 220" fill="none" stroke="{CYAN}" stroke-width="1.8" class="x3"/>')
-    card = box(1004, 132, 236, 176, 16, PANEL, CYAN, 1.2) + t(1026, 162, 'THE HIT', 12.5, 700, CYAN, sp=2.4)
-    for i, (a, b) in enumerate([('note', 'Backups.md'), ('anchor', 'that passage'), ('why', 'words, passages'), ('read', 'only that part')]):
-        card += t(1026, 192 + i * 28, a, 13.5, 500, MUTE, font=MONO) + t(1104, 192 + i * 28, b, 14, 500, TEXT)
-    g.append(f'<g class="c">{card}</g>')
-    return svg('passage', 440, ''.join(g), 'Passage search: the hit names the passage and why it matched',
-               'A search from an agent is ranked by words, by meaning and by passages. It lands on one passage of a note, and the hit carries the note, an anchor to that passage, the rankings that matched, and lets the agent read only that part.')
-
-
-def glance():
-    """What 2.0 adds, in five tiles."""
-    tiles = [('Passage search', 'Finds the paragraph and', 'says why it matched', BLUE),
-             ('A night that reads', 'Embeds the vault on your', 'machine, with a local model', CYAN),
-             ('Documents and pictures', 'PDFs and the text inside', 'pictures are found too', VIOLET),
-             ('A current profile', 'Checked edits each night;', 'your own lines stay yours', GREEN),
-             ('Guard rails', 'Sealed, counted cloud calls;', 'the night deletes no note', RED)]
-    g, x, w = [], 40, 228
-    for i, (name, a, b, col) in enumerate(tiles):
-        g.append(f'<g class="r" style="animation-delay:{i * .08:.2f}s">' + box(x, 32, w, 136, 16, PANEL, LINE)
-                 + f'<rect x="{x + 20}" y="52" width="28" height="4" rx="2" fill="{col}"/><circle cx="{x + w - 26}" cy="54" r="4" fill="{col}" class="p" style="animation-delay:{i * .5:.1f}s"/>'
-                 + t(x + 20, 88, name, 16, 600) + t(x + 20, 116, a, 13.5, 400, MUTE) + t(x + 20, 136, b, 13.5, 400, MUTE) + '</g>')
-        x += w + 15
-    return svg('glance', 200, ''.join(g), 'What Enigma 2.0 adds',
-               'Passage search that finds the paragraph and says why it matched; a night that embeds the vault on your machine with a local model; documents and the text inside pictures found by search; a profile that stays current through checked edits; and guard rails: sealed, counted cloud calls, and a night that deletes no note.')
-
-
-def node(x, y, w, h, name, sub=None, col=LINE, fill=CARD, mono=False, size=14.5):
-    out = box(x, y, w, h, 10, fill, col, 1.3) + t(x + w / 2, y + (h / 2 + 5 if not sub else h / 2 - 3), name, size, 600, anchor='middle', font=MONO if mono else SANS)
-    if sub:
-        out += t(x + w / 2, y + h / 2 + 16, sub, 13.5, 400, MUTE, 'middle')
-    return out
+def node(x, y, w, h, name, sub=None, col=LINE, mono=False, size=23):
+    out = box(x, y, w, h, 12, CARD, col, 1.6) + t(x + w / 2, y + (h / 2 + 8 if not sub else h / 2 - 5), name, size, 600, anchor='middle', font=MONO if mono else SANS)
+    return out + (t(x + w / 2, y + h / 2 + 23, sub, 20, 400, MUTE, 'middle') if sub else '')
 
 
 def zone(x, y, w, h, label, col):
-    return box(x, y, w, h, 16, PANEL, col, 1.2) + t(x + 20, y + 28, label, 12.5, 700, col, sp=2.4)
+    return box(x, y, w, h, 18, PANEL, col, 1.8) + t(x + 22, y + 38, label, 24, 700, col)
 
 
 def architecture():
     """One map of the whole system: who calls, the two programs, where truth lives, what is derived, which models."""
-    g = []
-    # connectors first, so they sit behind the boxes
-    g.append(wire('M320 104 V 128 H 162 V 150', BLUE, dim=.6) + wire('M540 104 V 128 H 378 V 150', BLUE, dim=.6, delay=1.2))
-    # the scheduler starts the night: the Librarian in one program, then the other program
-    g.append(wire('M900 104 V 150', CYAN, dim=.6, delay=1.5) + wire('M900 128 H 596 V 150', CYAN, dim=.6, delay=2.1))
-    g.append(wire('M280 338 V 392', BLUE, dim=.6, delay=.8) + wire('M640 338 V 392', BLUE, dim=.6, delay=2.2))
-    g.append(wire('M900 338 V 392', CYAN, dim=.6, delay=3))
-    g.append(dashed('M1040 212 H 1068', VIOLET) + dashed('M720 292 H 740 V 366 H 1048 V 468 H 1068', VIOLET, delay=.4))
-    g.append(zone(40, 28, 1000, 76, 'WHO CALLS IT', MUTE))
-    g.append(node(220, 44, 200, 44, 'Agents', 'MCP over stdio') + node(440, 44, 200, 44, 'You', 'at a terminal') + node(780, 44, 240, 44, 'A scheduler', 'once a night'))
-    g.append(zone(40, 150, 680, 188, 'enigma-mcp', BLUE))
-    g.append(node(64, 194, 196, 56, 'MCP server', '27 tools') + node(280, 194, 196, 56, 'Operator commands', '25 of them') + node(496, 194, 200, 56, 'Librarian', 'the nightly sweep'))
-    g.append(node(64, 266, 632, 52, 'Write rules · search · graph · organizer · profile', 'one library, shared by both programs'))
-    g.append(zone(760, 150, 280, 188, 'enigma-night', CYAN))
-    g.append(node(784, 194, 232, 36, 'run', None, CYAN, mono=True) + node(784, 238, 232, 36, 'stages, embed', None, CYAN, mono=True) + node(784, 282, 232, 36, 'transcribe, look', None, CYAN, mono=True))
-    g.append(zone(40, 392, 480, 196, 'THE VAULT: SOURCE OF TRUTH', GREEN))
-    g.append(node(64, 436, 432, 56, 'Markdown notes', 'yours to read, edit, move and back up', GREEN) + node(64, 508, 432, 56, 'Claude/Graph/', 'one note per entity', GREEN))
-    g.append(zone(560, 392, 480, 196, 'STATE FOLDER: REBUILT FROM THE NOTES', CYAN))
-    for i, (name, sub) in enumerate([('graph.db', 'the graph, cached'), ('passages.db', 'passage vectors'), ('manifest.json', 'what was indexed'), ('switches.json', 'yours, not derived')]):
-        g.append(node(584 + (i % 2) * 224, 436 + (i // 2) * 72, 208, 56, name, sub, CYAN if i < 3 else MUTE, mono=True))
-    g.append(zone(1056, 150, 184, 438, 'MODELS', VIOLET))
-    g.append(node(1068, 194, 160, 76, 'EmbeddingGemma 2', 'local, loopback', VIOLET, size=14) + node(1068, 430, 160, 76, 'claude or codex', 'tools limited, sealed', VIOLET, size=14))
-    g.append(t(1148, 298, 'embeds passages', 13.5, 400, MUTE, 'middle') + t(1148, 316, 'and questions', 13.5, 400, MUTE, 'middle') + t(1148, 534, 'reads new notes,', 13.5, 400, MUTE, 'middle') + t(1148, 552, 'under a daily limit', 13.5, 400, MUTE, 'middle'))
-    return svg('architecture', 616, ''.join(g), 'Enigma 2.1 architecture',
-               'Agents call the MCP server over stdio, you run operator commands at a terminal, and a scheduler starts the night. Two programs share one library: enigma-mcp with its MCP server, operator commands and Librarian, and enigma-night with its run, stages, embed, transcribe and look commands. The vault of Markdown notes and entity notes is the source of truth; the state folder holds what is rebuilt from it (graph.db, passages.db, manifest.json) plus switches.json. A local EmbeddingGemma 2 model embeds passages and queries on loopback; a claude or codex command reads new notes with its tools limited, sealed and under a daily limit.')
+    g = [wire('M176 108 V 150', BLUE, .7, sw=2.4), wire('M480 108 V 150', BLUE, .7, delay=1.2, sw=2.4), wire('M784 108 V 150', CYAN, .7, delay=2, sw=2.4),
+         wire('M240 336 V 380', BLUE, .7, delay=.8, sw=2.4), wire('M540 336 V 380', BLUE, .7, delay=2.2, sw=2.4), wire('M784 336 V 380', CYAN, .7, delay=3, sw=2.4)]
+    g.append(node(36, 36, 280, 72, 'Your agents', 'over MCP') + node(340, 36, 280, 72, 'You', 'at a terminal') + node(644, 36, 280, 72, 'A scheduler', 'once a night'))
+    g.append(zone(36, 150, 584, 186, 'enigma-mcp', BLUE))
+    g.append(node(58, 210, 170, 100, 'Server', '27 tools') + node(243, 210, 170, 100, 'Commands', '25 of them') + node(428, 210, 170, 100, 'Librarian', 'the sweep'))
+    g.append(zone(644, 150, 280, 186, 'enigma-night', CYAN) + node(666, 210, 236, 100, 'The night', 'and its steps', CYAN))
+    g.append(zone(36, 380, 400, 290, 'The vault: the truth', GREEN))
+    g.append(node(58, 444, 356, 90, 'Markdown notes', 'yours to edit and move', GREEN) + node(58, 554, 356, 90, 'Claude/Graph/', 'one note per entity', GREEN, True))
+    g.append(zone(460, 380, 464, 290, 'State folder', CYAN) + t(902, 418, 'rebuilt from the notes', 20, 400, MUTE, 'end'))
+    for i, name in enumerate(['graph.db', 'passages.db', 'manifest.json']):
+        g.append(node(482, 436 + i * 54, 420, 44, name, None, CYAN, True, 21))
+    g.append(box(482, 606, 420, 46, 12, CARD, MUTE, 1.6) + t(502, 636, 'switches.json', 21, 600, font=MONO) + t(884, 636, 'your settings, kept', 20, 400, MUTE, 'end'))
+    g.append(zone(36, 702, 888, 164, 'Models', VIOLET))
+    g.append(node(58, 758, 412, 84, 'EmbeddingGemma 2', 'on your machine, for search', VIOLET) + node(490, 758, 412, 84, 'claude or codex', 'reads new notes, if you say so', VIOLET, True, 22))
+    return svg('architecture', 902, ''.join(g), 'Enigma 2.1 architecture',
+               'Your agents call the server over MCP, you run commands at a terminal, and a scheduler starts the night. Two programs do the work: enigma-mcp with its server, commands and Librarian, and enigma-night with the night and its steps. The vault of Markdown notes and entity notes is the source of truth. The state folder holds what is rebuilt from it (graph.db, passages.db, manifest.json) and switches.json, your settings, which is kept and not derived. A local EmbeddingGemma 2 model embeds passages and questions; a claude or codex command reads new notes for the graph if you name one.', N, CSS)
+
+
+def pulse(cls, secs, a, b, dx, dy):
+    """A light that crosses from its place by (dx, dy) between a and b percent, on an arc, and is gone again."""
+    mid = (a + b) / 2
+    return anim(cls, secs, (0, 'opacity:0;transform:none'), (a, 'opacity:0;transform:none'), (a + .5, 'opacity:1;transform:none'),
+                (b, f'opacity:1;transform:translate({dx}px,{dy}px)'), (b + 1, f'opacity:0;transform:translate({dx}px,{dy}px)'), (100, 'opacity:0'), ease='cubic-bezier(.65,0,.35,1)')
+
+
+def dot(x, y, cls, col=CYAN):
+    return f'<circle cx="{x}" cy="{y}" r="8" fill="{col}" class="{cls}" opacity="0"/>'
+
+
+def tag(x, y, s, col=CYAN, cls=None, size=19):
+    w = round(len(s) * size * .56 + 30)
+    return f'<g class="{cls or ""}">' + box(x, y, w, 36, 18, BG, col, 1.4) + t(x + w / 2, y + 25, s, size, 600, col, 'middle') + '</g>', w
+
+
+def hero():
+    """One agent writes, another asks a week later. The words are a real run on a made-up vault."""
+    L = 16
+    G = 14  # the finished frame stands until here, and again from 56 percent
+    turn = lambda n: f'transform:rotate({n * 120}deg)'
+    css = (shows('a', L, 17, gone=G) + shows('b', L, 27, 14, G) + shows('c', L, 32, gone=G) + shows('d', L, 52, gone=G)
+           + shows('w1', L, 42, 6, G) + shows('w2', L, 43, 6, G) + shows('w3', L, 44, 6, G)
+           + pulse('p1', L, 19, 21.5, 44, 0) + pulse('p2', L, 24, 26.5, 0, 64) + pulse('p3', L, 35, 37, -44, 0) + pulse('p4', L, 40, 42, 0, 64)
+           + pulse('p5', L, 45.5, 47.5, 0, -64) + pulse('p6', L, 50, 52, 44, 0)
+           + anim('o', L, (0, turn(0)), (21.5, turn(0)), (25, turn(1)), (37, turn(1)), (40.5, turn(2)), (47.5, turn(2)), (51, turn(3)), (100, turn(3)), ease=SPRING)
+           + anim('l', L, (0, 'opacity:1'), (G, 'opacity:1'), (G + 2, 'opacity:0'), (41, 'opacity:0'), (43, 'opacity:1'), (100, 'opacity:1')))
+    g = [f'<path d="M346 154 H382 M578 154 H614 M480 252 V330" stroke="{LINE}" stroke-width="3"/>']
+    g.append(box(36, 36, 310, 262, 18, PANEL, LINE, 1.5) + t(62, 82, 'Claude Code', 28, 700) + t(62, 112, 'on Tuesday', 20, 400, MUTE))
+    g.append('<g class="a">' + para(62, 164, ['Backups go to the', 'NAS every Sunday.'], 25, 500) + '</g>' + t(62, 268, 'log_session', 19, 500, BLUE, font=MONO))
+    g.append(box(614, 36, 310, 262, 18, PANEL, LINE, 1.5) + t(640, 82, 'Codex', 28, 700) + t(640, 112, 'the Monday after', 20, 400, MUTE))
+    g.append('<g class="c">' + para(640, 158, ['What did we decide', 'on backups last week?'], 23, 400, MUTE) + '</g>')
+    g.append('<g class="d">' + f'<rect x="640" y="214" width="5" height="60" rx="2.5" fill="{CYAN}"/>' + para(658, 236, ['Backups go to the', 'NAS every Sunday.'], 23, 600) + '</g>')
+    g.append(logo(480, 154, 196, 'o'))
+    g.append(box(36, 330, 888, 224, 18, PANEL, LINE, 1.5) + t(62, 372, 'Your Obsidian vault', 24, 700) + t(898, 372, 'plain Markdown files', 20, 400, MUTE, 'end'))
+    g.append(box(54, 392, 852, 92, 12, CARD, 'none', 0) + '<g class="b">' + t(74, 424, 'Claude/Sessions/2026-12-22 Backups for the photo archive.md', 19.5, 500, font=MONO) + '</g>' + t(74, 463, 'found by', 20, 400, MUTE, cls='w1'))
+    g.append(box(54, 392, 852, 92, 12, 'none', CYAN, 2.4, cls='l'))
+    x = 164
+    for cls, s in (('w1', 'words'), ('w2', 'passages'), ('w3', 'time')):
+        pill, w = tag(x, 438, s, cls=cls)
+        g.append(pill)
+        x += w + 10
+    g.append(t(74, 526, 'Projects/Photo archive.md', 19.5, 400, MUTE, font=MONO) + t(886, 526, 'Projects/Backup hardware.md', 19.5, 400, MUTE, 'end', MONO))
+    g += [dot(342, 154, 'p1', BLUE), dot(480, 262, 'p2', BLUE), dot(618, 154, 'p3', BLUE), dot(480, 262, 'p4', BLUE), dot(480, 326, 'p5'), dot(574, 154, 'p6')]
+    g.append(t(480, 598, 'Works with Claude Code, Codex, OpenClaw, Hermes and any other MCP client', 21, 500, MUTE, 'middle'))
+    return svg('hero', 630, ''.join(g), 'One memory for all your agents',
+               'On Tuesday Claude Code logs a session: backups go to the NAS every Sunday. Enigma keeps it as a Markdown note in the Obsidian vault. The Monday after, Codex asks what we decided on backups last week, and Enigma finds that note by words, passages and time. Claude Code, Codex, OpenClaw, Hermes and any other MCP client can share the vault.', N, css)
+
+
+def time_search():
+    """2.1: a question that names a time. The counts are the README's table, 66 questions."""
+    L = 12
+    cell, gap = 26, 4
+    week = 7 * cell + 6 * gap
+    xs = [36 + i * (week + 19) for i in range(4)]
+    css = (anim('v', L, (0, 'transform:none'), (6, 'transform:none'), (9, f'transform:translateX({-2 * (week + 19)}px);opacity:0'), (14, f'transform:translateX({-2 * (week + 19)}px);opacity:1'), (22, f'transform:translateX({-(week + 19)}px)'), (30, 'transform:none'), (100, 'transform:none'), ease=SPRING)
+           + shows('n', L, 32, 0))
+    g = [t(36, 74, 'What did we decide on backups @?', 31, 600).replace('@', f'<tspan fill="{CYAN}" font-weight="700">last week</tspan>')]
+    marks = {(0, 3), (1, 1), (1, 4), (2, 1), (2, 2)}
+    for wk, x in enumerate(xs):
+        for d in range(7):
+            future = wk == 3 and d > 0
+            cx = x + d * (cell + gap)
+            g.append(box(cx, 134, cell, 46, 6, 'none' if future else CARD, LINE, 1.4))
+            if (wk, d) in marks:
+                g.append(f'<circle cx="{cx + cell / 2}" cy="157" r="6" fill="{MUTE}"/>')
+        g.append(t(x, 212, ['7 December', '14 December', '21 December', 'today'][wk], 20, 600 if wk == 2 else 400, TEXT if wk == 2 else MUTE))
+    g.append(box(xs[2] - 9, 124, week + 18, 66, 12, 'none', CYAN, 3, cls='v'))
+    g.append(f'<g class="n"><circle cx="{xs[2] + 30 + 13}" cy="157" r="9" fill="{CYAN}"/><circle cx="{xs[2] + 60 + 13}" cy="157" r="9" fill="{CYAN}"/></g>')
+    g.append(t(36, 278, 'Right note first, of 66 questions that name a time', 23, 600))
+    for i, (name, v, col) in enumerate([('2.0.3', 30, OFF), ('2.1', 52, CYAN)]):
+        y = 302 + i * 52
+        g.append(t(36, y + 27, name, 22, 600, MUTE if i == 0 else TEXT))
+        g.append(box(116, y, 730, 38, 8, PANEL, 'none', 0) + f'<rect x="116" y="{y}" width="{730 * v / 66:.0f}" height="38" rx="8" fill="{col}"/>')
+        g.append(t(864, y + 28, str(v), 27, 700, MUTE if i == 0 else TEXT))
+    return svg('time', 424, ''.join(g), 'A question that names a time',
+               'The words last week in a question pick out the seven days of that week, and notes dated in it rank higher. Of 66 questions that name a time, the right note came first for 30 in version 2.0.3 and for 52 in version 2.1.', N, css)
+
+
+def voice():
+    """2.1: a clip written out on the machine. The sentence is made up."""
+    L = 12
+    words = 'So the backups go to the NAS, every Sunday.'.split()
+    css = anim('h', L, (0, 'transform:translateX(888px);opacity:0'), (8, 'transform:none;opacity:0'), (10, 'transform:none;opacity:1'), (52, 'transform:translateX(888px);opacity:1'), (55, 'transform:translateX(888px);opacity:0'), (100, 'transform:translateX(888px);opacity:0'), ease='linear')
+    css += anim('y', L, (0, 'clip-path:inset(0 0 0 0)'), (6, 'clip-path:inset(0 0 0 0)'), (8, 'clip-path:inset(0 100% 0 0)'), (10, 'clip-path:inset(0 100% 0 0)'), (52, 'clip-path:inset(0 0 0 0)'), (100, 'clip-path:inset(0 0 0 0)'), ease='linear')
+    g, bars = [t(36, 72, 'A voice clip becomes text you can search', 31, 700)], []
+    for i in range(74):
+        env = .25 + .75 * abs(((i * 7) % 23) / 11.5 - 1)
+        hush = .18 if i % 13 in (0, 1) else 1
+        h = round(10 + 74 * env * hush)
+        bars.append((36 + i * 12, 152 - h / 2, h))
+    draw = lambda col: ''.join(f'<rect x="{x}" y="{y}" width="6" height="{h}" rx="3" fill="{col}"/>' for x, y, h in bars)
+    g.append(draw(LINE) + f'<g class="y">{draw(CYAN)}</g>' + f'<rect x="34" y="98" width="4" height="108" rx="2" fill="{TEXT}" class="h" opacity="0"/>')
+    for i in range(len(words)):
+        css += anim(f'z{i}', L, (0, 'fill-opacity:1'), (6, 'fill-opacity:1'), (8, 'fill-opacity:0'), (12 + i * 4.6, 'fill-opacity:0'), (15 + i * 4.6, 'fill-opacity:1'), (100, 'fill-opacity:1'))
+    g.append(t(36, 262, '@', 29, 500).replace('@', ' '.join(f'<tspan class="z{i}">{s}</tspan>' for i, s in enumerate(words))))
+    g.append(t(36, 312, 'Heard by a model on your machine. No clip is sent for it.', 22, 400, MUTE) + t(924, 312, 'Off until you turn it on', 20, 400, MUTE, 'end'))
+    return svg('voice', 344, ''.join(g), 'Voice clips as text',
+               'A speech model on your machine listens to a voice clip and writes down what was said, so that search can find the clip as its conversation. No clip is sent anywhere for it. The part is off until you turn it on.', N, css)
+
+
+def thumb(kind):
+    """A small picture, 88 by 66, drawn from 0,0."""
+    f = f'<rect width="88" height="66" rx="8" fill="#1A2757" stroke="{MUTE}" stroke-width="1.6"/>'
+    line = lambda x, y, w, c=MUTE: f'<rect x="{x}" y="{y}" width="{w}" height="5" rx="2.5" fill="{c}"/>'
+    art = {
+        'card': f'<rect x="14" y="15" width="60" height="36" rx="5" fill="{DEEP}"/><rect x="14" y="22" width="60" height="7" fill="{BG}"/>' + line(20, 40, 28, TEXT),
+        'login': f'<rect x="14" y="24" width="60" height="18" rx="5" fill="{BG}"/>' + ''.join(f'<circle cx="{24 + i * 10}" cy="33" r="3" fill="{TEXT}"/>' for i in range(5)),
+        'hills': f'<circle cx="64" cy="20" r="7" fill="{AMBER}"/><path d="M8 58 L32 28 L48 46 L58 36 L80 58 Z" fill="{GREEN}"/>',
+        'chart': ''.join(f'<rect x="{18 + i * 14}" y="{52 - h}" width="9" height="{h}" rx="2" fill="{BLUE}"/>' for i, h in enumerate([14, 22, 18, 32])),
+        'house': f'<path d="M22 54 V32 L44 14 L66 32 V54 Z" fill="{VIOLET}"/><rect x="38" y="38" width="12" height="16" fill="{BG}"/>',
+        'cup': f'<path d="M26 22 H56 V42 A10 10 0 0 1 46 52 H36 A10 10 0 0 1 26 42 Z" fill="{TEXT}"/><path d="M56 27 H62 A7 7 0 0 1 62 41 H56" fill="none" stroke="{TEXT}" stroke-width="4"/>',
+    }
+    return f + art[kind]
+
+
+def pictures():
+    """2.1: the check, the look, the yes. Six made-up pictures."""
+    L = 14
+    cols = [(36, 'Held for good', RED, ['a password, a card', 'number, some code'], ['card', 'login']),
+            (339, 'Waits for you', AMBER, ['the check let it pass,', 'and it can be wrong'], ['chart', 'house']),
+            (642, 'Released', GREEN, ['you looked at it', 'and said yes'], ['hills', 'cup'])]
+    order = ['hills', 'card', 'cup', 'login', 'chart', 'house']
+    css, g, movers = '', [t(36, 72, 'Only your yes releases a picture', 31, 700), t(36, 110, 'At night the words in each one are read, on your machine.', 22, 400, MUTE), t(924, 110, 'Off until you turn it on', 20, 400, MUTE, 'end')], []
+    top = lambda k: (36 + order.index(k) * 160, 136)
+    # the pictures themselves stay in the vault: what falls is each one's verdict
+    g += [f'<g transform="translate({x} {y})" opacity=".32">{thumb(k)}</g>' for k in order for x, y in [top(k)]]
+    for ci, (x, name, col, sub, kinds) in enumerate(cols):
+        g.append(box(x, 232, 282, 222, 18, PANEL, col, 1.8) + t(x + 24, 274, name, 25, 700, col) + para(x + 24, 404, sub, 21, 400, MUTE))
+        for i, k in enumerate(kinds):
+            tx, ty = x + 24 + i * 108, 296
+            fx, fy = top(k)
+            start = f'transform:translate({fx - tx}px,{fy - ty}px)'
+            cls, at = f't{ci}{i}', {'card': 23, 'login': 35, 'hills': 38, 'cup': 40, 'chart': 45, 'house': 50}[k]
+            # what is released waited for the look first
+            wait = [(17 + i * 12, start), (23 + i * 12, 'transform:translate(-303px,0)')] if ci == 2 else []
+            rest = 'transform:translate(-303px,0)' if ci == 2 else start
+            css += anim(cls, L, (0, 'transform:none;opacity:1'), (6, 'transform:none;opacity:1'), (8, 'transform:none;opacity:0'), (8.5, start + ';opacity:0'), (11, start + ';opacity:1'), *wait, (at, rest), (at + 6, 'transform:none'), (100, 'transform:none;opacity:1'), ease=SPRING)
+            movers.append(f'<g transform="translate({tx} {ty})"><g class="{cls}">{thumb(k)}</g></g>')
+    css += anim('k', L, (0, 'opacity:0'), (12, 'opacity:0;transform:none'), (13, 'opacity:1;transform:none'), (48, 'opacity:1;transform:translateX(904px)'), (50, 'opacity:0;transform:translateX(904px)'), (100, 'opacity:0'), ease='linear')
+    g += movers + [f'<rect x="26" y="126" width="5" height="86" rx="2.5" fill="{CYAN}" class="k" opacity="0"/>']
+    return svg('pictures', 486, ''.join(g), 'Pictures: held, waiting, or released by you',
+               'At night Enigma reads the text in each picture on your machine. A picture with a password, a card number or code is held for good. One the check let pass waits for your look, because the check can be wrong. Only a picture you looked at and said yes to is released. The part is off until you turn it on.', N, css)
+
+
+def shifts():
+    """The day as a dial: the night run is a short arc on it, everything else belongs to the agents. Default times."""
+    L, cx, cy, r = 18, 256, 270, 196
+    at = lambda h, rr: (cx + rr * math.sin(h / 24 * 2 * math.pi), cy - rr * math.cos(h / 24 * 2 * math.pi))
+    a, b, m = 3.5, 3.5 + 55 / 60, 3.5 + 95 / 60
+    css = (anim('hd', L, (0, 'transform:rotate(0)'), (100, 'transform:rotate(360deg)'), ease='linear'))
+    g = [f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{DEEP}" stroke-width="10"/>']
+    for h in range(24):
+        (x1, y1), (x2, y2) = at(h, r - 14), at(h, r - (30 if h % 6 == 0 else 22))
+        g.append(f'<path d="M{x1:.1f} {y1:.1f} L{x2:.1f} {y2:.1f}" stroke="{MUTE}" stroke-width="{3 if h % 6 == 0 else 2}" stroke-linecap="round"/>')
+    for h in (0, 6, 12, 18):
+        x, y = at(h, r - 48)
+        g.append(t(round(x, 1), round(y + 8, 1), f'{h:02d}', 21, 600, MUTE, 'middle'))
+    (x1, y1), (x2, y2) = at(a, r), at(b, r)
+    g.append(f'<path d="M{x1:.1f} {y1:.1f} A{r} {r} 0 0 1 {x2:.1f} {y2:.1f}" fill="none" stroke="{CYAN}" stroke-width="22" stroke-linecap="round"/>')
+    mx, my = at(m, r)
+    g.append(f'<circle cx="{mx:.1f}" cy="{my:.1f}" r="11" fill="{BG}" stroke="{CYAN}" stroke-width="4"/>')
+    g.append(f'<g class="hd" style="transform-origin:{cx}px {cy}px"><circle cx="{cx}" cy="{cy - r}" r="9" fill="{TEXT}"/></g>')
+    g.append(logo(cx, cy, 196))
+    g.append(f'<path d="M{at((a + b) / 2, r + 16)[0]:.1f} {at((a + b) / 2, r + 16)[1]:.1f} L504 128" stroke="{CYAN}" stroke-width="2.4" opacity=".8"/>')
+    g.append(t(520, 108, 'Once a night, at 03:30', 31, 700, CYAN) + para(520, 148, ['Snapshot, Librarian, stages,', 'then local embedding.'], 24, 400))
+    g.append(f'<circle cx="531" cy="207" r="9" fill="{BG}" stroke="{CYAN}" stroke-width="4"/>' + t(554, 215, 'a check in the morning', 24, 400))
+    g.append(t(520, 264, 'enigma-night', 21, 500, MUTE, font=MONO))
+    g.append(t(520, 350, 'All day long', 31, 700, BLUE) + para(520, 390, ['Every agent searches, reads and', 'writes in the same vault.'], 24, 400))
+    g.append(t(520, 472, 'enigma-mcp', 21, 500, MUTE, font=MONO))
+    return svg('shifts', 540, ''.join(g), 'One day of Enigma, on a 24-hour dial',
+               'A 24-hour dial. Once a night, at 03:30 unless you set another time, enigma-night takes a snapshot, runs the Librarian and the stages, and then embeds what changed with a model on your machine. A check follows in the morning. All day long every agent searches, reads and writes in the same vault through enigma-mcp.', N, css)
+
+
+def passage():
+    """A search lands on one passage of a long note. The vault, the note and the question are made up."""
+    L = 11
+    css = (anim('q1', L, (0, 'opacity:0'), (12, 'opacity:0'), (14, 'opacity:1'), (21, 'opacity:1'), (23, 'opacity:0'), (100, 'opacity:0'))
+           + anim('q2', L, (0, 'opacity:0'), (22, 'opacity:0'), (24, 'opacity:1'), (31, 'opacity:1'), (33, 'opacity:0'), (100, 'opacity:0'))
+           + shows('q3', L, 33, 0) + shows('q4', L, 40, 12))
+    g = [box(36, 36, 888, 68, 34, PANEL, BLUE, 2) + t(68, 79, 'Which port did we give the media server?', 27, 500)]
+    g.append(box(36, 132, 520, 352, 18, PANEL, LINE, 1.5) + t(60, 172, 'Projects/Home server.md', 21, 500, MUTE, font=MONO))
+    y, slots = 194, []
+    for k, n in enumerate([2, 2, 3, 2]):
+        h = 16 + n * 18 if k != 2 else 88
+        slots.append((y, h))
+        g.append(box(56, y, 480, h, 10, CARD, LINE, 1.2))
+        if k != 2:
+            g += [f'<rect x="78" y="{y + 13 + r * 18}" width="{[410, 330, 380, 290][(k + r) % 4]}" height="8" rx="4" fill="{MUTE}" opacity=".35"/>' for r in range(n)]
+        y += h + 12
+    g += [box(56, *[slots[i][0]], 480, slots[i][1], 10, 'none', CYAN, 2, cls=c, extra=' opacity="0"') for i, c in ((0, 'q1'), (1, 'q2'))]
+    sy, sh = slots[2]
+    g.append(para(78, sy + 36, ['The media server is on port 8096,', 'and the old one is closed.'], 23, 500))
+    g.append(f'<g class="q3">' + box(56, sy, 480, sh, 10, 'none', CYAN, 2.6) + '</g>')
+    ly = sy + sh / 2
+    g.append(box(604, 188, 320, 240, 18, PANEL, LINE, 1.8) + t(630, 232, 'What the agent gets', 25, 700))
+    card = f'<path d="M536 {ly} H604" stroke="{CYAN}" stroke-width="2.6"/>' + box(604, 188, 320, 240, 18, 'none', CYAN, 1.8)
+    for i, (a, b) in enumerate([('note', 'Home server.md'), ('anchor', 's3'), ('why', 'words, passages')]):
+        g.append(t(630, 280 + i * 38, a, 21, 400, MUTE))
+        card += t(712, 280 + i * 38, b, 21, 600)
+    card += t(630, 402, 'and reads only that part', 21, 400, MUTE)
+    g.append(f'<g class="q4">{card}</g>')
+    return svg('passage', 516, ''.join(g), 'Search finds the passage, not only the note',
+               'A question is matched against every passage of the notes. It lands on one passage of a long note, and the hit names the note, an anchor to that passage and the rankings that found it, so the agent reads only that part.', N, css)
 
 
 def night():
-    """The night, step by step, and what its exit code means."""
-    g = []
-    steps = [('Snapshot', 'vault and state, 14 kept'), ('Librarian', 'index, file, check, report'), ('Night stages', 'focus, self-test, facts'), ('Embed passages', 'local model, with a deadline'), ('Exit code', 'one number for the night')]
-    x, w = 40, 216
-    g.append(wire(f'M{x + w} 110 H {x + 4 * (w + 30)}', CYAN, dim=.5, flow=False, sw=1.8))
-    for i, (name, sub) in enumerate(steps):
-        last = i == len(steps) - 1
-        g.append(f'<g class="r" style="animation-delay:{i * .07:.2f}s">' + node(x, 78, w, 64, name, sub, BLUE if last else CYAN, PANEL) + t(x + 14, 98, str(i + 1), 12, 700, BLUE if last else CYAN, font=MONO) + '</g>')
-        g.append(box(x, 78, w, 64, 10, 'none', TEXT, 1.6, cls='q', style=f'animation-delay:{i * 1.6:.1f}s', extra=' opacity="0"'))
-        x += w + 30
-    g.append(t(40, 52, 'THE NIGHT', 12.5, 700, CYAN, sp=2.4) + t(1240, 52, 'a failed step is recorded and the next still runs', 13.5, 400, MUTE, 'end'))
-    codes = [('0', 'clean', GREEN), ('1', 'the sweep reported an error', RED), ('2', 'vault or settings unreadable', RED), ('3', 'skipped: another run holds the lock', MUTE), ('4', 'every note failed: an outage', RED), ('5', 'snapshot failed, so no sweep', RED), ('6', 'ran, but a step needs attention', '#E6B450')]
-    g.append(box(40, 176, 1200, 108, 16, PANEL, LINE))
-    for i, (code, meaning, col) in enumerate(codes):
-        cx, cy = 64 + (i % 4) * 296, 212 + (i // 4) * 40
-        g.append(box(cx, cy - 17, 30, 26, 8, CARD, col, 1.3) + t(cx + 15, cy + 1, code, 13.5, 700, col, 'middle', MONO) + t(cx + 42, cy + 1, meaning, 13.5, 400, TEXT))
-    g.append(t(952 + 42, 253, 'next morning: a check reports a night', 13, 400, MUTE) + t(952 + 42, 271, 'that did not finish', 13, 400, MUTE))
-    return svg('night', 312, ''.join(g), 'The night run and its exit codes',
-               'The night takes a snapshot of the vault and the state folder, runs the Librarian, runs the night stages, embeds passages with the local model under a deadline, and ends with one exit code: 0 clean, 1 the sweep reported an error, 2 the vault or settings could not be read, 3 skipped because another run holds the lock, 4 every note failed, 5 the snapshot failed so the sweep did not run, 6 the night ran but a step needs attention. A morning check reports a night that did not finish.')
+    """The steps of the night, in the order they run."""
+    L = 12
+    steps = [('Snapshot', ''), ('Librarian', ''), ('Stages', ''), ('Embedding', ''), ('Voice clips', 'if you turn it on')]
+    xs = [104 + i * 188 for i in range(5)]
+    css = anim('ru', L, (0, 'transform:translateX(752px);opacity:0'), (8, 'transform:none;opacity:0'), (9, 'transform:none;opacity:1'),
+               *[(9 + i * 11 + d, f'transform:translateX({188 * i}px);opacity:1') for i in range(1, 5) for d in (0, 4)], (60, 'transform:translateX(752px);opacity:0'), (100, 'transform:translateX(752px);opacity:0'), ease='cubic-bezier(.65,0,.35,1)')
+    g = [f'<path d="M{xs[0]} 92 H{xs[-1]}" stroke="{LINE}" stroke-width="5"/>']
+    for i, ((name, sub), x) in enumerate(zip(steps, xs)):
+        off = i == 4
+        css += anim(f's{i}', L, (0, 'opacity:1;transform:none'), (6, 'opacity:1;transform:none'), (8, 'opacity:0;transform:scale(.6)'), (9 + i * 11, 'opacity:0;transform:scale(.6)'), (13 + i * 11, 'opacity:1;transform:none'), (100, 'opacity:1;transform:none'), ease=SPRING)
+        g.append(f'<circle cx="{x}" cy="92" r="36" fill="{PANEL}" stroke="{LINE}" stroke-width="3"/>' + t(x, 102, str(i + 1), 28, 700, MUTE, 'middle'))
+        g.append(f'<g class="s{i}" style="transform-origin:{x}px 92px"><circle cx="{x}" cy="92" r="36" fill="{PANEL if off else CYAN}" stroke="{CYAN}" stroke-width="3"{" stroke-dasharray=" + chr(34) + "7 6" + chr(34) if off else ""}/>' + t(x, 102, str(i + 1), 28, 700, CYAN if off else BG, 'middle') + '</g>')
+        g.append(t(x, 166, name, 25, 600, anchor='middle') + (t(x, 194, sub, 19, 400, MUTE, 'middle') if sub else ''))
+    g.append(f'<circle cx="{xs[0]}" cy="92" r="45" fill="none" stroke="{TEXT}" stroke-width="3" class="ru" opacity="0"/>')
+    g.append(box(36, 222, 888, 72, 16, PANEL, LINE, 1.5) + box(56, 238, 44, 40, 10, BG, LINE, 2) + '<g class="ex">' + box(56, 238, 44, 40, 10, BG, GREEN, 2) + t(78, 267, '0', 25, 700, GREEN, 'middle', MONO) + '</g>')
+    css += shows('ex', L, 61, 0)
+    g.append(t(118, 266, 'One exit code for the night: 0 is clean, 1 to 6 say why it is not.', 23, 500))
+    return svg('night', 326, ''.join(g), 'The night, step by step',
+               'The night runs five steps in order: a snapshot, the Librarian, the night stages, the embedding, and voice clips if you turn them on. It ends with one exit code: 0 is clean, and 1 to 6 say why it is not.', N, css)
 
 
-ART = {'hero.svg': hero, 'shifts.svg': shifts, 'passage.svg': passage, 'glance.svg': glance, 'architecture.svg': architecture, 'night.svg': night}
+ART = {'hero.svg': hero, 'time.svg': time_search, 'voice.svg': voice, 'pictures.svg': pictures, 'shifts.svg': shifts, 'passage.svg': passage, 'night.svg': night, 'architecture.svg': architecture}
 
 if __name__ == '__main__':
     check = '--check' in sys.argv

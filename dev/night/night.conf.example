@@ -10,7 +10,7 @@ SNAPSHOT_FILES=(.claude/settings.json .claude/CLAUDE.md .codex/AGENTS.md .codex/
 # ENIGMA_STATE_DIR=/path/to/state   # unset: derived from the vault as the servers derive it; set it only as they do
 # The stages and embedding steps (spec/20-night-embedding.md) are on. Under mode lite they do nothing.
 # EMBED_NIGHT=off
-# STAGES_NIGHT=off    # the cloud stages (each still off until its own switch)
+# STAGES_NIGHT=off    # the night stages: the profile's focus, the self-test and facts; the others wait for their switch
 # ENIGMA_NIGHT_BIN="$HOME/tools/enigma-mcp/bin/enigma-night"   # default: enigma-night beside ENIGMA_BIN
 # The model comes from the settings file (enigma-mcp switch eg2_model PATH); these are read only where it sets none.
 # export ENIGMA_EG2_SERVER=/opt/homebrew/bin/llama-server

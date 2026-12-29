@@ -148,6 +148,9 @@ What is new, and what was wrong:
 - **Tried and left out.** Three local rerankers and a search lane over the graph. Two of the rerankers helped on my own
   questions, but the three took between half a second and 13 seconds a search on the processor. A faster one is the next
   piece of work.
+- README: rebuilt. It opens with one question answered from a small vault, has a short start and one section on what can
+  leave your machine, and folds the long tables. The illustrations are redrawn and readable on a phone. What was tested
+  on which system is in `docs/platforms.md`.
 
 ## 2.0.3
 
@@ -300,6 +303,8 @@ Fixes from the recheck of 6 December 2026 and from the review of them.
   whose text is the same keeps its vector, so only changed windows are embedded.
 
 ## 2.0.0
+
+2.0 keeps every tool of 1.x and adds no new one. `search_brain` and `read_note` gain optional arguments.
 
 - **Fixes from a review of the whole build** (a second model read every part against the four guarantees: no
   switch file is 1.3.1, nothing private leaves the Mac except sealed and counted Claude calls, nothing is

@@ -4,8 +4,9 @@ Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance:
 `acceptance/sanity.yaml` (SN-01…SN-08) plus the CLI cases in indexer, librarian,
 sheets, recall, evals, locking, sync and switches (MO-01…MO-04). Conventions and error kinds: 05 §0.
 
-Enigma is one executable, `enigma-mcp`. Every maintenance command is a
-subcommand; without a subcommand it is the MCP server.
+This file covers `enigma-mcp`. Every maintenance command is a subcommand;
+without a subcommand it is the MCP server. The second program, `enigma-night`,
+is described in 20, 21, 27, 36 and 37.
 
 ---
 
@@ -26,7 +27,7 @@ subcommand; without a subcommand it is the MCP server.
 
 ### index
 
-`enigma-mcp index VAULT [--backend NAME] [--batch N] [--force] [--retry-failures] [--rebuild-only]`
+`enigma-mcp index VAULT [--backend NAME] [--batch N] [--force] [--retry-failures] [--rebuild-only] [--changed-today]`
 
 Always under the caretaker lock. `--rebuild-only`: rebuild graph.db from the
 markdown (no LLM) and print compact File JSON `{"rebuilt": true, "db": "<db path>"}`
@@ -159,14 +160,15 @@ or 2 (usage or SyncError).
 
 ### hook
 
-`enigma-mcp hook session-start` and `enigma-mcp hook stop-nudge` — 15 §3 and §4.
-Both read stdin and always exit 0, whatever the input (usage errors in the
+`enigma-mcp hook session-start` and `enigma-mcp hook stop-nudge` — 15 §3 and §4;
+`enigma-mcp hook first-touch` — 29 §3; `hook session-start --codex` — 25 §1.
+All read stdin and always exit 0, whatever the input (usage errors in the
 subcommand name still exit 2).
 
 ### schedule
 
-`enigma-mcp schedule (install|uninstall|print) --job (index|librarian) [VAULT] [--force] [--dry-run]`
-— 15 §9.2. Exit 0; 1 for a missing vault or a failed `launchctl bootstrap`;
+`enigma-mcp schedule (install|uninstall|print) --job (index|librarian|night) [VAULT] [--force] [--dry-run] [--at HH:MM] [-- NIGHT_ARGS]`
+— 15 §9.2, and 37 §4 for `night`, the only job that takes `--at` and NIGHT_ARGS. Exit 0; 1 for a missing vault or a failed `launchctl bootstrap`;
 2 for usage errors and refusals (the other job installed, a different plist
 without `--force`).
 
@@ -250,7 +252,7 @@ smoke call of SN-05/SN-06 replace its probe script.
 ### fetch
 
 `enigma-mcp fetch [--vault V] [--to DIR] [--check] [NAME…]` — 15 §11; acceptance `acceptance/models.yaml`. It
-fetches the model files of the compiled-in table (`embed`, `media`, `speech`) into `{state}/models` or DIR, each accepted
+fetches the model files of the compiled-in table (`embed`, `media`, `speech`, `small`) into `{state}/models` or DIR (`small` into the Hugging Face cache or DIR), each accepted
 only when its size and SHA-256 are the table's, and prints one line per file and the `switch` lines that put a
 file to use. It sets no switch. Exit 0 when every file is there and checked, 1 when one is not, 2 for an
 unknown name.

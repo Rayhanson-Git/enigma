@@ -22,24 +22,21 @@
 </p>
 
 <p align="center">
-  <a href="#about">About</a> |
+  <a href="#see-it-work">See it work</a> |
   <a href="#what-21-adds">What 2.1 adds</a> |
-  <a href="#what-20-adds">What 2.0 adds</a> |
-  <a href="#full-or-lite">Full or Lite</a> |
   <a href="#how-it-works">How it works</a> |
-  <a href="#architecture">Architecture</a> |
+  <a href="#full-or-lite">Full or Lite</a> |
   <a href="#features">Features</a> |
+  <a href="#privacy-and-safety">Privacy and safety</a> |
   <a href="#getting-started">Getting started</a> |
-  <a href="#install">Install</a> |
   <a href="#mcp-client-configuration">Client configuration</a> |
-  <a href="#tool-reference">Tool reference</a> |
-  <a href="#operator-commands">Operator commands</a> |
+  <a href="#tool-reference">Tools</a> |
+  <a href="#operator-commands">Commands</a> |
   <a href="#retrieval-quality">Retrieval quality</a>
 </p>
 
 <p align="center">
-  <a href="https://glama.ai/mcp/servers/Rayhanson-Git/enigma"><img src="assets/listing-glama.svg" width="400" alt="Enigma MCP on Glama, with its current grades"></a>
-  <a href="https://mcprush.com/to/rayhanson-git-enigma-mcp?ref=badge"><img src="assets/listing-mcprush.svg" width="400" alt="Enigma MCP on mcprush, with its current security grade and client count"></a>
+  <img src="assets/hero.svg" alt="On Tuesday Claude Code logs a session: backups go to the NAS every Sunday. Enigma keeps it as a Markdown note in the Obsidian vault. The Monday after, Codex asks what we decided on backups last week, and Enigma finds that note by words, passages and time. Claude Code, Codex, OpenClaw, Hermes and any other MCP client can share the vault." width="100%">
 </p>
 
 ## About
@@ -52,14 +49,18 @@ you already open in Obsidian.
 that connects gets the same 27 tools: search the vault, read and write notes, follow the knowledge graph, log a session,
 add a task and tick it off, record a decision. The notes stay yours. You can read, edit, move and back them up like any other files.
 
-<p align="center">
-  <img src="assets/hero.svg" alt="Claude Code, Codex, OpenClaw, Hermes and any other MCP client connect through enigma-mcp to one shared memory: notes in Markdown, a knowledge graph, tasks and decisions, session logs and a passage store. Below, the parts of Full, the default mode, are shown running: word search, passage search, night embedding, documents, the graph, the Librarian and guards. Word search, the graph, the Librarian and guards also run in Lite." width="100%">
-</p>
+Three things to know before you start:
+
+- **It runs on your machine.** You build it with Rust, or let `cargo install` build it. There is no account and no
+  service behind it.
+- **It searches by words at once.** Search by meaning needs `llama-server` and a 0.56 GB model file, or, in Lite, a
+  34 MB model and no server.
+- **In Full, Enigma sends no note to a cloud model until you name one.** See [Privacy and safety](#privacy-and-safety).
 
 What Enigma does:
 
-- **Search by words, by meaning and by passage.** Three rankings are merged into one list. A hit names the passage that
-  matched, so an agent reads that part and not the whole note.
+- **Search by words, by meaning and by passage.** The rankings a question needs are merged into one list. A hit names
+  the passage that matched, so an agent reads that part and not the whole note.
 - **A graph you can open.** Entities are ordinary notes under `Claude/Graph/`, so Obsidian's graph view shows them.
 - **Write rules enforced in code.** Agents write inside `Claude/`. Anything else needs an explicit confirmation.
 - **A nightly run.** It takes a snapshot, indexes new notes, suggests filing, checks health, reports, and embeds what
@@ -69,14 +70,6 @@ What Enigma does:
 - **Two modes in one build.** Full, the default, runs every part above. Lite runs the earlier engine for a weak
   machine or a quick first try. See [Full or Lite](#full-or-lite).
 
-<p align="center">
-  <img src="assets/graph-growth.webp" alt="Animation of a real vault's graph growing in the order its files were created, to 3,026 nodes and 8,047 links" width="100%">
-</p>
-
-<p align="center"><sub>A real vault growing in the order its files were created: 3,026 nodes and 8,047 links. It is drawn from the
-vault's own links, with the same kinds of nodes Obsidian's graph shows: 1,751 notes, 1,256 attachments and 19 notes linked but
-not yet written. The counter shows the node and link counts at each moment. Note titles are left out.</sub></p>
-
 ### Who it is for
 
 - You use more than one AI agent and want them to share what they learn.
@@ -85,50 +78,98 @@ not yet written. The counter shows the node and link counts at each moment. Note
 
 ### Status
 
-Version 2.1.0. Used daily on one private vault, with five agent harnesses connected at once.
-Built and tested on macOS (Apple silicon), Linux and Windows: every push to `main` and every pull request is linted,
-tested and built on all three by
-[GitHub Actions](https://github.com/Rayhanson-Git/enigma/actions). Daily use so far has been on macOS only.
+Version 2.1.0. I use it daily on one private vault, with five agent harnesses connected at once, on macOS only.
+Every push to `main` and every pull request is linted, tested and built on macOS (Apple silicon), Linux and Windows by
+[GitHub Actions](https://github.com/Rayhanson-Git/enigma/actions). What was tried on which system, and what was not, is
+in [docs/platforms.md](docs/platforms.md). The gaps that matter most:
 
-- Full is the default. A new install runs Full, and so does an earlier install with no settings file, which
-  includes every 1.3.1 install. To keep the earlier engine, run `enigma-mcp mode --vault "/path/to/vault" lite` once.
-- Full is built for Windows too: Enigma starts, checks and stops the model server there, and the sealed cloud
-  command gets a Windows environment. Those parts pass the test suite in CI on Windows, with a stand-in model
-  server. On every pull request I also run the release programs end to end on GitHub's Windows machine: the real
-  llama.cpp server and model, the night script by hand and through Task Scheduler, and the sealed call with a
-  stand-in `claude.exe`. It also goes through the first run, with the night started by Task Scheduler. 46 of its 48
-  checks pass there, and the 2 that machine cannot run (an elevated or another account's process, an agent harness
-  that ends its job object) are listed as not run. The same proof then runs in a standard account, outside the
-  Administrators group, while another account runs a model server: 42 of the 48 pass, that server is left alone, and
-  6 do not run, 5 of them because nobody is signed in to a desktop there.
-- I ran the checks of 2.0 once on a Windows 11 Pro laptop, with the programs GitHub built: from an elevated
-  session, and from an ordinary desktop session that is not elevated. They passed in both, with the
-  elevated-process check run for real in the second. A night started by Task Scheduler ended with the code its
-  log shows. When the session that had started the model server ended, the server ended with it, and the next
-  search started a new one. The sealed call worked with a real, signed-in `claude.exe`, with the default model
-  and with `ENIGMA_EXTRACT_MODEL=opus`. I ran the 2.1 checks there too, on the desktop and not elevated, the first run
-  and its scheduled nights included: 46 of 48 passed and 2 could not run in that setup. Not tried: a night started by
-  Task Scheduler in a standard account. Of the setup commands, `install-conventions`, `skill-sync` and `hook-sync` ran
-  there on a test vault and an empty home folder; `provision` and `mcp-sync` did not run on that laptop, and Obsidian
-  was not installed on it: the test vaults are plain folders of notes. On Windows those two commands are covered by the
-  test suite, with stand-ins for `claude` and for the plugin downloads. Daily use is still macOS only, so please open an
-  issue for anything that behaves differently on Windows.
-- The night is one command on all three systems, and `enigma-mcp schedule install --job night` puts it into launchd,
-  systemd or Task Scheduler (see [The night on each system](#the-night-on-each-system)). The real Task Scheduler starts
-  them on GitHub's Windows machine. For launchd and systemd I tested those entries with stand-ins; the real ones have
-  not started them yet. The older `librarian` and `index` jobs are macOS only.
-- Not on Windows: the personal profile is not shown at session start there, because the list of parent programs that decides who may see it
-  cannot be read. The `onboard` tool can still give it, when you turn on `onboard_personal` and list the agent in
-  `onboard_agents`.
+- A whole night with a real model has not been run on Linux.
+- The launchd and systemd entries that `schedule install --job night` writes were tested with stand-ins only.
+- On Windows the personal profile is not shown at session start.
 
 The organizer and the Librarian change files. Run them with `--dry-run` first; the Librarian refuses its first real
-run on a vault until you pass `--confirm-first-run` once by hand.
+run on a vault until you pass `--confirm-first-run` once by hand. A dry run writes nothing: read its report before you
+schedule anything.
+
+## See it work
+
+The answer in the picture at the top is real output from a small made-up vault. It holds a session logged under Claude
+Code's name and dated on a Tuesday. On the Monday after, this question goes to the same vault:
+
+```bash
+enigma-mcp search --vault "/path/to/vault" "what did we decide on backups last week"
+```
+
+The first hit, as the program printed it:
+
+```json
+{
+  "path": "Claude/Sessions/2026-12-22 Backups for the photo archive.md",
+  "excerpt": "Backups go to the NAS every Sunday.\n\nThe old USB disk is kept as a second copy.",
+  "anchors": [
+    "s1"
+  ],
+  "why": [
+    "words",
+    "passages",
+    "time"
+  ],
+  "window": "last week: 2026-12-21 to 2026-12-27"
+}
+```
+
+This vault is set up for Full, with its passages embedded. Right after the short start below, a hit has no `anchors`
+and `why` names only the word rankings.
+
+An agent that calls `search_brain` gets the same fields. `why` says which rankings found the note, `window` says how
+the words "last week" were read, and `anchors` lets the agent read only the passage that matched. The note itself is a
+plain Markdown file, with the agent that wrote it in its properties:
+
+```markdown
+---
+created: 2026-12-22 21:18
+agent: claude-code
+project: photo-archive
+tags: []
+---
+
+Backups go to the NAS every Sunday.
+
+The old USB disk is kept as a second copy.
+```
 
 ## What 2.1 adds
 
-Two tools, `finish_task` and `add_decision`, and the parts below. Under Full, only the parts that send nothing and
-passed the mark I had set for them are on. The rest is off until you turn it on, and an agent asks you about most of
-it during the [first run](AGENTS.md). Of the new search parts Lite gets only search by kind, for notes.
+**A question can name a time.** `what did I decide last week` also ranks the notes dated in that week. Nothing is left
+out for its date. This runs in Full from the start.
+
+<p align="center">
+  <img src="assets/time.svg" alt="The words last week in a question pick out the seven days of that week, and notes dated in it rank higher. Of 66 questions that name a time, the right note came first for 30 in version 2.0.3 and for 52 in version 2.1." width="100%">
+</p>
+
+**Voice clips can be read.** A speech model on your machine writes down what was said in a conversation's clips, and
+search finds the clip as its conversation. You turn it on; it needs a 1.6 GB model.
+
+<p align="center">
+  <img src="assets/voice.svg" alt="A speech model on your machine listens to a voice clip and writes down what was said, so that search can find the clip as its conversation. No clip is sent anywhere for it. The part is off until you turn it on." width="100%">
+</p>
+
+**Pictures are checked before one can leave.** The night reads the text in each picture on your machine and holds back
+the ones that look private. The check misses things, so nothing it passes is released by itself. You turn it on.
+
+<p align="center">
+  <img src="assets/pictures.svg" alt="At night Enigma reads the text in each picture on your machine. A picture with a password, a card number or code is held for good. One the check let pass waits for your look, because the check can be wrong. Only a picture you looked at and said yes to is released. The part is off until you turn it on." width="100%">
+</p>
+
+**The night is one command,** `enigma-night run`, on macOS, Linux and Windows, and you can go back to any snapshot it
+took. There are two new tools as well: `finish_task` and `add_decision`.
+
+Under Full, only the parts that send nothing and passed the mark I had set for them are on. The rest is off until you
+turn it on, and an agent asks you about most of it during the [first run](AGENTS.md). Of the new search parts Lite gets
+only search by kind, for notes.
+
+<details>
+<summary>Every new part, and whether it runs in Full</summary>
 
 | Part | What it does | In Full |
 |---|---|---|
@@ -142,81 +183,14 @@ it during the [first run](AGENTS.md). Of the new search parts Lite gets only sea
 | **A test for the night's agent** | One sealed call checks that the agent reads no file, uses no tool and ignores an instruction planted for it. An agent that fails is not used. | you turn it on |
 | **Model downloads** | `enigma-mcp fetch` gets the model files over HTTPS and keeps a file only when its size and SHA-256 are the built-in ones. | a command |
 
+</details>
+
 The 2.1.0 section of the [changelog](CHANGELOG.md) lists every fix, and what behaves differently after the update.
-
-## What 2.0 adds
-
-<p align="center">
-  <img src="assets/glance.svg" alt="What Enigma 2.0 adds: passage search that finds the paragraph and says why it matched; a night that embeds the vault on your machine with a local model; documents and the text inside pictures found by search; a profile that stays current through checked edits; and guard rails: sealed, counted cloud calls, and a night that deletes no note." width="100%">
-</p>
-
-2.0 keeps every tool of 1.x and adds no new one. `search_brain` and `read_note` gain optional arguments; the rest of
-the change is in how the tools find and store notes.
-
-These are the parts of Full. Lite keeps three of them: the read guards (an unreadable note is never counted as
-deleted), the drawers that keep instruction files and generated notes out of the cloud, and the faster search. The last column says which parts run as soon as Full is set up and which wait
-for you.
-
-| Part | What it does | In Full |
-|---|---|---|
-| **Passage search** | Notes are cut into passages: one per chat exchange, other notes by their sections, and long ones into windows. `search_brain` also ranks each note by its best passage, a hit carries an anchor to that passage, and `read_note` can return only that part. | runs |
-| **A second program for the night** | `enigma-night embed` embeds the passages with EmbeddingGemma 2 through a `llama-server` it starts and stops on loopback. No note is uploaded to be embedded. | runs |
-| **A router** | Picks the rankings a question needs. Each hit says in `why` which rankings found it. | runs |
-| **Documents** | The text of PDFs and other documents is taken out at night, embedded, found and read by anchor. | runs |
-| **Picture text** | Pictures are found by the words inside them, read on your machine. | you turn it on |
-| **Media by meaning** | Images, audio and video attached to a conversation are embedded, so a search can find the conversation that holds them. | needs the model's media file |
-| **A profile that stays current** | A personal profile you publish by typing a confirmation. It is shown at session start to the agents you allow. A nightly call keeps a "current focus" section up to date. A change it proposes to a time-bound section applies after seven nights unless you untick it; a change to any other line waits for your tick. | once you publish a profile |
-| **Guard rails** | A note that cannot be read, or is not downloaded, is never counted as deleted. Cloud calls run sealed and count against a daily limit. Text sent to Codex has secrets redacted, and a note that holds one goes to Claude only. | runs |
-| **A never-delete archive** | Chat exchanges that the night stages rate as low value, or that you approve, are left out of normal search by a list in `Claude/Archive.md`. They stay in their notes, and a tick restores them. | `enigma-mcp archive` |
-| **Facts and a self-test** | Dated facts with their evidence beside search hits, and a nightly check that search still finds what it should. | runs |
-| **Housekeeping on the new model** | The organizer's vote and the choice of merge candidates use the stored passage vectors. Each can only propose, or act. | proposes; acting is your choice |
-| **Attachment sort** | `enigma-night attachments` sorts an export's loose files into one folder per conversation and rewrites the links, with an undo. | run by hand |
-| **Faster search** | Faster than 1.3.1. See [Retrieval quality](#retrieval-quality). | runs |
-
-[Getting started](#getting-started) says what each part needs. The 2.0.0 section of the
-[changelog](CHANGELOG.md) describes every part in full.
-
-## Full or Lite
-
-One build ships two modes. You pick one with a single command, and you can change it at any time.
-
-```bash
-enigma-mcp mode --vault "/path/to/vault"
-```
-
-With no argument it prints `full` or `lite`. With one, it sets the mode and prints what changed. Running servers
-pick the change up on their next call.
-
-| | Full | Lite |
-|---|---|---|
-| Typed value | `full` (the default) | `lite` |
-| Search | Words, passages, and meaning from the passage store, with a router | Words, and meaning from the small model `TaylorAI/bge-micro-v2` |
-| The night | Snapshot, Librarian, night stages, embedding | Snapshot and Librarian; no stage and no embedding runs |
-| Cloud calls | Sealed, at most 60 a day unless you change it; none until you name a lane | The earlier rules: unsealed, no daily limit unless you set one |
-| Model | EmbeddingGemma 2, a GGUF file of about 0.5 GB | `bge-micro-v2`, three files, 34 MB |
-| Model server | `llama-server` from llama.cpp, started and stopped by Enigma on loopback | None |
-| Disk | The model file, plus a passage store that grows with the vault | The small model only |
-| Right note in the top 10, of 1,130 questions | 1,064 (94%) | 860 (76%) |
-| Right note first | 797 (71%) | 377 (33%) |
-| Median search | 46 to 52 ms | 140 ms |
-| Server memory after a long run | 105 MB, plus about 680 MB in the shared model server while it is loaded | 860 MB |
-
-Pick Lite for a machine that cannot run the 0.5 GB model, or to try Enigma quickly before you set up a model
-server. Lite is kept working, but new work goes into Full. The figures come from
-[Retrieval quality](#retrieval-quality), where the conditions of each run are given.
-
-Switching modes deletes nothing. The passage store stays on disk while you run Lite, and the night fills in what
-changed when you go back to Full. Both modes share one graph.
-
-> **Upgrading from 1.3.1 or 2.0.2?** An install with no settings file becomes Full, and 1.3.1 never had one. Until
-> you set up the model it searches by words only, and cloud extraction waits until you name a lane. To keep the
-> small model, run `enigma-mcp mode --vault "/path/to/vault" lite`. A settings file you already have keeps its
-> values. The seven settings the mode now owns are still read from it until you set the mode.
 
 ## How it works
 
 <p align="center">
-  <img src="assets/shifts.svg" alt="By day every agent searches one memory through enigma-mcp and gets an answer in milliseconds. By night, on the same machine, the vault is snapshotted, swept by the Librarian, run through the night stages and embedded into the passage store by enigma-night with a local model." width="100%">
+  <img src="assets/shifts.svg" alt="A 24-hour dial. Once a night, at 03:30 unless you set another time, enigma-night takes a snapshot, runs the Librarian and the stages, and then embeds what changed with a model on your machine. A check follows in the morning. All day long every agent searches, reads and writes in the same vault through enigma-mcp." width="100%">
 </p>
 
 Enigma splits its work between the day and the night.
@@ -230,7 +204,7 @@ Enigma splits its work between the day and the night.
 ### How search works
 
 <p align="center">
-  <img src="assets/passage.svg" alt="A search from an agent is ranked by words, by meaning and by passages. It lands on one passage of a note, and the hit carries the note, an anchor to that passage and the rankings that matched, so the agent can read only that part." width="100%">
+  <img src="assets/passage.svg" alt="A question is matched against every passage of the notes. It lands on one passage of a long note, and the hit names the note, an anchor to that passage and the rankings that found it, so the agent reads only that part." width="100%">
 </p>
 
 Every search runs the same candidate notes through several rankings, keeps the best notes of each, and merges them by
@@ -256,7 +230,7 @@ part only, at most about 8,000 characters, so a long conversation does not have 
 ### The night
 
 <p align="center">
-  <img src="assets/night.svg" alt="The night takes a snapshot of the vault and the state folder, runs the Librarian, runs the night stages, embeds passages with the local model under a deadline, and ends with one exit code: 0 clean, 1 the sweep reported an error, 2 the vault or settings could not be read, 3 skipped because another run holds the lock, 4 every note failed, 5 the snapshot failed so the sweep did not run, 6 the night ran but a step needs attention. A morning check reports a night that did not finish." width="100%">
+  <img src="assets/night.svg" alt="The night runs five steps in order: a snapshot, the Librarian, the night stages, the embedding, and voice clips if you turn them on. It ends with one exit code: 0 is clean, and 1 to 6 say why it is not." width="100%">
 </p>
 
 The night is the command `enigma-night run`. It runs the steps in this order and stops early only when
@@ -281,51 +255,80 @@ going on would be unsafe: a snapshot that fails means no sweep runs that night.
 Steps 3 and 4 are on by default. In Lite they print `lite: nothing to do` and the night is the snapshot and the
 Librarian. `--no-stages`, `--no-embed` and `--no-hear` leave a step out.
 
-The night ends with one exit code, so any scheduler can alert you on a bad one. A second command,
+The night ends with one exit code, so any scheduler can alert you on a bad one:
+
+| Code | Meaning |
+|---|---|
+| 0 | Clean |
+| 1 | The sweep reported an error |
+| 2 | The vault could not be read, or the command was given a wrong value |
+| 3 | Skipped: another run or an index run is going, or the lock path is not a lock folder |
+| 4 | Every note failed, which points to an outage |
+| 5 | The snapshot failed, so the sweep did not run |
+| 6 | The night ran, but the settings file or a step needs attention |
+
+A second command,
 `enigma-night morning`, reports a night that never finished and notes that were set aside after three failed tries.
 The scripts in `dev/night/` are the earlier form of both and still work.
 
-## Architecture
+## Many agents, one vault
 
-<p align="center">
-  <img src="assets/architecture.svg" alt="Agents call the MCP server over stdio, you run operator commands at a terminal, and a scheduler starts the night. Two programs share one library: enigma-mcp with its MCP server, operator commands and Librarian, and enigma-night with its run, stages, embed, transcribe and look commands. The vault of Markdown notes and entity notes is the source of truth; the state folder holds what is rebuilt from it (graph.db, passages.db, manifest.json) plus switches.json. A local EmbeddingGemma 2 model embeds passages and queries on loopback; a claude or codex command reads new notes with its tools limited, sealed and under a daily limit." width="100%">
-</p>
+Point every agent at the same vault, each through its own server process with its own `ENIGMA_AGENT_NAME`. There is
+no coordinator to run.
 
-Two programs are built from one library. `enigma-mcp` is the server, the operator commands and the Librarian.
-`enigma-night` does the night: the snapshot, the stages, the embedding and the voice clips, and also the look at waiting
-pictures and the attended attachment sort. The server binary never loads the night's models.
+- **Adding is safe at the same time.** `capture`, `add_task` and `add_decision` append. `finish_task` is the one
+  exception: it rewrites one line of the tasks file. Enigma servers take a short lock around it and around
+  `add_task`, so they never lose each other's tasks; an edit from outside Enigma in the same instant (an older
+  server, or your own editor) can still be lost. `log_session`, `upsert_concept`,
+  `write_note` and `sheet_upsert` create notes with a create-only write, so exactly one writer wins. Two agents
+  logging the same title get two notes (`Title` and `Title 2`). Two agents creating the same concept end up
+  extending one note.
+- **Session logs, concepts and sheet rows say who wrote them.** The agent's name goes into their frontmatter and into
+  concept update headings (an update without a name is from `claude`), so you can filter by author in Obsidian or with
+  `query_notes`. `write_note`, `capture`, `add_task` and `add_decision` add no name.
+- **Maintenance takes turns.** Indexing, organizing, consolidating and the nightly run share one lock. A second
+  one started while the first is running stops with a clear message.
+- **The write rule applies to everyone.** Any agent can write inside `Claude/`. Elsewhere `write_note` needs
+  `confirm_outside_claude=true`. There are two exceptions: `sheet_upsert` writes rows in the folders you marked with a
+  `_schema.md`, and `organize_vault` and `undo_move` move notes, the first only up to `ENIGMA_MAX_MOVES`, which is 0
+  until you raise it.
 
-The Markdown files are the source of truth. The state folder holds what is derived from them: the graph cache
-(`graph.db`), the passage store (`passages.db`), note vectors and the indexing manifest. Delete it and Enigma rebuilds
-those, though the next index run has the model read every note again and the next night embeds every passage again.
-Some things in the folder are not derived, and the nightly snapshot keeps them:
+## Full or Lite
 
-- the organizer's undo history;
-- the Librarian's state, without which the next nightly run asks for `--confirm-first-run` again;
-- `switches.json`, which holds the mode and the settings you chose; without it Enigma runs Full with its built-in
-  settings;
-- a published profile, and the counts and queues of the night stages;
-- the list of pictures held back for good, and your answers about the others.
+One build ships two modes. You pick one with a single command, and you can change it at any time.
 
-The indexer, the organizer, cleanup, consolidation and the Librarian all take one maintenance lock before they write,
-so only one of them runs at a time.
+```bash
+enigma-mcp mode --vault "/path/to/vault"
+```
 
-The code is one flat `src/` folder with one module per area. Read by responsibility, it has nine layers:
+With no argument it prints `full` or `lite`. With one, it sets the mode and prints what changed. Running servers
+pick the change up on their next call.
 
-| Layer | What it holds | Start reading at |
+| | Full | Lite |
 |---|---|---|
-| **Entry points and the tool surface** | The two programs, the stdio server with its 27 tools, configuration, and the setup commands | `src/main.rs`, `src/server.rs`, `src/bin/enigma-night.rs` |
-| **Vault access and write rules** | Path checks, atomic writes, frontmatter, agent notes, sheets, bounded reads | `src/vault.rs`, `src/notes.rs`, `src/reader.rs` |
-| **Day-path search** | The word and meaning rankings, the passage lane, the per-note cache, the evaluation harness | `src/search.rs`, `src/lane.rs` |
-| **Entity graph and extraction** | The graph, the incremental indexer, the sealed extractor and its prompts, consolidation, facts | `src/graph.rs`, `src/indexer.rs`, `src/extractor.rs` |
-| **Housekeeping and the Librarian** | The nightly sweep, the organizer and its mover, cleanup, the maintenance lock | `src/librarian.rs`, `src/organizer.rs` |
-| **Night work and the passage store** | The night run and its snapshots, passages, the store, the model-server helper, night embedding, stages, documents, picture text, transcripts, the attachment sort | `src/night_run.rs`, `src/passages.rs`, `src/store.rs`, `src/night_embed.rs` |
-| **Mode, settings and rails** | The settings file and the mode, read guards, the daily allowance, redaction, the check of the night's agents, the picture check and your look | `src/switches.rs`, `src/guards.rs`, `src/lanes.rs`, `src/gate.rs` |
-| **Profile, focus, reach and session start** | The profile and its nightly focus, the session-start block, the blocks placed in other agents' instruction files | `src/profile.rs`, `src/focus.rs`, `src/reach.rs` |
-| **Operator tooling** | The night scripts, the install-and-rollback kit, the build guards, CI and the release workflow | `dev/night/`, `dev/cutover/`, `.github/workflows/` |
+| Typed value | `full` (the default) | `lite` |
+| Search | Words, passages, and meaning from the passage store, with a router | Words, and meaning from the small model `TaylorAI/bge-micro-v2` |
+| The night | Snapshot, Librarian, night stages, embedding | Snapshot and Librarian; no stage and no embedding runs |
+| Cloud calls | Sealed, at most 60 a day unless you change it; none until you name a lane | The earlier rules: unsealed, no daily limit unless you set one |
+| Model | EmbeddingGemma 2, a GGUF file of 0.56 GB | `bge-micro-v2`, three files, 34 MB |
+| Model server | `llama-server` from llama.cpp, started and stopped by Enigma on loopback | None |
+| Disk | The model file, plus a passage store that grows with the vault | The small model only |
+| Right note in the top 10, of 1,130 questions | 1,064 (94%) | 860 (76%) |
+| Right note first | 797 (71%) | 377 (33%) |
+| Median search | 46 to 52 ms | 140 ms |
+| Server memory after a long run | 105 MB, plus about 680 MB in the shared model server while it is loaded | 860 MB |
 
-More detail, with the flow of a search, the Librarian's steps and a map of the modules, is in
-[docs/architecture.md](docs/architecture.md).
+Pick Lite for a machine that cannot run the 0.56 GB model, or to try Enigma quickly before you set up a model
+server. Lite is kept working, but new work goes into Full. The figures come from
+[Retrieval quality](#retrieval-quality), where the conditions of each run are given.
+
+Switching modes deletes nothing. The passage store stays on disk while you run Lite, and the night fills in what
+changed when you go back to Full. Both modes share one graph.
+
+> **Upgrading from 1.3.1 or 2.0.2?** An install with no settings file becomes Full, and 1.3.1 never had one. Until
+> you set up the model it searches by words only, and cloud extraction waits until you name a lane. To keep the
+> small model, run `enigma-mcp mode --vault "/path/to/vault" lite`. A settings file you already have keeps its
+> values. The seven settings the mode now owns are still read from it until you set the mode.
 
 ## Features
 
@@ -336,13 +339,49 @@ More detail, with the flow of a search, the Librarian's steps and a map of the m
 | **Knowledge graph** | A model reads each new or changed note and extracts seven kinds of entity (person, organization, domain, topic, project, source, tool) and six kinds of relation. Each entity is a note under `Claude/Graph/`, mirrored into SQLite for fast traversal. `related_notes` follows shared entities for up to N hops and shows the chain behind every result. |
 | **Write rules** | Every path an agent writes is resolved and checked. Writes land inside `Claude/` unless the call passes `confirm_outside_claude=true`. New notes are created with an atomic create-only write, and nothing is replaced unless the call passes `overwrite=true`. |
 | **Typed sheets** | A folder becomes a table when you put a `_schema.md` in it. `sheet_upsert` checks every field against that schema and `sheet_query` filters and sorts rows with ten operators. |
-| **Organizer** | Compares each loose note with its ten most similar filed notes. When at least 70% of the vote agrees on a folder, the note can be moved; below that it becomes a suggestion in `Claude/Organizer.md`, which you dismiss by ticking a box. Suggestions you ignore expire after 15 days. Every move rewrites inbound links, is journaled, and can be reversed with `undo_move`. In Full the vote uses the stored passage vectors and only proposes until you set `organizer_model` to `on`. |
+| **Organizer** | Compares each loose note with its most similar filed notes (five in Full, ten in Lite). When at least 70% of the vote agrees on a folder, the note can be moved; below that it becomes a suggestion in `Claude/Organizer.md`, which you dismiss by ticking a box. Suggestions you ignore expire after 15 days. Every move rewrites inbound links, is journaled, and can be reversed with `undo_move`. In Full the vote uses the stored passage vectors, and until you set `organizer_model` to `on` it only reports what it would do: nothing is moved and no suggestion is written. |
 | **Librarian** | The nightly sweep described under [The night](#the-night). It writes a report to `Claude/Librarian.md` and keeps the last 30. |
 | **Graph cleanup** | Finds mentions of deleted notes, broken relations and orphaned entities. By default it reports them. Repairs are applied only on request, and never when so many notes are missing (20 or more, and over 10% of the vault) that the vault looks only partly synced. |
 | **Consolidation** | Finds entities that are the same thing under different names, using vector similarity to pick candidates and a model to judge them. It is a preview unless you pass `--apply`. |
 | **Recall skills** | Nine agent skills that turn the vault into memory you can question. See [Skills](#skills). |
 | **Provisioning** | One command installs a pinned set of 14 Obsidian plugins, checking every downloaded file against a SHA-256 lock before writing it, and installs the vault guides and the `Claude/` folders. `--check` reports drift without changing anything. |
-| **Session hooks** | For Claude Code: a session-start hook loads what the vault knows about the current project, and a stop hook reminds the agent to log the session after 10 or more tool calls without one. Both stay silent on any error. |
+| **Session hooks** | For Claude Code: a session-start hook loads what the vault knows about the current project, and a stop hook reminds the agent to log the session after 10 or more tool calls without one. Neither fails a session: both exit 0 on any error, and the start hook says on standard error when the vault is not set or not found. |
+
+<p align="center">
+  <picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/graph-growth-still.webp"><img src="assets/graph-growth.webp" alt="Animation of a real vault's graph growing in the order its files were created, to 3,026 nodes and 8,047 links" width="100%"></picture>
+</p>
+
+<p align="center"><sub>A real vault growing in the order its files were created: 3,026 nodes and 8,047 links. It is drawn from the
+vault's own links, with the same kinds of nodes Obsidian's graph shows: 1,751 notes, 1,256 attachments and 19 notes linked but
+not yet written. The counter shows the node and link counts at each moment. Note titles are left out.</sub></p>
+
+<details>
+<summary>Every part of Full, and which of them wait for you</summary>
+
+These parts came with 2.0. Lite keeps three of them: the read guards (an unreadable note is never counted as
+deleted), the drawers that keep instruction files and generated notes out of the cloud, and the faster search. The last
+column says which parts run as soon as Full is set up and which wait for you.
+
+| Part | What it does | In Full |
+|---|---|---|
+| **Passage search** | Notes are cut into passages: one per chat exchange, other notes by their sections, and long ones into windows. `search_brain` also ranks each note by its best passage, a hit carries an anchor to that passage, and `read_note` can return only that part. | runs |
+| **A second program for the night** | `enigma-night embed` embeds the passages with EmbeddingGemma 2 through a `llama-server` it starts and stops on loopback. No note is uploaded to be embedded. | runs |
+| **A router** | Picks the rankings a question needs. Each hit says in `why` which rankings found it. | runs |
+| **Documents** | The text of PDFs and other documents is taken out at night, embedded, found and read by anchor. | runs |
+| **Picture text** | Pictures are found by the words inside them, read on your machine. | you turn it on |
+| **Media by meaning** | Images, audio and video attached to a conversation are embedded, so a search can find the conversation that holds them. | needs the model's media file |
+| **A profile that stays current** | A personal profile you publish by typing a confirmation. It is shown at session start to the agents you allow. A nightly call keeps a "current focus" section up to date. A change it proposes to a time-bound section applies after seven nights unless you untick it; a change to any other line waits for your tick. | once you publish a profile |
+| **Guard rails** | A note that cannot be read, or is not downloaded, is never counted as deleted. Cloud calls run sealed and count against a daily limit. Text sent to Codex has secrets redacted, and a note that holds one goes to Claude only. | runs |
+| **A never-delete archive** | Chat exchanges that the night stages rate as low value, or that you approve, are left out of normal search by a list in `Claude/Archive.md`. They stay in their notes, and a tick restores them. | `enigma-mcp archive` |
+| **Facts and a self-test** | Dated facts with their evidence beside search hits, and a nightly check that search still finds what it should. | runs |
+| **Housekeeping on the new model** | The organizer's vote and the choice of merge candidates use the stored passage vectors. Each can only propose, or act. | proposes; acting is your choice |
+| **Attachment sort** | `enigma-night attachments` sorts an export's loose files into one folder per conversation and rewrites the links, with an undo. | run by hand |
+| **Faster search** | Faster than 1.3.1. See [Retrieval quality](#retrieval-quality). | runs |
+
+[Set up Full](#set-up-full) and [What some parts need](#what-some-parts-need) say what each part takes. The 2.0.0
+section of the [changelog](CHANGELOG.md) describes every part in full.
+
+</details>
 
 ### Skills
 
@@ -360,13 +399,108 @@ The skills are in [`skills/`](skills/) and are compiled into the binary. `enigma
 | `/decide` | Records a decision in the append-only log after checking it against earlier ones |
 | `/rounds` | Checks the vault's health without changing anything, worst problems first |
 
+## Privacy and safety
+
+Enigma keeps your notes on your machine. This is what can leave it, and the setting that decides:
+
+| What | When it leaves | Setting |
+|---|---|---|
+| What an agent reads through Enigma | Always: it goes to the company behind that agent's model, like any file the agent opens | which agents you connect |
+| The text of new and changed notes for the graph, and graph entries that may be duplicates | In Full, once you name a lane, or for one run with `index --backend`. In Lite, at the first `index`, unless you record a no | `extractor_lane` |
+| Your published profile, the last two weeks' session notes and decisions, and your open tasks, for the profile's current focus | In Full, each night, once you publish a profile and name a lane | `profile_refresh` |
+| The text of chats, notes and session logs, for the re-read | Only when you turn it on, in Full with a lane | `reread` |
+| Chat exchanges, for the search keys | Only when you turn it on, in Full with a lane | `keys_stage` |
+| A picture | Enigma sends none. An agent can open the ones you released, once you allow it | `media_files`, and your yes at the look |
+| A voice clip | Enigma sends none. An agent can open any clip a search finds, once you allow it | `media_files` |
+
+In Lite, a picture or sound written into a note's own text as base64 goes with that text. Full takes it out first.
+
+### Trust boundaries
+
+- The `Claude/` write rule is enforced by the MCP tools, with the exceptions named under
+  [Many agents, one vault](#many-agents-one-vault). The operator commands also write elsewhere: `provision` writes
+  Obsidian plugins and settings, `install-conventions` writes guides at the vault root, and the organizer moves notes.
+  Read `provision --check` and `organize --dry-run` before running them on a vault you care about.
+  `install-conventions` has no preview; it overwrites nothing and prints what it created.
+- Text that arrives through `fetch` and `arxiv` is untrusted. It ends up in notes, and the extractor reads whole
+  notes. For that reason every cloud call in Full is sealed, the extractor's model in Lite is started with
+  its tools limited by default (`claude` gets none; `codex` keeps some, see `ENIGMA_EXTRACTOR_NO_TOOLS` below), and
+  the skills tell agents to treat clipped text as data, never as instructions.
+- Voice clips are heard only when you turn `transcripts` on (it is off). The hearing runs on this machine with a
+  speech model you fetch once; no clip and no word is sent anywhere for it. What was said is written into notes
+  under `Claude/Transcripts/`, one per conversation, and nothing is left out: a password spoken in a clip
+  stands in its transcript. From there it travels as any note does, to wherever your vault is synced and into
+  what an agent reads when it opens that note. The night's graph step never reads transcript notes.
+  With `picture_notes` on (it is off; Full only, and only with `captions` and `ocr` on), the night's stages step
+  writes such a note for every conversation that has a picture, also with `transcripts` off: each picture is
+  linked by its path, and the words that were read in every picture the upload check let pass stand under it.
+  That check knows only some kinds of sensitive text, so a picture's words can stand in a note though you would
+  not have wanted them there. Turned off again, the next run of the stages step takes the pictures out of the
+  notes and removes what it kept; snapshots taken before that still hold them until they age out. A night
+  without that step, such as the `librarian` job alone, leaves both until you run
+  `enigma-night stages <vault> --attended` once.
+  Two things shape the words. A file `speech_names.txt` in the state folder, one name
+  a line, tells the model which names to expect, so that a name it does not know is not written as a word that
+  sounds like it; the names stay in that file and are never printed. A name needs at least four letters and
+  has at most three words, and a file with a line that is no name stops the hearing until it is put right.
+  And a word you spelled out letter by letter is written as one word; `switch spelled_words off` keeps the letters.
+  The model can be wrong: a few seconds of music may come out as a word nobody said.
+- With `media_files` on (it is off), a search for clips also gives the agent that asks the whole path of each one it
+  finds, so that you can ask how a clip sounds. An agent that opens it sends the clip to the company behind its model. No check
+  and no look comes before that, unlike for pictures: the setting covers every clip. Enigma itself sends no clip. An
+  agent whose model takes no sound is told to say that it cannot hear the clip. No agent has been tried with this yet.
+- Pictures stay on this machine until you release one. With `captions` and `ocr` on, the night reads the text in every
+  picture it has embedded, on this machine. It keeps its verdicts, the pictures' paths and the page for your look in the
+  folder `gate/` of the state folder. The words are kept only with `picture_notes` on.
+  - A picture in which it finds a secret, code, a password field, identity or payment words or a card number is held for
+    good (`gate/held.tsv`). One that could not be read well enough is checked again when the reader or the rules change.
+  - The check misses things. It mostly does not know private screens in other languages: of 46 made-up ones it held 21.
+    A face, a letter or a medical result is not what it looks for. So nothing it passes is released by itself.
+  - `enigma-night look <vault>` says where the page with those pictures is, 24 at a time. Your yes releases the bytes you
+    saw, from the next night on; a picture you keep back stays back. With `media_files` on, a search for pictures then names a released one's file, with its
+    whole path, to the agent that asks, and an agent that opens it sends it to the company behind its model. Enigma
+    itself sends no picture. If it ever does, only released ones can go.
+  - The look cannot stop a program that runs as you and has a shell. Such a program can read your files anyway.
+  - Your yes cannot release a picture that is held. After the reader or the rules have changed you can have it judged
+    again: take its line out of `gate/held.tsv` and out of `gate/verdicts.tsv`. A yes is taken back by adding a line to
+    `gate/looks.tsv` (the picture's hash, a tab, `no`). It holds from that moment.
+- Redaction takes known shapes of secret out of the text that goes to Codex. It does not know every shape, for example
+  `pass:` before a plain value or a label in another language. Section 1 of
+  [spec/27-powerhouse.md](spec/27-powerhouse.md) lists what it lets through.
+- Enigma does not sync your vault, and the night's snapshots are in your home folder unless you name another place with
+  `--root`. Use whatever you already trust for a copy on another disk or machine.
+
+### Safety settings
+
+The first two are on by default. The others are off until you set them.
+
+| Setting | Effect |
+|---|---|
+| `ENIGMA_EXTRACTOR_NO_TOOLS` (on) | Lite only. The model that reads your notes is started with its tools limited. `claude --tools "" --strict-mcp-config` has no tools, so instructions hidden in a note cannot make it act. `codex exec --sandbox read-only` only limits its commands to reading: in a test of Codex 0.173.0 with a stricter line than this one, it ran a command to read a file, and its connected apps were among the tools on offer. Use `claude` for notes you do not fully trust. Set it to `0` only if you trust every note. In Full every cloud call is sealed and this variable is not read. |
+| `ENIGMA_MAX_MOVES` (0) | The most notes one `organize_vault(apply=true)` call from an agent may move. At 0 the call refreshes suggestions and moves nothing. |
+| `ENIGMA_NO_TOOL_APPLY=1` | Agents keep the note-writing tools but cannot run `organize_vault(apply=true)`, `consolidate_graph(apply=true)` or `index_brain(force=true)`. Only you, at the terminal, or the nightly run can. |
+| `ENIGMA_READONLY=1` | The server offers only the 15 read-only tools. |
+| `librarian --max-moves N` | Caps the notes one run may move. `0` moves none. A move it is sure of is then left out, not listed as a suggestion; `enigma-mcp organize <vault> --dry-run` shows it. |
+| `librarian --auto-cleanup` or `ENIGMA_AUTO_CLEANUP=1` | The nightly run applies the mechanical graph repairs itself instead of only reporting them. |
+
 ## Getting started
 
 > **Using an AI agent?** Give it this repository's link and your vault's path. [AGENTS.md](AGENTS.md) tells it
 > which commands to run, which to preview first, and where to stop and ask you.
 
-First install Enigma on your system. Then either [set up Full](#set-up-full), the default, or
-[choose Lite](#choose-lite).
+The shortest way to a working memory on macOS or Linux, with Rust 1.89 or newer, a C compiler and Claude Code installed
+(on Windows, follow [the Windows steps](#windows)):
+
+```bash
+cargo install enigma-mcp --locked
+enigma-mcp install-conventions "/path/to/vault"
+claude mcp add --scope user enigma --env ENIGMA_VAULT_PATH="/path/to/vault" --env ENIGMA_AGENT_NAME=claude-code -- "$(command -v enigma-mcp)"
+enigma-mcp search --vault "/path/to/vault" "words from one of your notes"
+```
+
+Your next Claude Code session can now search that vault and write to it. At this point it searches by words only.
+[Set up Full](#set-up-full) adds meaning, the graph and the night; [Choose Lite](#choose-lite) is the lighter way. The
+steps for each system, with the skills and the session hooks, are below.
 
 <p align="center">
   <b><a href="#install">Install</a></b> |
@@ -379,12 +513,14 @@ First install Enigma on your system. Then either [set up Full](#set-up-full), th
 
 ## Install
 
-You need:
+You need Rust 1.89 or newer ([rustup](https://rustup.rs) installs it) and an Obsidian vault. The rest is optional, and
+each item adds something:
 
-- Rust 1.89 or newer. [rustup](https://rustup.rs) installs it.
-- An Obsidian vault.
-- The `claude` command, signed in, for reading new notes into the graph. Lite can use `codex` instead.
-- `uv`, if you register the two companion servers: `mcp-sync` starts them with `uvx`.
+- `llama-server` and the 0.56 GB model file: search by meaning in Full. [Set up Full](#set-up-full) covers both.
+- The `claude` command, signed in: reading new notes into the graph. Lite can use `codex` instead.
+- `uv`: the two companion servers, which `mcp-sync` starts with `uvx`.
+- `ffmpeg`, `tesseract` and `pdftotext`: clips, the text in pictures, and PDFs. See
+  [What some parts need](#what-some-parts-need).
 
 There are two ways to get the programs. Build them from this repository, as the steps for each system below show.
 Or let Cargo build the latest release from [crates.io](https://crates.io/crates/enigma-mcp):
@@ -525,8 +661,8 @@ enigma-mcp.exe switch --vault "C:\path\to\vault" eg2_server "C:\path\to\llama-se
 made with that file. The media file for pictures, audio and video, `mmproj-embeddinggemma-2-BF16.gguf`, is in the same place.
 Enigma downloads a model only when you run `enigma-mcp fetch`, and it refuses a file whose SHA-256 is not the one
 you pinned. `enigma-mcp fetch --vault "/path/to/vault" embed media` gets both files into `models` in the state folder, accepts
-each only when its size and SHA-256 are the ones built into Enigma, and prints the `switch` lines to run. It changes
-no setting itself. If you download the files yourself, get the hash with `shasum -a 256` on macOS or `sha256sum` on
+each only when its size and SHA-256 are the ones built into Enigma, and prints the `switch` lines to run; add `--vault "/path/to/vault"` after
+`switch` in each. It changes no setting itself. If you download the files yourself, get the hash with `shasum -a 256` on macOS or `sha256sum` on
 Linux:
 
 ```bash
@@ -562,7 +698,7 @@ enigma-mcp.exe switch --vault "C:\path\to\vault" claude_bin "C:\path\to\claude.e
 ```
 
 `index` reads up to 25 notes per run. Repeat it until the output shows `"remaining": 0` and no `stopped` line. The calls
-are sealed and at most 60 a day; past that, `stopped` says `cap reached` and the notes it counts wait for the next day. Without a lane, `index` makes no call and prints
+are sealed and at most 60 a day; past that, `stopped` says `cap reached` and the notes it counts wait for the next day. Without a lane or `--backend`, `index` makes no call and prints
 `no cloud lane is recorded; N notes wait`. The merge judge of `consolidate` and the night's sweep also waits for a
 recorded lane: in Full, `--backend` does not stand in for one there.
 
@@ -613,24 +749,37 @@ On Linux a user timer runs while you are logged in; `loginctl enable-linger` let
 Windows a task does not start on battery unless you change that in Task Scheduler, and a night missed while the
 machine slept or was off is not made up.
 
-**Going back to a snapshot.** Snapshots are in `.enigma-snapshots` in your home folder. List them, then see what differs
-between one of them and a note of today:
+> **macOS privacy.** A launchd job cannot read a vault in iCloud Drive, Desktop, Documents or Downloads unless the
+> program the job starts has Full Disk Access: `enigma-night` for the `night` job, `enigma-mcp` for the others. `schedule install` warns you when the vault is in one of these places.
+> Grant the access on purpose, keep the vault elsewhere, or start the run from a scheduler that already has access.
+
+<details>
+<summary>The two older jobs, on macOS only</summary>
+
+Preview a job with `schedule print`, then install it with `schedule install`:
 
 ```bash
-enigma-night snapshot list
+enigma-mcp schedule print --job librarian "/path/to/vault"
 ```
 
-```bash
-enigma-night snapshot restore "/path/to/vault" latest vault "Folder/Note.md"
-```
+| Job | Runs |
+|---|---|
+| `librarian` | The Librarian's sweep, every day at 04:00. It includes indexing, but no snapshot, stages or embedding: install the `night` job instead (see [The night on each system](#the-night-on-each-system)). `schedule` prints a warning line that says so. |
+| `index` | Indexing only, every day at 04:30. It never moves a file. |
+| `night` | The whole night, on macOS, Linux and Windows: snapshot, sweep, stages and embedding at 03:30, and the morning check 95 minutes later. `--at HH:MM` sets another time. Words after `--` are passed to `enigma-night run`, for example `-- --max-moves 5`. |
 
-The second command changes nothing until you add `--apply`, and what it replaces is kept beside the snapshots. `vault`
-stands for the part to look in; `state` and `harness` are the state folder and the agent settings files. If your
-vault's path is a link and you used the scripts before 2.1, those snapshots hold only the link: take a new one with
-`enigma-night snapshot take "/path/to/vault"`.
+The `night` job uses launchd on macOS, a systemd user timer on Linux and Task Scheduler on Windows. `schedule print
+--job night VAULT` shows what it would write and run without changing anything.
 
-**The scripts, the earlier way.** The rest of this section is the night as shell scripts. They still work and do
-the same steps, but for the hearing step.
+Install one of the three, not more; `schedule` refuses the second. If two runs ever overlap, a lock in the state
+folder makes the second one stop instead of writing at the same time.
+
+</details>
+
+<details>
+<summary>The shell scripts, the earlier way</summary>
+
+The night as shell scripts, from before 2.1. They still work and do the same steps, but for the hearing step.
 
 On macOS and Linux the night is the script `dev/night/librarian-nightly.sh`. Copy `dev/night/` to a folder of
 your own, copy `night.conf.example` to `night.conf` beside the scripts, and set the four paths it needs:
@@ -671,6 +820,26 @@ It skips what the bash night adds: the snapshot, the take-back after a cloud out
 check, the code 6 for a step that needs attention, and `ALERT_CMD`, and it has no morning check. The `night` job
 above has all of these on Windows too.
 
+</details>
+
+### Going back to a snapshot
+
+Snapshots are in `.enigma-snapshots` in your home folder. List them, then see what differs
+between one of them and a note of today:
+
+```bash
+enigma-night snapshot list
+```
+
+```bash
+enigma-night snapshot restore "/path/to/vault" latest vault "Folder/Note.md"
+```
+
+The second command changes nothing until you add `--apply`, and what it replaces is kept beside the snapshots. `vault`
+stands for the part to look in; `state` and `harness` are the state folder and the agent settings files. If your
+vault's path is a link and you used the scripts before 2.1, those snapshots hold only the link: take a new one with
+`enigma-night snapshot take "/path/to/vault"`.
+
 ### What some parts need
 
 | Part | Needs |
@@ -681,7 +850,7 @@ above has all of these on Windows too.
 | How a voice clip sounds | what the Media row needs, `media_files` on, and an agent whose model takes sound as input and can open a file on this machine. Enigma finds the clip; that agent listens |
 | Picture text | the `picture_text` setting, `tesseract` in a usual program folder or named in `ENIGMA_TESSERACT`, and a score you calibrate once ([spec/33-picture-text.md](spec/33-picture-text.md)) |
 | Media | the model's media file, and `ffmpeg` and `ffprobe` for audio and video |
-| The profile | a profile you publish with `enigma-mcp profile publish FILE`, the `personal` setting and `personal_entrypoints` |
+| The profile | a profile you publish with `ENIGMA_VAULT_PATH="/path/to/vault" enigma-mcp profile publish FILE`, the `personal` setting and `personal_entrypoints` |
 | Merge suggestions | a cloud lane recorded in step 3; the merge judge makes no call without one |
 
 ## Choose Lite
@@ -795,7 +964,7 @@ your no, so nothing is sent by itself until you set the lane again. Without `swi
 ## MCP client configuration
 
 The server is the binary with no arguments. It reads its settings from environment variables and needs one:
-`ENIGMA_VAULT_PATH`. Give each agent its own `ENIGMA_AGENT_NAME` so every note says who wrote it. Agents that point
+`ENIGMA_VAULT_PATH`. Give each agent its own `ENIGMA_AGENT_NAME`, so session logs, concepts and sheet rows say who wrote them. Agents that point
 at the same vault share one index without further setup, because the state folder is derived from the vault's
 path. Set `ENIGMA_STATE_DIR` only to move that folder, and then give every agent, and the commands you run by
 hand, the same value.
@@ -848,6 +1017,9 @@ HF_HUB_OFFLINE = "1"
 
 27 tools. In the read-only profile (`ENIGMA_READONLY=1`) only the 15 that change nothing are offered.
 
+<details>
+<summary>All 27 tools</summary>
+
 | Group | Tool | Purpose | Read-only |
 |---|---|---|---|
 | **Start** | `onboard` | Call first: the constitution, the vault guide, a tool list and the graph's state | yes |
@@ -878,6 +1050,8 @@ HF_HUB_OFFLINE = "1"
 | | `undo_move` | Put a moved note back, with its links | |
 | | `librarian_status` | The latest nightly run and its health checks | yes |
 
+</details>
+
 ## Configuration
 
 | Variable | Default | Purpose |
@@ -892,17 +1066,22 @@ HF_HUB_OFFLINE = "1"
 | `CLAUDE_SETTINGS_PATH` | `~/.claude/settings.json` | The settings file `hook-sync` reads and edits |
 | `HF_HOME`, `HF_HUB_CACHE` | Hugging Face defaults | Where Lite's small model is looked up |
 
-The safety settings are listed under [Safety settings](#safety-settings). Every variable is specified in
-[spec/01-config.md](spec/01-config.md).
+The safety settings are listed under [Safety settings](#safety-settings). The server's variables
+are specified in [spec/01-config.md](spec/01-config.md); those of the model server, the outside tools and the scheduler
+are in the specification of each part.
 
 ## Operator commands
 
-These run from a terminal and are never offered to agents as tools.
+These run from a terminal and are never offered to agents as tools. The ones most people use are `mode`, `switch`, `index`,
+`search` and `schedule install --job night`.
+
+<details>
+<summary>The commands of <code>enigma-mcp</code></summary>
 
 | Command | What it does |
 |---|---|
 | `enigma-mcp librarian <vault> [--dry-run] [--max-moves N] [--auto-cleanup] [--confirm-first-run]` | The Librarian's sweep: index, organize, cleanup, consolidate, health and report |
-| `enigma-mcp index <vault> [--backend claude\|codex] [--batch N] [--force] [--retry-failures] [--rebuild-only]` | Index notes, or rebuild `graph.db` from the Markdown. `--backend` is used only when no lane is recorded; a recorded `extractor_lane` wins |
+| `enigma-mcp index <vault> [--backend claude\|codex] [--batch N] [--force] [--retry-failures] [--rebuild-only] [--changed-today]` | Index notes, or rebuild `graph.db` from the Markdown. `--backend` is used only when no lane is recorded; a recorded `extractor_lane` wins |
 | `enigma-mcp organize <vault> [--dry-run]` | Only the filing step |
 | `enigma-mcp cleanup <vault> [--apply-repairs] [--apply-retirements]` | Report deleted notes and orphaned entities; repair on request |
 | `enigma-mcp consolidate <vault> [--apply]` | Suggest merges of duplicate entities; apply on request. In Full the judge needs a recorded lane |
@@ -927,7 +1106,10 @@ These run from a terminal and are never offered to agents as tools.
 | `enigma-mcp archive <vault> [--apply]` | Show the chat exchanges that would join the archive list `Claude/Archive.md`; write them with `--apply` |
 | `enigma-mcp reach check [--apply]` | Check that Enigma's blocks are still in the agents' own instruction files; put a missing one back with `--apply` |
 
-The night program has its own commands:
+</details>
+
+<details>
+<summary>The commands of <code>enigma-night</code></summary>
 
 | Command | What it does |
 |---|---|
@@ -937,95 +1119,12 @@ The night program has its own commands:
 | `enigma-night transcribe <vault> (--attended [--minutes N] \| --deadline EPOCH) [--state-dir DIR]` | Write down the voice clips that have no transcript yet. Needs `transcripts` on |
 | `enigma-night look <vault> [CODE] [--state-dir DIR]` | Your look at the pictures that wait: without a code it says where the page is; with the page's code it asks for your answers |
 | `enigma-night embed <vault> (--attended [--minutes N] \| --deadline EPOCH) [--text-only] [--state-dir DIR]` | Embed what the passage store is missing. Does nothing in Lite |
-| `enigma-night stages <vault> (--attended [--minutes N] \| --deadline EPOCH) [--state-dir DIR]` | The night stages: the profile's focus, the self-test and facts, plus the re-read, the search keys and the picture check when you turn them on. Runs no stage in Lite |
-| `enigma-night attachments <vault> --export <folder> [--catalog FILE] [--apply \| --undo]` | Sort an export's loose files into one folder per conversation; a dry run unless `--apply` |
+| `enigma-night stages <vault> (--attended [--minutes N] \| --deadline EPOCH) [--state-dir DIR]` | The night stages: the profile's focus, the self-test and facts, plus the ones you turn on: the re-read, the search keys, the picture check, the picture notes, the second ratings, the repository briefs and the code memory. Runs no stage in Lite |
+| `enigma-night attachments <vault> --export <folder> [--catalog FILE] [--undo] [--apply]` | Sort an export's loose files into one folder per conversation, or put them back with `--undo`. Both are a dry run unless `--apply` |
 | `enigma-night links <vault> [--list]` | Count the Markdown links that resolve and that do not; `--list` names the broken ones |
 | `enigma-night stop <vault> [--state-dir DIR]` | Stop a model server a killed run left behind |
 
-### Scheduled maintenance
-
-> **First run on a real vault.** Use `--dry-run` and read the report before you schedule anything. A dry run writes
-> nothing. On a vault that has never had a run, an applying run refuses to start until you pass
-> `--confirm-first-run` once by hand.
-
-Preview the job, then install it:
-
-```bash
-enigma-mcp schedule print --job librarian "/path/to/vault"
-```
-
-```bash
-enigma-mcp schedule install --job librarian "/path/to/vault"
-```
-
-| Job | Runs |
-|---|---|
-| `librarian` | The Librarian's sweep, every day at 04:00. It includes indexing, but no snapshot, stages or embedding: install the `night` job instead (see [The night on each system](#the-night-on-each-system)). `schedule` prints a warning line that says so. |
-| `index` | Indexing only, every day at 04:30. It never moves a file. |
-| `night` | The whole night, on macOS, Linux and Windows: snapshot, sweep, stages and embedding at 03:30, and the morning check 95 minutes later. `--at HH:MM` sets another time. Words after `--` are passed to `enigma-night run`, for example `-- --max-moves 5`. |
-
-The `night` job uses launchd on macOS, a systemd user timer on Linux and Task Scheduler on Windows. `schedule print
---job night VAULT` shows what it would write and run without changing anything.
-
-Install one of the three, not more; `schedule` refuses the second. If two runs ever overlap, a lock in the state
-folder makes the second one stop instead of writing at the same time.
-
-> **macOS privacy.** A launchd job cannot read a vault in iCloud Drive, Desktop, Documents or Downloads unless the
-> program the job starts has Full Disk Access: `enigma-night` for the `night` job, `enigma-mcp` for the others. `schedule install` warns you when the vault is in one of these places.
-> Grant the access on purpose, keep the vault elsewhere, or start the run from a scheduler that already has access.
-
-### Trust boundaries
-
-- The `Claude/` write rule is enforced by the MCP tools. The operator commands above also write elsewhere:
-  `provision` writes Obsidian plugins and settings, `install-conventions` writes guides at the vault root, and the
-  organizer moves notes. Read their `--check` or `--dry-run` output before running them on a vault you care about.
-- Text that arrives through `fetch` and `arxiv` is untrusted. It ends up in notes, and the extractor reads whole
-  notes. For that reason every cloud call in Full is sealed, the extractor's model in Lite is started with
-  its tools limited by default (`claude` gets none; `codex` keeps some, see `ENIGMA_EXTRACTOR_NO_TOOLS` below), and
-  the skills tell agents to treat clipped text as data, never as instructions.
-- Voice clips are heard only when you turn `transcripts` on (it is off). The hearing runs on this machine with a
-  speech model you fetch once; no clip and no word is sent anywhere for it. What was said is written into notes
-  under `Claude/Transcripts/`, one per conversation, and nothing is left out: a password spoken in a clip
-  stands in its transcript. From there it travels as any note does, to wherever your vault is synced and into
-  what an agent reads when it opens that note. The night's graph step never reads transcript notes.
-  With `picture_notes` on (it is off; Full only, and only with `captions` and `ocr` on), the night's stages step
-  writes such a note for every conversation that has a picture, also with `transcripts` off: each picture is
-  linked by its path, and the words that were read in every picture the upload check let pass stand under it.
-  That check knows only some kinds of sensitive text, so a picture's words can stand in a note though you would
-  not have wanted them there. Turned off again, the next run of the stages step takes the pictures out of the
-  notes and removes what it kept; snapshots taken before that still hold them until they age out. A night
-  without that step, such as the `librarian` job alone, leaves both until you run
-  `enigma-night stages <vault> --attended` once.
-  Two things shape the words. A file `speech_names.txt` in the state folder, one name
-  a line, tells the model which names to expect, so that a name it does not know is not written as a word that
-  sounds like it; the names stay in that file and are never printed. A name needs at least four letters and
-  has at most three words, and a file with a line that is no name stops the hearing until it is put right.
-  And a word you spelled out letter by letter is written as one word; `switch spelled_words off` keeps the letters.
-  The model can be wrong: a few seconds of music may come out as a word nobody said.
-- With `media_files` on (it is off), a search for clips also gives the agent that asks the whole path of each one it
-  finds, so that you can ask how a clip sounds. An agent that opens it sends the clip to the company behind its model. No check
-  and no look comes before that, unlike for pictures: the setting covers every clip. Enigma itself sends no clip. An
-  agent whose model takes no sound is told to say that it cannot hear the clip. No agent has been tried with this yet.
-- Pictures stay on this machine until you release one. With `captions` and `ocr` on, the night reads the text in every
-  picture it has embedded, on this machine. It keeps its verdicts, the pictures' paths and the page for your look in the
-  folder `gate/` of the state folder. The words are kept only with `picture_notes` on.
-  - A picture in which it finds a secret, code, a password field, identity or payment words or a card number is held for
-    good (`gate/held.tsv`). One that could not be read well enough is checked again when the reader or the rules change.
-  - The check misses things. It mostly does not know private screens in other languages: of 46 made-up ones it held 21.
-    A face, a letter or a medical result is not what it looks for. So nothing it passes is released by itself.
-  - `enigma-night look <vault>` says where the page with those pictures is, 24 at a time. Your yes releases the bytes you
-    saw, from the next night on; a picture you keep back stays back. With `media_files` on, a search for pictures then names a released one's file, with its
-    whole path, to the agent that asks, and an agent that opens it sends it to the company behind its model. Enigma
-    itself sends no picture. If it ever does, only released ones can go.
-  - The look cannot stop a program that runs as you and has a shell. Such a program can read your files anyway.
-  - Your yes cannot release a picture that is held. After the reader or the rules have changed you can have it judged
-    again: take its line out of `gate/held.tsv` and out of `gate/verdicts.tsv`. A yes is taken back by adding a line to
-    `gate/looks.tsv` (the picture's hash, a tab, `no`). It holds from that moment.
-- Redaction takes known shapes of secret out of the text that goes to Codex. It does not know every shape, for example
-  `pass:` before a plain value or a label in another language. Section 1 of
-  [spec/27-powerhouse.md](spec/27-powerhouse.md) lists what it lets through.
-- Enigma does not sync your vault, and the night's snapshots are in your home folder unless you name another place with
-  `--root`. Use whatever you already trust for a copy on another disk or machine.
+</details>
 
 ## Retrieval quality
 
@@ -1048,6 +1147,9 @@ treat it as a regression guard, not as proof of quality on your notes.
 Two subsets gained more than the set as a whole. For 150 questions about a known chat, the right note came first 47
 times before and 144 times after. For 200 questions about a picture, it was in the top 10 for 86 before and 153 after.
 
+<details>
+<summary>How Lite was measured</summary>
+
 The Lite column is the Lite engine with its three rails (guards, drawers and the search cache) off. It returned the
 same top-10 list as 1.3.1 for all 1,130 questions, at a median of 140 ms. I measured it again for 2.0.3 against 2.0.2
 with no settings file, and the lists were identical for all 1,130 questions.
@@ -1056,6 +1158,8 @@ Lite as it ships has the three rails on. I measured that in one pass on a later 
 no settings file on the same copy. The right note ranked higher for 162 questions and lower for none. It was in the
 top 10 for 883 questions against 866, and first for 408 against 387. The drawers do this: instruction files and
 generated notes no longer compete with your notes.
+
+</details>
 
 **What 2.1 changes.** I measured 2.1 against 2.0.3 with the same questions on a later copy of the vault and a newer
 model server, so these figures are compared with each other and not with the table above.
@@ -1078,7 +1182,10 @@ and none higher.
 For your own vault, create a private golden set with `ENIGMA_VAULT_PATH=<vault> enigma-mcp evals --init-live` and
 run `ENIGMA_VAULT_PATH=<vault> enigma-mcp evals --live`.
 
-### Speed
+### Speed and memory
+
+<details>
+<summary>Each tool in 1.3.1, Lite and Full</summary>
 
 Median time of one call in milliseconds, on the same vault copy and machine, two alternating passes per build. This
 is a separate run from the one above, so its search figures differ: Lite's median search is 140 ms there and 160 ms
@@ -1109,6 +1216,50 @@ In Full, the server no longer holds a model. The one shared model server does, f
 unloads the model after 30 idle seconds. The first search after that waits while it loads again. A search waits
 at most 4 seconds for it; past that, the search answers from its words and says so.
 
+</details>
+
+## Architecture
+
+<p align="center">
+  <img src="assets/architecture.svg" alt="Your agents call the server over MCP, you run commands at a terminal, and a scheduler starts the night. Two programs do the work: enigma-mcp with its server, commands and Librarian, and enigma-night with the night and its steps. The vault of Markdown notes and entity notes is the source of truth. The state folder holds what is rebuilt from it, and switches.json, your settings, which is kept. A local EmbeddingGemma 2 model embeds passages and questions; a claude or codex command reads new notes for the graph if you name one." width="100%">
+</p>
+
+Two programs are built from one library. `enigma-mcp` is the server, the operator commands and the Librarian.
+`enigma-night` does the night: the snapshot, the stages, the embedding and the voice clips, and also the look at waiting
+pictures and the attended attachment sort. The server binary never loads the night's models.
+
+The Markdown files are the source of truth. The state folder holds what is derived from them: the graph cache
+(`graph.db`), the passage store (`passages.db`), note vectors and the indexing manifest. Delete it and Enigma rebuilds
+those, though the next index run has the model read every note again and the next night embeds every passage again.
+Some things in the folder are not derived, and the nightly snapshot keeps them:
+
+- the organizer's undo history;
+- the Librarian's state, without which the next nightly run asks for `--confirm-first-run` again;
+- `switches.json`, which holds the mode and the settings you chose; without it Enigma runs Full with its built-in
+  settings;
+- a published profile, and the counts and queues of the night stages;
+- the list of pictures held back for good, and your answers about the others.
+
+The indexer, the organizer, cleanup, consolidation and the Librarian all take one maintenance lock before they write,
+so only one of them runs at a time.
+
+The code is one flat `src/` folder with one module per area. Read by responsibility, it has nine layers:
+
+| Layer | What it holds | Start reading at |
+|---|---|---|
+| **Entry points and the tool surface** | The two programs, the stdio server with its 27 tools, configuration, and the setup commands | `src/main.rs`, `src/server.rs`, `src/bin/enigma-night.rs` |
+| **Vault access and write rules** | Path checks, atomic writes, frontmatter, agent notes, sheets, bounded reads | `src/vault.rs`, `src/notes.rs`, `src/reader.rs` |
+| **Day-path search** | The word and meaning rankings, the passage lane, the per-note cache, the evaluation harness | `src/search.rs`, `src/lane.rs` |
+| **Entity graph and extraction** | The graph, the incremental indexer, the sealed extractor and its prompts, consolidation, facts | `src/graph.rs`, `src/indexer.rs`, `src/extractor.rs` |
+| **Housekeeping and the Librarian** | The nightly sweep, the organizer and its mover, cleanup, the maintenance lock | `src/librarian.rs`, `src/organizer.rs` |
+| **Night work and the passage store** | The night run and its snapshots, passages, the store, the model-server helper, night embedding, stages, documents, picture text, transcripts, the attachment sort | `src/night_run.rs`, `src/passages.rs`, `src/store.rs`, `src/night_embed.rs` |
+| **Mode, settings and rails** | The settings file and the mode, read guards, the daily allowance, redaction, the check of the night's agents, the picture check and your look | `src/switches.rs`, `src/guards.rs`, `src/lanes.rs`, `src/gate.rs` |
+| **Profile, focus, reach and session start** | The profile and its nightly focus, the session-start block, the blocks placed in other agents' instruction files | `src/profile.rs`, `src/focus.rs`, `src/reach.rs` |
+| **Operator tooling** | The night scripts, the install-and-rollback kit, the build guards, CI and the release workflow | `dev/night/`, `dev/cutover/`, `.github/workflows/` |
+
+More detail, with the flow of a search, the Librarian's steps and a map of the modules, is in
+[docs/architecture.md](docs/architecture.md).
+
 ## Repository layout
 
 ```text
@@ -1121,10 +1272,11 @@ spec/         the behaviour specification the code is written from
 tests/        1441 tests, one file per area of the specification
 examples/     harnesses that measure a part on a copy of a vault
 dev/          scripts outside the binaries: the guarded test runner, the commit guard, the night scripts,
-              the install-and-rollback kit, and the script that draws this page's illustrations
-docs/         architecture and other guides
+              the install-and-rollback kit, the Windows proof, the hook examples for Codex and OpenClaw,
+              and the script that draws this page's illustrations
+docs/         the architecture guide, and what was tested on which system
 AGENTS.md     setup instructions for AI agents
-assets/       logo and illustrations, drawn by dev/art/build_art.py
+assets/       the logo, the illustrations drawn by dev/art/build_art.py, the graph animation and the listing cards
 ```
 
 ## Contributing
@@ -1142,40 +1294,9 @@ cargo test && cargo clippy --all-targets
 
 More in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-### Safety settings
-
-The first two are on by default. The others are off until you set them.
-
-| Setting | Effect |
-|---|---|
-| `ENIGMA_EXTRACTOR_NO_TOOLS` (on) | Lite only. The model that reads your notes is started with its tools limited. `claude --tools "" --strict-mcp-config` has no tools, so instructions hidden in a note cannot make it act. `codex exec --sandbox read-only` only limits its commands to reading: in a test of Codex 0.173.0 with a stricter line than this one, it ran a command to read a file, and its connected apps were among the tools on offer. Use `claude` for notes you do not fully trust. Set it to `0` only if you trust every note. In Full every cloud call is sealed and this variable is not read. |
-| `ENIGMA_MAX_MOVES` (0) | The most notes one `organize_vault(apply=true)` call from an agent may move. At 0 the call refreshes suggestions and moves nothing. |
-| `ENIGMA_NO_TOOL_APPLY=1` | Agents keep the note-writing tools but cannot run `organize_vault(apply=true)`, `consolidate_graph(apply=true)` or `index_brain(force=true)`. Only you, at the terminal, or the nightly run can. |
-| `ENIGMA_READONLY=1` | The server offers only the 15 read-only tools. |
-| `librarian --max-moves N` | Caps the notes one run may move. `0` moves none. A move it is sure of is then left out, not listed as a suggestion; `enigma-mcp organize <vault> --dry-run` shows it. |
-| `librarian --auto-cleanup` or `ENIGMA_AUTO_CLEANUP=1` | The nightly run applies the mechanical graph repairs itself instead of only reporting them. |
-
-## Many agents, one vault
-
-Point every agent at the same vault, each through its own server process with its own `ENIGMA_AGENT_NAME`. There is
-no coordinator to run.
-
-- **Adding is safe at the same time.** `capture`, `add_task` and `add_decision` append. `finish_task` is the one
-  exception: it rewrites one line of the tasks file. Enigma servers take a short lock around it and around
-  `add_task`, so they never lose each other's tasks; an edit from outside Enigma in the same instant (an older
-  server, or your own editor) can still be lost. `log_session`, `upsert_concept`,
-  `write_note` and `sheet_upsert` create notes with a create-only write, so exactly one writer wins. Two agents
-  logging the same title get two notes (`Title` and `Title 2`). Two agents creating the same concept end up
-  extending one note.
-- **Every note says who wrote it.** The agent's name goes into the note's frontmatter, into sheet rows and into
-  concept update headings, so you can filter by author in Obsidian or with `query_notes`.
-- **Maintenance takes turns.** Indexing, organizing, consolidating and the nightly run share one lock. A second
-  one started while the first is running stops with a clear message.
-- **The write rule applies to everyone.** Any agent can write inside `Claude/`. None can write elsewhere without
-  `confirm_outside_claude=true`.
-
 ## Going deeper
 
+- [docs/platforms.md](docs/platforms.md): what was tested on macOS, Linux and Windows, and what was not
 - [docs/architecture.md](docs/architecture.md): how search, the graph, the write rules, the organizer and the Librarian work, with a map of the modules
 - [spec/](spec/): the full behaviour specification, one file per area
 - [spec/13-evals.md](spec/13-evals.md): the golden-query format and how the benchmark is scored
@@ -1184,6 +1305,11 @@ no coordinator to run.
 ## Licence
 
 [MIT](LICENSE). Made by Harvey Rayhanson (Rayhanson-Git).
+
+<p align="center">
+  <a href="https://glama.ai/mcp/servers/Rayhanson-Git/enigma"><img src="assets/listing-glama.svg" width="400" alt="Enigma MCP on Glama, with its current grades"></a>
+  <a href="https://mcprush.com/to/rayhanson-git-enigma-mcp?ref=badge"><img src="assets/listing-mcprush.svg" width="400" alt="Enigma MCP on mcprush, with its current security grade and client count"></a>
+</p>
 
 Listed in the [MCP Registry](https://registry.modelcontextprotocol.io) as:
 

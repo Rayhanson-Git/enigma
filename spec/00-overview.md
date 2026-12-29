@@ -2,8 +2,9 @@
 
 Enigma MCP ("Enigma") is a Model Context Protocol server, plus a set of
 command-line maintenance commands, that turns an Obsidian vault into shared,
-persistent memory for a human and their AI agents. It is a single Rust binary
-named `enigma-mcp`. Author: Harvey Rayhanson (Rayhanson-Git). Licence: MIT.
+persistent memory for a human and their AI agents. It is two Rust programs
+built from one library: `enigma-mcp`, the server and the commands, and
+`enigma-night`, the night's work. Author: Harvey Rayhanson (Rayhanson-Git). Licence: MIT.
 
 This file defines the vocabulary, the text and data conventions every other
 spec file relies on, the error model, and the edge cases Enigma handles on
@@ -16,6 +17,7 @@ purpose. "See 00 §X" in another file means a section of this file.
 | 00-overview.md | This file: glossary, conventions, error kinds, intended edge cases |
 | 01-config.md | Environment variables, tool profiles, state directory, embedding model |
 | 02-tools.md | The 27 MCP tools: parameters, return shapes, errors, profile membership |
+| 02-tools-b.md | The MCP tools, continued |
 | 03-vault-rules.md | Vault access rules, frontmatter, agent notes, tasks, locking |
 | 04-search.md | Note scanning, BM25, vectors, Smart Connections reader, hybrid fusion |
 | 05-graph.md | Graph store, SQLite cache, entity queries, related notes |
@@ -43,6 +45,8 @@ purpose. "See 00 §X" in another file means a section of this file.
 | 27-powerhouse.md | Release V3: redaction, lanes and budgets, media by meaning, search keys, the stage runner and re-read, the upload gate, model pick |
 | 28-profile-current.md | Release V4: the nightly current focus, proposals that wait seven nights, second ratings |
 | 29-archive-briefs.md | Release V5: the never-delete archive, the profile in onboard, repository briefs |
+| 30-toolshed.md | Release V6: the toolshed |
+| 31-slow-brain.md | Release V7: the slow brain layers |
 | 32-documents.md | PDFs and other documents: their text taken out at night, embedded, found and read |
 | 33-picture-text.md | Pictures found by the words inside them: read on this Mac at night, embedded, and their conversation found |
 | 34-housekeeping-model.md | Housekeeping on the Google model: the organizer's vote and merge candidates, measured against bars, then wired behind their switches with the owner's recorded settings |
@@ -210,11 +214,13 @@ MCP client --stdio--> enigma-mcp (server)        enigma-mcp <subcommand> (CLI, 1
 ```
 
 - The server speaks MCP over stdio; its MCP server name is `enigma`.
-- The embedding model (01 §6) is loaded before the server starts serving.
+- The small embedding model (01 §6) is loaded by the first call that needs it (24 §3), not at start.
+- A second program, `enigma-night`, does the night's work (20, 27, 36, 37) and fills the passage store
+  `passages.db` (19) in the state dir.
 - LLM work (entity extraction, duplicate adjudication) is delegated to an
   external CLI (`codex` or `claude`), never to a network API directly (06).
-- Everything in the state dir is derived and can be rebuilt from the vault,
-  except the organizer journal (needed for undo) and the Librarian state.
+- Most of the state dir is derived and can be rebuilt from the vault. 16 §1 names what is not:
+  `switches.json` first, which holds the owner's settings.
 
 ## 5. Error model
 
@@ -318,8 +324,8 @@ Each of these is intended behaviour, not an accident:
 - `hook-sync` with an unreadable or invalid `settings.json`, and `provision`
   (without `--check`) with a missing vault, print one line `error: …` to
   stderr and exit 2 (14 §2, 15 §5, 15 §7.5).
-- No Windows scheduled-task file is shipped; only the macOS launchd
-  templates are (15 §9.1).
+- The `index` and `librarian` jobs are launchd templates, macOS only (15 §9.1). The `night` job is
+  installed on macOS, Linux and Windows by `schedule install --job night` (37 §4), so no task file is shipped.
 - Note walks (search, tasks, queries, graph, organizer, Librarian) skip any
   file or folder whose resolved real path lies outside the vault root, so a
   symlink can never expose outside content through excerpts or task lists.

@@ -18,7 +18,7 @@ reviews:
     - "!target/**"
     - "!assets/**"
     # A pull request of more than 100 files after these filters is not reviewed at all. Without the specification and
-    # the tests, a whole release stays under that, and all of the program is still read.
+    # the tests most releases stay under that. One the size of 2.1 does not: it is reviewed in slices.
     - "!spec/**"
     - "!tests/**"
     - "!**/*.png"
@@ -109,14 +109,14 @@ reviews:
 
     - path: "src/{provision,mcp_sync,hooks,schedule}.rs"
       instructions: |-
-        Installer-side code. It downloads release files and the embedding model over HTTPS, edits other
+        Installer-side code. It downloads release files over HTTPS, edits other
         programs' config files (MCP client configs, Claude settings and hooks) and installs scheduled jobs
-        (launchd, cron, Task Scheduler). Flag:
+        (launchd, systemd user timers, Task Scheduler). Flag:
         - Downloads over plain http, from a host or path the caller controls (SSRF), or loaded without the
           integrity check the code expects.
         - File names from the network used as local paths (traversal), and partial downloads left in place and
           later loaded.
-        - Command injection through a path or name placed into a command line, plist, crontab line or PowerShell
+        - Command injection through a path or name placed into a command line, plist, systemd unit line or PowerShell
           string.
         - Overwriting or corrupting a user's existing config file instead of merging into it.
         - Installing a job or hook that runs a binary from a location another user can write.
@@ -145,6 +145,13 @@ reviews:
         - A failed step that ends with exit code 0, and a child process left running.
         - A transcript that is sent anywhere or replaces a note the program did not write.
 
+    - path: "src/{documents,media,picture_text,helper}.rs"
+      instructions: |-
+        Starts outside programs on the vault's own files (pdftotext, textutil, tesseract, ffmpeg, ffprobe) and a local
+        model server. The files are untrusted. Flag:
+        - A file name or path that a program can read as an option, and a run with no limit on time or output.
+        - A model server that listens on anything but loopback, and a program stopped because it reused a process number.
+
     - path: "src/launchd/**"
       instructions: |-
         launchd job definitions installed on the user's Mac. Flag a job that runs a path the user does not own,
@@ -163,9 +170,9 @@ reviews:
         the user's name. Flag unsafe blocks with wrong buffer lengths or unchecked return values, and
         configuration values used as paths without the vault checks.
 
-    - path: "src/main.rs"
+    - path: "src/{main,bin/enigma-night}.rs"
       instructions: |-
-        Command-line entry point and operator commands. Flag commands that change or delete vault data without
+        Command-line entry points and operator commands. Flag commands that change or delete vault data without
         the same checks the MCP tools use, and exit codes that report success after a failure.
 
     - path: "tests/**"

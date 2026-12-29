@@ -1,5 +1,6 @@
 #!/bin/bash
-# Night run (spec/17-footing.md §3.2): snapshot, then the Librarian sweep. It exits non-zero only for a
+# Night run (spec/17-footing.md §3.2): snapshot, the Librarian sweep, the stages and the embedding. It hears no
+# voice clips: `enigma-night run` does. It exits non-zero only for a
 # run-level failure, so a scheduler that disables a failing job can never be tripped by one bad note.
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 export ENIGMA_EXTRACTOR="${ENIGMA_EXTRACTOR:-claude}" ENIGMA_EXTRACTOR_NO_TOOLS="${ENIGMA_EXTRACTOR_NO_TOOLS:-1}"

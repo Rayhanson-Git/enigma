@@ -4,7 +4,7 @@ This page explains how Enigma MCP is put together. The exact behaviour of every 
 this is the overview.
 
 <p align="center">
-  <img src="../assets/architecture.svg" alt="Agents call the MCP server over stdio, you run operator commands at a terminal, and a scheduler starts the night. Two programs share one library: enigma-mcp and enigma-night. The vault of Markdown notes is the source of truth; the state folder holds what is rebuilt from it. A local EmbeddingGemma 2 model embeds passages and queries on loopback; a claude or codex command reads new notes with its tools limited." width="100%">
+  <img src="../assets/architecture.svg" alt="Your agents call the server over MCP, you run commands at a terminal, and a scheduler starts the night. Two programs do the work: enigma-mcp with its server, commands and Librarian, and enigma-night with the night and its steps. The vault of Markdown notes and entity notes is the source of truth. The state folder holds what is rebuilt from it, and switches.json, your settings, which is kept. A local EmbeddingGemma 2 model embeds passages and questions; a claude or codex command reads new notes for the graph if you name one." width="100%">
 </p>
 
 Enigma runs in one of two modes. Full is the default; Lite runs the earlier engine. The module-level picture below
@@ -338,8 +338,8 @@ setting in its first section, and the changelog's 2.0.0 and 2.1.0 sections say w
 - **The night program.** `enigma-night run` takes a snapshot, runs the Librarian, the stages and the embedding, and
   hears voice clips last when `transcripts` is on. Each step after the snapshot is a child process, so its
   memory is given back before the next one starts. `enigma-mcp schedule install --job night` puts it into launchd, systemd or Task Scheduler, with
-  a check in the morning (`enigma-night morning`). The older scripts in `dev/night/` still work; the Windows one takes
-  no snapshot. The `librarian` job, on macOS, runs only the Librarian.
+  a check in the morning (`enigma-night morning`). The older scripts in `dev/night/` still work, but none of them
+  hears voice clips, and the Windows one takes no snapshot. The `librarian` job, on macOS, runs only the Librarian.
 - **Time in a question** (`time_search`, on). A small set of rules reads an English time phrase as a range of days, and
   what is dated in it ranks in a lane of its own. No result is removed for its date.
 - **Voice clips as text** (`transcripts`, off). Whisper, compiled in and run on this machine, writes what was said into
@@ -386,7 +386,7 @@ since, for Full.
 | Module | Role | Spec |
 |---|---|---|
 | `switches.rs` | The settings file: the mode and the settings, with each mode's defaults | 22 §1 |
-| `bin/enigma-night.rs` | The second program: the night's embedding, its cloud stages, the attachment sort | 20, 21, 27 |
+| `bin/enigma-night.rs` | The second program: the whole night (`run`) and its steps (snapshot, stages, embed, transcribe), the morning check, the owner's look at pictures, the attachment sort | 20, 21, 27, 36, 37 |
 | `passages.rs` | File kinds, and notes cut into passages | 18 |
 | `store.rs` | The passage store `passages.db`: the rows of each file and one vector per window | 19 §1 |
 | `helper.rs` | Starts, reaches and stops the `llama-server` that runs EmbeddingGemma 2 | 19 §3 |
