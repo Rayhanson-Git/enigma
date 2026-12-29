@@ -559,3 +559,59 @@ fn sheets_sh_43() {
     let t = read(&d, "Hiring/Roles/Row.md");
     assert!(t.starts_with("---\norg: Lumen\ntitle: DE\nstage: Found\nstage: Found\nagent: cowork\n---\n"), "{t}");
 }
+
+#[test]
+fn sheets_sh_44() {
+    // 10 §5: a link that leads out of the sheet's folder is no row: not read, and never written through
+    let d = jobs();
+    let out = tempfile::tempdir().unwrap();
+    let row = "---\norg: Lumen\ntitle: DE\nstage: Found\n---\n\nnot of this sheet\n";
+    std::fs::write(out.path().join("Far.md"), row).unwrap();
+    write_file(d.path(), "Notes/Near.md", row);
+    symlink(out.path().join("Far.md"), &d.path().join("Hiring/Roles/Far.md"));
+    symlink(d.path().join("Notes/Near.md"), &d.path().join("Hiring/Roles/Near.md"));
+    assert!(rows(&open(&d), &roles(&d)).unwrap().is_empty());
+    upsert_(&d, &f(&[("org", s("Lumen")), ("title", s("DE")), ("stage", s("Sent"))]));
+    assert_eq!(std::fs::read_to_string(out.path().join("Far.md")).unwrap(), row);
+    assert_eq!(read(&d, "Notes/Near.md"), row);
+    // nor is a new row made through one that leads nowhere
+    let d = jobs();
+    symlink(d.path().join("Notes/Missing.md"), &d.path().join("Hiring/Roles/Lumen - Data Engineer.md"));
+    let made = upsert_(&d, &valid());
+    assert_eq!(made["path"], "Hiring/Roles/Lumen - Data Engineer 2.md");
+    assert!(!d.path().join("Notes/Missing.md").exists());
+}
+
+#[test]
+fn sheets_sh_45() {
+    // 10 §6: a text that looks like a day but is none is quoted, so that the row can be read again
+    for own in ["2026-02-30", "2026-02-28"] {
+        let d = jobs();
+        let mut fields = valid();
+        fields.push((s("posting_id"), s(own)));
+        upsert_(&d, &fields);
+        let rows = rows(&open(&d), &roles(&d)).unwrap();
+        assert_eq!(enigma_mcp::vault::get(&rows[0].1, "posting_id").map(enigma_mcp::text::display), Some(own.to_string()));
+    }
+}
+
+#[test]
+fn sheets_sh_47() {
+    // 10 §6 step 8: a column whose name is not plain ASCII, or is written with an escape, is changed where it stands
+    let d = mini_vault();
+    write_file(d.path(), "Hiring/Roles/_schema.md", "---\nsheet: roles\nfilename: \"{org}\"\nkey: [org]\ncolumns:\n  org: {type: string, required: true}\n  Gr\u{f6}\u{df}e: {type: string}\n  stage: {type: string}\n---\nx\n");
+    write_file(d.path(), "Hiring/Roles/Lumen.md", "---\norg: Lumen\n\"st\\u0061ge\": Found\n---\n");
+    for size in ["one", "two", "three"] {
+        upsert_(&d, &f(&[("org", s("Lumen")), ("Gr\u{f6}\u{df}e", s(size)), ("stage", s(size))]));
+        let t = read(&d, "Hiring/Roles/Lumen.md");
+        let head = &t[..t.find("\n---").unwrap()];
+        for key in ["\"Gr\\xF6\\xDFe\":", "stage:"] {
+            assert_eq!(head.lines().filter(|l| l.starts_with(key)).count(), 1, "a column stands twice: {t}");
+        }
+        assert!(!head.contains("u0061"), "{t}");
+        let row = &rows(&open(&d), &get_schema(&open(&d), "roles").unwrap()).unwrap()[0].1;
+        for column in ["Gr\u{f6}\u{df}e", "stage"] {
+            assert_eq!(enigma_mcp::vault::get(row, column), Some(&s(size)), "{t}");
+        }
+    }
+}

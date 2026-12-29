@@ -64,7 +64,7 @@ task list, uses up a note's three tries in the indexer, and a folder that cannot
 it look deleted. With `guards` on:
 
 1. **Skip, do not fail.** A note whose file is dataless (macOS: the `SF_DATALESS` flag), or whose read fails, is
-   skipped by search candidates (04 §3), task lists (02 §5.16), the session part of recall (11 §3) and the graph
+   skipped by search candidates (04 §3), by the vectors of the whole vault (04 §5, GD-12), task lists (02 §5.16), the session part of recall (11 §3) and the graph
    rebuild (05 §3.2), and counted. The tool still answers. `search_brain` adds `notice` to its first hit
    (its first note when a document stands above it, 32 §6 step 3; an item of its own when there is no hit, 22 §2 step 7), `list_tasks` adds a last item `{"notice": …}`, and `recall_bundle` adds `health`, each saying
    `{n} note(s) could not be read and were skipped; nothing was counted as deleted`.

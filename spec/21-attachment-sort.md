@@ -37,7 +37,9 @@ like a link does not resolve and is not in it.
 
 ## 3. Inventory
 
-Every file under SOURCE gets a class, its parents and, when it is to move, a destination.
+Every file under SOURCE gets a class, its parents and, when it is to move, a destination. A symbolic link under
+SOURCE that leads to a file of the vault makes the plan refuse with its name: moving it would move the file it leads to
+(AS-31). One that leads out of the vault is not seen by the walk (04 §2) and stays where it is.
 
 | Class | Rule (first match) | Sort |
 |---|---|---|
@@ -81,9 +83,11 @@ Prints the inventory and what a sort would do, and changes nothing:
   target: the path from the note's folder to the destination, percent-encoded if the old target was, in `<`
   `>` if the old one was. Nothing else in the note changes, not even a line ending;
 - **catalogs**: in each `--catalog` file (vault-relative; a JSON file that names vault files by path, such as
-  a listing kept by an agent or a plugin's settings) every JSON string that is exactly the vault-relative path
+  a listing kept by an agent or a plugin's settings) every JSON string, a value or a key (AS-32), that is exactly the vault-relative path
   of a file that moves is replaced by its new path, and so is every such path that is one item of a
-  comma-separated list in a string (Smart Connections keeps its `file_exclusions` that way). A catalog is
+  comma-separated list in a string (Smart Connections keeps its `file_exclusions` that way). Where an object already
+  has the new path as a key, the plan refuses (AS-33). A longer path is replaced before a shorter one that it begins
+  with (AS-34). A catalog is
   planned under the name its folders list it by, read folder by folder from the vault's root: a part typed in
   another case is the entry of its folder that is the same file (the same device and inode), so on a volume
   that takes the two spellings for one file it is that one entry, alone or beside its listed spelling,

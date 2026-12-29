@@ -353,11 +353,13 @@ impl Server {
             crate::guards::refresh(st);
         }
         let now = text::now();
+        let folder = a.os("folder").map(|f| search::on_disk(&v, f)).transpose()?;
+        let folder = folder.as_deref();
         Ok(match name {
             "search_brain" => {
                 let tags = a.list("tags");
                 let hints = search::Hints { scope: a.os("scope").map(String::from), after: a.os("after").map(String::from), before: a.os("before").map(String::from) };
-                let (hits, placed) = search::hybrid_placed(&v, &state()?, self.emb.as_ref(), a.s("query"), tags.as_deref(), a.os("folder"), a.i("limit"), &hints)?;
+                let (hits, placed) = search::hybrid_placed(&v, &state()?, self.emb.as_ref(), a.s("query"), tags.as_deref(), folder, a.i("limit"), &hints)?;
                 Ret::List(crate::guards::with_notice_placed(hits, &placed))
             }
             "read_note" => Ret::Str(reader::read_in(&v, state().ok().as_deref(), a.s("path"), a.os("anchor"), a.0.get("offset").and_then(Value::as_i64))?),
@@ -385,10 +387,10 @@ impl Server {
                 Ret::Str(notes::finish_task(&v, a.s("content"), &now)?)
             }
             "add_decision" => Ret::Str(notes::add_decision(&v, a.s("content"), &now)?),
-            "list_tasks" => Ret::List(crate::guards::with_notice_item(notes::list_tasks(&v, a.b("include_done"), a.os("folder"))?)),
+            "list_tasks" => Ret::List(crate::guards::with_notice_item(notes::list_tasks(&v, a.b("include_done"), folder)?)),
             "query_notes" => {
                 let tags = a.list("tags");
-                Ret::List(search::query_notes(&v, a.os("project"), tags.as_deref(), a.os("folder"), a.i("limit"))?)
+                Ret::List(search::query_notes(&v, a.os("project"), tags.as_deref(), folder, a.i("limit"))?)
             }
             "get_backlinks" => Ret::List(search::backlinks(&v, a.s("path"))?.into_iter().map(Value::String).collect()),
             "list_recent" => Ret::List(search::list_recent(&v, a.i("n"))?),
@@ -431,6 +433,8 @@ impl Server {
             "sheet_upsert" => {
                 let fields = a.0.get("fields").and_then(Value::as_object).map(sheets::fields_from).unwrap_or_default();
                 let agent = a.os("agent").map_or_else(config::agent_name, String::from);
+                // 10 §6: a row is read, changed and written back by one server at a time
+                let _turn = state().ok().map(|st| lock::turn(&st, "sheets.lock")).transpose()?;
                 Ret::Obj(sheets::upsert(&v, a.s("sheet"), &fields, a.os("body"), &agent, &now)?)
             }
             "sheet_query" => {

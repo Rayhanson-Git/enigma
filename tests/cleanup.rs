@@ -341,3 +341,45 @@ fn cleanup_cl_19() {
     assert_eq!(flatten_stubs(&open(&d), &now13(), false).unwrap(), (0, 0));
     assert_eq!((bytes("Source"), bytes("Lost")), before);
 }
+
+#[cfg(unix)]
+#[test]
+fn cleanup_cl_20() {
+    // 12 §4.1: a target that is there but cannot be read now is not gone: its relation stays, and so does a stub to it
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &Path, m: u32| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+    let d = mini_vault();
+    let line = format!("- supplies [[{}|Shut]]\n", ent("Shut"));
+    note(&d, "Acme", "", "", &line);
+    note(&d, "Shut", "", "", "");
+    stub(&d, "Early", "Shut");
+    let shut = d.path().join(format!("{ORGS}/Shut.md"));
+    mode(&shut, 0o000);
+    let both = || [read(&d, &format!("{ORGS}/Acme.md")), read(&d, &format!("{ORGS}/Early.md"))];
+    let before = both();
+    // each run stops at the note it cannot read (without the guards); what it did before that is what counts
+    let _ = repair_relations(&open(&d), 100, false);
+    let _ = flatten_stubs(&open(&d), &now13(), false);
+    mode(&shut, 0o600);
+    assert_eq!(both(), before);
+}
+
+#[test]
+fn cleanup_cl_21() {
+    // 24 §2: a target of which only iCloud's stand-in is on this Mac is not gone
+    let d = mini_vault();
+    note(&d, "Acme", "", "", &format!("- supplies [[{}|Away]]\n", ent("Away")));
+    write_file(d.path(), &format!("{ORGS}/.Away.md.icloud"), "stand-in");
+    let before = read(&d, &format!("{ORGS}/Acme.md"));
+    assert_eq!(repair_relations(&open(&d), 100, false).unwrap(), (0, 0));
+    assert_eq!(read(&d, &format!("{ORGS}/Acme.md")), before);
+    // nor is one that is further along a chain
+    note(&d, "Beta", "", "", &format!("- supplies [[{}|Middle]]\n", ent("Middle")));
+    stub(&d, "Early", "Middle");
+    stub(&d, "Middle", "Away");
+    let all = || ["Beta", "Early", "Middle"].map(|n| read(&d, &format!("{ORGS}/{n}.md")));
+    let before = all();
+    repair_relations(&open(&d), 100, false).unwrap();
+    flatten_stubs(&open(&d), &now13(), false).unwrap();
+    assert_eq!(all(), before);
+}

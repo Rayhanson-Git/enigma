@@ -314,7 +314,7 @@ pub fn read_lenient(path: &Path) -> Result<String> {
 
 /// The lenient decode and the newline rule of 00 §3.1 over a file's bytes. The usual note is valid UTF-8 with no
 /// carriage return and is its own result: it is checked once and not copied again.
-fn lenient(bytes: Vec<u8>) -> String {
+pub(crate) fn lenient(bytes: Vec<u8>) -> String {
     match String::from_utf8(bytes) {
         Ok(text) if !text.as_bytes().contains(&b'\r') => text,
         Ok(text) => normalize_newlines(&text),

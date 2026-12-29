@@ -13,3 +13,4 @@ cases:
   - {id: AR-11, given: "an Archive.md that is not UTF-8, guards on", when: "a search through the server, and one whose scope names chats and media, which looks at the list three times", then: "the first hit has the notice that 1 note(s) could not be read"}
   - {id: AR-12, given: "facts on and a facts/ledger.json that is no ledger", when: "archive propose", then: "refused with 'facts/ledger.json cannot be read'; nothing is listed or written; with no ledger file it runs"}
   - {id: AR-13, given: "a list with one line, and a new exchange to list", when: "the owner ticks the line while archive --apply reads the vault", then: "refused with 'changed while the vault was read'; the tick stays; run again, it finishes"}
+  - {id: AR-14, given: "one archived exchange of Chats/Long.md, of 2026-01-01", when: "scope=archive alone; with its folder; from its day; with another folder; with a tag; from a later day", then: "one hit three times, then none"}

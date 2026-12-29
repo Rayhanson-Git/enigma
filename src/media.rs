@@ -87,6 +87,10 @@ pub fn pcm_wav(bytes: &[u8]) -> Option<(u32, u16, Vec<i16>)> {
             let rate = u32::from_le_bytes(body.get(4..8)?.try_into().ok()?);
             shape = (field(0)? == 1 && field(2)? > 0 && rate > 0 && field(14)? == 16).then_some((rate, field(2)?));
         } else if id == b"data" {
+            // a recording that was never closed says 0 and holds samples: the converter reads it to its end
+            if size == 0 && !body.is_empty() {
+                return None;
+            }
             // a streamed file may declare more than it holds
             let data = &body[..size.min(body.len())];
             return shape.map(|(rate, channels)| (rate, channels, data.as_chunks::<2>().0.iter().map(|s| i16::from_le_bytes(*s)).collect()));

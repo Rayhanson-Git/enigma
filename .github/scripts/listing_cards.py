@@ -4,7 +4,7 @@ Run by .github/workflows/listing-cards.yml once a day. Reads the grades from the
 badge images, and writes assets/listing-glama.svg and assets/listing-mcprush.svg in each site's colours.
 If a site cannot be reached or its badge no longer says what this script expects, the cards are left as they are
 and the script exits with an error, so a broken card is never committed.
-Standard library only: python3 .github/scripts/listing_cards.py
+Standard library only: python3 .github/scripts/listing_cards.py (--check tests the reading, without the network)
 """
 import pathlib
 import re
@@ -96,7 +96,7 @@ def read_glama(svg):
 def read_mcprush(svg):
     desc = tag_text(svg, "desc")
     security, sign, clients = need(
-        r" · security ([A-F]), (no sign-in|sign-in required), works with " + NUM + r" clients?(?: · |$)",
+        r" · security ([A-F]), (no sign-in|sign-in required)(?:, [\d,]+ tools?)?, works with " + NUM + r" clients?(?: · |$)",
         desc, "the security grade, sign-in and client count")
     return dict(security=security, sign_in=sign == "no sign-in", clients=num(clients),
                 local=" · Local" in desc, free=" · Free" in desc)
@@ -161,6 +161,24 @@ def mcprush_card(d):
                 f"Listed on mcprush: security rated {d['security']}, {sign}, works with {d['clients']} clients.")
 
 
+def check():
+    """The wordings of the mcprush badge that are read, and two that are refused."""
+    def badge(middle):
+        return f"<desc>Enigma · Local · Free · security A, {middle}</desc>"
+    for middle, sign_in, clients in [("no sign-in, works with 9 clients", True, 9),
+                                     ("sign-in required, 27 tools, works with 1,000 clients", False, 1000)]:
+        got = read_mcprush(badge(middle))
+        assert got == dict(security="A", sign_in=sign_in, clients=clients, local=True, free=True), got
+    for middle in ["sign-in required, many tools, works with 9 clients", "sign-in required, 27 tools"]:
+        try:
+            read_mcprush(badge(middle))
+        except BadgeChanged:
+            continue
+        raise AssertionError(f"read a badge it does not know: {middle}")
+    print("listing_cards: the mcprush wordings are read as expected.")
+    return 0
+
+
 def main():
     try:
         glama = glama_card(read_glama(fetch(GLAMA_BADGE)))
@@ -175,4 +193,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(check() if sys.argv[1:] == ["--check"] else main())

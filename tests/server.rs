@@ -552,3 +552,40 @@ fn server_ar_11() {
     }
     m.close();
 }
+
+#[test]
+fn server_sheet_upsert_waits_its_turn() {
+    // SH-46 (10 §6): one server at a time reads a row, changes it and writes it back
+    let d = mini_vault();
+    let st = tempfile::tempdir().unwrap();
+    lite(st.path());
+    write_file(d.path(), "Things/_schema.md", "---\nsheet: things\nfilename: \"{name}\"\nkey: [name]\ncolumns:\n  name: {type: string, required: true}\n  a: {type: string}\n  b: {type: string}\n---\n");
+    write_file(d.path(), "Things/One.md", "---\nname: One\na: old\nb: old\n---\n");
+    let mut m = Mcp::vault(d.path(), st.path(), &[]);
+    let held = hold(st.path(), "sheets.lock");
+    let id = m.submit("tools/call", json!({"name": "sheet_upsert", "arguments": {"sheet": "things", "fields": {"name": "One", "a": "new"}}}));
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    // the server whose turn it is writes the other column
+    write_file(d.path(), "Things/One.md", "---\nname: One\na: old\nb: new\n---\n");
+    drop(held);
+    assert!(!is_error(&m.response(id)["result"]));
+    let t = read(&d, "Things/One.md");
+    assert!(t.contains("a: new\n") && t.contains("b: new\n"), "a column was lost: {t}");
+}
+
+#[test]
+fn server_hy_14() {
+    // 04 §2: a folder typed in other letters is the folder of the disk, so its notes keep their own paths
+    let d = mini_vault();
+    let st = tempfile::tempdir().unwrap();
+    lite(st.path());
+    write_file(d.path(), "Claude/Sessions/Case.md", "---\nproject: zebra\n---\n\n# Case\n\n- [ ] zebra task\n");
+    if !d.path().join("claude/SESSIONS").exists() {
+        return; // here it is another folder
+    }
+    let mut m = Mcp::vault(d.path(), st.path(), &[]);
+    let asked = [("search_brain", json!({"query": "zebra", "folder": "claude/SESSIONS"})), ("query_notes", json!({"project": "zebra", "folder": "claude/SESSIONS"})), ("list_tasks", json!({"folder": "claude/SESSIONS"}))];
+    for (tool, args) in asked {
+        assert_eq!(objects(&m.call(tool, args))[0]["path"], "Claude/Sessions/Case.md", "{tool}");
+    }
+}

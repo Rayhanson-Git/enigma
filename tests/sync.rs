@@ -1471,3 +1471,26 @@ fn mcp_sync_windows_quoting() {
     assert_eq!(q(r"C:\dir with space\"), r#""C:\dir with space\\""#);
     assert_eq!(q(r#"a\"b"#), r#""a\\\"b""#);
 }
+
+#[test]
+fn sync_pv_15() {
+    // 15 §7: a plugin list that is no list is not Obsidian's own and is never written over
+    let v = tempfile::tempdir().unwrap();
+    let path = v.path().join(".obsidian/community-plugins.json");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "{\"mine\": 1}").unwrap();
+    assert!(provision::enable_plugins(v.path(), &["dataview".to_string()]).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "{\"mine\": 1}");
+}
+
+#[test]
+fn sync_ms_17() {
+    // 15 §6.1: a relative vault is registered by its full path, since each session starts the server in its own folder
+    let s = Sandbox::new();
+    let log = recorder(&s, None);
+    let c = config(&s, &json!({}));
+    let o = mcp(&s, &["--vault", "some vault", "--config", c.to_str().unwrap()]);
+    let said = fs::read_to_string(&log).unwrap_or_default();
+    let full = std::path::absolute("some vault").unwrap();
+    assert!(said.contains(&format!("ENIGMA_VAULT_PATH={}", full.display())), "{said}{}", out(&o));
+}

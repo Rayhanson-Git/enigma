@@ -132,7 +132,7 @@ fn checked_edits(v: &Vault, profile: &str, edits: &[Value], today: Date) -> (Str
     let past = |got: usize, was: usize, cap: usize| got > cap && got > was;
     for e in edits.iter().take(EDITS) {
         let text = |k: &str| e[k].as_str().map(str::trim).filter(|s| !s.is_empty() && !breaks(s));
-        let (old, new, source) = (text("old").map(plain), text("new").filter(|n| n.chars().count() <= LINE_CAP), text("source"));
+        let (old, new, source) = (text("old").map(plain), text("new").map(plain).filter(|n| !n.is_empty() && n.chars().count() <= LINE_CAP), text("source"));
         let Some(source) = source.filter(|s| approved(v, s)) else { continue };
         let mut next = lines.clone();
         let find = |l: &[String], o: &str| l.iter().position(|x| !plain(x).is_empty() && plain(x) == o);
@@ -180,11 +180,16 @@ pub fn sources(v: &Vault, today: Date) -> String {
             out.push_str(&format!("\n--- {rel} ---\n{}\n", t.chars().take(1500).collect::<String>()));
         }
     }
-    if let Ok(t) = v.read("Claude/Tasks.md") {
+    // these two only where they stand themselves: a link may lead to an inbox, a derived note or a private one
+    let own = |rel: &str| {
+        let real = v.resolve(rel).ok()?.canonicalize().map(crate::config::plain).ok()?;
+        if v.rel_of(&real).eq_ignore_ascii_case(rel) { v.read(rel).ok() } else { None }
+    };
+    if let Some(t) = own("Claude/Tasks.md") {
         let open: Vec<&str> = t.lines().filter(|l| l.trim_start().starts_with("- [ ]")).collect();
         out.push_str(&format!("\n--- open tasks ---\n{}\n", open.join("\n")));
     }
-    if let Ok(t) = v.read("Claude/Decisions.md") {
+    if let Some(t) = own("Claude/Decisions.md") {
         let recent: Vec<&str> = t.lines().filter(|l| l.get(2..12).and_then(crate::text::parse_day).is_some_and(|d| d >= since)).collect();
         out.push_str(&format!("\n--- recent decisions ---\n{}\n", recent.join("\n")));
     }
@@ -232,8 +237,9 @@ fn load(state: &Path) -> Result<Vec<Value>> {
 
 /// One writer of the ledger at a time (28 §2): the night's reading and saving and the owner's tick or untick take
 /// turns, so neither saves an older reading over the other's change. Waited for, and held for a read and its
-/// save only, never across the model's call. A file of its own, since the ledger is replaced by a rename.
-fn turn(state: &Path) -> Result<std::fs::File> {
+/// save only, never across the model's call. The owner's publishing and withdrawing of the profile take it too.
+/// A file of its own, since the ledger is replaced by a rename.
+pub fn turn(state: &Path) -> Result<std::fs::File> {
     let d = dir(state);
     std::fs::create_dir_all(&d).map_err(|e| Error::io(&e, &d))?;
     let f = d.join("proposals.lock");
@@ -269,6 +275,8 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &DateTime)
     }
     crate::lanes::reserve(state, lane)?;
     let reply = complete.complete_json(&text).inspect_err(|e| crate::lanes::halt_on_limit(state, lane, e))?;
+    // the owner's publishing and withdrawing take the same turn: what is seen here holds until this is written
+    let _turn = turn(state)?;
     // the owner may have withdrawn the profile, or published another, while the model answered: his act stands,
     // and nothing of this reply is kept: no proposal, no pinned reference, no profile (28 §1)
     if crate::profile::published(state).as_deref() != Some(profile.as_str()) {
@@ -302,7 +310,6 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &DateTime)
         return Ok(format!("profile refresh refused: it would exceed {} characters", crate::profile::CAP));
     }
     // read again, not kept from before the call: a tick made while the model answered stands
-    let _turn = turn(state)?;
     let mut all = load(state)?;
     crate::faults::at("focus_ledger");
     let mut kept = 0;
@@ -340,11 +347,11 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &DateTime)
 
 /// apply(state, now) (28 §2): time-bound proposals after 7 nights, ticked ones at once → notice lines.
 pub fn apply(v: &Vault, state: &Path, now: &DateTime) -> Result<Vec<String>> {
+    let _turn = turn(state)?;
     let Some(mut profile) = crate::profile::published(state) else { return Ok(vec![]) };
     let sw = Switches::load(state);
     let listed = sw.list("timebound_sections");
     let timebound: Vec<String> = if listed.is_empty() { DEFAULT_TIMEBOUND.iter().map(|s| s.to_string()).collect() } else { listed };
-    let _turn = turn(state)?;
     let mut all = load(state)?;
     crate::faults::at("focus_ledger");
     let (mut notices, mut held) = (vec![], vec![]);

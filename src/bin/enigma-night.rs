@@ -152,6 +152,10 @@ fn night_settings(vault: PathBuf, args: enigma_mcp::night_run::Args) -> Result<e
         files: if files.is_empty() { enigma_mcp::snapshot::FILES.map(String::from).to_vec() } else { files },
     };
     refuse_live(&snapshot)?;
+    // a named folder that is not there yet is made owner-only like a derived one (01 §4); one that cannot be made fails in each step
+    if !state.as_os_str().is_empty() {
+        let _ = config::make_state_dir(&state);
+    }
     let home = night.home.unwrap_or_else(|| state.join("night"));
     config::refuse_live(&home)?;
     Ok(night_run::Run {

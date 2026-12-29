@@ -129,7 +129,8 @@ The model is Whisper `large-v3-turbo`, run on this machine through the tensor li
 
 1. **Sound.** A clip is read as one channel at 16 kHz. A WAV file of 16-bit PCM, at any rate from 8 kHz up and
    with any number of channels, is read by Enigma itself: the channels are averaged and the rate is changed with a
-   windowed sinc, so nothing above the new half rate folds back. Any other file goes through the converter of
+   windowed sinc, so nothing above the new half rate folds back. One whose sound part says it is empty and
+   is followed by bytes was never closed by its recorder and counts as another file (MD-17). Any other file goes through the converter of
    20 §1 when one is installed; without one it is a clip that cannot be read (§5.6).
 2. **Windows.** The sound is heard in windows of at most 30 seconds, in order, without overlap. What a clip
    said is the words of its windows joined by one space.
@@ -397,7 +398,8 @@ a note hides nothing of what a clip said or a cleared picture showed).
    - a note that names a picture and is not in the shape is left whole and counted.
 
    It does not touch the note of a chat with no picture that names none. Every other note under
-   `Claude/Transcripts/` that names a picture (a stray copy of §1.5, the note of a chat that is gone or was
+   `Claude/Transcripts/` (not a chat's own in other letters, on a disk that takes both for one file, TR-59)
+   that names a picture (a stray copy of §1.5, the note of a chat that is gone or was
    moved) has its pictures taken out the same way, whether the words are on or off; one that is not in the
    shape is left whole and counted. A note that is not on this machine is not fetched, and it, a note that
    cannot be read and a note whose bytes are no text are counted with those that could not be written: such a

@@ -31,6 +31,13 @@ pub fn walk_files(v: &Vault, folder: Option<&str>, notes: bool) -> Result<Vec<(P
     walk_checked(v, folder, notes).map(|(out, _)| out)
 }
 
+/// The folder a tool's caller typed, in the letters it has on the disk: every list and rule knows a note by those (04 §2).
+/// Not for the walks of a folder Enigma names itself: what they yield is written to, under the name Enigma gives it.
+pub fn on_disk(v: &Vault, folder: &str) -> Result<String> {
+    let real = v.resolve(folder)?.canonicalize().map(crate::config::plain).ok().filter(|p| p.starts_with(&v.root));
+    Ok(real.map(|p| v.rel_of(&p)).filter(|rel| !rel.is_empty()).unwrap_or_else(|| folder.into()))
+}
+
 /// walk_files, and whether every entry of this same walk could be read (20 §2 step 7): a folder that could not be
 /// listed would make its files look gone.
 pub fn walk_checked(v: &Vault, folder: Option<&str>, notes: bool) -> Result<(Vec<(PathBuf, String)>, bool)> {
@@ -425,9 +432,9 @@ pub fn fallback_path(state_dir: &Path) -> PathBuf {
 
 fn whole_vault(v: &Vault, kept: bool) -> Result<Vec<(String, String)>> {
     // 04 §9: with the note cache the same read and the same error, asked only for a note it does not hold
-    let lenient = |abs: &Path| read_lenient(abs).map(Some);
-    let read = |abs: &Path, rel: &str| if kept { crate::note_cache::read(&v.root, abs, rel, lenient).map(Option::unwrap_or_default) } else { read_lenient(abs) };
-    let out: Vec<(String, String)> = walk(v, None)?.into_iter().map(|(abs, rel)| read(&abs, &rel).map(|text| (rel, text))).collect::<Result<_>>()?;
+    // 24 §2: a note the guards skip has no vector; it does not cost the others theirs
+    let read = |abs: &Path, rel: &str| if kept { crate::note_cache::read(&v.root, abs, rel, crate::guards::read) } else { crate::guards::read(abs) };
+    let out: Vec<(String, String)> = walk(v, None)?.into_iter().filter_map(|(abs, rel)| read(&abs, &rel).map(|text| Some((rel, text?))).transpose()).collect::<Result<_>>()?;
     if kept {
         crate::note_cache::keep(&v.root, &out.iter().map(|(rel, _)| rel.clone()).collect::<Vec<_>>());
     }
@@ -911,7 +918,21 @@ fn searched(
     let archived = crate::archive::archived(v);
     if hints.scope.as_deref() == Some("archive") {
         // 29 §1: archived exchanges on purpose, by their words
-        let units = crate::archive::units(v, &archived);
+        let mut units = crate::archive::units(v, &archived);
+        let window = hints.window();
+        if tags.is_some_and(|t| !t.is_empty()) || folder.is_some_and(|f| !f.is_empty()) || window.is_some() {
+            // only the notes the list names are read: another note's faulty frontmatter is no concern of this search
+            let named: HashSet<String> = units.iter().filter_map(|(id, _)| id.rsplit_once('#')).map(|(path, _)| path.to_string()).collect();
+            let mut kept = HashSet::new();
+            for (abs, rel) in walk(v, folder)?.into_iter().filter(|(_, rel)| named.contains(rel)) {
+                let tagged = |t: &[String]| Ok::<_, Error>(crate::guards::read(&abs)?.map(|text| parse(&text)).transpose()?.is_some_and(|meta| tags_match(&meta, t)));
+                if tags.filter(|t| !t.is_empty()).map_or(Ok(true), tagged)? {
+                    kept.insert(rel);
+                }
+            }
+            let dates = |text: &str| crate::passages::turn_dates(text).into_iter().any(|d| in_window(Some(d), window));
+            units.retain(|(id, text)| id.rsplit_once('#').is_some_and(|(path, _)| kept.contains(path)) && (window.is_none() || dates(text)));
+        }
         let texts: HashMap<&str, &str> = units.iter().map(|(id, t)| (id.as_str(), t.as_str())).collect();
         let hits = slice(rank(&units, query, LANE_DEPTH), limit)
             .into_iter()

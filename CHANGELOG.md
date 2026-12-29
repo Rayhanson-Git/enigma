@@ -1,5 +1,50 @@
 # Changelog
 
+## 2.1.1
+
+Fixes only. Nothing you have written changes, no setting changes, and there is no new part. Restart running servers after
+the update.
+
+- **Fixed: data that could be lost or kept from you.**
+  - The nightly repair took an entity note it could not read, or one that iCloud had not downloaded, for a deleted one. It
+    then removed the relations that point to it and retired the short notes that redirect to it. It leaves both alone now.
+  - Two agents that updated the same sheet row at the same moment could each write their own copy, and the first change was
+    gone. The second one waits now. Two `enigma-mcp switch` commands at once no longer lose a setting the same way.
+  - The attachment sort moved the file behind a link that lay loose in an export, and left the link pointing at nothing. It
+    refuses such an export now and names the link.
+  - `provision` wrote over a `community-plugins.json` that is valid JSON but no list. It stops and says so.
+- **Fixed: what is sent or shown.**
+  - The full re-read (off unless you start it) also sent notes in the ignored `copilot` folder and notes that iCloud had not
+    downloaded. The search keys had the same gap. Both skip them now.
+  - A profile you withdrew while the night was writing it could come back as published. The withdrawal waits its turn now,
+    and it stands.
+  - `Claude/Tasks.md` and `Claude/Decisions.md` are read for the current focus only when they are ordinary files in their
+    place, never through a link.
+  - A link in a sheet's folder that leads to a file somewhere else is no longer read as a row.
+- **Fixed: search.**
+  - A folder typed in other letters (`claude/sessions`) found notes by their words only, and showed archived exchanges. It
+    is the same folder now.
+  - `scope=archive` ignored the folder, the tags and the dates you gave it.
+  - In Lite, one note that could not be read turned meaning search off for a whole filtered search.
+- **Fixed: moves, merges and the graph.**
+  - An undo of a move now turns the links back in notes that were moved themselves since then, and an undo that was cut off
+    by a power loss can be asked for again.
+  - After an undo, and after a re-read that added something, the graph is rebuilt, so `related_notes` knows the change at once.
+  - A merge could pick a note that carries the name only as an alias in place of the note with that name, and then nothing
+    was merged. `merged_entities` counts only merges that were made.
+- **Fixed: smaller things.**
+  - A date that does not exist (`2026-02-30`) in a sheet row is written in quotes, so the row can still be read. A column
+    whose name you wrote with an escaped letter in quotes is changed in its place.
+  - Notes that wait for an agent no longer hold back the notes behind them in the index queue.
+  - A usage limit of an agent without the seal is seen as one, and the run stops instead of trying each note.
+  - A catalog that names files only in its JSON keys is rewritten with the sort.
+  - A chat renamed in its letters only (`Trip` to `trip`) keeps the pictures in its transcript.
+  - A WAV recording whose header was never finished is handed to the converter, not kept as "no sound".
+  - `mcp-sync --vault .` registers the full path. Before, each session looked for the vault in its own folder.
+  - A line for the profile that came with its own list mark no longer gets a second one.
+  - A state folder that `enigma-night` is the first to make is open to you alone.
+  - The first-run commands that `schedule` prints now work for a vault whose path has a space.
+
 ## 2.1.0
 
 **If you upgrade.** Nothing you have written changes, and the settings recorded in `switches.json` keep their values.

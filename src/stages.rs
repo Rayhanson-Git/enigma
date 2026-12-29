@@ -23,6 +23,11 @@ const DUPLICATES: f64 = 0.05;
 pub fn packs(v: &Vault) -> Result<Vec<(String, String, String)>> {
     let mut out = vec![];
     for (abs, rel) in crate::search::walk(v, None)? {
+        // what the indexer gives to no model stays home here too: an ignored folder, a note not on this Mac (24 §2)
+        // the second is asked here and not left to the guards: the night's own process does not switch them on
+        if crate::indexer::ignored(&rel) || crate::guards::dataless(&abs) {
+            continue;
+        }
         let Ok(text) = crate::vault::read_lenient(&abs) else { continue };
         if !matches!(crate::passages::kind(&rel, Some(&text)), NoteKind::Chat | NoteKind::Note | NoteKind::Session) || crate::picture_notes::written(&text) {
             continue;
@@ -140,6 +145,7 @@ pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, n
                     Ok(_) => {
                         done.insert(id.clone());
                         st["done"] = json!(done);
+                        st["cache_behind"] = json!(true); // kept, so that a run stopped before the refresh is made good by the next
                         save(&file, &st)?;
                     }
                     // the pack comes back next night; a second failure means the vault cannot be written: stop
@@ -160,6 +166,13 @@ pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, n
             Err(e) if e.kind == Kind::Deferred => calls -= 1, // no lane read it: not a call
             Err(_) => {} // a bad reply: the pack comes back next night
         }
+    }
+    // the packs are done and never read again: no later step would do it
+    if st["cache_behind"] == json!(true) && crate::graph::refresh(v, state) {
+        if let Some(fields) = st.as_object_mut() {
+            fields.shift_remove("cache_behind");
+        }
+        save(&file, &st)?;
     }
     let left = all.len() - all.iter().filter(|(id, _, _)| done.contains(id)).count();
     // the pace is the packs this run finished, not its calls: a bad or unapplied reply finishes none (27 §6)

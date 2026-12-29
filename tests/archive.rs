@@ -174,3 +174,19 @@ fn archive_ar_13() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), ticked);
     assert_eq!(archive::propose(&Vault::open(d.path()).unwrap(), st.path(), true, "2026-11-19").unwrap().len(), 1, "run again, it finishes");
 }
+
+#[test]
+fn archive_ar_14() {
+    // 29 §1: scope=archive keeps to the folder, the tags and the days it is asked for
+    let (d, st) = setup();
+    let v = Vault::open(d.path()).unwrap();
+    archive::propose(&v, st.path(), true, "2026-11-18").unwrap();
+    let ask = |folder: Option<&str>, tags: Option<&[String]>, after: Option<&str>| {
+        let hints = Hints { scope: Some("archive".into()), after: after.map(String::from), ..Default::default() };
+        hybrid_with(&v, st.path(), &FnEmb(keyword_vec), "wakanda", tags, folder, 10, &hints).unwrap().len()
+    };
+    assert_eq!((ask(None, None, None), ask(Some("Chats"), None, None), ask(None, None, Some("2026-01-01"))), (1, 1, 1));
+    assert_eq!(ask(Some("Claude"), None, None), 0, "another folder");
+    assert_eq!(ask(None, Some(&["work".to_string()]), None), 0, "a tag it does not have");
+    assert_eq!(ask(None, None, Some("2026-02-01")), 0, "a later day");
+}

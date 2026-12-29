@@ -116,26 +116,39 @@ pub static MENTION_RE: LazyLock<Regex> =
 pub static RELATION_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^- (\w+) \[\[([^\]|]+)\|[^\]]+\]\]$").expect("static regex"));
 
+/// Does iCloud's stand-in stand where this note would be: a note that is not on this Mac (24 §2)?
+pub fn away(abs: &Path) -> bool {
+    abs.file_name().is_some_and(|n| abs.with_file_name(format!(".{}.icloud", n.to_string_lossy())).exists())
+}
+
 /// resolve_redirect(entity path) (05 §2.4).
 pub fn resolve_redirect(v: &Vault, path: &str) -> Option<String> {
+    redirect(v, path).ok().flatten()
+}
+
+/// resolve_redirect that tells a chain that ends nowhere (None) from one with a note that cannot be read (an error).
+pub fn redirect(v: &Vault, path: &str) -> Result<Option<String>> {
     let mut seen = BTreeSet::new();
     let mut p = path.to_string();
     for _ in 0..=REDIRECT_MAX_DEPTH {
         if !seen.insert(p.clone()) {
-            return None;
+            return Ok(None);
         }
-        let abs = v.resolve(&format!("{p}.md")).ok().filter(|a| a.is_file())?;
-        let meta = parse(&read_lenient(&abs).ok()?).ok()?;
+        let Ok(abs) = v.resolve(&format!("{p}.md")) else { return Ok(None) };
+        if !abs.is_file() {
+            return if away(&abs) { Err(Error::vault(format!("{p} is not on this Mac"))) } else { Ok(None) };
+        }
+        let meta = parse(&read_lenient(&abs)?)?;
         if truthy(get(&meta, "retired")) {
-            return None;
+            return Ok(None);
         }
         match get(&meta, "merged_into") {
-            m if !truthy(m) => return Some(p),
+            m if !truthy(m) => return Ok(Some(p)),
             Some(m) => p = display(m),
-            None => return None,
+            None => return Ok(None),
         }
     }
-    None
+    Ok(None)
 }
 
 /// find_entity_note(type, name) (05 §2.5).
@@ -352,6 +365,14 @@ CREATE TABLE mentions (entity_path TEXT, note_path TEXT, evidence TEXT);";
 
 fn db_err(db: &Path) -> impl Fn(rusqlite::Error) -> Error + '_ {
     move |e| Error::new(Kind::IoError, format!("{e}: {}", db.display()))
+}
+
+/// The cache after entity notes changed outside an index run (05 §3.2): one that is there is rebuilt. Where that
+/// fails it is removed, so that no query reads the old graph; the next index run builds a missing one. False: neither
+/// was possible, and the old graph stands.
+pub fn refresh(v: &Vault, state_dir: &Path) -> bool {
+    let db = state_dir.join("graph.db");
+    !db.exists() || rebuild(v, &db).is_ok() || std::fs::remove_file(&db).is_ok()
 }
 
 /// rebuild(vault, db) (05 §3.2).

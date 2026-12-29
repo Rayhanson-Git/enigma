@@ -256,7 +256,9 @@ prints `# would run:` and `# would remove` lines and changes nothing.
 No test and no build step runs the real `launchctl`, `systemctl` or `schtasks`; the entries have not been
 loaded by a real scheduler yet. Known limits: on macOS a night missed while the machine slept runs at wake
 together with its check, which then reports once that the night did not finish; on Windows a night or a check
-missed while the machine slept or was off is not made up, and nobody is told; the Linux files go to
+missed while the machine slept or was off is not made up, and nobody is told; a Windows shell that sets a `HOME` other
+than `USERPROFILE` (MSYS2, Cygwin) derives another state folder (01 §4) than the scheduled night, which has no `HOME`:
+run the first commands in PowerShell; the Linux files go to
 `{HOME}/.config/systemd/user` also where `XDG_CONFIG_HOME` names another folder; a tool the night needs
 outside the `PATH` above is found only through its own setting, which the entry does not carry.
 

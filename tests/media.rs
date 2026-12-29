@@ -34,3 +34,12 @@ fn media_md_13() {
         assert_eq!(without_targets(excerpt), clean, "{excerpt:?}");
     }
 }
+
+#[test]
+fn media_md_17() {
+    // 36 §4: a recording that was never closed says it holds nothing; it is the converter's, not a silent clip
+    let mut open = enigma_mcp::media::wav(&[7; 1600]);
+    open[40..44].copy_from_slice(&0u32.to_le_bytes());
+    assert!(enigma_mcp::media::pcm_wav(&open).is_none());
+    assert_eq!(enigma_mcp::media::pcm_wav(&enigma_mcp::media::wav(&[])).unwrap().2, Vec::<i16>::new());
+}

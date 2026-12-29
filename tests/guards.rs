@@ -241,3 +241,16 @@ fn guards_gd_10() {
     let drift = enigma_mcp::librarian::health(&open(&d), st.path(), &none, &none, &none)["manifest_drift"].clone();
     assert_eq!(drift["deleted_but_tracked"], json!(["Projects/Inside.md"]), "without the guards, as before");
 }
+
+#[test]
+fn guards_gd_12() {
+    // 24 §2: the whole-vault read of a filtered search skips the unreadable note too, and the others keep their vectors
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let d = mini_vault();
+    let st = tempfile::tempdir().unwrap();
+    let _l = lock(d.path(), "Locked.md", "zebra secret");
+    write_file(d.path(), "Claude/Sessions/Open.md", "# Open\n\nzebra\n");
+    switch(st.path(), true);
+    let vectors = search::note_vectors(&open(&d), st.path(), &common::FnEmb(common::keyword_vec), None, true).unwrap();
+    assert!(vectors.iter().any(|(p, _)| p == "Claude/Sessions/Open.md") && !vectors.iter().any(|(p, _)| p == "Locked.md"));
+}

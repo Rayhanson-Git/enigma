@@ -483,6 +483,11 @@ fn profile(action: &str, file: Option<PathBuf>) -> ExitCode {
                 println!("not published");
                 return ExitCode::from(1);
             }
+            // the night reads and writes the profile in the same turn (28 §2)
+            let _turn = match enigma_mcp::focus::turn(&state) {
+                Ok(turn) => turn,
+                Err(e) => return fail(e, 1),
+            };
             match enigma_mcp::profile::publish(&state, &text) {
                 Ok(at) => {
                     if let Err(e) = enigma_mcp::focus::owner_published(&state, &text) {
@@ -957,7 +962,8 @@ fn mcp_sync(check: bool, vault: Option<PathBuf>, manifest: Option<PathBuf>, conf
     }
     let o = mcp_sync::Options {
         check,
-        vault: vault.map(|v| v.display().to_string()).or_else(|| config::var("ENIGMA_VAULT_PATH")),
+        // each session starts the server in its own folder, so a relative path would name another vault there
+        vault: vault.or_else(|| config::var("ENIGMA_VAULT_PATH").map(PathBuf::from)).map(|v| if v.has_root() { v } else { std::path::absolute(&v).unwrap_or(v) }.display().to_string()),
         manifest,
         config: config.unwrap_or_else(|| config::home().join(".claude.json")),
         exe: hooks::exe(),

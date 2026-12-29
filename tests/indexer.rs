@@ -589,3 +589,26 @@ fn indexer_ix_31() {
         }
     }
 }
+
+/// Waits for every note of the folder "A waits", reads the others.
+struct Waits(Fake);
+impl Extract for Waits {
+    fn extract(&self, path: &str, content: &str) -> Result<Extraction> {
+        if path.starts_with("A waits/") { Err(Error::new(Kind::Deferred, "it waits")) } else { self.0.extract(path, content) }
+    }
+}
+
+#[test]
+fn indexer_ix_32() {
+    // 27 §2: notes that wait take no place in the batch, so those after them are still read
+    let d = tempfile::tempdir().unwrap();
+    for n in 0..4 {
+        write_file(d.path(), &format!("A waits/{n}.md"), "w");
+        write_file(d.path(), &format!("B/{n}.md"), "b");
+    }
+    let st = tempfile::tempdir().unwrap();
+    let ex = Waits(Fake::default());
+    let c = run(&open(&d), st.path(), &ex, None, &opts(3, false, false), &now()).unwrap();
+    assert_eq!((c.processed, c.waiting, c.remaining), (3, 4, 1));
+    assert_eq!(ex.0.calls(), ["B/0.md", "B/1.md", "B/2.md"]);
+}

@@ -21,6 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - run: python3 .github/scripts/listing_cards.py --check
       - run: python3 .github/scripts/listing_cards.py
       - name: Commit if the cards changed
         run: |

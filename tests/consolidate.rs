@@ -232,3 +232,32 @@ fn consolidate_co_13() {
     assert_eq!(read(&d, "Claude/Graph/Topics/One.md"), plain);
     assert_eq!(read(&d, "Claude/Graph/Topics/Two.md"), dup);
 }
+
+#[test]
+fn consolidate_co_14() {
+    // 07 §4: the canonical is the note of that name, not a duplicate before it that has the name as an alias
+    let d = mini_vault();
+    let v = open(&d);
+    let topic = |name: &str, aliases: &str| write_file(d.path(), &format!("Claude/Graph/Organizations/{name}.md"), &format!("---\nentity: organization\naliases: [{aliases}]\n---\n\n# {name}\n\nS.\n\n## Mentions\n- [[{name} note|{name} note]]\n\n## Relations\n"));
+    topic("Acme", "");
+    topic("Acme Corporation", "Acme");
+    apply_merge(&v, &Merge { ty: "organization".into(), canonical: "Acme".into(), duplicates: vec!["Acme Corporation".into()] }, &now()).unwrap();
+    assert!(read(&d, "Claude/Graph/Organizations/Acme Corporation.md").contains("merged_into: Claude/Graph/Organizations/Acme\n"));
+    assert!(read(&d, "Claude/Graph/Organizations/Acme.md").contains("- [[Acme Corporation note|Acme Corporation note]]"));
+}
+
+#[test]
+fn consolidate_co_15() {
+    // 07 §5: only what became a stub is counted as merged
+    let d = mini_vault();
+    let st = tempfile::tempdir().unwrap();
+    lite(st.path());
+    write_file(d.path(), "Claude/Graph/Topics/One.md", "---\nentity: topic\n---\n\n# One\n\n## Mentions\n\n## Relations\n");
+    write_file(d.path(), "Claude/Graph/Topics/One deploy.md", "---\nentity: topic\n---\n\n# One deploy\n\n## Mentions\n\n## Relations\n");
+    let names = |canonical: &str| json!({"merges": [{"type": "topic", "canonical": canonical, "duplicates": ["One deploy"]}]});
+    let mut later = names("One");
+    later["merges"].as_array_mut().unwrap().push(json!({"type": "topic", "canonical": "One deploy", "duplicates": ["One"]}));
+    let r = run_(&d, st.path(), &Backend::new(vec![Some(later)]), true);
+    // the second merge names two notes that are one by then
+    assert_eq!((&r["proposed"].as_array().unwrap().len(), &r["merged_entities"]), (&2, &json!(1)), "{r}");
+}

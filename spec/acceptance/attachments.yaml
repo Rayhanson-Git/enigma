@@ -41,3 +41,7 @@ cases:
   - {id: AS-29, given: EX, when: "the sort with --catalog ./Shared/./catalog.json alone, and with Shared/catalog.json then ./Shared/./catalog.json", then: "each sorts: 7 files moved, 5 files rewritten; the journal holds the rewrite as Shared/catalog.json; --undo --apply gives the tree back byte for byte"}
   - {id: AS-17, given: "EX plus S/notes.md, a loose Markdown note linking file_a1-pic.png", then: "the plan is refused naming S/notes.md; without the link the plan moves it like any loose file"}
   - {id: AS-30, given: "EX sorted; a rewritten note saved since with a byte E9 in it", when: "--undo --apply", then: "it stops naming the note, whose bytes stay; with no link left in that note the undo finishes and its bytes stay"}
+  - {id: AS-31, given: "EX plus a symbolic link in SOURCE to a picture elsewhere in the vault", when: "the sort", then: "the plan is refused naming the link; the picture is where it was"}
+  - {id: AS-32, given: "EX with a catalog that names file_a1-pic.png as a key and in a value; then as a key alone", when: "the sort", then: "every one of them is the new path"}
+  - {id: AS-33, given: "EX with a catalog that has file_a1-pic.png's old and its new path as keys", when: "the sort", then: "refused; the catalog is as it was"}
+  - {id: AS-34, given: "EX plus eight pairs of loose files p.png and 'p.png,x.png', the second of each linked by a conversation, and a catalog with all of them as keys", when: "the sort", then: "each key names its own file's new place"}

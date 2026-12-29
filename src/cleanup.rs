@@ -1,6 +1,6 @@
 //! Graph deletion and orphan cleanup (12).
 use crate::error::{Error, Kind, Result};
-use crate::graph::{self, Graph, MENTIONS, RELATIONS, RELATION_RE, resolve_redirect, section_lines, stem, strip_md, truthy};
+use crate::graph::{self, Graph, MENTIONS, RELATIONS, RELATION_RE, section_lines, stem, strip_md, truthy};
 use crate::indexer::{Manifest, scan_notes};
 use crate::text::{display, minute_stamp, split_keep_ends, strip};
 use crate::vault::{Vault, get, parse, read_lenient, unreadable};
@@ -100,6 +100,8 @@ pub fn retract_notes(v: &Vault, state_dir: &Path, todo: &[String]) -> Result<usi
 #[derive(Clone, PartialEq)]
 enum Target {
     Gone,
+    /// It is there, but it, or a note its redirect leads through, cannot be read now: nothing is known of it.
+    Unread,
     Stub(Option<String>),
     Live,
 }
@@ -107,13 +109,13 @@ enum Target {
 fn status(v: &Vault, path: &str) -> Target {
     let Ok(abs) = v.resolve(&format!("{path}.md")) else { return Target::Gone };
     if !abs.is_file() {
-        return Target::Gone;
+        return if graph::away(&abs) { Target::Unread } else { Target::Gone };
     }
-    let Ok(meta) = read_lenient(&abs).and_then(|t| parse(&t)) else { return Target::Gone };
+    let Ok(meta) = read_lenient(&abs).and_then(|t| parse(&t)) else { return Target::Unread };
     if truthy(get(&meta, "retired")) {
         Target::Gone
     } else if truthy(get(&meta, "merged_into")) {
-        Target::Stub(resolve_redirect(v, path))
+        graph::redirect(v, path).map_or(Target::Unread, Target::Stub)
     } else {
         Target::Live
     }
@@ -131,10 +133,7 @@ pub fn live_notes(v: &Vault) -> Result<usize> {
 /// The text of a note that is written back afterwards; None when it is not valid UTF-8, since a lenient reading drops bytes.
 fn exact(abs: &Path) -> Result<Option<String>> {
     let bytes = std::fs::read(abs).map_err(|e| Error::io(&e, abs))?;
-    if std::str::from_utf8(&bytes).is_err() {
-        return Ok(None);
-    }
-    read_lenient(abs).map(Some)
+    Ok(std::str::from_utf8(&bytes).is_ok().then(|| crate::vault::lenient(bytes)))
 }
 
 fn frozen(meta: &[(Y, Y)]) -> bool {
@@ -169,7 +168,7 @@ pub fn repair_relations(v: &Vault, limit: i64, dry: bool) -> Result<(i64, i64)> 
             let target = strip(&c[2]).to_string();
             let st = memo.entry(target.clone()).or_insert_with(|| status(v, &target)).clone();
             match st {
-                Target::Live => out.push(line.to_string()),
+                Target::Live | Target::Unread => out.push(line.to_string()),
                 Target::Stub(Some(canon)) => {
                     let new = format!("- {} [[{canon}|{}]]\n", &c[1], last_segment(&canon));
                     if out.contains(&new) || lines.contains(&new.as_str()) {
@@ -218,10 +217,11 @@ pub fn flatten_stubs(v: &Vault, now: &DateTime, dry: bool) -> Result<(i64, i64)>
             continue;
         }
         let target = get(&meta, "merged_into").map(display).unwrap_or_default();
-        if status(v, &target) == Target::Live {
-            continue;
-        }
-        let fin = resolve_redirect(v, &target);
+        let fin = match status(v, &target) {
+            Target::Live | Target::Unread => continue,
+            Target::Stub(end) => end,
+            Target::Gone => None,
+        };
         match (fin, dry) {
             (Some(_), true) => flattened += 1,
             (None, true) => retired += 1,

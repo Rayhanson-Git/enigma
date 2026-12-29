@@ -802,3 +802,14 @@ fn slow_brain_sb_28() {
     assert_eq!(facts().len(), 1, "the next search reads it again");
     assert_eq!(enigma_mcp::faults::calls("ledger_read"), 2);
 }
+
+#[test]
+fn slow_brain_sb_34() {
+    // 31 §5: a line that comes with its own list mark gets no second one
+    let (d, st) = edit_setup(&["Reading about tides."]);
+    let src = "Claude/Sessions/2026-11-18 Harbour.md";
+    let reply = json!({"edits": [{"op": "add", "new": "- Starting the harbour project.", "source": src}, {"op": "replace", "old": "Reading about tides.", "new": "- Reading.", "source": src}]});
+    night(&d, &st, reply, 0);
+    let after = enigma_mcp::profile::published(st.path()).unwrap();
+    assert!(after.contains("\n- Reading.\n- Starting the harbour project.\n") && !after.contains("- - "), "{after}");
+}

@@ -15,3 +15,5 @@ cases:
   - {id: CO-11, then: "the adjudication prompt for a batch equals the normative text of 07 §3.1 byte for byte with {listing} replaced by the listing lines joined with LF (no trailing LF)"}
   - {id: CO-12, then: "a note whose frontmatter does not parse is not gathered, and a merge that names it, as the canonical note or as the duplicate, changes neither file"}
   - {id: CO-13, given: "a canonical note with no frontmatter and a duplicate with two aliases", when: "the merge is applied", then: "neither file changes"}
+  - {id: CO-14, given: "live notes Acme and Acme Corporation, the second with the alias Acme", when: "the merge {canonical: Acme, duplicates: [Acme Corporation]} is applied", then: "Acme Corporation is a stub of Acme, and Acme has its mention"}
+  - {id: CO-15, given: "two live notes and a verdict that merges the second into the first, then the first into the second", when: "run with apply", then: "two merges proposed, merged_entities 1"}

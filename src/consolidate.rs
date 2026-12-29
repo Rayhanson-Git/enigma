@@ -350,7 +350,8 @@ pub fn adjudicate_each(backend: &dyn Complete, batches: &[Vec<Ent>], all: &[Ent]
     (merges, skipped, None)
 }
 
-fn dup_note(v: &Vault, ty: &str, d: &str) -> Result<Option<String>> {
+/// The live note that bears this name itself; an alias does not count.
+fn live_note(v: &Vault, ty: &str, d: &str) -> Result<Option<String>> {
     let live = |rel: &str| -> Result<Option<String>> {
         let meta = parse(&v.read(rel)?)?;
         Ok((!truthy(get(&meta, "merged_into")) && !truthy(get(&meta, "retired"))).then(|| rel.to_string()))
@@ -371,11 +372,16 @@ fn dup_note(v: &Vault, ty: &str, d: &str) -> Result<Option<String>> {
     }
 }
 
-/// Applying a merge (07 §4).
-pub fn apply_merge(v: &Vault, m: &Merge, now: &DateTime) -> Result<()> {
-    let canon = find_entity_note(v, &m.ty, &m.canonical)?;
+/// Applying a merge (07 §4) → how many duplicates became stubs.
+pub fn apply_merge(v: &Vault, m: &Merge, now: &DateTime) -> Result<usize> {
+    let mut merged = 0;
+    // by its own name first: a duplicate that carries the name as an alias may stand before it in the folder
+    let canon = match live_note(v, &m.ty, &m.canonical)? {
+        Some(rel) => Some(rel),
+        None => find_entity_note(v, &m.ty, &m.canonical)?,
+    };
     for d in &m.duplicates {
-        let dup = dup_note(v, &m.ty, d)?;
+        let dup = live_note(v, &m.ty, d)?;
         let (Some(canon), Some(dup)) = (canon.as_deref(), dup) else { continue };
         if dup == canon {
             continue;
@@ -407,8 +413,9 @@ pub fn apply_merge(v: &Vault, m: &Merge, now: &DateTime) -> Result<()> {
             (s("tags"), Y::Seq(vec![s(&format!("graph/{}", m.ty))])),
         ]);
         v.write(&dup, &format!("---\n{yaml}---\n\n# {d}\n\nMerged into [[{}]].\n", stem(canon)), true, false)?;
+        merged += 1;
     }
-    Ok(())
+    Ok(merged)
 }
 
 /// run (07 §5).
@@ -451,8 +458,7 @@ pub fn run(v: &Vault, state_dir: &Path, backend: &dyn Complete, apply: bool, emb
     if apply && !propose && !merges.is_empty() {
         let mut merged = 0;
         for m in &merges {
-            apply_merge(v, m, now)?;
-            merged += m.duplicates.len();
+            merged += apply_merge(v, m, now)?;
         }
         result["merged_entities"] = json!(merged);
         result["applied"] = json!(true);

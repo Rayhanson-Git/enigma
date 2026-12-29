@@ -420,9 +420,11 @@ pub fn rows(v: &Vault, sc: &Schema) -> Result<Vec<Row>> {
     names.sort();
     names
         .into_iter()
-        .map(|n| {
-            let text = read_lenient(&dir.join(&n))?;
-            Ok((in_folder(&sc.folder, &n), parse(&text)?))
+        // a row is a file of this folder: a link in it to another place is not read, and never written through (03 §3)
+        .filter_map(|n| {
+            let path = in_folder(&sc.folder, &n);
+            let abs = v.resolve(&path).ok().filter(|abs| abs.parent() == Some(dir.as_path()))?;
+            Some(read_lenient(&abs).and_then(|text| Ok((path, parse(&text)?))))
         })
         .collect()
 }
@@ -514,6 +516,14 @@ fn top_key(line: &str) -> Option<&str> {
     Some(line[..colon].trim_end())
 }
 
+/// Does the line start the key `k`? A quoted name counts as the parser reads it: `"Gr\xF6\xDFe"` is `Größe`.
+fn is_key(line: &str, k: &str) -> bool {
+    match top_key(line) {
+        Some(name) if line.starts_with(['"', '\'']) => matches!(crate::yaml::parse_doc(&line[..name.len() + 2]), Ok(Some(Y::Str(read))) if read == k),
+        name => name == Some(k),
+    }
+}
+
 /// Where the value of the key at `at` ends: before the next key, and before the comments and empty lines above that key.
 fn value_end(lines: &[String], at: usize) -> usize {
     let next = lines.iter().skip(at + 1).position(|l| top_key(l).is_some()).map_or(lines.len(), |n| n + at + 1);
@@ -524,7 +534,8 @@ fn value_end(lines: &[String], at: usize) -> usize {
 /// One frontmatter line (or a block) for key: value (10 §6).
 fn fm_line(k: &str, v: &Y) -> String {
     match v {
-        Y::Str(t) if DATE.is_match(t) => format!("{k}: {t}"),
+        // a day that does not exist stays a text: bare, it would make the row, and so the sheet, unreadable
+        Y::Str(t) if DATE.is_match(t) && parse(&format!("---\nd: {t}\n---\n")).is_ok() => format!("{k}: {t}"),
         _ => dump_block(&[(s(k), v.clone())]).trim().to_string(),
     }
 }
@@ -576,7 +587,10 @@ fn create(v: &Vault, sc: &Schema, merged: &[(Y, Y)], body: Option<&str>, agent: 
     loop {
         let name = if n == 1 { format!("{stem}.md") } else { format!("{stem} {n}.md") };
         let path = in_folder(&sc.folder, &name);
-        match v.write(&path, &text, false, true) {
+        // a link of that name is no row, and writing through it would make a file at another place
+        let linked = v.root.join(&path).symlink_metadata().is_ok_and(|m| m.is_symlink());
+        let wrote = if linked { Err(Error::new(Kind::NoteExists, format!("a link stands at {path}"))) } else { v.write(&path, &text, false, true) };
+        match wrote {
             Ok(_) => return Ok(json!({"result": "created", "path": path, "changed": changed})),
             Err(e) if e.kind == Kind::NoteExists && suffixed => n += 1,
             Err(e) => return Err(e),
@@ -635,7 +649,7 @@ pub fn upsert(v: &Vault, sheet: &str, fields: &[(Y, Y)], body: Option<&str>, age
     for (k, val) in &sets {
         let new = fm_line(k, val);
         // of a key that stands twice the last one counts
-        match lines.iter().rposition(|l| top_key(l) == Some(k.as_str())) {
+        match lines.iter().rposition(|l| is_key(l, k)) {
             Some(i) => {
                 let end = value_end(&lines, i);
                 lines.splice(i..end, new.lines().map(String::from));

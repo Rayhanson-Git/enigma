@@ -283,6 +283,13 @@ impl Switches {
     }
 }
 
+/// One writer of the switch file at a time, from its first read to its last write: two commands at once would each
+/// write back the other's old value, a recorded no included (22 §1).
+fn turn(state: &Path) -> std::result::Result<crate::lock::Held, String> {
+    std::fs::create_dir_all(state).map_err(|e| format!("{}: {e}", state.display()))?;
+    crate::lock::turn(state, "switches.lock").map_err(|e| e.msg)
+}
+
 /// set(state, name, value) (22 §1): checks, then writes the file with every other key as it was.
 pub fn set(state: &Path, name: &str, value: &str) -> std::result::Result<(), String> {
     let s = shape(name).ok_or_else(|| format!("unknown switch {name}"))?;
@@ -305,6 +312,7 @@ pub fn set(state: &Path, name: &str, value: &str) -> std::result::Result<(), Str
     if !v.is_null() && !valid(s, &v) {
         return Err(format!("switch {name}: {value} is not allowed"));
     }
+    let _turn = turn(state)?;
     let mut raw = match read_file(state) {
         Ok(m) => m,
         // the line a read gives, so the refusal says whether the good copy is in use
@@ -355,6 +363,11 @@ pub const NOT_PUT_BACK: &str = "switches.json is damaged and could not be put ba
 
 /// restore(state) (22 §1): a damaged file is kept beside itself, then the good copy takes its place.
 pub fn restore(state: &Path) -> std::result::Result<Restore, String> {
+    if read_file(state).is_ok() {
+        return Ok(Restore::NotDamaged);
+    }
+    let _turn = turn(state)?;
+    // another command may have repaired it while this one waited
     if read_file(state).is_ok() {
         return Ok(Restore::NotDamaged);
     }

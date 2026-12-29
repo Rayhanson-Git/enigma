@@ -29,7 +29,9 @@ Acceptance: `search.yaml` (BM-*, SE-*, HY-*, EM-*, SC-*).
 walk(folder) yields `(absolute path, rel path)` pairs:
 
 1. Base: if folder is null or empty, the vault root; otherwise folder resolved
-   per 03 §2 (an escaping folder fails with the escape error).
+   per 03 §2 (an escaping folder fails with the escape error). The `folder` of a
+   tool call is first put into the letters it has on the disk, where that takes
+   others for them too (HY-14); a folder Enigma names itself is not.
 2. Recursively list every entry under base whose name matches `*.md` (case
    sensitive on POSIX, case-insensitive on Windows). Names starting with a
    dot match and dot-folders are descended into. Symbolic links to files are

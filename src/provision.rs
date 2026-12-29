@@ -145,7 +145,8 @@ pub fn install_plugin(vault: &Path, p: &Plugin, fetch: &dyn Fetch) -> Result<&'s
 pub fn enable_plugins(vault: &Path, ids: &[String]) -> Result<Vec<String>> {
     let path = vault.join(".obsidian/community-plugins.json");
     let existing: Vec<Value> = match fs::read(&path) {
-        Ok(b) => serde_json::from_slice::<Value>(&b).map_err(|e| err(format!("{}: {e}", path.display())))?.as_array().cloned().unwrap_or_default(),
+        // anything but a list is not Obsidian's own file, and would be lost under a new one
+        Ok(b) => serde_json::from_slice(&b).map_err(|e| err(format!("{}: {e}", path.display())))?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
         Err(e) => return Err(Error::io(&e, &path)),
     };

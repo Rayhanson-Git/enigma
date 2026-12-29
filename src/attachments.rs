@@ -320,10 +320,14 @@ pub fn plan(v: &Vault, export: &str, catalogs: &[String]) -> Result<Plan> {
     }
     // classes, and the parents a link or a folder gives
     let mut items: Vec<Item> = vec![];
-    for (_, rel) in files.iter().filter(|(_, rel)| rel.starts_with(&format!("{source}/"))) {
+    for (abs, rel) in files.iter().filter(|(_, rel)| rel.starts_with(&format!("{source}/"))) {
         let inside = &rel[source.len() + 1..];
         let first = inside.split('/').next().unwrap_or_default();
         let folder_note = ids.get(first).filter(|_| inside.contains('/'));
+        // moving a link would move the file it leads to (21 §3)
+        if abs.symlink_metadata().is_ok_and(|m| m.is_symlink()) {
+            return refuse(format!("{rel}: a link stands in the export, and moving it would move the file it leads to; take it out first"));
+        }
         let class = if !inside.contains('/') && inside.ends_with(".json") {
             Class::Data
         } else if folder_note.is_some() && inside.split('/').nth(1) == Some("audio") {
@@ -419,7 +423,11 @@ fn strings<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
     match value {
         Value::String(s) => out.push(s),
         Value::Array(items) => items.iter().for_each(|item| strings(item, out)),
-        Value::Object(fields) => fields.values().for_each(|field| strings(field, out)),
+        // a plugin may keep a file's path as the key
+        Value::Object(fields) => fields.iter().for_each(|(key, field)| {
+            out.push(key);
+            strings(field, out);
+        }),
         _ => {}
     }
 }
@@ -443,8 +451,21 @@ fn catalog_rewrite(bytes: &[u8], map: &HashMap<String, String>, name: &str) -> R
         let quoted = serde_json::to_string(s).unwrap_or_default();
         quoted[1..quoted.len() - 1].to_string()
     };
-    for (old, new) in map {
+    // the longest first: a name with a comma in it may begin with another file's whole path
+    let mut paths: Vec<_> = map.iter().collect();
+    paths.sort_by_key(|(old, _)| std::cmp::Reverse(old.len()));
+    for (old, new) in paths {
         text = replace_bounded(&text, &escaped(old), &escaped(new));
+    }
+    // two keys of one object that became the same would leave a reader with one of the two values
+    let total = |text: &str| -> Result<usize> {
+        let value: Value = serde_json::from_str(text).map_err(|e| bad(e.to_string()))?;
+        let mut all = vec![];
+        strings(&value, &mut all);
+        Ok(all.len())
+    };
+    if total(&text)? != total(&String::from_utf8_lossy(bytes))? {
+        return refuse(format!("catalog {name}: it already has an entry under a path the sort would give another file"));
     }
     // shortcut: paths are matched as plain UTF-8 JSON strings, add the \u-escaped form when an export has such names
     match count(&text)? {

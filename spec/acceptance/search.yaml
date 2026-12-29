@@ -46,3 +46,4 @@ cases:
   - {id: SC-02, then: "duplicate key in one file: the later line wins"}
   - {id: SC-03, then: "no .smart-env directory -> {}"}
   - {id: SC-04, then: "smart_blocks:* keys ignored; only Daily.md listed"}
+  - {id: HY-14, given: "a disk that takes two spellings for one file, and a note in Claude/Sessions", when: "search_brain, query_notes and list_tasks with folder claude/SESSIONS", then: "each names the note as Claude/Sessions/..."}
