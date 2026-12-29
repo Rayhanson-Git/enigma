@@ -92,8 +92,8 @@ the agents, because servers started on the new build keep running it until then.
 those servers: it looks for servers older than the cutover, and the reminder says so.
 
 **Looked at before the first change** (CO-22). Every file that is put back must be in the backup, those of the graph
-folder included, and what stands in its place now must be a file that can be read, or nothing; so must both settings
-files. `osascript`, which reads the settings, must answer. Otherwise exit 2 and nothing is changed.
+folder included, and what stands in its place now must be a file that can be read, or nothing. The nearest folder that
+exists on the way to it must be one that can be written to. The same goes for both settings files. `osascript`, which reads the settings, must answer. Otherwise exit 2 and nothing is changed.
 
 **A no to cloud calls outlives the way back** (CO-20). It is held when the present `switches.json` names a lane that is
 none of `claude`, `codex` and `both`, or cannot be read as a JSON object (22 §1: it may have held the no); when it is
@@ -104,8 +104,8 @@ stages ask the day's cap and never the lane. With both, a 2.0 program sends noth
 until they are set. One line says so and names the two commands. The backup itself is not changed.
 
 When a no is held and the backup has no `switches.json`, a line before the first change warns that a 1.x program reads
-no settings file, so the no does not hold there, and that its scheduled jobs are to be taken out and its agents closed. A backup that names no state folder gets a line that
-says to record the no again.
+no settings file, so the no does not hold there, and that its scheduled jobs are to be taken out and its agents closed. A backup that names no state folder gets both a line that
+says to record the no again and this warning.
 
 When files were replaced, one line names `BACKUP/replaced-{stamp}/` with their number. It says that settings and entity
 notes are the ones of the cutover, and that notes changed since then are read again: the restored manifest does not know

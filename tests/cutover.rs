@@ -581,6 +581,14 @@ fn cutover_co_20() {
         assert!(before[0].is_some() || out.find("CAREFUL") < out.find("extractor_lane is none and"), "the warning comes first: {out}");
         assert!(Command::new("shasum").args(["-a", "256", "-c", "--quiet", "SHA256SUMS"]).current_dir(&b).status().unwrap().success(), "the backup itself is not changed");
     }
+    // a backup of an install that had no state yet: the settings are not found, so both lines are printed
+    let t = Tree::new();
+    std::fs::remove_dir_all(t.p("state")).unwrap();
+    std::fs::create_dir(t.p("state")).unwrap();
+    let (code, out) = t.run("cutover.sh", &t.p("cutover.conf"), &[]);
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = t.run("rollback.sh", &t.backup(), &[]);
+    assert!(code == 0 && out.contains("record it again") && out.contains("a 1.x program reads no settings file"), "{out}");
     // no no: the settings of the cutover, byte for byte
     let (t, b) = settled([c, c], [Some(&CLAUDE.replace("claude", "both")); 2]);
     let (code, out) = t.run("rollback.sh", &b, &[]);
@@ -621,6 +629,19 @@ fn cutover_co_22() {
         refused(&[], "is not a file that can be read");
         std::fs::remove_dir(&file).unwrap();
         std::fs::write(&file, text).unwrap();
+    }
+    // the folder an entity note goes into: a file in its place, then one nobody may enter
+    let topics = t.p("vault/Claude/Graph/Topics");
+    let aside = t.p("vault/aside");
+    std::fs::rename(&topics, &aside).unwrap();
+    std::fs::write(&topics, "a file").unwrap();
+    refused(&[], "is not a folder that can be written to");
+    std::fs::remove_file(&topics).unwrap();
+    std::fs::rename(&aside, &topics).unwrap();
+    if unsafe { libc::geteuid() } != 0 {
+        std::fs::set_permissions(&topics, std::fs::Permissions::from_mode(0o000)).unwrap();
+        refused(&[], "is not a folder that can be written to");
+        std::fs::set_permissions(&topics, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     // a good copy the cutover did not have, with a folder in its place now
     let (t, b) = settled([Some(CLAUDE), None], [Some("{\"extractor_lane\": \"none\"}\n"), None]);

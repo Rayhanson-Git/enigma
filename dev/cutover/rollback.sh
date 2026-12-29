@@ -11,7 +11,12 @@ installed="$(where bin/enigma-mcp)"; script="$(where night/)"
 no_night "${installed%/*}" "${script%/*}" rollback
 
 # what cannot be read or put back stops the rollback here, before its first change
-fits() { [ ! -e "$1" ] || { [ -f "$1" ] && [ -r "$1" ]; } || die "$1 is not a file that can be read; nothing was changed"; }
+fits() { # FILE: a file that can be read or nothing, below a folder that takes it
+  local up="${1%/*}"
+  while [ -n "$up" ] && [ ! -e "$up" ]; do up="${up%/*}"; done
+  { [ -d "${up:-/}" ] && [ -w "${up:-/}" ] && [ -x "${up:-/}" ]; } || die "${up:-/} is not a folder that can be written to; nothing was changed"
+  [ ! -e "$1" ] || { [ -f "$1" ] && [ -r "$1" ]; } || die "$1 is not a file that can be read; nothing was changed"
+}
 while IFS=$'\t' read -r name orig; do
   [ -e "$backup/$name" ] || die "$name is not in the backup; nothing was changed"
   if [ -d "$backup/$name" ]; then
@@ -29,6 +34,7 @@ lane() { # FILE: open, none (also a lane that is no lane) or unreadable: both ma
   js "const v = d.extractor_lane
     return v === undefined || (typeof v === 'string' && ['claude', 'codex', 'both'].includes(v.trim().toLowerCase())) ? 'open' : 'none'" "$1"
 }
+older() { say "CAREFUL: this backup holds no settings file. If the version you go back to is older than 2.0, your no does not hold: a 1.x program reads no settings file and sends notes to its agent. As soon as this has ended, take its scheduled jobs (night, Librarian, index) out and close the agents that use it"; }
 looked() { # FILE: lane FILE, or the end of the rollback
   local l; l="$(lane "$1")" && [ -n "$l" ] || die "the settings in $1 could not be looked at (osascript failed); nothing was changed"
   echo "$l"
@@ -37,6 +43,7 @@ state="$(where state/)"; state="${state%/*}"; held=""
 main="$state/switches.json"; good="$state/switches.good.json"
 if [ -z "$state" ]; then
   say "this backup does not name the state folder: if you recorded a no to cloud calls since the cutover, record it again"
+  older
 else
   fits "$main"; fits "$good"
   now=open
@@ -69,7 +76,7 @@ put() { # put COPY ORIGINAL NAME: one file back, by rename; the version it repla
 }
 bad=0
 if [ -n "$held" ]; then # first, so no moment is left in which the older programs find the lane of the cutover
-  [ -e "$backup/state/switches.json" ] || say "CAREFUL: this backup holds no settings file. If the version you go back to is older than 2.0, your no does not hold: a 1.x program reads no settings file and sends notes to its agent. As soon as this has ended, take its scheduled jobs (night, Librarian, index) out and close the agents that use it"
+  [ -e "$backup/state/switches.json" ] || older
   for f in "$main" "$good"; do
     put "$held" "$f" "state/${f##*/}"
     cmp -s "$held" "$f" || { echo "rollback: $f does not hold your no to cloud calls" >&2; exit 1; }
