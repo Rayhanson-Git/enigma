@@ -39,6 +39,11 @@
   <img src="assets/hero.svg" alt="Claude Code, Codex, OpenClaw, Hermes, OpenCode and any other MCP client connect through enigma-mcp to one shared memory: notes in Markdown, a knowledge graph, tasks and decisions, session logs, documents and a passage store. Signals of light run from the agents into Enigma and on to the memory. Full and Lite both have word and meaning search, the knowledge graph, the Librarian and guards. Full adds passage search, time search (new), documents and night embedding." width="100%">
 </p>
 
+<p align="center">
+  <a href="https://glama.ai/mcp/servers/Rayhanson-Git/enigma"><img src="assets/listing-glama.svg" width="400" alt="Enigma MCP on Glama, with its current grades"></a>
+  <a href="https://mcprush.com/to/rayhanson-git-enigma-mcp?ref=badge"><img src="assets/listing-mcprush.svg" width="400" alt="Enigma MCP on mcprush, with its current security grade and client count"></a>
+</p>
+
 ## About
 
 An AI agent starts every session with an empty head. What Claude Code worked out yesterday is unknown to Codex today, and
@@ -1298,11 +1303,6 @@ More in [CONTRIBUTING.md](CONTRIBUTING.md).
 ## Licence
 
 [MIT](LICENSE). Made by Harvey Rayhanson (Rayhanson-Git).
-
-<p align="center">
-  <a href="https://glama.ai/mcp/servers/Rayhanson-Git/enigma"><img src="assets/listing-glama.svg" width="400" alt="Enigma MCP on Glama, with its current grades"></a>
-  <a href="https://mcprush.com/to/rayhanson-git-enigma-mcp?ref=badge"><img src="assets/listing-mcprush.svg" width="400" alt="Enigma MCP on mcprush, with its current security grade and client count"></a>
-</p>
 
 Listed in the [MCP Registry](https://registry.modelcontextprotocol.io) as:
 
