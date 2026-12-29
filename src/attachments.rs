@@ -451,7 +451,10 @@ fn catalog_rewrite(bytes: &[u8], map: &HashMap<String, String>, name: &str) -> R
         let quoted = serde_json::to_string(s).unwrap_or_default();
         quoted[1..quoted.len() - 1].to_string()
     };
-    for (old, new) in map {
+    // the longest first: a name with a comma in it may begin with another file's whole path
+    let mut paths: Vec<_> = map.iter().collect();
+    paths.sort_by_key(|(old, _)| std::cmp::Reverse(old.len()));
+    for (old, new) in paths {
         text = replace_bounded(&text, &escaped(old), &escaped(new));
     }
     // two keys of one object that became the same would leave a reader with one of the two values

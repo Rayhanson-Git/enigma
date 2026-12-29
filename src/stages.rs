@@ -167,8 +167,8 @@ pub fn reread(v: &Vault, state: &Path, ex: &dyn Extract, deadline: SystemTime, n
             Err(_) => {} // a bad reply: the pack comes back next night
         }
     }
-    if st["cache_behind"] == json!(true) {
-        crate::graph::refresh(v, state); // the packs are done and never read again: no later step would do it
+    // the packs are done and never read again: no later step would do it
+    if st["cache_behind"] == json!(true) && crate::graph::refresh(v, state) {
         if let Some(fields) = st.as_object_mut() {
             fields.shift_remove("cache_behind");
         }

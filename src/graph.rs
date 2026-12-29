@@ -368,12 +368,11 @@ fn db_err(db: &Path) -> impl Fn(rusqlite::Error) -> Error + '_ {
 }
 
 /// The cache after entity notes changed outside an index run (05 §3.2): one that is there is rebuilt. Where that
-/// fails it is removed, so that no query reads the old graph; the next index run builds a missing one.
-pub fn refresh(v: &Vault, state_dir: &Path) {
+/// fails it is removed, so that no query reads the old graph; the next index run builds a missing one. False: neither
+/// was possible, and the old graph stands.
+pub fn refresh(v: &Vault, state_dir: &Path) -> bool {
     let db = state_dir.join("graph.db");
-    if db.exists() && rebuild(v, &db).is_err() {
-        let _ = std::fs::remove_file(&db);
-    }
+    !db.exists() || rebuild(v, &db).is_ok() || std::fs::remove_file(&db).is_ok()
 }
 
 /// rebuild(vault, db) (05 §3.2).

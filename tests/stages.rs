@@ -472,3 +472,32 @@ fn stages_sg_19() {
     assert_eq!(ex.calls.load(Ordering::SeqCst), 2, "no pack is read twice");
     assert_eq!(enigma_mcp::graph::Graph::load(&db).unwrap().find("Thing 0 0", None).len(), 1);
 }
+
+#[cfg(unix)]
+#[test]
+fn stages_sg_20() {
+    // 27 §6: a cache that could be neither rebuilt nor removed stays marked, so the next run makes it good
+    use std::os::unix::fs::PermissionsExt;
+    let (d, st, _snap) = setup(true);
+    let v = Vault::open(d.path()).unwrap();
+    let ex = Inventor { calls: AtomicUsize::new(0), per_pack: 1 };
+    let db = st.path().join("graph.db");
+    enigma_mcp::graph::rebuild(&v, &db).unwrap();
+    let old = std::fs::read(&db).unwrap();
+    let run = || enigma_mcp::stages::reread(&v, st.path(), &ex, later(), &common::now()).unwrap();
+    run();
+    let state = st.path().join("reread/state.json");
+    let read = || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&state).unwrap()).unwrap();
+    let mut kept = read();
+    kept["cache_behind"] = json!(true);
+    std::fs::write(&state, kept.to_string()).unwrap();
+    std::fs::write(&db, old).unwrap();
+    let mode = |m| std::fs::set_permissions(st.path(), std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o500);
+    run();
+    mode(0o700);
+    assert_eq!(read()["cache_behind"], true);
+    run();
+    assert!(read().get("cache_behind").is_none());
+    assert_eq!(enigma_mcp::graph::Graph::load(&db).unwrap().find("Thing 0 0", None).len(), 1);
+}

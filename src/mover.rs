@@ -229,6 +229,10 @@ pub fn undo_move(v: &Vault, state_dir: &Path, path: &str, now: &DateTime) -> Res
     }
     // a note moved on since then is found where the later moves took it
     let now_at = |path: &str| {
+        // the moved note's own link: that note is back at `from`, whatever stood there since
+        if path == from {
+            return from.clone();
+        }
         // a later move whose own undo was stopped after its note went back is as good as undone
         let back = |e: &Value| e["undoing"] == json!(true) && e["to"].as_str().and_then(|to| v.resolve(to).ok()).is_some_and(|to| !to.exists());
         let later = entries[i + 1..].iter().filter(|e| e["undone"] != json!(true) && !back(e));

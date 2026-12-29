@@ -345,3 +345,21 @@ fn mover_mv_23() {
     undo_move(&v, st.path(), "Projects/A.md", &now()).unwrap();
     assert_eq!(read(&d, "Areas/B.md"), "[[A]]\n");
 }
+
+#[test]
+fn mover_mv_24() {
+    // 09 §5: another note that stood at the old place since, and was moved on, is not the note whose own link was rewritten
+    let d = vault_with(&[("Inbox/Signal.md", "me: [[Inbox/Signal]]\n")]);
+    let (v, st) = (open(&d), tempfile::tempdir().unwrap());
+    let go = |to: &str| {
+        let r = move_note(&v, st.path(), "Inbox/Signal.md", to, None).unwrap();
+        record_move(&v, st.path(), &r, 0.9, &[], &now()).unwrap();
+    };
+    go("Projects/Signal.md");
+    assert_eq!(read(&d, "Projects/Signal.md"), "me: [[Projects/Signal]]\n");
+    write_file(d.path(), "Inbox/Signal.md", "another, see [[Projects/Signal]]\n");
+    go("Areas/Signal.md");
+    undo_move(&v, st.path(), "Projects/Signal.md", &now()).unwrap();
+    assert_eq!(read(&d, "Inbox/Signal.md"), "me: [[Inbox/Signal]]\n");
+    assert_eq!(read(&d, "Areas/Signal.md"), "another, see [[Projects/Signal]]\n");
+}

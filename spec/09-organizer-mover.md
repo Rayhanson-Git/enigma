@@ -262,7 +262,8 @@ match.
 2. `to` is not a file → VaultError `Cannot undo: file no longer at {to}`;
    `from` exists → VaultError `Cannot undo: original location occupied: {from}`.
    A rewrite path that a later move of the journal, not undone, took elsewhere is followed there (MV-21);
-   one whose own undo was stopped with its note back already counts as undone (MV-23).
+   one whose own undo was stopped with its note back already counts as undone (MV-23). The entry's own `from` is the
+   moved note's own link: it is turned back at `from`, whatever stood there since (MV-24).
 3. Move the file back (parents created, lock-retry); reverse_rewrites(from,
    to, the entry's rewrite paths); rename_manifest_entry(to, from) (a failure
    record moves back too).

@@ -86,7 +86,8 @@ Prints the inventory and what a sort would do, and changes nothing:
   a listing kept by an agent or a plugin's settings) every JSON string, a value or a key (AS-32), that is exactly the vault-relative path
   of a file that moves is replaced by its new path, and so is every such path that is one item of a
   comma-separated list in a string (Smart Connections keeps its `file_exclusions` that way). Where an object already
-  has the new path as a key, the plan refuses (AS-33). A catalog is
+  has the new path as a key, the plan refuses (AS-33). A longer path is replaced before a shorter one that it begins
+  with (AS-34). A catalog is
   planned under the name its folders list it by, read folder by folder from the vault's root: a part typed in
   another case is the entry of its folder that is the same file (the same device and inode), so on a volume
   that takes the two spellings for one file it is that one entry, alone or beside its listed spelling,

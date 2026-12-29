@@ -851,3 +851,24 @@ fn attachments_as_33() {
     assert!(e.msg.contains("already has an entry"), "{}", e.msg);
     assert_eq!(ex.read(CATALOG), text);
 }
+
+#[test]
+fn attachments_as_34() {
+    // 21 §4: a path that begins with another file's path and a comma gets its own new place, not the other's
+    let ex = ex();
+    let (mut links, mut catalog) = (ex.read(BETA), serde_json::Map::new());
+    for i in 0..8 {
+        for name in [format!("p{i}.png"), format!("p{i}.png,x.png")] {
+            write_file(&ex.vault, &format!("{S}/{name}"), &name);
+            catalog.insert(format!("{S}/{name}"), json!(name));
+        }
+        links += &format!("- [x](../../_source-export/p{i}.png,x.png)\n");
+    }
+    write_file(&ex.vault, BETA, &links);
+    write_file(&ex.vault, CATALOG, &serde_json::Value::Object(catalog).to_string());
+    ex.sort().unwrap();
+    let after: serde_json::Value = serde_json::from_str(&ex.read(CATALOG)).unwrap();
+    for (path, name) in after.as_object().unwrap() {
+        assert!(ex.vault.join(path).is_file() && path.ends_with(&format!("/{}", name.as_str().unwrap())), "{path} for {name}");
+    }
+}

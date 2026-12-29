@@ -394,7 +394,8 @@ never starts the re-read or a backlog.
   are equal) stays below 5%; outside those bounds the stage holds and reports `re-read held: {reason}`.
   A run that applied a pack rebuilds the graph cache at its end, when there is one; a cache that cannot be rebuilt is
   removed, since the next index run builds a missing one (SG-16). `cache_behind` in `state.json` stands from an applied
-  pack to that rebuild, so a run after a killed one rebuilds it also when no pack is left (SG-19).
+  pack to that rebuild, so a run after a killed one rebuilds it also when no pack is left (SG-19); it stays where the
+  cache could be neither rebuilt nor removed (SG-20).
   Its progress, `reread/state.json` (the start count and the packs applied), is saved before the first call and
   after each applied pack (temporary file, rename), so a run that ends early or is killed never bills an applied
   pack again. A reply that cannot be applied leaves its pack for the next night and the run goes on, its line

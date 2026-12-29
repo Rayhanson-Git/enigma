@@ -41,3 +41,5 @@ cases:
     then: asked for again it turns the links back and marks the entry undone; a note that merely went missing is still refused
   - id: MV-23 undo of a move after which a rewritten note was moved, and that later move's undo stopped half way
     then: the link is turned back in the note where it is
+  - id: MV-24 undo of a move of a note that links itself, after another note stood at its old place and was moved on
+    then: the restored note's own link is turned back; the other note is left as it is

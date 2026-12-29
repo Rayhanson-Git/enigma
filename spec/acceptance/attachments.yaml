@@ -44,3 +44,4 @@ cases:
   - {id: AS-31, given: "EX plus a symbolic link in SOURCE to a picture elsewhere in the vault", when: "the sort", then: "the plan is refused naming the link; the picture is where it was"}
   - {id: AS-32, given: "EX with a catalog that names file_a1-pic.png as a key and in a value; then as a key alone", when: "the sort", then: "every one of them is the new path"}
   - {id: AS-33, given: "EX with a catalog that has file_a1-pic.png's old and its new path as keys", when: "the sort", then: "refused; the catalog is as it was"}
+  - {id: AS-34, given: "EX plus eight pairs of loose files p.png and 'p.png,x.png', the second of each linked by a conversation, and a catalog with all of them as keys", when: "the sort", then: "each key names its own file's new place"}
