@@ -446,7 +446,9 @@ In Lite, a picture or sound written into a note's own text as base64 goes with t
 - With `media_files` on (it is off), a search for clips also gives the agent that asks the whole path of each one it
   finds, so that you can ask how a clip sounds. An agent that opens it sends the clip to the company behind its model. No check
   and no look comes before that, unlike for pictures: the setting covers every clip. Enigma itself sends no clip. An
-  agent whose model takes no sound is told to say that it cannot hear the clip. No agent has been tried with this yet.
+  agent whose model takes no sound is told to say that it cannot hear the clip. In my test on 29 December 2026 no agent
+  heard a clip from its path: Claude Code, Codex and Hermes each said so and named no tone. Hermes on GPT-6.3 Astra did
+  hear a clip that I attached to the message by hand, and I agreed with its description for 9 of 10 of my own clips.
 - Pictures stay on this machine until you release one. With `captions` and `ocr` on, the night reads the text in every
   picture it has embedded, on this machine. It keeps its verdicts, the pictures' paths and the page for your look in the
   folder `gate/` of the state folder. The words are kept only with `picture_notes` on.
@@ -845,7 +847,7 @@ vault's path is a link and you used the scripts before 2.1, those snapshots hold
 | Documents | `pdftotext` (from Poppler) in a usual program folder, or named in `ENIGMA_PDFTOTEXT` (the scripts read it from `night.conf`). Other rich documents use `textutil`, which only macOS has |
 | Voice clips as text | the speech model from `enigma-mcp fetch speech` (1.6 GB), the `speech_model` line it prints, `transcripts` on, and `ffmpeg` for clips that are not plain WAV files |
 | The picture check | what the Media row needs, `captions`, `ocr` and a picture reader: `tesseract` in a usual program folder, or named in `ENIGMA_TESSERACT`. `media_files` as well, before a search may name a released picture's file |
-| How a voice clip sounds | what the Media row needs, `media_files` on, and an agent whose model takes sound as input and can open a file on this machine. Enigma finds the clip; that agent listens |
+| How a voice clip sounds | what the Media row needs, `media_files` on, and an agent whose model takes sound as input and can open a file on this machine. Enigma finds the clip; that agent listens. No agent I tried could do it from the path alone, so attach the clip by hand |
 | Picture text | the `picture_text` setting, `tesseract` in a usual program folder or named in `ENIGMA_TESSERACT`, and a score you calibrate once ([spec/33-picture-text.md](spec/33-picture-text.md)) |
 | Media | the model's media file, and `ffmpeg` and `ffprobe` for audio and video |
 | The profile | a profile you publish with `ENIGMA_VAULT_PATH="/path/to/vault" enigma-mcp profile publish FILE`, the `personal` setting and `personal_entrypoints` |
