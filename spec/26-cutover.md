@@ -76,12 +76,12 @@ with `the process list could not be read`, never with the line that no old serve
 
 ## 4. Rollback
 
-`dev/cutover/rollback.sh BACKUP` checks `SHA256SUMS`. It refuses (exit 2, nothing changed) while a night of the
+`dev/cutover/rollback.sh BACKUP` puts the files of a cutover's backup back. It checks `SHA256SUMS`. It refuses (exit 2, nothing changed) while a night of the
 install runs or when the process list cannot be read, by the test of §1 step 1 (CO-19): a round of notes that is being
 read ends by writing its own manifest, and over the restored one that would mark notes as read whose mentions the
 rollback has just taken out. A server that is indexing at that moment (`index_brain`) is not seen, so agents are
 closed first. Then it puts every file of `WHERE` back where it came from (a binary by copy to `.enigma-mcp.new` and
-rename; a folder file by file), and checks that each original now has the copy's bytes. Each file it overwrites is
+rename; a folder file by file), and checks that each original now has the copy's bytes (the settings are the one exception, below). Each file it overwrites is
 first kept in `BACKUP/replaced-{stamp}/`. It deletes nothing: an entity note made after the cutover stays, and so does
 a file the cutover added where none was (a first `enigma-night`, a night script the old set did not have). The kept
 `enigma-night` and night scripts come back like every other file of `WHERE`, and so does the switch file's last good
@@ -91,21 +91,20 @@ that does not name the vault gets a general line instead, which says what to loo
 the agents, because servers started on the new build keep running it until then. The stale gate of §3 does not find
 those servers: it looks for servers older than the cutover, and the reminder says so.
 
-**Looked at before the first change** (CO-22). Every file that is put back must be in the backup, and what stands in its
-place now must be a file that can be read, or nothing. The settings must be readable by the system's JavaScript
-(`osascript`). Otherwise exit 2 and nothing is changed.
+**Looked at before the first change** (CO-22). Every file that is put back must be in the backup, those of the graph
+folder included, and what stands in its place now must be a file that can be read, or nothing; so must both settings
+files. `osascript`, which reads the settings, must answer. Otherwise exit 2 and nothing is changed.
 
 **A no to cloud calls outlives the way back** (CO-20). It is held when the present `switches.json` names a lane that is
-none of `claude`, `codex` and `both`, or cannot be read as a JSON object (22 §1: it may have held the no), or is gone
-while its last good copy says `none`. Then `switches.json` and `switches.good.json` are both written, before any other
+none of `claude`, `codex` and `both`, or cannot be read as a JSON object (22 §1: it may have held the no); when it is
+gone, its last good copy is asked the same. It does not matter whether the no is older than the cutover. Then `switches.json` and `switches.good.json` are both written, before any other
 file, with `extractor_lane` as `none`, `daily_calls` as `0` and every other key as the cutover's settings have it
 (without readable ones, as the present settings have it). The lane alone would not do: a 2.0 night's focus and keys
 stages ask the day's cap and never the lane. With both, a 2.0 program sends nothing, and its night ends with an error
-until they are set. One line says so and names the two commands. Settings that already said `none` at the cutover are
-put back as they were. The backup itself is not changed.
+until they are set. One line says so and names the two commands. The backup itself is not changed.
 
-When the backup holds no `switches.json`, a line warns that a 1.x program reads no settings file, so the no does not
-hold there, and that its scheduled jobs are to be taken out first. A backup that names no state folder gets a line that
+When a no is held and the backup has no `switches.json`, a line before the first change warns that a 1.x program reads
+no settings file, so the no does not hold there, and that its scheduled jobs are to be taken out and its agents closed. A backup that names no state folder gets a line that
 says to record the no again.
 
 When files were replaced, one line names `BACKUP/replaced-{stamp}/` with their number. It says that settings and entity

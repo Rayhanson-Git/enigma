@@ -555,6 +555,7 @@ fn cutover_co_20() {
     let no = "{\"extractor_lane\": \"none\"}\n";
     let held = CLAUDE.replace("\"claude\"", "\"none\"").replace("\"60\"", "\"0\"");
     let alone = "{\n  \"extractor_lane\": \"none\",\n  \"daily_calls\": \"0\"\n}\n";
+    let was_no = CLAUDE.replace("claude", "none");
     let (c, bad) = (Some(CLAUDE), Some("{\"extractor_lane\": \"none\",}"));
     for (name, before, now, after) in [
         ("a no", [c, c], [Some(no), Some(no)], held.as_str()),
@@ -565,6 +566,8 @@ fn cutover_co_20() {
         ("no settings at the cutover, damaged since", [None, None], [bad, c], &held),
         ("a kept file that cannot be read", [Some("{bad"), c], [Some(no), Some(no)], &held),
         ("no readable settings at all", [None, None], [bad, None], alone),
+        ("the no was there at the cutover, with a cap", [Some(&was_no), c], [Some(&was_no), c], &held),
+        ("the file is gone and its copy cannot be read", [c, c], [None, bad], &held),
     ] {
         let (t, b) = settled(before, now);
         let (code, out) = t.run("rollback.sh", &b, &[]);
@@ -575,19 +578,16 @@ fn cutover_co_20() {
         }
         assert!(out.contains("extractor_lane is none and daily_calls is 0"), "{name}: {out}");
         assert_eq!(out.contains("a 1.x program reads no settings file"), before[0].is_none(), "{name}: {out}");
+        assert!(before[0].is_some() || out.find("CAREFUL") < out.find("extractor_lane is none and"), "the warning comes first: {out}");
         assert!(Command::new("shasum").args(["-a", "256", "-c", "--quiet", "SHA256SUMS"]).current_dir(&b).status().unwrap().success(), "the backup itself is not changed");
     }
-    // no no: the settings of the cutover, byte for byte; and settings that held the no at the cutover keep their cap
-    let both = CLAUDE.replace("claude", "both");
-    let was_no = CLAUDE.replace("claude", "none");
-    for (before, now, after) in [(CLAUDE, both.as_str(), CLAUDE), (was_no.as_str(), was_no.as_str(), was_no.as_str())] {
-        let (t, b) = settled([Some(before); 2], [Some(now); 2]);
-        let (code, out) = t.run("rollback.sh", &b, &[]);
-        assert_eq!(code, 0, "{out}");
-        assert!(!out.contains("daily_calls is 0"), "{out}");
-        for f in SETTINGS {
-            assert_eq!(String::from_utf8(t.read(f)).unwrap(), after, "{f}");
-        }
+    // no no: the settings of the cutover, byte for byte
+    let (t, b) = settled([c, c], [Some(&CLAUDE.replace("claude", "both")); 2]);
+    let (code, out) = t.run("rollback.sh", &b, &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("daily_calls is 0"), "{out}");
+    for f in SETTINGS {
+        assert_eq!(String::from_utf8(t.read(f)).unwrap(), CLAUDE, "{f}");
     }
 }
 
@@ -607,15 +607,27 @@ fn cutover_co_22() {
     make_executable(&t.p("stubs/osascript"));
     let path = format!("{}:{}", t.p("stubs").display(), std::env::var("PATH").unwrap_or_default());
     refused(&[("PATH", &path)], "osascript failed");
-    let main = t.p("state/switches.json");
-    if unsafe { libc::geteuid() } != 0 {
-        std::fs::set_permissions(&main, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // the settings, and an entity note deep in the graph folder: unreadable, then a folder in its place
+    for rel in ["state/switches.json", "vault/Claude/Graph/Topics/T.md"] {
+        let file = t.p(rel);
+        let text = std::fs::read(&file).unwrap();
+        if unsafe { libc::geteuid() } != 0 {
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+            refused(&[], "is not a file that can be read");
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
         refused(&[], "is not a file that can be read");
-        std::fs::set_permissions(&main, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::remove_dir(&file).unwrap();
+        std::fs::write(&file, text).unwrap();
     }
-    std::fs::remove_file(&main).unwrap();
-    std::fs::create_dir(&main).unwrap();
-    refused(&[], "is not a file that can be read");
+    // a good copy the cutover did not have, with a folder in its place now
+    let (t, b) = settled([Some(CLAUDE), None], [Some("{\"extractor_lane\": \"none\"}\n"), None]);
+    std::fs::create_dir(t.p("state/switches.good.json")).unwrap();
+    let (code, out) = t.run("rollback.sh", &b, &[]);
+    assert!(code == 2 && out.contains("is not a file that can be read"), "{out}");
+    assert_eq!(t.read("install/enigma-mcp"), t.read("new/enigma-mcp"));
 }
 
 #[test]
