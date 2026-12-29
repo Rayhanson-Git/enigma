@@ -36,7 +36,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/hero.svg" alt="On Tuesday Claude Code logs a session: backups go to the NAS every Sunday. Enigma keeps it as a Markdown note in the Obsidian vault. The Monday after, Codex asks what we decided on backups last week, and Enigma finds that note by words, passages and time. Claude Code, Codex, OpenClaw, Hermes and any other MCP client can share the vault." width="100%">
+  <img src="assets/hero.svg" alt="Claude Code, Codex, OpenClaw, Hermes, OpenCode and any other MCP client connect through enigma-mcp to one shared memory: notes in Markdown, a knowledge graph, tasks and decisions, session logs, documents and a passage store. Signals of light run from the agents into Enigma and on to the memory. Full and Lite both have word and meaning search, the knowledge graph, the Librarian and guards. Full adds passage search, time search (new), documents and night embedding." width="100%">
 </p>
 
 ## About
@@ -93,7 +93,7 @@ schedule anything.
 
 ## See it work
 
-The answer in the picture at the top is real output from a small made-up vault. It holds a session logged under Claude
+The answer below is real output from a small made-up vault. It holds a session logged under Claude
 Code's name and dated on a Tuesday. On the Monday after, this question goes to the same vault:
 
 ```bash
@@ -123,7 +123,8 @@ and `why` names only the word rankings.
 
 An agent that calls `search_brain` gets the same fields. `why` says which rankings found the note, `window` says how
 the words "last week" were read, and `anchors` lets the agent read only the passage that matched. The note itself is a
-plain Markdown file, with the agent that wrote it in its properties:
+plain Markdown file, with the agent that wrote it in its properties (its `ENIGMA_AGENT_NAME`, or `claude` when that is
+not set):
 
 ```markdown
 ---
@@ -140,26 +141,18 @@ The old USB disk is kept as a second copy.
 
 ## What 2.1 adds
 
+<p align="center">
+  <img src="assets/glance.svg" alt="A time in the question also ranks the notes dated in it. Search by kind. One command for the night on macOS, Linux and Windows. Two parts you turn on yourself: voice clips read as text by a model on your machine, and a check on pictures where only your yes releases one." width="100%">
+</p>
+
 **A question can name a time.** `what did I decide last week` also ranks the notes dated in that week. Nothing is left
 out for its date. This runs in Full from the start.
-
-<p align="center">
-  <img src="assets/time.svg" alt="The words last week in a question pick out the seven days of that week, and notes dated in it rank higher. Of 66 questions that name a time, the right note came first for 30 in version 2.0.3 and for 52 in version 2.1." width="100%">
-</p>
 
 **Voice clips can be read.** A speech model on your machine writes down what was said in a conversation's clips, and
 search finds the clip as its conversation. You turn it on; it needs a 1.6 GB model.
 
-<p align="center">
-  <img src="assets/voice.svg" alt="A speech model on your machine listens to a voice clip and writes down what was said, so that search can find the clip as its conversation. No clip is sent anywhere for it. The part is off until you turn it on." width="100%">
-</p>
-
 **Pictures are checked before one can leave.** The night reads the text in each picture on your machine and holds back
 the ones that look private. The check misses things, so nothing it passes is released by itself. You turn it on.
-
-<p align="center">
-  <img src="assets/pictures.svg" alt="At night Enigma reads the text in each picture on your machine. A picture with a password, a card number or code is held for good. One the check let pass waits for your look, because the check can be wrong. Only a picture you looked at and said yes to is released. The part is off until you turn it on." width="100%">
-</p>
 
 **The night is one command,** `enigma-night run`, on macOS, Linux and Windows, and you can go back to any snapshot it
 took. There are two new tools as well: `finish_task` and `add_decision`.
@@ -190,7 +183,7 @@ The 2.1.0 section of the [changelog](CHANGELOG.md) lists every fix, and what beh
 ## How it works
 
 <p align="center">
-  <img src="assets/shifts.svg" alt="A 24-hour dial. Once a night, at 03:30 unless you set another time, enigma-night takes a snapshot, runs the Librarian and the stages, and then embeds what changed with a model on your machine. A check follows in the morning. All day long every agent searches, reads and writes in the same vault through enigma-mcp." width="100%">
+  <img src="assets/shifts.svg" alt="By day every agent searches, reads and writes one memory through enigma-mcp. By night enigma-night takes a snapshot, runs the Librarian and the stages, embeds what changed with a model on your machine, and reads voice clips if you turned that on." width="100%">
 </p>
 
 Enigma splits its work between the day and the night.
@@ -204,7 +197,7 @@ Enigma splits its work between the day and the night.
 ### How search works
 
 <p align="center">
-  <img src="assets/passage.svg" alt="A question is matched against every passage of the notes. It lands on one passage of a long note, and the hit names the note, an anchor to that passage and the rankings that found it, so the agent reads only that part." width="100%">
+  <img src="assets/passage.svg" alt="The question 'what did we decide on backups last week' is ranked by words, by passages and by time. It lands on one passage of one note: Backups go to the NAS every Sunday. The old USB disk is kept as a second copy." width="100%">
 </p>
 
 Every search runs the same candidate notes through several rankings, keeps the best notes of each, and merges them by
@@ -230,7 +223,7 @@ part only, at most about 8,000 characters, so a long conversation does not have 
 ### The night
 
 <p align="center">
-  <img src="assets/night.svg" alt="The night runs five steps in order: a snapshot, the Librarian, the night stages, the embedding, and voice clips if you turn them on. It ends with one exit code: 0 is clean, and 1 to 6 say why it is not." width="100%">
+  <img src="assets/night.svg" alt="enigma-night run takes a snapshot, runs the Librarian, the stages and the embedding, and reads voice clips if you turned that on. It ends with one exit code: 0 clean, 1 the sweep reported an error, 2 the vault could not be read or a value was wrong, 3 skipped because another run is going, 4 every note failed, 5 the snapshot failed so no sweep ran, 6 the night ran but the settings file or a step needs attention." width="100%">
 </p>
 
 The night is the command `enigma-night run`. It runs the steps in this order and stops early only when
@@ -494,7 +487,7 @@ The shortest way to a working memory on macOS or Linux, with Rust 1.89 or newer,
 ```bash
 cargo install enigma-mcp --locked
 enigma-mcp install-conventions "/path/to/vault"
-claude mcp add --scope user enigma --env ENIGMA_VAULT_PATH="/path/to/vault" --env ENIGMA_AGENT_NAME=claude-code -- "$(command -v enigma-mcp)"
+claude mcp add --scope user enigma --env ENIGMA_VAULT_PATH="/path/to/vault" -- "$(command -v enigma-mcp)"
 enigma-mcp search --vault "/path/to/vault" "words from one of your notes"
 ```
 
@@ -1010,7 +1003,7 @@ HF_HUB_OFFLINE = "1"
 
 **Claude Desktop.** Add the same `command` and `env` under `mcpServers` in `claude_desktop_config.json`.
 
-**Hermes and any other client.** Anything that can start a stdio MCP server works: set the command to the
+**Hermes, OpenCode and any other client.** Anything that can start a stdio MCP server works: set the command to the
 `enigma-mcp` binary and pass the environment variables above.
 
 ## Tool reference
@@ -1221,7 +1214,7 @@ at most 4 seconds for it; past that, the search answers from its words and says 
 ## Architecture
 
 <p align="center">
-  <img src="assets/architecture.svg" alt="Your agents call the server over MCP, you run commands at a terminal, and a scheduler starts the night. Two programs do the work: enigma-mcp with its server, commands and Librarian, and enigma-night with the night and its steps. The vault of Markdown notes and entity notes is the source of truth. The state folder holds what is rebuilt from it, and switches.json, your settings, which is kept. A local EmbeddingGemma 2 model embeds passages and questions; a claude or codex command reads new notes for the graph if you name one." width="100%">
+  <img src="assets/architecture.svg" alt="Your agents call the server over MCP, you run commands at a terminal, and a scheduler starts the night. Two programs do the work: enigma-mcp with 27 tools, 25 commands and the Librarian, and enigma-night with the night. The vault of Markdown notes and entity notes is the source of truth. The state folder holds caches rebuilt from it (graph.db, passages.db and manifest.json) and your settings, which are not rebuilt. EmbeddingGemma 2 runs on your machine for search. In Full, a claude or codex command reads new notes only if you name one." width="100%">
 </p>
 
 Two programs are built from one library. `enigma-mcp` is the server, the operator commands and the Librarian.

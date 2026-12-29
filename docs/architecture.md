@@ -4,7 +4,7 @@ This page explains how Enigma MCP is put together. The exact behaviour of every 
 this is the overview.
 
 <p align="center">
-  <img src="../assets/architecture.svg" alt="Your agents call the server over MCP, you run commands at a terminal, and a scheduler starts the night. Two programs do the work: enigma-mcp with its server, commands and Librarian, and enigma-night with the night and its steps. The vault of Markdown notes and entity notes is the source of truth. The state folder holds what is rebuilt from it, and switches.json, your settings, which is kept. A local EmbeddingGemma 2 model embeds passages and questions; a claude or codex command reads new notes for the graph if you name one." width="100%">
+  <img src="../assets/architecture.svg" alt="Your agents call the server over MCP, you run commands at a terminal, and a scheduler starts the night. Two programs do the work: enigma-mcp with 27 tools, 25 commands and the Librarian, and enigma-night with the night. The vault of Markdown notes and entity notes is the source of truth. The state folder holds caches rebuilt from it (graph.db, passages.db and manifest.json) and your settings, which are not rebuilt. EmbeddingGemma 2 runs on your machine for search. In Full, a claude or codex command reads new notes only if you name one." width="100%">
 </p>
 
 Enigma runs in one of two modes. Full is the default; Lite runs the earlier engine. The module-level picture below
@@ -14,7 +14,7 @@ shows the engine Lite runs, which Full builds on. What Full adds is described [f
 %%{init: {"theme": "base", "flowchart": {"curve": "basis"}, "themeVariables": {"primaryColor": "#101A3E", "primaryTextColor": "#F2F5FF", "primaryBorderColor": "#6FA0FF", "lineColor": "#7C9BEA", "clusterBkg": "#070B22", "clusterBorder": "#3D6BE0", "titleColor": "#C9D6FF", "edgeLabelBackground": "#070B22", "tertiaryTextColor": "#E6ECFF"}}}%%
 flowchart TB
   subgraph callers["Who calls it"]
-    agents["Agents<br/>Claude Code, Codex, OpenClaw, Hermes"]
+    agents["Agents<br/>Claude Code, Codex, Hermes, OpenClaw,<br/>OpenCode, any MCP client"]
     you["You<br/>at a terminal"]
     cron["Scheduler<br/>once a night"]
     web["fetch and arxiv servers<br/>text from the web, untrusted"]
