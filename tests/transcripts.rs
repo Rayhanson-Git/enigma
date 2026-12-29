@@ -10,6 +10,9 @@ use enigma_mcp::vault::Vault;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
+/// The switches of a call are one for the process (22 §1): a test that sets them and one that compares two searches take turns.
+static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 const SEA: &str = "Chats/Sea.md";
 const T: &str = "Claude/Transcripts/Chats/Sea (transcript).md";
 
@@ -113,6 +116,7 @@ fn lanes(f: &Fix, cache: &str) {
 
 #[test]
 fn transcripts_tr_55() {
+    let _one = ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     const KYOTO: &str = "Chats/Kyoto itinerary.md";
     // BARE is a note of no text at all: it is no transcript note, so it stays a candidate, found by its name
     const BARE: &str = "Z/Itinerary.md";
@@ -382,6 +386,7 @@ impl enigma_mcp::extractor::Complete for Prompts {
 
 #[test]
 fn transcripts_tr_56() {
+    let _one = ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     // 36 §1.6: what was heard goes to no agent wherever its note is listed: in a folder that the disk had before in
     // other letters, or through a link elsewhere in the vault
     const LOWER: &str = "Claude/transcripts/Chats/Sea (transcript).md";
