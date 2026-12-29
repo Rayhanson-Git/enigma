@@ -37,7 +37,8 @@ night runs its scripts from) with `NEW_NIGHT_SCRIPTS` (a folder holding the new 
    `VAULT/Claude/Graph/` as a whole, every `HARNESS_FILES` entry that exists, and each file of `NIGHT_DIR` that
    a new night script will replace (never the folder as a whole: it may hold logs and stamps), each under a name
    that says where it came from, plus `SHA256SUMS`, `VAULT_PATH` and `WHERE` (one `{copy}\t{original}` line per file). Copies
-   are clones where the disk allows (`cp -c`).
+   are clones where the disk allows (`cp -c`). A clone that stops half way is removed before the plain copy takes
+   its place, so no second copy lands inside the first (CO-21).
 3. **Swap by rename.** The new binary is copied to `INSTALL_DIR/.enigma-mcp.new`, made executable, then renamed
    over `INSTALL_DIR/enigma-mcp`. The swap time is written to `BACKUP/SWAPPED_AT`. With `NEW_NIGHT`, the new
    `enigma-night` is then swapped the same way beside it (`.enigma-night.new`). With `NIGHT_DIR`, each file of
@@ -75,14 +76,26 @@ with `the process list could not be read`, never with the line that no old serve
 
 ## 4. Rollback
 
-`dev/cutover/rollback.sh BACKUP` checks `SHA256SUMS`, then puts every file of `WHERE` back where it came from (a
-binary by copy to `.enigma-mcp.new` and rename; a folder file by file), and checks that each original now has
-the copy's bytes. Each file it overwrites is first kept in `BACKUP/replaced-{stamp}/`. It deletes nothing: an
-entity note made after the cutover stays, and so does a file the cutover added where none was (a first
-`enigma-night`, a night script the old set did not have). The kept `enigma-night` and night scripts come back
-like every other file of `WHERE`, and so does the switch file's last good copy. When the vault holds
-`Claude/Transcripts`, one line names that folder (CO-18): a program older than 2.1 knows no transcript notes (36), so
-its next night would read them as ordinary notes and send them to the cloud agent. A backup that does not name the
-vault gets a general line instead, which says what to look for. It prints a reminder to
-restart the agents, because servers started on the new build keep running it until then. The stale gate of §3
-does not find those servers: it looks for servers older than the cutover, and the reminder says so.
+`dev/cutover/rollback.sh BACKUP` checks `SHA256SUMS`. It refuses (exit 2, nothing changed) while a night of the
+install runs or when the process list cannot be read, by the test of §1 step 1 (CO-19): a round of notes that is being
+read ends by writing its own manifest, and over the restored one that would mark notes as read whose mentions the
+rollback has just taken out. A server that is indexing at that moment (`index_brain`) is not seen, so agents are
+closed first. Then it puts every file of `WHERE` back where it came from (a binary by copy to `.enigma-mcp.new` and
+rename; a folder file by file), and checks that each original now has the copy's bytes. Each file it overwrites is
+first kept in `BACKUP/replaced-{stamp}/`. It deletes nothing: an entity note made after the cutover stays, and so does
+a file the cutover added where none was (a first `enigma-night`, a night script the old set did not have). The kept
+`enigma-night` and night scripts come back like every other file of `WHERE`, and so does the switch file's last good
+copy. When the vault holds `Claude/Transcripts`, one line names that folder (CO-18): a program older than 2.1 knows no
+transcript notes (36), so its next night would read them as ordinary notes and send them to the cloud agent. A backup
+that does not name the vault gets a general line instead, which says what to look for. It prints a reminder to restart
+the agents, because servers started on the new build keep running it until then. The stale gate of §3 does not find
+those servers: it looks for servers older than the cutover, and the reminder says so.
+
+**A no to cloud calls outlives the way back** (CO-20). The present `switches.json` is looked at before anything is
+changed. When its `extractor_lane` is no lane of `claude`, `codex` or `both`, or the file is damaged (22 §1: it may have
+held the no), `switches.json` and `switches.good.json` come back with `extractor_lane` as `none` and every other key as
+the backup has it, and a line says so. The backup itself is not changed. When the look fails, exit 2 and nothing is
+changed. A 2.0 program knows no `none`: it sends nothing, and its night ends with an error until a lane is set.
+
+When files were replaced, one line names `BACKUP/replaced-{stamp}/` with their number, and says that notes changed since
+the cutover are read again: the restored manifest does not know them.

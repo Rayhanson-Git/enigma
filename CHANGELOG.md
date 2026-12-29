@@ -25,7 +25,9 @@ Restart running servers after the update. Read these before you start:
 - If you run the night from your own copy of `dev/night/`, copy the new scripts over it. Or remove your old scheduler
   entry and use `enigma-mcp schedule install --job night VAULT`.
 - If you ever go back to an older version, move `Claude/Transcripts/` out of the vault first. An older program takes
-  the notes there for ordinary ones and sends them to your agent. `dev/cutover/rollback.sh` reminds you.
+  the notes there for ordinary ones and sends them to your agent. `dev/cutover/rollback.sh` reminds you. Close your
+  agents before you run it. It now refuses while a night runs, says where the replaced files are, and keeps a no to cloud
+  calls (`extractor_lane none`) that you recorded since the update; before, it put the earlier lane back without a word.
 - If your vault's path is a link, snapshots taken by the old `dev/night/snapshot.sh` hold no notes. Take a new one with
   `enigma-night snapshot take VAULT`.
 
