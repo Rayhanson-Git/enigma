@@ -639,7 +639,7 @@ fn drop_old_name(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 /// Are two names the same file (device and inode)? False when either cannot be read, and where there is no identity.
-pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
+fn same_file(a: &Path, b: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;

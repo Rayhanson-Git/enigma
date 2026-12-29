@@ -371,7 +371,9 @@ struct Survey {
 
 /// Is `path` the walked note (abs, rel) in other letters, on a disk that takes both for one file?
 fn same_note(v: &Vault, path: &str, abs: &Path, rel: &str) -> bool {
-    path.to_lowercase() == rel.to_lowercase() && (cfg!(windows) || crate::attachments::same_file(&v.root.join(path), abs))
+    // the real path is given in the letters of the disk, on Windows too, where a folder may tell letters apart
+    let real = |p: &Path| p.canonicalize().ok();
+    path.to_lowercase() == rel.to_lowercase() && real(abs).is_some_and(|abs| real(&v.root.join(path)) == Some(abs))
 }
 
 fn survey(v: &Vault) -> Result<Survey> {

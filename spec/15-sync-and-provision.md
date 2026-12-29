@@ -584,7 +584,8 @@ exit 1) and HOME. Printed commands quote each word as in 15 §6.3 (POSIX).
    - JOB is `librarian` and the Librarian state file (08, 16 §7) does not exist
      in the state dir the job will use (01 §4 derived from HOME and the vault,
      ignoring `ENIGMA_STATE_DIR`, which the job does not get; the vault as one
-     shell word, §6.3, SC-11) →
+     shell word, §6.3, SC-11; known limit: PowerShell still reads a `$` in it as a variable, as before, since no
+     quoting holds in both PowerShell and cmd) →
      `warning: no Librarian sweep has run on this vault yet; the scheduled sweep will refuse until you run "enigma-mcp librarian {vault} --dry-run", review the report, then run "enigma-mcp librarian {vault} --confirm-first-run --max-moves 0"`;
    - JOB is `librarian`, always, after the line above →
      `warning: the librarian job runs the Librarian only, not the night's snapshot, stages and embedding; the night job runs them all: enigma-mcp schedule install --job night VAULT`.
