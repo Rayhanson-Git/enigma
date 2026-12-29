@@ -525,38 +525,97 @@ fn cutover_co_19() {
     assert!(out.contains(&format!("{}/replaced-", b.display())) && out.contains("are read again"), "{out}");
 }
 
+/// CO-20, CO-22: a tree with settings after a cutover; `None` leaves a file out.
+fn settled(before: [Option<&str>; 2], now: [Option<&str>; 2]) -> (Tree, PathBuf) {
+    let t = Tree::new();
+    let put = |texts: [Option<&str>; 2]| {
+        for (f, text) in SETTINGS.iter().zip(texts) {
+            let _ = std::fs::remove_file(t.p(f));
+            if let Some(text) = text {
+                write_file(&t.p(""), f, text);
+            }
+        }
+    };
+    put(before);
+    let (code, out) = t.run("cutover.sh", &t.p("cutover.conf"), &[]);
+    assert_eq!(code, 0, "{out}");
+    put(now);
+    let b = t.backup();
+    (t, b)
+}
+
+const SETTINGS: [&str; 2] = ["state/switches.json", "state/switches.good.json"];
+const CLAUDE: &str = "{\n  \"zeta\": \"a/b é\",\n  \"extractor_lane\": \"claude\",\n  \"daily_calls\": \"60\"\n}\n";
+
 #[test]
 fn cutover_co_20() {
-    // 26 §4: a no to cloud calls recorded since the cutover outlives the way back, and so does a file that may hold one
+    // 26 §4: a no to cloud calls recorded since the cutover outlives the way back, and so does a file that may hold one.
+    // The lane alone does not hold a 2.0 night: its focus and keys stages ask the day's cap only, so the cap is 0 too.
     use std::os::unix::fs::PermissionsExt;
-    let before = "{\n  \"zeta\": \"a/b é\",\n  \"extractor_lane\": \"claude\",\n  \"daily_calls\": \"60\"\n}\n";
-    let files = ["state/switches.json", "state/switches.good.json"];
-    for (now, lane) in [("{\"extractor_lane\": \"none\"}\n", "none"), ("{\"extractor_lane\": \"none\",}", "none"), ("{\"extractor_lane\": \"both\"}\n", "claude")] {
-        let t = Tree::new();
-        for f in files {
-            write_file(&t.p(""), f, before);
-            std::fs::set_permissions(t.p(f), std::fs::Permissions::from_mode(0o600)).unwrap();
-        }
-        t.run("cutover.sh", &t.p("cutover.conf"), &[]);
-        std::fs::write(t.p("state/switches.json"), now).unwrap();
-        let b = t.backup();
-        // the settings cannot be looked at: nothing is put back on a guess
-        write_file(&t.p("stubs"), "osascript", "#!/bin/bash\nexit 1\n");
-        make_executable(&t.p("stubs/osascript"));
-        let path = format!("{}:{}", t.p("stubs").display(), std::env::var("PATH").unwrap_or_default());
-        let (code, out) = t.run("rollback.sh", &b, &[("PATH", &path)]);
-        assert!(code == 2 && out.contains("nothing was changed"), "{out}");
-        assert_eq!(t.read("install/enigma-mcp"), t.read("new/enigma-mcp"));
+    let no = "{\"extractor_lane\": \"none\"}\n";
+    let held = CLAUDE.replace("\"claude\"", "\"none\"").replace("\"60\"", "\"0\"");
+    let alone = "{\n  \"extractor_lane\": \"none\",\n  \"daily_calls\": \"0\"\n}\n";
+    let (c, bad) = (Some(CLAUDE), Some("{\"extractor_lane\": \"none\",}"));
+    for (name, before, now, after) in [
+        ("a no", [c, c], [Some(no), Some(no)], held.as_str()),
+        ("a near miss", [c, c], [Some("{\"extractor_lane\": \" None\"}"), c], &held),
+        ("damaged", [c, c], [bad, c], &held),
+        ("the file is gone, its copy holds the no", [c, c], [None, Some(no)], &held),
+        ("no settings at the cutover", [None, None], [Some(no), Some(no)], alone),
+        ("no settings at the cutover, damaged since", [None, None], [bad, c], &held),
+        ("a kept file that cannot be read", [Some("{bad"), c], [Some(no), Some(no)], &held),
+        ("no readable settings at all", [None, None], [bad, None], alone),
+    ] {
+        let (t, b) = settled(before, now);
         let (code, out) = t.run("rollback.sh", &b, &[]);
-        assert_eq!(code, 0, "{out}");
-        for f in files {
-            let text = String::from_utf8(t.read(f)).unwrap();
-            assert_eq!(text, before.replace("\"claude\"", &format!("\"{lane}\"")), "{now}: {f}");
-            assert_eq!(std::fs::metadata(t.p(f)).unwrap().permissions().mode() & 0o777, 0o600, "{f}");
+        assert_eq!(code, 0, "{name}: {out}");
+        for f in SETTINGS {
+            assert_eq!(String::from_utf8(t.read(f)).unwrap(), after, "{name}: {f}");
+            assert_eq!(std::fs::metadata(t.p(f)).unwrap().permissions().mode() & 0o777, 0o600, "{name}: {f}");
         }
-        assert_eq!(out.contains("extractor_lane is none"), lane == "none", "{out}");
+        assert!(out.contains("extractor_lane is none and daily_calls is 0"), "{name}: {out}");
+        assert_eq!(out.contains("a 1.x program reads no settings file"), before[0].is_none(), "{name}: {out}");
         assert!(Command::new("shasum").args(["-a", "256", "-c", "--quiet", "SHA256SUMS"]).current_dir(&b).status().unwrap().success(), "the backup itself is not changed");
     }
+    // no no: the settings of the cutover, byte for byte; and settings that held the no at the cutover keep their cap
+    let both = CLAUDE.replace("claude", "both");
+    let was_no = CLAUDE.replace("claude", "none");
+    for (before, now, after) in [(CLAUDE, both.as_str(), CLAUDE), (was_no.as_str(), was_no.as_str(), was_no.as_str())] {
+        let (t, b) = settled([Some(before); 2], [Some(now); 2]);
+        let (code, out) = t.run("rollback.sh", &b, &[]);
+        assert_eq!(code, 0, "{out}");
+        assert!(!out.contains("daily_calls is 0"), "{out}");
+        for f in SETTINGS {
+            assert_eq!(String::from_utf8(t.read(f)).unwrap(), after, "{f}");
+        }
+    }
+}
+
+#[test]
+fn cutover_co_22() {
+    // 26 §4: what cannot be looked at or put back stops the rollback before its first change
+    use std::os::unix::fs::PermissionsExt;
+    let (t, b) = settled([Some(CLAUDE); 2], [Some("{\"extractor_lane\": \"none\"}\n"); 2]);
+    write_file(&t.p(""), "state/manifest.json", "newer");
+    let refused = |env: &[(&str, &str)], why: &str| {
+        let (code, out) = t.run("rollback.sh", &b, env);
+        assert!(code == 2 && out.contains(why) && out.contains("nothing was changed"), "{out}");
+        assert_eq!(t.read("install/enigma-mcp"), t.read("new/enigma-mcp"));
+        assert_eq!(t.read("state/manifest.json"), b"newer");
+    };
+    write_file(&t.p("stubs"), "osascript", "#!/bin/bash\nexit 1\n");
+    make_executable(&t.p("stubs/osascript"));
+    let path = format!("{}:{}", t.p("stubs").display(), std::env::var("PATH").unwrap_or_default());
+    refused(&[("PATH", &path)], "osascript failed");
+    let main = t.p("state/switches.json");
+    if unsafe { libc::geteuid() } != 0 {
+        std::fs::set_permissions(&main, std::fs::Permissions::from_mode(0o000)).unwrap();
+        refused(&[], "is not a file that can be read");
+        std::fs::set_permissions(&main, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    std::fs::remove_file(&main).unwrap();
+    std::fs::create_dir(&main).unwrap();
+    refused(&[], "is not a file that can be read");
 }
 
 #[test]

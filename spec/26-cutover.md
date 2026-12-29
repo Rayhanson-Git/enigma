@@ -91,11 +91,23 @@ that does not name the vault gets a general line instead, which says what to loo
 the agents, because servers started on the new build keep running it until then. The stale gate of §3 does not find
 those servers: it looks for servers older than the cutover, and the reminder says so.
 
-**A no to cloud calls outlives the way back** (CO-20). The present `switches.json` is looked at before anything is
-changed. When its `extractor_lane` is no lane of `claude`, `codex` or `both`, or the file is damaged (22 §1: it may have
-held the no), `switches.json` and `switches.good.json` come back with `extractor_lane` as `none` and every other key as
-the backup has it, and a line says so. The backup itself is not changed. When the look fails, exit 2 and nothing is
-changed. A 2.0 program knows no `none`: it sends nothing, and its night ends with an error until a lane is set.
+**Looked at before the first change** (CO-22). Every file that is put back must be in the backup, and what stands in its
+place now must be a file that can be read, or nothing. The settings must be readable by the system's JavaScript
+(`osascript`). Otherwise exit 2 and nothing is changed.
 
-When files were replaced, one line names `BACKUP/replaced-{stamp}/` with their number, and says that notes changed since
-the cutover are read again: the restored manifest does not know them.
+**A no to cloud calls outlives the way back** (CO-20). It is held when the present `switches.json` names a lane that is
+none of `claude`, `codex` and `both`, or cannot be read as a JSON object (22 §1: it may have held the no), or is gone
+while its last good copy says `none`. Then `switches.json` and `switches.good.json` are both written, before any other
+file, with `extractor_lane` as `none`, `daily_calls` as `0` and every other key as the cutover's settings have it
+(without readable ones, as the present settings have it). The lane alone would not do: a 2.0 night's focus and keys
+stages ask the day's cap and never the lane. With both, a 2.0 program sends nothing, and its night ends with an error
+until they are set. One line says so and names the two commands. Settings that already said `none` at the cutover are
+put back as they were. The backup itself is not changed.
+
+When the backup holds no `switches.json`, a line warns that a 1.x program reads no settings file, so the no does not
+hold there, and that its scheduled jobs are to be taken out first. A backup that names no state folder gets a line that
+says to record the no again.
+
+When files were replaced, one line names `BACKUP/replaced-{stamp}/` with their number. It says that settings and entity
+notes are the ones of the cutover, and that notes changed since then are read again: the restored manifest does not know
+them.
