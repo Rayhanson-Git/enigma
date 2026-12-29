@@ -33,3 +33,11 @@ cases:
     then: the next move's record starts a line of its own; an earlier move can still be undone, and the undo writes the cut line back as it is
   - id: MV-19 an undo whose manifest step fails, in a vault where the owner has since written a link to the old place
     then: every file is what it was before the undo, that link too
+  - id: MV-20 an undo with a graph cache built after the move
+    then: the notes related to the restored note are those that a cache built afresh names
+  - id: MV-21 an undo after a rewritten note was itself moved
+    then: its link is turned back where the later move took it
+  - id: MV-22 an undo that was stopped after the note went back
+    then: asked for again it turns the links back and marks the entry undone; a note that merely went missing is still refused
+  - id: MV-23 undo of a move after which a rewritten note was moved, and that later move's undo stopped half way
+    then: the link is turned back in the note where it is

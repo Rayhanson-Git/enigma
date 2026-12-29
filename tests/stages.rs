@@ -408,3 +408,67 @@ fn gate_gt_34() {
     assert!(line.contains("3 with no verdict (0 read; 3 the held list could not be read); gate/held.tsv cannot be read: nothing is released; "), "{line}");
     assert_eq!((read("released.tsv"), read("held.tsv")), (format!("{}\n", gate::rules()), "held 1\nnot a line\n".to_string()));
 }
+
+#[test]
+fn stages_sg_16() {
+    // 27 §6: what the re-read wrote is in the graph cache when it ends
+    let (d, st, _snap) = setup(true);
+    let v = Vault::open(d.path()).unwrap();
+    let db = st.path().join("graph.db");
+    enigma_mcp::graph::rebuild(&v, &db).unwrap();
+    let ex = Inventor { calls: AtomicUsize::new(0), per_pack: 1 };
+    enigma_mcp::stages::reread(&v, st.path(), &ex, later(), &common::now()).unwrap();
+    let found = enigma_mcp::graph::Graph::load(&db).unwrap().find("Thing 0 0", None);
+    assert_eq!(found.len(), 1, "the cache does not know the new entity: {found:?}");
+}
+
+#[test]
+fn stages_sg_17() {
+    // 27 §6: the re-read reads what the indexer reads: not the ignored folder, not a note that is not on this Mac
+    let (d, _st, _snap) = setup(false);
+    write_file(d.path(), "copilot/chat.md", "# C\n\nkept home\n");
+    let v = Vault::open(d.path()).unwrap();
+    let notes = || enigma_mcp::stages::packs(&v).unwrap().into_iter().map(|(_, note, _)| note).collect::<Vec<_>>();
+    assert_eq!(notes(), ["A.md", "B.md"]);
+    enigma_mcp::faults::arm("dataless", enigma_mcp::faults::Fault::Os(1), 1);
+    let left = notes();
+    enigma_mcp::faults::reset();
+    assert_eq!(left, ["B.md"], "a note that is not on this Mac was read");
+}
+
+#[test]
+fn stages_sg_18() {
+    // 27 §6: a run that is held after it applied a pack leaves a cache that knows that pack too
+    let (d, st, _snap) = setup(true);
+    for n in ["One", "Two"] {
+        write_file(d.path(), &format!("Claude/Graph/Topics/{n}.md"), &format!("---\nentity: topic\n---\n# {n}\n"));
+    }
+    let v = Vault::open(d.path()).unwrap();
+    let db = st.path().join("graph.db");
+    enigma_mcp::graph::rebuild(&v, &db).unwrap();
+    let ex = Inventor { calls: AtomicUsize::new(0), per_pack: 5 };
+    let line = enigma_mcp::stages::reread(&v, st.path(), &ex, later(), &common::now()).unwrap();
+    assert!(line.contains("re-read held"), "{line}");
+    assert_eq!(enigma_mcp::graph::Graph::load(&db).unwrap().find("Thing 0 0", None).len(), 1);
+}
+
+#[test]
+fn stages_sg_19() {
+    // 27 §6: a run killed after its last pack, before the cache was rebuilt: the next one has no pack left and rebuilds it
+    let (d, st, _snap) = setup(true);
+    let v = Vault::open(d.path()).unwrap();
+    let ex = Inventor { calls: AtomicUsize::new(0), per_pack: 1 };
+    let db = st.path().join("graph.db");
+    enigma_mcp::graph::rebuild(&v, &db).unwrap();
+    let old = std::fs::read(&db).unwrap();
+    let run = || enigma_mcp::stages::reread(&v, st.path(), &ex, later(), &common::now()).unwrap();
+    run();
+    let state = st.path().join("reread/state.json");
+    let mut kept: serde_json::Value = serde_json::from_slice(&std::fs::read(&state).unwrap()).unwrap();
+    kept["cache_behind"] = json!(true);
+    std::fs::write(&state, kept.to_string()).unwrap();
+    std::fs::write(&db, old).unwrap();
+    run();
+    assert_eq!(ex.calls.load(Ordering::SeqCst), 2, "no pack is read twice");
+    assert_eq!(enigma_mcp::graph::Graph::load(&db).unwrap().find("Thing 0 0", None).len(), 1);
+}

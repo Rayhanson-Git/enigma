@@ -566,3 +566,23 @@ fn night_np_59() {
     let told = std::fs::read_to_string(p("told")).unwrap();
     assert!(!told.is_empty() && told.lines().all(|l| l == format!("[{state}]")), "{told}");
 }
+
+#[cfg(unix)]
+#[test]
+fn night_program_np_60() {
+    // 01 §4: a state folder that the night is the first to make is the owner's alone
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let p = |name: &str| d.path().join(name);
+    std::fs::create_dir(p("vault")).unwrap();
+    let _ = Command::new(env!("CARGO_BIN_EXE_enigma-night"))
+        .args(["run".into(), p("vault"), "--state-dir".into(), p("new/state"), "--bin".into(), p("none"), "--lock".into(), p("lock"), "--root".into(), p("snaps"), "--snapshot-home".into(), p("home")])
+        .args(["--no-embed", "--no-stages"])
+        .env("ENIGMA_NIGHT_INDEX_RUNNING", "no")
+        .env("HOME", p("home"))
+        .env_remove("ENIGMA_STATE_DIR")
+        .env_remove("ENIGMA_VAULT_PATH")
+        .output()
+        .unwrap();
+    assert_eq!(std::fs::metadata(p("new/state")).unwrap().permissions().mode() & 0o777, 0o700);
+}

@@ -295,3 +295,14 @@ fn night_windows_commands_wn_02() {
     let (skip, stop, done) = (at(r#"if %erc%==3 if exist "%ENIGMA_NIGHT_BIN%" goto done"#), at(r#""%ENIGMA_NIGHT_BIN%" stop"#), at(":done"));
     assert!(embed < skip && skip < stop && stop < done, "{embed} {skip} {stop} {done}");
 }
+
+#[test]
+fn schedule_sc_11() {
+    // 15 §9: the printed commands take a vault whose path has a space as one word
+    let s = S::new();
+    let v = s.p("My vault");
+    std::fs::create_dir_all(&v).unwrap();
+    let o = s.go(&["print", "--job", "librarian", v.to_str().unwrap()]);
+    let word = enigma_mcp::mcp_sync::quote_word(&std::fs::canonicalize(&v).map(enigma_mcp::config::plain).unwrap().display().to_string());
+    assert!(err(&o).contains(&format!("enigma-mcp librarian {word} --dry-run")) && err(&o).contains(&format!("enigma-mcp librarian {word} --confirm-first-run")), "{}", err(&o));
+}

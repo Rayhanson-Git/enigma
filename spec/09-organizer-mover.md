@@ -261,15 +261,21 @@ match.
    true. None → VaultError `No undoable move found for: {path}`.
 2. `to` is not a file → VaultError `Cannot undo: file no longer at {to}`;
    `from` exists → VaultError `Cannot undo: original location occupied: {from}`.
+   A rewrite path that a later move of the journal, not undone, took elsewhere is followed there (MV-21);
+   one whose own undo was stopped with its note back already counts as undone (MV-23).
 3. Move the file back (parents created, lock-retry); reverse_rewrites(from,
    to, the entry's rewrite paths); rename_manifest_entry(to, from) (a failure
    record moves back too).
+   Before the note goes back the entry gets `undoing: true` in the journal. Where an undo was stopped after that
+   (the entry says so, `to` is gone and `from` is there), the same undo goes on from the links (MV-22).
 4. Mark the entry undone and rewrite the whole journal (one compact line per
    entry, LF-terminated). If a part of step 3 after the file's move, or this
    step, fails: the links, the file and the manifest entry go back to what the
    move had made of them (ignoring errors) and the error is raised, so the same
    undo can be asked for again. A rewritten note gets its bytes back as in §4.3 step 6: a link the owner wrote to the
    old place since the move stays.
+   Then the graph cache, when there is one, is rebuilt (or removed when that fails), so that it names the note
+   where it is again (MV-20).
 5. Make sure the move log note exists and append
 
    ```text

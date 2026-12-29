@@ -202,7 +202,8 @@ truthy `command` → abort `manifest entry {quoted(name)}: stdio transport requi
 names, env keys or why; the manifest data is not modified): `{ENIGMA_BIN}` →
 EXE; `{REPO}` → the absolute directory containing the manifest file in use
 (the current directory for the built-in manifest); `{VAULT}` → `--vault`, else
-`ENIGMA_VAULT_PATH`; when neither exists and a value contains `{VAULT}` → abort
+`ENIGMA_VAULT_PATH`, made absolute against the current folder, since each session
+starts the server in its own (MS-17); when neither exists and a value contains `{VAULT}` → abort
 `manifest entry needs {VAULT}: pass --vault or set ENIGMA_VAULT_PATH`.
 
 ### 6.2 Config and classification
@@ -338,7 +339,7 @@ refusal writes nothing. The manifest's version is what says that the plugin is w
 between two files is repaired by the next one.
 
 **enable_plugins(ids)**: existing = `.obsidian/community-plugins.json` list (absent
-→ []); added = ids not in existing (order kept); if any, write existing +
+→ []; JSON that is no list → an error, and the file stays, PV-15); added = ids not in existing (order kept); if any, write existing +
 added as indented File JSON with no final newline. Return added.
 
 ### 7.3 provision(vault, fetch)
@@ -582,7 +583,8 @@ exit 1) and HOME. Printed commands quote each word as in 15 §6.3 (POSIX).
      where folder is the matched folder;
    - JOB is `librarian` and the Librarian state file (08, 16 §7) does not exist
      in the state dir the job will use (01 §4 derived from HOME and the vault,
-     ignoring `ENIGMA_STATE_DIR`, which the job does not get) →
+     ignoring `ENIGMA_STATE_DIR`, which the job does not get; the vault as one
+     shell word, §6.3, SC-11) →
      `warning: no Librarian sweep has run on this vault yet; the scheduled sweep will refuse until you run "enigma-mcp librarian {vault} --dry-run", review the report, then run "enigma-mcp librarian {vault} --confirm-first-run --max-moves 0"`;
    - JOB is `librarian`, always, after the line above →
      `warning: the librarian job runs the Librarian only, not the night's snapshot, stages and embedding; the night job runs them all: enigma-mcp schedule install --job night VAULT`.

@@ -151,3 +151,19 @@ cases:
     given: "rows whose last property is a block text that ends in empty lines, or .nan; a row with the changed column written twice"
     when: upsert with the key fields and a new stage
     then: updated, the owner's property kept; of the two lines the last is replaced
+  - id: SH-44
+    given: "in a sheet's folder a link to a note outside the vault and one to a note elsewhere in it, each with the key fields of a row"
+    when: rows; then upsert with those key fields
+    then: no row; a new row is written and both notes are as they were
+  - id: SH-45
+    given: "a new row with the text 2026-02-30 in a string column; then one with 2026-02-28"
+    when: upsert, then rows
+    then: "both read back; the first is written quoted, the second bare"
+  - id: SH-46
+    given: "a server, and sheets.lock held by another"
+    when: sheet_upsert sets column a of a row; while it waits the holder writes column b, then lets go
+    then: the row has both
+  - id: SH-47
+    given: "a row with a column written with an escape, and a column whose name is not plain ASCII"
+    when: three upserts that change both
+    then: each stands once, with the last value

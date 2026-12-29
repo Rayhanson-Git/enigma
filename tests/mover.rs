@@ -272,3 +272,76 @@ fn mover_mv_19() {
     assert!(undo_move(&v, st.path(), "Projects/Idea.md", &now()).is_err());
     assert_eq!(snapshot(d.path()), moved);
 }
+
+#[test]
+fn mover_mv_20() {
+    // 09 §5: after an undo the graph cache names the note where it is again
+    use enigma_mcp::graph::{self, Entity, Extraction, Graph};
+    let d = vault_with(&[("Signal.md", "# Signal\n")]);
+    let (v, st) = (open(&d), tempfile::tempdir().unwrap());
+    let ent = Entity { name: "Harbour".into(), ty: "topic".into(), aliases: vec![], summary: "S.".into() };
+    graph::apply(&v, "Signal.md", &Extraction { entities: vec![ent], relations: vec![] }, &now()).unwrap();
+    let r = mv(&d, st.path());
+    record_move(&v, st.path(), &r, 0.9, &[], &now()).unwrap();
+    let db = st.path().join("graph.db");
+    graph::rebuild(&v, &db).unwrap();
+    let named = |note: &str| Graph::load(&db).unwrap().note_entity_paths(note);
+    assert_eq!(named("02 - Orbit/Signal.md"), ["Claude/Graph/Topics/Harbour"]);
+    undo_move(&v, st.path(), "02 - Orbit/Signal.md", &now()).unwrap();
+    assert_eq!((named("Signal.md"), named("02 - Orbit/Signal.md").is_empty()), (vec!["Claude/Graph/Topics/Harbour".to_string()], true));
+}
+
+#[test]
+fn mover_mv_21() {
+    // 09 §5: a note whose link was rewritten, and which was itself moved later, gets its link turned back where it is now
+    let d = vault_with(&[("A.md", "a\n"), ("B.md", "[[A]]\n")]);
+    let (v, st) = (open(&d), tempfile::tempdir().unwrap());
+    for (from, to) in [("A.md", "Projects/A.md"), ("B.md", "Areas/B.md")] {
+        let r = move_note(&v, st.path(), from, to, None).unwrap();
+        record_move(&v, st.path(), &r, 0.9, &[], &now()).unwrap();
+    }
+    assert_eq!(read(&d, "Areas/B.md"), "[[Projects/A]]\n");
+    undo_move(&v, st.path(), "Projects/A.md", &now()).unwrap();
+    assert_eq!(read(&d, "Areas/B.md"), "[[A]]\n");
+}
+
+#[test]
+fn mover_mv_22() {
+    // 09 §5: an undo that was stopped after the note went back is asked for again and finishes
+    let d = fixture();
+    let (v, st) = (open(&d), tempfile::tempdir().unwrap());
+    let r = mv(&d, st.path());
+    record_move(&v, st.path(), &r, 0.9, &[], &now()).unwrap();
+    let journal = st.path().join(JOURNAL);
+    // as the stop leaves it: the undo is written down as begun, the note is back, the links are not
+    std::fs::write(&journal, std::fs::read_to_string(&journal).unwrap().replace("\"undone\"", "\"undoing\":true,\"undone\"")).unwrap();
+    std::fs::rename(d.path().join("02 - Orbit/Signal.md"), d.path().join("Signal.md")).unwrap();
+    undo_move(&v, st.path(), "02 - Orbit/Signal.md", &now()).unwrap();
+    assert!(!read(&d, "02 - Orbit/Research.md").contains("02 - Orbit/Signal"), "a link was left behind");
+    let entry = std::fs::read_to_string(&journal).unwrap();
+    assert!(entry.contains("\"undone\": true") && !entry.contains("undoing"), "{entry}");
+    // a note that merely went missing is no stopped undo
+    let r = mv(&d, st.path());
+    record_move(&v, st.path(), &r, 0.9, &[], &now()).unwrap();
+    std::fs::rename(d.path().join("02 - Orbit/Signal.md"), d.path().join("Signal.md")).unwrap();
+    assert!(undo_move(&v, st.path(), "02 - Orbit/Signal.md", &now()).is_err());
+}
+
+#[test]
+fn mover_mv_23() {
+    // 09 §5: a later move whose own undo was stopped, its note back already, is no place to look for that note
+    // (a guard of the way later moves are followed, MV-21: the code before that never followed one)
+    let d = vault_with(&[("A.md", "a\n"), ("B.md", "[[A]]\n")]);
+    let (v, st) = (open(&d), tempfile::tempdir().unwrap());
+    for (from, to) in [("B.md", "Areas/B.md"), ("A.md", "Projects/A.md"), ("Areas/B.md", "Late/B.md")] {
+        let r = move_note(&v, st.path(), from, to, None).unwrap();
+        record_move(&v, st.path(), &r, 0.9, &[], &now()).unwrap();
+    }
+    let journal = st.path().join(JOURNAL);
+    let text = std::fs::read_to_string(&journal).unwrap();
+    let last = text.lines().last().unwrap();
+    std::fs::write(&journal, text.replace(last, &last.replace("\"undone\"", "\"undoing\":true,\"undone\""))).unwrap();
+    std::fs::rename(d.path().join("Late/B.md"), d.path().join("Areas/B.md")).unwrap();
+    undo_move(&v, st.path(), "Projects/A.md", &now()).unwrap();
+    assert_eq!(read(&d, "Areas/B.md"), "[[A]]\n");
+}

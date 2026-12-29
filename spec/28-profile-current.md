@@ -9,7 +9,8 @@ With the switch `profile_refresh` on and a profile published, the stage `focus` 
 night (it refuses without `seal`; it counts against the daily allowance, 27 §2). Its sources are only: notes of
 `Claude/Sessions/` changed in the last 14 days, the open tasks of `Claude/Tasks.md`, and the lines of
 `Claude/Decisions.md` dated in the last 14 days. Never `Claude/Inbox/`, never a clipped or derived note: a note is judged
-by the place it really is at, so a link in `Claude/Sessions/` to a note elsewhere is left out.
+by the place it really is at, so a link in `Claude/Sessions/` to a note elsewhere is left out. The task list and the
+decision log are read only where they stand themselves, never through a link (FC-24).
 The call's prompt holds the whole published profile, then these sources: the model must see the lines it may
 replace (§2, 31 §5). It is the only model call Enigma makes that reads the published profile. It goes to
 Claude, or with `agent_check` on to the recorded lane's agent (27 §9 step 7), and does not depend on `personal`; under `full` it is made only once a lane is recorded
@@ -47,7 +48,7 @@ One that exists but cannot be read or parsed is not an empty one: it is left as 
 its call, and the apply, `tick` and `untick` stop, each with a line naming the file. The ledger has one
 writer at a time: the focus (from its second read of the ledger, after the model's call, to its end), the apply,
 `tick` and `untick` each hold `profile/proposals.lock` from their read to their save and wait for one another,
-so a tick or an untick made while the night works is never saved over by the night's older reading.
+so a tick or an untick made while the night works is never saved over by the night's older reading. `profile publish` and `profile withdraw` take the same turn, and the night reads the profile within its own (FC-23).
 
 - A pending proposal in a time-bound section applies itself after **7 nights**: `old` is replaced by `new`
   (when `old` is still there), the old build is kept in `history/`, and one notice line is appended to

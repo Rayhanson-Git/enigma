@@ -85,6 +85,7 @@ pub fn install(job: &Job, vault: &Path) -> u8 {
     let template = if job.name == "index" { nightly::INDEX_PLIST } else { nightly::LIBRARIAN_PLIST };
     let text = nightly::render(template, job.exe, &root, &home);
     let v = root.display();
+    let word = crate::mcp_sync::quote_word(&v.to_string());
     if let Some(folder) = protected(&root, &home) {
         eprintln!(
             "warning: {v} is in a folder macOS protects ({}); a launchd job can read it only after you grant Full Disk Access to {} (System Settings > Privacy & Security > Full Disk Access), otherwise the scheduled run fails with \"cannot read vault (macOS privacy permission for enigma-mcp/launchd?)\" or a permission error",
@@ -96,7 +97,7 @@ pub fn install(job: &Job, vault: &Path) -> u8 {
     let swept = config::derived_state_dir(&root).is_ok_and(|st| librarian::state_path(&st).exists());
     if job.name == "librarian" && !swept {
         eprintln!(
-            "warning: no Librarian sweep has run on this vault yet; the scheduled sweep will refuse until you run \"enigma-mcp librarian {v} --dry-run\", review the report, then run \"enigma-mcp librarian {v} --confirm-first-run --max-moves 0\""
+            "warning: no Librarian sweep has run on this vault yet; the scheduled sweep will refuse until you run \"enigma-mcp librarian {word} --dry-run\", review the report, then run \"enigma-mcp librarian {word} --confirm-first-run --max-moves 0\""
         );
     }
     if job.name == "librarian" {
@@ -427,6 +428,7 @@ pub fn install_night(job: &Job, vault: &Path, at: (u32, u32), extra: &[String]) 
         }
     }
     let v = root.display();
+    let word = crate::mcp_sync::quote_word(&v.to_string());
     if system == System::Mac
         && let Some(folder) = protected(&root, &home)
     {
@@ -439,7 +441,7 @@ pub fn install_night(job: &Job, vault: &Path, at: (u32, u32), extra: &[String]) 
     let state = args.night.state_dir.clone().map_or_else(|| config::derived_state_dir(&root), Ok);
     if !state.is_ok_and(|st| librarian::state_path(&st).exists()) {
         eprintln!(
-            "warning: no Librarian sweep has run on this vault yet; the night's sweep will refuse until you run \"enigma-mcp librarian {v} --dry-run\", review the report, then run \"enigma-mcp librarian {v} --confirm-first-run --max-moves 0\""
+            "warning: no Librarian sweep has run on this vault yet; the night's sweep will refuse until you run \"enigma-mcp librarian {word} --dry-run\", review the report, then run \"enigma-mcp librarian {word} --confirm-first-run --max-moves 0\""
         );
     }
     if system == System::Mac

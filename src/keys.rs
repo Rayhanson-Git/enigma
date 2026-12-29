@@ -65,6 +65,10 @@ pub fn stage(v: &Vault, state: &Path, model: &str, complete: &dyn Complete, dead
     let mut first: Vec<(String, String, String)> = vec![];
     let mut todo: Vec<(String, String, String)> = vec![]; // (path, anchor, text)
     for (abs, rel) in crate::search::walk(v, None)? {
+        // as the re-read (27 §6): neither an ignored folder nor a note that is not on this Mac
+        if crate::indexer::ignored(&rel) || crate::guards::dataless(&abs) {
+            continue;
+        }
         let Ok(text) = crate::vault::read_lenient(&abs) else { continue };
         if crate::passages::kind(&rel, Some(&text)) != crate::passages::Kind::Chat || crate::picture_notes::written(&text) {
             continue;

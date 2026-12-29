@@ -369,6 +369,11 @@ struct Survey {
     chats: Vec<(String, String)>,
 }
 
+/// Is `path` the walked note (abs, rel) in other letters, on a disk that takes both for one file?
+fn same_note(v: &Vault, path: &str, abs: &Path, rel: &str) -> bool {
+    path.to_lowercase() == rel.to_lowercase() && (cfg!(windows) || crate::attachments::same_file(&v.root.join(path), abs))
+}
+
 fn survey(v: &Vault) -> Result<Survey> {
     let notes = crate::search::walk(v, None)?;
     let chats = notes
@@ -517,7 +522,9 @@ fn write_notes(v: &Vault, state: &Path, sw: &Switches, survey: &Survey, clips: &
         return Ok(passed);
     }
     // 36 §8.5: every other note of the folder that names a picture: a stray copy, the note of a chat that is gone
-    for (abs, rel) in survey.notes.iter().filter(|(_, rel)| rel.starts_with(FOLDER) && !own.contains(rel.as_str())) {
+    // a chat renamed in letter case alone still has its note, which the walk lists in the old letters
+    let is_own = |abs: &Path, rel: &str| own.contains(rel) || own.iter().any(|path| same_note(v, path, abs, rel));
+    for (abs, rel) in survey.notes.iter().filter(|(abs, rel)| rel.starts_with(FOLDER) && !is_own(abs, rel)) {
         match standing(abs) {
             Err(()) => passed.unwritten += usize::from(hangs),
             Ok(Some(old)) if picture_notes::has_pictures(&old.text) => match picture_notes::without_pictures(&old.text).map(|new| v.write(rel, &new, true, false)) {
@@ -575,7 +582,8 @@ pub fn run(v: &Vault, state: &Path, load: Loader, o: &Options) -> Result<Report>
     let mut kept = Kept::load(state, o.model)?;
     let mut rep = Report::default();
     let survey = survey(v)?;
-    rep.orphans = survey.notes.iter().filter_map(|(_, rel)| chat_of(rel)).filter(|chat| !survey.chats.iter().any(|(rel, _)| rel == chat)).count();
+    let has_chat = |abs: &Path, rel: &str, chat: &str| survey.chats.iter().any(|(own, _)| own == chat || same_note(v, &path_of(own), abs, rel));
+    rep.orphans = survey.notes.iter().filter(|(abs, rel)| chat_of(rel).is_some_and(|chat| !has_chat(abs, rel, &chat))).count();
     let audio = files_of(v, crate::media::Type::Audio)?;
     let places = crate::media_map::places(&survey.chats, &audio);
     rep.no_chat = audio.len() - places.len();

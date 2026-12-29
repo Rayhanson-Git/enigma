@@ -14,6 +14,16 @@ impl Drop for Held {
     }
 }
 
+/// One writer at a time of something that is read, changed and written back (03 §8, 10 §6, 22 §1): `name` in the
+/// state folder, waited for and given up on drop.
+pub fn turn(state_dir: &Path, name: &str) -> Result<Held> {
+    let path = state_dir.join(name);
+    let held = Held(OpenOptions::new().read(true).append(true).create(true).open(&path).map_err(|e| Error::io(&e, &path))?);
+    crate::faults::at("turn");
+    held.0.lock().map_err(|e| Error::io(&e, &path))?;
+    Ok(held)
+}
+
 /// Held while alive; dropping unlocks the file and closes it.
 pub struct CaretakerLock(#[allow(dead_code)] Held);
 

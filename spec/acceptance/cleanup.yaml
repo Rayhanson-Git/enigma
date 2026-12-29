@@ -45,3 +45,7 @@ cases:
     then: 'no orphan and never retired: with every orphan retired, its file is left byte for byte'
   - id: CL-19 a note that is not valid UTF-8
     then: 'an entity note with a relation to a gone note, and a dead stub, each with a byte E9 in it: repair and flatten leave both byte for byte, and a good note beside them is repaired'
+  - id: CL-20 a target that is there but cannot be read
+    then: 'an entity note with a relation to a note of mode 000, and a stub that leads to it, both before it in path order: repair and flatten leave both as they were' 
+  - id: CL-21 a target of which only iCloud's placeholder is there
+    then: 'the relation to it stays' 

@@ -154,12 +154,7 @@ pub const DECISIONS: &str = "Claude/Decisions.md";
 /// The tasks lock (03 §8): one writer of the tasks file at a time among this version's servers, waited for and
 /// given up on drop. None without a state folder.
 pub fn tasks_lock(state: Option<&std::path::Path>) -> Result<Option<crate::lock::Held>> {
-    let Some(state) = state else { return Ok(None) };
-    let path = state.join("tasks.lock");
-    let file = std::fs::OpenOptions::new().read(true).append(true).create(true).open(&path).map_err(|e| Error::io(&e, &path))?;
-    let held = crate::lock::Held(file);
-    held.0.lock().map_err(|e| Error::io(&e, &path))?;
-    Ok(Some(held))
+    state.map(|state| crate::lock::turn(state, "tasks.lock")).transpose()
 }
 
 /// finish_task(content) (03 §8): the one open task `content` names gets its tick and today's date; nothing is removed.

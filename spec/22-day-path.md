@@ -73,6 +73,10 @@ Setting `mode`, by `enigma-mcp mode full|lite` (14 §2) or `enigma-mcp switch mo
 file and keeps every other key. One written into the file by hand is
 still read as above, and a valid value of one adds no line to `problems`.
 
+**One writer at a time.** `enigma-mcp switch NAME VALUE`, `mode` and `--restore` hold an exclusive OS lock on
+`switches.lock` in the state folder from their first read of the file to their last write, and wait for it: two at
+once would each write back the other's old value (SW-30).
+
 **The last good copy.** `switches.good.json` in the state folder holds the bytes of the last file that
 `enigma-mcp switch NAME VALUE` wrote. That command, and `enigma-mcp mode`, which sets through it, are its only writers: after the rename of `switches.json` has
 succeeded it writes the same bytes there (a temporary file in the same folder, mode 600, then a rename). A copy

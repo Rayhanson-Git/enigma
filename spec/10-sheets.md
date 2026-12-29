@@ -117,7 +117,7 @@ required columns (column order) whose field is absent or null →
 ## 5. Rows and matching
 
 - **rows**: `*.md` files directly in the sheet folder (not sub-folders), path
-  order, excluding `_schema.md`; each read leniently (lock-retry) → (path
+  order, excluding `_schema.md` and links that lead out of the folder (SH-44); each read leniently (lock-retry) → (path
   `{folder}/{file name}`, frontmatter).
 - **render_filename(schema, fields)**: substitute `{column}` placeholders of
   the filename pattern with display() of the field (empty when absent) for every
@@ -141,8 +141,11 @@ required columns (column order) whose field is absent or null →
 
 ## 6. Writing rows
 
-**Frontmatter lines**: a string value matching the date pattern is written
-`{key}: {value}` unquoted; any other value is the YAML dump (block style, 16 §2.3) of the
+**One writer at a time**: the server holds an exclusive OS lock on `sheets.lock` in the state folder, where there is one,
+around sheet_upsert, and waits for it (SH-46). A symbolic link at a new row's name counts as a taken name (SH-44).
+
+**Frontmatter lines**: a string value matching the date pattern that is a day of the calendar is written
+`{key}: {value}` unquoted (`2026-02-30` is none, and bare it would make the row unreadable, SH-45); any other value is the YAML dump (block style, 16 §2.3) of the
 one-entry mapping, trimmed (so lists become `key:` followed by `- item` lines).
 
 **Status log**: when the changes include `status`, the line is
@@ -196,7 +199,8 @@ log.
    A line starts a top-level key when it does not begin with white space, `#`
    or a list item (`- `) and holds a colon followed by white space or the end of
    the line; the key is the text before the first such colon, or the text
-   between the quotes when it is quoted. So the owner's own property is a key
+   between the quotes when it is quoted, compared with a column's name as the parser reads it (`"Gr\xF6\xDFe"` is
+   `Größe`, SH-47). So the owner's own property is a key
    whatever its name is (`Date Applied`, `2nd call`, `Größe`), and is never
    taken for part of the value above it. The old value ends before the next key
    and before the comments and empty lines that stand right above that key.

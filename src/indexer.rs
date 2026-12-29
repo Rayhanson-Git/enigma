@@ -90,11 +90,15 @@ impl Manifest {
     }
 }
 
+/// In a folder that no model reads (06 §3).
+pub fn ignored(rel: &str) -> bool {
+    DEFAULT_IGNORE.contains(&rel.split('/').next().unwrap_or(""))
+}
+
 /// scan_notes(vault) (06 §3): path → SHA-256 of the raw bytes.
 pub fn scan_notes(v: &Vault) -> Result<IndexMap<String, String>> {
     let mut out = IndexMap::new();
     for (abs, rel) in crate::search::walk(v, None)? {
-        let first = rel.split('/').next().unwrap_or("");
         let skip = if crate::switches::call_on("drawers") {
             // 24 §4 rule 1: the kind decides; generated notes, instructions and entities never feed extraction
             use crate::passages::Kind;
@@ -103,7 +107,7 @@ pub fn scan_notes(v: &Vault) -> Result<IndexMap<String, String>> {
             // 36 §3: a transcript's conversation is read already
             rel.starts_with("Claude/Graph/") || CARETAKER_NOTES.contains(&rel.as_str()) || rel.starts_with(crate::transcripts::FOLDER)
         };
-        if skip || DEFAULT_IGNORE.contains(&first) {
+        if skip || ignored(&rel) {
             continue;
         }
         if crate::guards::active() && crate::guards::dataless(&abs) {
@@ -218,7 +222,7 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
         };
         pending.retain(changed);
     }
-    let mut c = Counts { skipped, remaining: pending.len().saturating_sub(o.batch) as i64, ..Default::default() };
+    let mut c = Counts { skipped, ..Default::default() };
     let db = state_dir.join("graph.db");
     let cache = match db.exists() {
         false => None,
@@ -236,7 +240,11 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
     let mut run_failed: Option<Error> = None;
     // the notes this run counted an attempt for: an outage gives back only these
     let mut counted: Vec<&String> = vec![];
-    for path in pending.iter().take(o.batch) {
+    for path in &pending {
+        // a note that waits takes no place in the batch: enough of them would keep every later note out
+        if (c.processed + c.failed) as usize >= o.batch {
+            break;
+        }
         match index_note(v, path, ex, cache.as_ref(), now) {
             // 24 §1 rule 7: a sign-in or CLI failure stops the batch and costs no note an attempt
             Err(e) if e.kind == Kind::RunFailure => {
@@ -245,7 +253,7 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
             }
             // 27 §2: a spent allowance or a resting lane ends the batch cleanly; no attempt is used
             Err(e) if matches!(e.kind, Kind::CapReached | Kind::UsageLimit) => {
-                let left = pending.len().min(o.batch).saturating_sub((c.processed + c.failed + c.waiting) as usize);
+                let left = pending.len().min(o.batch.saturating_add(c.waiting as usize)).saturating_sub((c.processed + c.failed + c.waiting) as usize);
                 c.stopped = Some(if e.kind == Kind::CapReached { format!("{}; {left} notes wait", e.msg) } else { e.msg });
                 break;
             }
@@ -276,6 +284,7 @@ pub fn run(v: &Vault, state_dir: &Path, ex: &dyn Extract, emb: Option<&dyn Embed
             }
         }
     }
+    c.remaining = pending.len().saturating_sub(o.batch.saturating_add(c.waiting as usize)) as i64;
     // every note tried failed on the extractor: a dead login or network, not bad notes, so no attempt is used up
     let outage = extractor_fault.filter(|_| c.processed == 0 && c.failed >= 2 && !note_fault);
     if outage.is_some() {

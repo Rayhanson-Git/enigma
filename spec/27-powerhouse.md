@@ -165,7 +165,8 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   Codex preflight has recorded a pass in `codex-preflight.json` (a planted secret not returned, an empty tool
   list; the preflight itself is not built yet, so Codex stays off), the note is not sensitive (§1), and the lane
   is not halted. Text for Codex is redacted inside the one command builder, whoever calls it. Otherwise the note goes to Claude; with Claude not
-  allowed either (`extractor_lane` is `codex` only), the note waits and costs no attempt.
+  allowed either (`extractor_lane` is `codex` only), the note waits and costs no attempt. It takes no place in
+  the batch either: the run goes on to the notes after it (IX-32).
 - **The merge judge follows the lane.** The consolidation extractor (06 §5.8) asks the model which entities
   are the same (07 §3.1). It is built in one place, so the `consolidate` command, `consolidate_graph` (in the
   server and as a delegated child, 24 §5) and the Librarian's consolidate step (08 §3.5) all follow these rules:
@@ -241,6 +242,8 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   `UsageLimit`, not `RunFailure` (24 §1 rule 7 no longer matches "usage limit"). The indexer then stops that
   lane: no attempt is recorded, the batch ends, the run exits 0, and the report has one alert line. A Codex
   usage limit halts the Codex lane until the next Monday; a Claude one until the next day.
+  Without the seal the same words in the CLI's error line are the same kind (LN-46); every other failure there
+  stays as in 06 §5.7.
 - **One daily allowance.** The switch `daily_calls` (a whole number) caps the cloud calls of one local day,
   counted in `allowance.json` in the state folder, shared by the night, manual runs and the server. A call is
   reserved under an OS lock on `allowance.lock` **before** it starts; the one retry after a reply that is not JSON
@@ -382,12 +385,16 @@ never starts the re-read or a backlog.
   the focus always get theirs; a call the allowance refused is not counted as made.
 - **Both cloud stages refuse** unless `seal` is on (and, for the re-read, `extractor_lane` is set): no unsealed
   or default-lane call ever reads every note. The re-read holds the caretaker lock while it writes entity notes.
-- **The re-read** (switch `reread`, off): every note of kind `chat`, `note` or `session` is read once more,
+- **The re-read** (switch `reread`, off): every note of kind `chat`, `note` or `session` that the indexer's scan would read (06 §3: no
+  ignored folder; 24 §2: no note that is not on this Mac; the keys stage leaves out the same, SG-17) is read once more,
   packed by exchange (units of 22 §4 joined up to 6,000 characters). It refuses to start unless the switch
   `reread_snapshot` names an existing folder (the pinned snapshot, 17 §3.1). Each reply is stored whole in
   `reread/replies/` in the state folder. Replies are applied to the graph only while the entity count stays
   within 130% of the count when the re-read began and the duplicate share (entities whose casefolded names
   are equal) stays below 5%; outside those bounds the stage holds and reports `re-read held: {reason}`.
+  A run that applied a pack rebuilds the graph cache at its end, when there is one; a cache that cannot be rebuilt is
+  removed, since the next index run builds a missing one (SG-16). `cache_behind` in `state.json` stands from an applied
+  pack to that rebuild, so a run after a killed one rebuilds it also when no pack is left (SG-19).
   Its progress, `reread/state.json` (the start count and the packs applied), is saved before the first call and
   after each applied pack (temporary file, rename), so a run that ends early or is killed never bills an applied
   pack again. A reply that cannot be applied leaves its pack for the next night and the run goes on, its line
@@ -395,6 +402,7 @@ never starts the re-read or a backlog.
   in the same run stops the stage with `re-read stopped: {error}`, so a vault that cannot be written costs two calls.
 - **Keys** (switch `keys_stage`): per pack (whole exchanges joined up to 6,000 characters; a longer exchange is a
   pack of its own), one call returns the keys of §5 for each exchange; stored as §5.
+  An exchange the reply names is done, also where the reply gives it no key: it is not asked about again.
 - **Captions** (switch `captions`): writes the upload gate's lists and, with `ocr` on, reads the pictures on
   this Mac and keeps their verdicts (§7.2) and, with `picture_notes` on, the words of those it clears (§7.5).
   It sends nothing. It reads until the stages' stop or, when that has

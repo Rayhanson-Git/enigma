@@ -565,3 +565,16 @@ fn transcripts_tr_53() {
     assert_eq!(parents.len(), 3);
     assert!(parents.values().all(|(chat, _)| chat == SEA), "{parents:?}");
 }
+
+#[test]
+fn transcripts_tr_59() {
+    // 36 §8.5: a chat renamed in letter case alone keeps its note, on a disk that takes both spellings for one file
+    let rig = Rig::new();
+    if !rig.vault.path().join("CHATS").exists() {
+        return; // two folders here: the note of the old name is one of a chat that is gone
+    }
+    rig.pass();
+    std::fs::rename(rig.vault.path().join("Chats"), rig.vault.path().join("CHATS")).unwrap();
+    assert_eq!(rig.pass(), written(0, 3, 2), "the pictures went in and out again");
+    assert_eq!(rig.note(SEA).as_deref(), Some(NOTE));
+}

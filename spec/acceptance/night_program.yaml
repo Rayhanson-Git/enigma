@@ -63,3 +63,4 @@ cases:
   - {id: NP-57, given: "a settings file that has become a link to a credential file since the snapshot", when: "restore --apply of it", then: "exit 2 with the credential refusal; the credential file is untouched"}
   - {id: NP-58, given: "Windows's scheduler refusing /Delete and answering /Query; then one that refuses both", when: "schedule uninstall --job night", then: "exit 1 and 'the task is still scheduled' for both tasks; then exit 0 with the two warnings"}
   - {id: NP-59, given: "ENIGMA_STATE_DIR naming a folder that cannot be made", when: "the night runs", then: "every step is told of that folder, never of an empty one, and the exit is not 0"}
+  - {id: NP-60, given: "a --state-dir that is not there yet", when: "enigma-night run", then: "the folder it makes has mode 700"}

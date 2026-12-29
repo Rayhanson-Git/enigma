@@ -187,7 +187,8 @@ not judged, that batch among them). Otherwise stop is none.
 
 For merge (type, canonical, duplicates), with one timestamp `now` for the run:
 
-1. canon = `find_entity_note(type, canonical)` (05 §2.5).
+1. canon = the live note of that name, found as a dup note is (below); when there is none, `find_entity_note(type,
+   canonical)` (05 §2.5). A note that only has the name as an alias never stands before it (CO-14).
 2. For each duplicate name *d*:
    - *dup note*: if the entity rel path for (type, d) exists, read it
      strictly; it is the dup note unless it is a stub or tombstone (then
@@ -218,7 +219,7 @@ For merge (type, canonical, duplicates), with one timestamp `now` for the run:
    batches = batch_clusters(clusters); (merges, skipped) = adjudicate.
 4. proposed = merges; skipped_batches = skipped.
 5. If `apply` and merges exist: apply each merge in order; merged_entities +=
-   number of proposed duplicates of each merge; applied = true; rebuild the
+   the duplicates it turned into stubs (CO-15); applied = true; rebuild the
    graph cache in **this vault's** state directory.
 
 With `merge_model` not `off` (34 §6, §7) and at least one entity:
@@ -247,8 +248,8 @@ applies merges.
 
 ## 6. Edge cases (intended)
 
-1. `merged_entities` counts proposed duplicates, including any skipped during
-   apply (missing note, already a stub).
+1. A duplicate that is skipped during apply (missing note, already a stub, unreadable properties) stands in
+   `proposed` and not in `merged_entities`.
 2. A string `duplicates` value is split into characters.
 3. Merge validation compares against file stems, so a canonical known only as
    an alias is rejected.

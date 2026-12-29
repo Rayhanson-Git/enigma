@@ -586,3 +586,53 @@ fn focus_ky_12() {
     assert!(focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &Limit, &common::local_now()).is_err());
     assert!(enigma_mcp::lanes::halted(st.path(), Limit.lane()));
 }
+
+#[test]
+fn focus_fc_23() {
+    // 28 §2: a withdrawal that comes while the night writes waits for it, and then stands
+    for night in ["refresh", "apply"] {
+        let (d, st) = setup();
+        write_file(d.path(), "Projects/Lanternfish.md", "Lanternfish was retired in July.");
+        let v = Vault::open(d.path()).unwrap();
+        // something for the apply to write
+        let props = json!([{"old": "- He builds Lanternfish.", "new": "- He retired Lanternfish in July.", "source": "Projects/Lanternfish.md"}]);
+        let stub = Stub { reply: json!({"focus": ["Enigma"], "proposals": props}), seen: Mutex::new(String::new()) };
+        focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
+        let state = st.path().to_path_buf();
+        let (tx, rx) = std::sync::mpsc::channel();
+        enigma_mcp::faults::act("focus_ledger", move || {
+            tx.send(std::thread::spawn(move || enigma_mcp::profile::withdraw(&state).unwrap())).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        });
+        if night == "refresh" {
+            let stub = Stub { reply: json!({"focus": ["Something new"]}), seen: Mutex::new(String::new()) };
+            focus::refresh(&v, st.path(), &stub, &day(1)).unwrap();
+        } else {
+            focus::apply(&v, st.path(), &day(7)).unwrap();
+        }
+        rx.recv().unwrap().join().unwrap();
+        enigma_mcp::faults::reset();
+        assert_eq!(enigma_mcp::profile::published(st.path()), None, "{night}: a withdrawn profile stands published");
+    }
+}
+
+#[test]
+fn focus_fc_24() {
+    // 28 §1: the task list and the decision log are judged by the file they are, like a session
+    let (d, st) = setup();
+    write_file(d.path(), "Claude/Inbox/a.md", "- [ ] a passing thought");
+    write_file(d.path(), "Projects/b.md", &format!("- {} a private decision", common::today()));
+    for (name, to) in [("Tasks.md", "Claude/Inbox/a.md"), ("Decisions.md", "Projects/b.md")] {
+        let _ = std::fs::remove_file(d.path().join("Claude").join(name));
+        common::symlink(d.path().join(to), &d.path().join("Claude").join(name));
+    }
+    let seen = focus::sources(&Vault::open(d.path()).unwrap(), common::local_now().date());
+    assert!(!seen.contains("a passing thought") && !seen.contains("a private decision"), "{seen}");
+    // the real ones are still read
+    let (d, _st) = setup();
+    write_file(d.path(), "Claude/Tasks.md", "- [ ] a real task");
+    write_file(d.path(), "Claude/Decisions.md", &format!("- {} a real decision", common::today()));
+    let seen = focus::sources(&Vault::open(d.path()).unwrap(), common::local_now().date());
+    assert!(seen.contains("a real task") && seen.contains("a real decision"), "{seen}");
+    drop(st);
+}

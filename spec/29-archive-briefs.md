@@ -30,7 +30,8 @@ normal search, at read time.
   note's own small-model vector still carries the whole note (it is keyed by the note's bytes); a note that is
   only archived exchanges is left out of search altogether. An exchange archived in a chat is archived in the
   chat's transcript note under the same anchor (36 §2.4).
-- **`scope=archive`** finds archived exchanges on purpose, by their words: each hit is the note, the anchor and an
+- **`scope=archive`** finds archived exchanges on purpose, by their words, within the folder, the tags and the days asked
+  for as any search (AR-14): each hit is the note, the anchor and an
   excerpt, with `archived: true`.
 - Entity lookup, related notes and context bundles count mentions per note, not per exchange: an archived
   exchange's mentions still count there until a re-read (27 §6) records which exchange a mention came from.

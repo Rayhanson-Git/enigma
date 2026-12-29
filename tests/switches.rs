@@ -29,9 +29,10 @@ const NOT_DAMAGED: &str = "switches.json is not damaged; nothing was changed\n";
 const NO_COPY: &str = "switches.json is damaged and there is no good copy to put back; the defaults are in use\n";
 const NOT_PUT_BACK: &str = "switches.json is damaged and could not be put back; the last good copy is in use\n";
 
-/// Every name in the state folder with its bytes (a folder has none): what "nothing was changed" compares.
+/// Every name in the state folder with its bytes (a folder has none): what "nothing was changed" compares. The empty
+/// lock file of a writer's turn is no setting.
 fn folder(state: &Path) -> BTreeMap<String, Option<Vec<u8>>> {
-    fs::read_dir(state).unwrap().flatten().map(|e| (e.file_name().to_string_lossy().into_owned(), fs::read(e.path()).ok())).collect()
+    fs::read_dir(state).unwrap().flatten().filter(|e| e.file_name() != "switches.lock").map(|e| (e.file_name().to_string_lossy().into_owned(), fs::read(e.path()).ok())).collect()
 }
 
 fn assert_mode_600(file: &Path) {
@@ -621,4 +622,20 @@ fn switches_mo_04() {
     assert_eq!((code, out), (0, format!("{LITE_HEAD}{LITE_NEXT}")), "{err}");
     let (code, out, err) = mode(d.path(), &["full"]);
     assert_eq!((code, out), (0, FULL_HEAD.to_string()), "{err}");
+}
+
+#[test]
+fn switches_sw_30() {
+    // 22 §1: a command waits for the one that is writing, so neither writes back the other's old value
+    let d = tempfile::tempdir().unwrap();
+    put(d.path(), r#"{"mode": "lite", "extractor_lane": "claude"}"#);
+    let held = common::hold(d.path(), "switches.lock");
+    let mut second = Command::new(bin()).args(["switch", "pulse", "on"]).env_remove("ENIGMA_VAULT_PATH").env("ENIGMA_STATE_DIR", d.path()).spawn().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(second.try_wait().unwrap().is_none(), "the second command did not wait");
+    put(d.path(), r#"{"mode": "lite", "extractor_lane": "none"}"#);
+    drop(held);
+    assert!(second.wait().unwrap().success());
+    let now: Value = serde_json::from_slice(&fs::read(d.path().join("switches.json")).unwrap()).unwrap();
+    assert_eq!((&now["extractor_lane"], &now["pulse"]), (&json!("none"), &json!("on")), "{now}");
 }

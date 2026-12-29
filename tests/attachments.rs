@@ -811,3 +811,42 @@ fn attachments_as_30() {
     assert_eq!(std::fs::read(&beta).unwrap(), b"caf\xe9\n");
     assert_eq!(ex.journal()["status"], json!("undone"));
 }
+
+#[test]
+fn attachments_as_31() {
+    // 21 §3: moving a link would move the file it leads to, so the plan refuses it by name
+    let ex = ex();
+    write_file(&ex.vault, "Mine/own.png", "OWN");
+    common::symlink(ex.vault.join("Mine/own.png"), &ex.vault.join(S).join("file_l1-link.png"));
+    let e = ex.sort().unwrap_err();
+    assert!(e.msg.contains("file_l1-link.png: a link stands in the export"), "{}", e.msg);
+    assert_eq!(ex.read("Mine/own.png"), "OWN");
+}
+
+#[test]
+fn attachments_as_32() {
+    // 21 §4: a catalog may name a file as a key as well as in a value
+    let ex = ex();
+    let old = format!("{S}/file_a1-pic.png");
+    write_file(&ex.vault, CATALOG, &json!({"seen": {(old.as_str()): {"at": 1}}, "last": old.as_str()}).to_string());
+    ex.sort().unwrap();
+    let new = format!("{S}/{A}/files/file_a1-pic.png");
+    assert_eq!(serde_json::from_str::<Value>(&ex.read(CATALOG)).unwrap(), json!({"seen": {(new.as_str()): {"at": 1}}, "last": new.as_str()}));
+    // and in keys alone
+    let ex = self::ex();
+    write_file(&ex.vault, CATALOG, &json!({(old.as_str()): 1}).to_string());
+    ex.sort().unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&ex.read(CATALOG)).unwrap(), json!({(new.as_str()): 1}));
+}
+
+#[test]
+fn attachments_as_33() {
+    // 21 §4: an entry of the catalog that already stands under the new path is not lost to the moved one
+    let ex = ex();
+    let (old, new) = (format!("{S}/file_a1-pic.png"), format!("{S}/{A}/files/file_a1-pic.png"));
+    let text = json!({(old.as_str()): 1, (new.as_str()): 2}).to_string();
+    write_file(&ex.vault, CATALOG, &text);
+    let e = ex.sort().unwrap_err();
+    assert!(e.msg.contains("already has an entry"), "{}", e.msg);
+    assert_eq!(ex.read(CATALOG), text);
+}

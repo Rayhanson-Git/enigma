@@ -70,6 +70,11 @@ pub fn publish(state: &Path, text: &str) -> std::io::Result<PathBuf> {
 }
 
 pub fn withdraw(state: &Path) -> std::io::Result<Option<PathBuf>> {
+    if !file(state).exists() {
+        return Ok(None);
+    }
+    // in turn with the night, which would else publish what it read before the withdrawal (28 §2)
+    let _turn = crate::focus::turn(state).map_err(|e| std::io::Error::other(e.msg))?;
     set_aside(state, "withdrawn")
 }
 

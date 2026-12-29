@@ -56,7 +56,8 @@ hand.
 **target status(path)** for an entity path: `path.md` escapes the vault or is
 not a file → *gone*; read leniently; `retired` truthy → *gone*; `merged_into`
 truthy → *stub* with canonical = resolve_redirect(path) (05 §2.4, may be
-none); otherwise *live*.
+none); otherwise *live*. A note that is there but cannot be read or parsed now, one of which only iCloud's
+placeholder is there (24 §2, CL-21), and a redirect that leads through such a note → *unread* (CL-20).
 
 ### 4.1 repair_relations(limit = 200, dry = false) → {fixed, removed}
 
@@ -69,7 +70,7 @@ the pass.
 
 | Target status | Effect |
 |---|---|
-| live | line kept |
+| live, or unread | line kept |
 | stub with a canonical C | new line = `- {relation} [[{C}\|{last segment of C}]]` (one `|` between C and the segment) LF. If that exact text (with LF) is already among the lines written so far or among the file's original lines → the old line is dropped and *removed* += 1; else the new line replaces it and *fixed* += 1 |
 | stub without canonical, or gone | line dropped, *removed* += 1 |
 
@@ -81,7 +82,7 @@ drops bytes, is skipped here and in §4.2 (CL-19).
 
 No graph folder → zeros. For each `*.md` (sorted, read leniently) that is a
 stub and not a tombstone: target = display() of `merged_into`; if target status is
-live → skip. Else final = resolve_redirect(target).
+live or unread → skip. Else final = resolve_redirect(target).
 - dry → count *flattened* when final exists, else *retired_stubs*.
 - final exists → set `merged_into` = final in the parsed frontmatter and
   overwrite: `---` LF + YAML dump (flow-leaf style) + `---` LF LF + `# {file stem}`

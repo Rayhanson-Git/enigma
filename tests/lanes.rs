@@ -528,3 +528,14 @@ fn lanes_ln_45() {
         assert_eq!(std::fs::read(r.state.path().join("allowance.json")).ok(), before, "nothing is counted");
     }
 }
+
+#[test]
+fn lanes_ln_46() {
+    // 27 §2: a usage limit is the lane's, not the note's, with the seal off as well
+    let r = Rig::new();
+    r.switches(json!({"mode": "lite", "seal": "off"}));
+    r.mode("codex", "limit");
+    let (code, out) = r.index_as("codex", &[]);
+    assert_eq!(r.failures(), json!({}), "exit {code}: {out}");
+    assert_eq!(r.runs("codex"), 1, "the run goes on asking after the limit: {out}");
+}

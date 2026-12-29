@@ -353,6 +353,14 @@ pub fn stub_program(dir: &Path, name: &str, sh: &str, ps: &str) -> PathBuf {
     }
 }
 
+/// The lock file `name` of a state folder, held as another process would hold it, until dropped.
+pub fn hold(state: &Path, name: &str) -> std::fs::File {
+    // for reading too: Windows locks no handle that only appends
+    let f = std::fs::OpenOptions::new().read(true).append(true).create(true).open(state.join(name)).unwrap();
+    f.lock().unwrap();
+    f
+}
+
 /// A symbolic link at `link` pointing to `target` (relative targets are relative to the link's folder).
 pub fn symlink(target: impl AsRef<Path>, link: &Path) {
     let target = target.as_ref();

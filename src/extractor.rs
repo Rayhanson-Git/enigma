@@ -579,7 +579,12 @@ impl Cli {
             RunOutcome::Timeout => Err(err(format!("{b} timed out after {TIMEOUT_SECS}s"))),
             RunOutcome::SpawnError(e) => Err(err(format!("failed to run {b}: {e}"))),
             RunOutcome::Exit { code: 0, stdout, .. } => Ok(stdout),
-            RunOutcome::Exit { code, stderr, .. } => Err(err(format!("{b} exited {code}: {}", stderr_summary(&stderr)))),
+            RunOutcome::Exit { code, stderr, .. } => {
+                let line = stderr_summary(&stderr);
+                let msg = format!("{b} exited {code}: {line}");
+                // 27 §2: a usage limit rests the lane whatever the seal; every other failure stays the note's (06 §5.7)
+                Err(if USAGE_LIMIT.is_match(&line) { Error::new(Kind::UsageLimit, msg) } else { err(msg) })
+            }
         }
     }
 }

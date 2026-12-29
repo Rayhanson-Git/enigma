@@ -219,17 +219,37 @@ pub fn undo_move(v: &Vault, state_dir: &Path, path: &str, now: &DateTime) -> Res
     let from = entries[i]["from"].as_str().unwrap_or_default().to_string();
     let to = entries[i]["to"].as_str().unwrap_or_default().to_string();
     let (from_abs, to_abs) = (v.resolve(&from)?, v.resolve(&to)?);
-    if !to_abs.is_file() {
+    // an undo that was stopped half way (power, a killed server) goes on where it stood: the note is back already
+    let resumed = entries[i]["undoing"] == json!(true) && !to_abs.exists() && from_abs.is_file();
+    if !to_abs.is_file() && !resumed {
         return Err(Error::vault(format!("Cannot undo: file no longer at {to}")));
     }
-    if from_abs.exists() {
+    if from_abs.exists() && !resumed {
         return Err(Error::vault(format!("Cannot undo: original location occupied: {from}")));
     }
-    let paths: Vec<String> =
-        entries[i]["rewrites"].as_array().into_iter().flatten().filter_map(|r| r["path"].as_str().map(String::from)).collect();
+    // a note moved on since then is found where the later moves took it
+    let now_at = |path: &str| {
+        // a later move whose own undo was stopped after its note went back is as good as undone
+        let back = |e: &Value| e["undoing"] == json!(true) && e["to"].as_str().and_then(|to| v.resolve(to).ok()).is_some_and(|to| !to.exists());
+        let later = entries[i + 1..].iter().filter(|e| e["undone"] != json!(true) && !back(e));
+        later.fold(path.to_string(), |at, e| if e["from"] == json!(at) { e["to"].as_str().unwrap_or_default().to_string() } else { at })
+    };
+    let paths: Vec<String> = entries[i]["rewrites"].as_array().into_iter().flatten().filter_map(|r| r["path"].as_str().map(now_at)).collect();
+    let journal = |entries: &[Value]| entries.iter().map(|e| e.as_str().map_or_else(|| crate::json::compact(e), String::from) + "\n").collect::<String>();
+    let before = journal(&entries);
+    if !resumed {
+        entries[i]["undoing"] = json!(true);
+        replace(&journal_path(state_dir), None, journal(&entries).as_bytes())?;
+        if let Err(e) = rename(&to_abs, &from_abs) {
+            let _ = replace(&journal_path(state_dir), None, before.as_bytes());
+            return Err(e);
+        }
+    }
+    if let Some(entry) = entries[i].as_object_mut() {
+        entry.shift_remove("undoing");
+    }
     entries[i]["undone"] = json!(true);
-    let text: String = entries.iter().map(|e| e.as_str().map_or_else(|| crate::json::compact(e), String::from) + "\n").collect();
-    rename(&to_abs, &from_abs)?;
+    let text = journal(&entries);
     let mut written = Vec::new();
     let done = reverse_rewrites(v, &from, &to, &paths, &mut written)
         .and_then(|()| Manifest::rename_entry(state_dir, &to, &from))
@@ -239,8 +259,10 @@ pub fn undo_move(v: &Vault, state_dir: &Path, path: &str, now: &DateTime) -> Res
         rollback(&written, &to, &from);
         let _ = rename(&from_abs, &to_abs);
         let _ = Manifest::rename_entry(state_dir, &from, &to);
+        let _ = replace(&journal_path(state_dir), None, before.as_bytes());
         return Err(e);
     }
+    crate::graph::refresh(v, state_dir); // as after the move itself (09 §4)
     ensure_log(v)?;
     crate::notes::append_line(v, LOG_NOTE, &format!("- {} \u{2014} UNDID move of \u{60}{to}\u{60} back to \u{60}{from}\u{60}", second_stamp(now)))?;
     Ok(json!({"restored": from, "was": to}))

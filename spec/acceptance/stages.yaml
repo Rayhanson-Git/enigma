@@ -15,3 +15,7 @@ cases:
   - {id: SG-13, given: "reread/state.json cut short ('{\"entities_at_start\": 10, \"done\": ['), the re-read's prerequisites met", when: "the re-read", then: "it fails naming state.json, makes no call and leaves the file unchanged"}
   - {id: SG-15, given: "a vault and a state folder with no switch on", when: "'enigma-night stages VAULT --state-dir S --attended --minutes 1' with stages.lock free, then again while another handle holds stages.lock", then: "free: exit 0, on macOS, Linux and Windows alike; held: exit 3 and the line 'stages: another night or manual run is working; nothing done'"}
   - {id: SG-14, given: "two packs and an extractor whose every reply is bad", when: "the re-read", then: "the line is 're-read: 2 packs this run, 2 of 2 left, nights needed at this pace: unknown'"}
+  - {id: SG-16, given: "two packs, a graph cache built before the run", when: "the re-read", then: "find_entity's cache knows the new entities"}
+  - {id: SG-17, given: "two notes and copilot/chat.md; then, with the guards on, the first note dataless", when: "the packs are made", then: "the two notes; then the second alone"}
+  - {id: SG-18, given: "a re-read that is held after its first pack, a graph cache built before", when: "the re-read", then: "the cache knows the entities of that pack"}
+  - {id: SG-19, given: "a re-read that was killed after its last pack and before the cache was rebuilt", when: "the re-read again", then: "no call; the cache knows what the packs brought"}
