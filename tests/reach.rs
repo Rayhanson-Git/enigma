@@ -412,3 +412,93 @@ fn reach_re_15() {
     assert_eq!(r.check(true).0, 0);
     assert_eq!(r.read("hermes/SOUL.md"), "a\r\nb");
 }
+
+#[test]
+fn reach_re_17() {
+    // 25 §5: what reach.json does not name was not looked at, and counts as a platform
+    let quiet = |r: &Rig| json!({"config": r.p("hermes/config.yaml"), "cron_dir": r.p("hermes/cron")});
+    for left_out in ["hermes", "config", "cron_dir", ""] {
+        let r = Rig::new();
+        r.publish("Owner facts.");
+        r.switches(json!({"personal": "on"}));
+        r.write("hermes/config.yaml", "model: x\n");
+        r.write("hermes/SOUL.md", "soul\n");
+        let mut hermes = quiet(&r);
+        hermes.as_object_mut().unwrap().remove(left_out);
+        let extra = if left_out == "hermes" { json!({}) } else { json!({"hermes": hermes}) };
+        r.channels(json!([r.personal_block("hermes-personal", "hermes/SOUL.md", true)]), extra);
+        assert_eq!(r.check(true).0, 0);
+        assert_eq!(r.read("hermes/SOUL.md").contains("Owner facts."), left_out.is_empty(), "without {left_out:?}");
+    }
+}
+
+#[test]
+fn reach_re_18() {
+    // 25 §3 rules 3 and 4: a withdrawn profile that may still stand in a file is never passed over in silence
+    let r = Rig::new();
+    r.switches(json!({"personal": "off"}));
+    r.channels(json!([r.personal_block("codex-personal", "codex/AGENTS.md", false)]), json!({}));
+    let file = r.p("codex/AGENTS.md");
+    let text = format!("mine\n{PSTART}\nOwner facts.\n{PEND}\n");
+    let broken = [text.as_bytes(), b"\xff\n"].concat();
+    r.write("codex/AGENTS.md", "");
+    std::fs::write(&file, &broken).unwrap();
+    for (night, code) in [(1, 0), (2, 3)] {
+        let (got, out) = r.check(true);
+        assert_eq!(got, code, "night {night}: {out}");
+        assert!(out.contains("could not take out the Enigma block codex-personal"), "{out}");
+        assert_eq!(out.contains("alert: the Enigma block codex-personal could not be taken out twice"), code == 3, "{out}");
+        assert_eq!(std::fs::read(&file).unwrap(), broken);
+    }
+    std::fs::write(&file, &text).unwrap();
+    assert_eq!(r.check(true).0, 0);
+    assert_eq!(r.read("codex/AGENTS.md"), "mine\n");
+}
+
+#[test]
+fn reach_re_19() {
+    // 03 §5.4: a harness file keeps its permissions, and a linked one stays a link
+    let r = Rig::new();
+    r.write("dotfiles/AGENTS.md", "mine\n");
+    std::fs::set_permissions(r.p("dotfiles/AGENTS.md"), std::fs::Permissions::from_mode(0o600)).unwrap();
+    std::fs::create_dir_all(r.p("codex")).unwrap();
+    std::os::unix::fs::symlink(r.p("dotfiles/AGENTS.md"), r.p("codex/AGENTS.md")).unwrap();
+    r.channels(json!([r.open_block()]), json!({}));
+    assert_eq!(r.check(true).0, 0);
+    assert!(std::fs::symlink_metadata(r.p("codex/AGENTS.md")).unwrap().file_type().is_symlink());
+    assert!(r.read("dotfiles/AGENTS.md").contains("Open profile text."));
+    assert_eq!(std::fs::metadata(r.p("dotfiles/AGENTS.md")).unwrap().permissions().mode() & 0o777, 0o600);
+}
+
+#[test]
+fn reach_re_20() {
+    // 25 §3 rule 1: a block whose end marker was lost, and the owner's own lines below what is left of it
+    let r = Rig::new();
+    let own = format!("{PSTART}\nold profile\nmy own line\n");
+    r.write("codex/AGENTS.md", &own);
+    r.channels(json!([r.personal_block("codex-personal", "codex/AGENTS.md", false)]), json!({}));
+    r.publish("Personal text.\n");
+    r.switches(json!({"personal": "on"}));
+    assert_eq!(r.check(true).0, 0);
+    assert!(r.read("codex/AGENTS.md").contains("Personal text."));
+    r.switches(json!({"personal": "off"}));
+    assert_eq!(r.check(true).0, 0);
+    let now = r.read("codex/AGENTS.md");
+    assert!(now.starts_with(&own) && !now.contains("Personal text.") && !now.contains(PEND), "{now}");
+}
+
+#[test]
+fn reach_re_21() {
+    // 25 §3 rule 2: a master that holds one of its own marker lines could not be taken out whole again, so it is not written
+    for line in [PSTART, PEND] {
+        let r = Rig::new();
+        r.write("codex/AGENTS.md", "mine\n");
+        r.channels(json!([r.personal_block("codex-personal", "codex/AGENTS.md", false)]), json!({}));
+        r.publish(&format!("Before.\n {line}\nAfter.\n"));
+        r.switches(json!({"personal": "on"}));
+        let (code, report) = r.check(true);
+        assert!(code == 0 && report.to_string().contains("could not put back the Enigma block codex-personal"), "{report}");
+        assert_eq!(r.read("codex/AGENTS.md"), "mine\n", "{line}");
+        assert_eq!(r.check(true).0, 3, "the second night is an alert");
+    }
+}

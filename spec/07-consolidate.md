@@ -14,8 +14,8 @@ and only those small groups are shown to an LLM.
 ## 1. Entities
 
 **gather_entities(vault)**: every `*.md` under `Claude/Graph/` (recursive, path
-order; none if the folder is absent), read leniently, skipping stubs and
-tombstones. Each yields, in this key order:
+order; none if the folder is absent), read leniently, skipping stubs,
+tombstones and notes whose properties are unreadable (05 §2.6, CO-12). Each yields, in this key order:
 
 | Key | Value |
 |---|---|
@@ -166,7 +166,7 @@ file stems; aliases do not count). For each element of the reply's `merges`
    iterated by character) as display(), trimmed, empties dropped, and those whose
    casefold equals the canonical's casefold dropped.
 4. Keep the merge only if canonical and duplicates are non-empty, type is one
-   of the six entity types, (type, canonical casefold) is known and every
+   of the seven entity types, (type, canonical casefold) is known and every
    (type, duplicate casefold) is known. Result `{type, canonical, duplicates}`.
 
 ### 3.3 adjudicate_batches(backend, batches, all entities) → (merges, skipped, stop)
@@ -195,7 +195,8 @@ For merge (type, canonical, duplicates), with one timestamp `now` for the run:
      for the first stem whose casefold equals d's casefold — again none if
      that note is a stub or tombstone; none if there is no such file. Aliases
      are not consulted.
-   - Skip d when the dup note is none, equals canon, or canon is none.
+   - Skip d when the dup note is none, equals canon, or canon is none, when the properties of either are
+     unreadable (05 §2.6, CO-12), and when canon has no closed frontmatter (CO-13): the dup note becomes a stub, so its aliases must have been read and taken over.
    - For each section line (05 §2.3) of the dup note's `## Mentions`: insert it
      into canon's Mentions with marker = the line up to its first `|` plus `|`
      (the whole line plus `|` when it has none).

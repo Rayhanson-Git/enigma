@@ -23,11 +23,7 @@ if [ -n "$NIGHT_DIR$NEW_NIGHT_SCRIPTS" ]; then
   [ "${#scripts[@]}" -gt 0 ] || die "NEW_NIGHT_SCRIPTS holds no script"
 fi
 # A night of this install must not be running: its programs and scripts are about to be swapped (26 §1).
-# shortcut: a night that starts in the moment after this check is not seen, upgrade to holding the night's lock if that ever bites
-listing="$(ps -Ao args=)" && [ -n "$listing" ] || die "the process list could not be read (ps failed); the cutover does not swap on what it cannot tell"
-if grep -q -F -e "$INSTALL_DIR/enigma-night" -e "$INSTALL_DIR/enigma-mcp librarian" -e "$INSTALL_DIR/enigma-mcp index" ${NIGHT_DIR:+-e "$NIGHT_DIR/librarian-nightly.sh"} <<<"$listing"; then
-  die "this install's night is running; run the cutover again when it has ended (nothing was changed)"
-fi
+no_night "$INSTALL_DIR" "$NIGHT_DIR" cutover
 
 backup="$BACKUP_ROOT/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$BACKUP_ROOT"
@@ -42,7 +38,8 @@ keep() { # keep ORIGINAL NAME: a clone of a file or a folder, recorded in WHERE
   local from="$1" name="$2"
   [ -e "$from" ] || return 0
   mkdir -p "$(dirname "$backup/$name")"
-  cp -cRp "$from" "$backup/$name" 2>/dev/null || cp -Rp "$from" "$backup/$name"
+  # a clone that stopped half way leaves its folder, and a second copy would land inside it
+  cp -cRp "$from" "$backup/$name" 2>/dev/null || { rm -rf "${backup:?}/${name:?}"; cp -Rp "$from" "$backup/$name"; }
   printf '%s\t%s\n' "$name" "$from" >>"$backup/WHERE"
 }
 keep "$INSTALL_DIR/enigma-mcp" bin/enigma-mcp
@@ -52,6 +49,7 @@ keep "$VAULT/Claude/Graph" vault/Claude/Graph
 i=0
 for h in "${HARNESS_FILES[@]+"${HARNESS_FILES[@]}"}"; do i=$((i + 1)); keep "$h" "harness/$i-$(basename "$h")"; done
 for s in "${scripts[@]+"${scripts[@]}"}"; do keep "$NIGHT_DIR/$s" "night/$s"; done
+printf '%s\n' "$VAULT" >"$backup/VAULT_PATH" # rollback.sh looks there for transcript notes; plain VAULT is the folder vault on a Mac's disk
 (cd "$backup" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 shasum -a 256 >SHA256SUMS)
 say "backup: $backup ($(wc -l <"$backup/WHERE" | tr -d ' ') item(s))"
 

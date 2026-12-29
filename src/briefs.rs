@@ -27,11 +27,13 @@ fn git(repo: &Path, args: &[&str]) -> String {
     std::process::Command::new("git").arg("-C").arg(repo).args(args).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
 }
 
-/// build(state) (29 §3): one facts note per listed repository, written locally with no model call → how many.
-pub fn build(state: &Path) -> usize {
+/// build(state) (29 §3): one facts note per listed repository, written locally with no model call → how many,
+/// and for each brief that could not be written its file and the reason.
+pub fn build(state: &Path) -> (usize, Vec<String>) {
     let sw = Switches::load(state);
+    // a folder that cannot be made shows as the failed write of each brief
     let _ = std::fs::create_dir_all(dir(state));
-    let mut n = 0;
+    let (mut n, mut failed) = (0, Vec::new());
     for repo in sw.list("repos").into_iter().map(PathBuf::from).filter(|r| r.is_dir()) {
         let readme = ["README.md", "readme.md", "README"].iter().find_map(|f| std::fs::read_to_string(repo.join(f)).ok()).unwrap_or_default();
         let intro: String = readme.lines().filter(|l| !l.trim().is_empty() && !l.starts_with("![") && !l.starts_with("<")).take(6).collect::<Vec<_>>().join(" ");
@@ -47,11 +49,13 @@ pub fn build(state: &Path) -> usize {
             top.join(", ")
         );
         let cut: String = text.chars().take(CAP).collect();
-        if std::fs::write(dir(state).join(format!("{}.md", key(&repo))), cut).is_ok() {
-            n += 1;
+        let file = dir(state).join(format!("{}.md", key(&repo)));
+        match std::fs::write(&file, cut) {
+            Ok(()) => n += 1,
+            Err(e) => failed.push(format!("{}: {e}", file.display())),
         }
     }
-    n
+    (n, failed)
 }
 
 /// The brief of a listed repository, when built.

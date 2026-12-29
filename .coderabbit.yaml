@@ -17,7 +17,10 @@ reviews:
     - "!Cargo.lock"
     - "!target/**"
     - "!assets/**"
-    - "!spec/fixtures/**"
+    # A pull request of more than 100 files after these filters is not reviewed at all. Without the specification and
+    # the tests most releases stay under that. One the size of 2.1 does not: it is reviewed in slices.
+    - "!spec/**"
+    - "!tests/**"
     - "!**/*.png"
     - "!**/*.jpg"
     - "!**/*.jpeg"
@@ -106,17 +109,48 @@ reviews:
 
     - path: "src/{provision,mcp_sync,hooks,schedule}.rs"
       instructions: |-
-        Installer-side code. It downloads release files and the embedding model over HTTPS, edits other
+        Installer-side code. It downloads release files over HTTPS, edits other
         programs' config files (MCP client configs, Claude settings and hooks) and installs scheduled jobs
-        (launchd, cron, Task Scheduler). Flag:
+        (launchd, systemd user timers, Task Scheduler). Flag:
         - Downloads over plain http, from a host or path the caller controls (SSRF), or loaded without the
           integrity check the code expects.
         - File names from the network used as local paths (traversal), and partial downloads left in place and
           later loaded.
-        - Command injection through a path or name placed into a command line, plist, crontab line or PowerShell
+        - Command injection through a path or name placed into a command line, plist, systemd unit line or PowerShell
           string.
         - Overwriting or corrupting a user's existing config file instead of merging into it.
         - Installing a job or hook that runs a binary from a location another user can write.
+
+    - path: "src/models.rs"
+      instructions: |-
+        Fetches model files over HTTPS. The server's answer is untrusted. Flag:
+        - A file put under its final name before its size and SHA-256 equal the built-in ones.
+        - A redirect or an address that leaves HTTPS, and a transfer with no upper size.
+        - A name or a link in the target folder that makes it write somewhere else.
+
+    - path: "src/{redact,gate,look,picture_words,picture_notes,media_map,lanes,agents,focus,keys,stages}.rs"
+      instructions: |-
+        What may leave the machine. Notes, words read in pictures, words heard in clips and model replies are
+        untrusted data. Flag:
+        - A note, picture, clip or path that reaches a cloud agent or a search hit although a setting, a held
+          verdict, a missing yes of the owner or a failed safety check forbids it.
+        - An error, an unreadable file or an unknown value that is read as permission.
+        - A model's reply written into a note without being cut to its expected shape.
+        - A sealed call started with tools, a user's environment or a working folder that holds files.
+
+    - path: "src/{night_run,snapshot,transcripts,speech}.rs"
+      instructions: |-
+        The night program, its snapshots and speech to text. Flag:
+        - A snapshot or restore that can delete, overwrite or follow a link out of the user's files.
+        - A failed step that ends with exit code 0, and a child process left running.
+        - A transcript that is sent anywhere or replaces a note the program did not write.
+
+    - path: "src/{documents,media,picture_text,helper}.rs"
+      instructions: |-
+        Starts outside programs on the vault's own files (pdftotext, textutil, tesseract, ffmpeg, ffprobe) and a local
+        model server. The files are untrusted. Flag:
+        - A file name or path that a program can read as an option, and a run with no limit on time or output.
+        - A model server that listens on anything but loopback, and a program stopped because it reused a process number.
 
     - path: "src/launchd/**"
       instructions: |-
@@ -136,9 +170,9 @@ reviews:
         the user's name. Flag unsafe blocks with wrong buffer lengths or unchecked return values, and
         configuration values used as paths without the vault checks.
 
-    - path: "src/main.rs"
+    - path: "src/{main,bin/enigma-night}.rs"
       instructions: |-
-        Command-line entry point and operator commands. Flag commands that change or delete vault data without
+        Command-line entry points and operator commands. Flag commands that change or delete vault data without
         the same checks the MCP tools use, and exit codes that report success after a failure.
 
     - path: "tests/**"

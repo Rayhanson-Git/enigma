@@ -217,7 +217,7 @@ fn evals_ev_14() {
     assert_eq!(j.as_object().unwrap().keys().collect::<Vec<_>>(), ["success_at_5", "success_at_10", "recall_at_5", "recall_at_10", "mrr", "skipped", "n_queries", "queries"]);
     let text = enigma_mcp::json::indented(&j);
     assert!(text.contains("\"mrr\": 1.0"), "{text}");
-    let now = chrono::NaiveDate::from_ymd_opt(2026, 7, 9).unwrap().and_hms_opt(12, 0, 0).unwrap();
+    let now = at(2026, 7, 9, 12, 0, 0);
     append_history(st.path(), &d.path().join("./Notes/.."), Path::new("g//golden.yaml"), &j, &now).unwrap();
     let raw = std::fs::read_to_string(st.path().join(HISTORY_FILE)).unwrap();
     assert!(raw.ends_with('\n') && raw.lines().count() == 1);

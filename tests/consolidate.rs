@@ -200,3 +200,35 @@ fn consolidate_co_11() {
     let want = spec.replace("{listing}", "organization | Oracle VM | -\norganization | Oracle VM deploy | OVM, oracle");
     assert_eq!(prompt(&batch), want);
 }
+
+#[test]
+fn consolidate_co_12() {
+    // 07 §1, §4: a note whose frontmatter does not parse is neither judged nor merged, on either side
+    for broken in ["One", "Two"] {
+        let d = mini_vault();
+        let good = |n: &str| format!("---\nentity: topic\naliases: [{n} alias]\n---\n\n# {n}\n\n## Mentions\n- 2026-01-01: [[Daily]] | {n}\n\n## Relations\n");
+        for n in ["One", "Two"] {
+            let text = if n == broken { good(n).replace("---\n\n#", "note: a: b\n---\n\n#") } else { good(n) };
+            write_file(d.path(), &format!("Claude/Graph/Topics/{n}.md"), &text);
+        }
+        let v = open(&d);
+        let names: Vec<String> = gather(&v).unwrap().into_iter().map(|e| e.name).collect();
+        assert!(names.len() == 1 && names[0] != broken, "{names:?}");
+        let before: Vec<String> = ["One", "Two"].iter().map(|n| read(&d, &format!("Claude/Graph/Topics/{n}.md"))).collect();
+        apply_merge(&v, &Merge { ty: "topic".into(), canonical: "One".into(), duplicates: vec!["Two".into()] }, &now()).unwrap();
+        let after: Vec<String> = ["One", "Two"].iter().map(|n| read(&d, &format!("Claude/Graph/Topics/{n}.md"))).collect();
+        assert_eq!(before, after, "{broken}");
+    }
+}
+
+#[test]
+fn consolidate_co_13() {
+    // 07 §4: a canonical note that can take no alias keeps the duplicate, whose aliases would be lost with it
+    let d = mini_vault();
+    let (plain, dup) = ("# One\n\nMy own text.\n", "---\nentity: topic\naliases: [Uno, Eins]\n---\n\n# Two\n\n## Mentions\n\n## Relations\n");
+    write_file(d.path(), "Claude/Graph/Topics/One.md", plain);
+    write_file(d.path(), "Claude/Graph/Topics/Two.md", dup);
+    apply_merge(&open(&d), &Merge { ty: "topic".into(), canonical: "One".into(), duplicates: vec!["Two".into()] }, &now()).unwrap();
+    assert_eq!(read(&d, "Claude/Graph/Topics/One.md"), plain);
+    assert_eq!(read(&d, "Claude/Graph/Topics/Two.md"), dup);
+}

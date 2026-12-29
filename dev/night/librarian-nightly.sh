@@ -1,5 +1,6 @@
 #!/bin/bash
-# Night run (spec/17-footing.md §3.2): snapshot, then the Librarian sweep. It exits non-zero only for a
+# Night run (spec/17-footing.md §3.2): snapshot, the Librarian sweep, the stages and the embedding. It hears no
+# voice clips: `enigma-night run` does. It exits non-zero only for a
 # run-level failure, so a scheduler that disables a failing job can never be tripped by one bad note.
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 export ENIGMA_EXTRACTOR="${ENIGMA_EXTRACTOR:-claude}" ENIGMA_EXTRACTOR_NO_TOOLS="${ENIGMA_EXTRACTOR_NO_TOOLS:-1}"
@@ -67,7 +68,7 @@ settings=""
 sw="$("$ENIGMA_BIN" switch --restore </dev/null 2>/dev/null)"
 case "$sw" in
 "switches.json was damaged; the last good copy was put back")
-  settings="the settings file was damaged; the last good copy was put back"
+  settings="the settings file was damaged; the last good copy was put back, but no note goes to an agent until extractor_lane is set again"
   ;;
 "switches.json is damaged and there is no good copy to put back; the defaults are in use")
   settings="the settings file is damaged and there is no good copy to put back; the defaults are in use"
@@ -136,8 +137,8 @@ elif [ "$EMBED_NIGHT" = on ]; then
   "$ENIGMA_NIGHT_BIN" embed "$ENIGMA_VAULT_PATH" --state-dir "$ENIGMA_STATE_DIR" --deadline "$deadline" >>"$LOG" 2>&1
   erc=$?
   say "embedding step rc=$erc"
-  # a step that was killed cannot stop its own model server
-  "$ENIGMA_NIGHT_BIN" stop "$ENIGMA_VAULT_PATH" --state-dir "$ENIGMA_STATE_DIR" >>"$LOG" 2>&1 || true
+  # a step that was killed cannot stop its own model server; after exit 3 the server is the other run's (20 §5)
+  [ "$erc" -eq 3 ] || "$ENIGMA_NIGHT_BIN" stop "$ENIGMA_VAULT_PATH" --state-dir "$ENIGMA_STATE_DIR" >>"$LOG" 2>&1 || true
   if [ "$erc" -ge 10 ] && [ "$erc" -le 14 ]; then attention embedding; fi
 fi
 finish "$code" "$text"

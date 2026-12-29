@@ -461,3 +461,101 @@ fn sheets_sh_38() {
     assert_eq!(invalid_rows(&open(&d)).unwrap(), 1);
     assert_eq!(invalid_rows(&open(&mini_vault())).unwrap(), 0);
 }
+
+#[test]
+fn sheets_sh_39() {
+    // 10 §6 step 8: the owner's own property is a key whatever its name is, never part of the value above it
+    let d = jobs();
+    let path = "Hiring/Roles/Lumen - DE.md";
+    let kept = ["Date Applied: 2026-01-01", "channel: Referral", "agent: claude", "# mine", "", "Follow Up: 2027-01-05", "\"Quoted: name\": 1", "2nd call: no", "Gr\u{f6}\u{df}e: 3"];
+    write_file(d.path(), path, &format!("---\norg: Lumen\ntitle: DE\nstage: Found\n{}\n---\n\nbody\n", kept.join("\n")));
+    let r = upsert_(&d, &f(&[("org", s("Lumen")), ("title", s("DE")), ("stage", s("Sent"))]));
+    assert_eq!(r["changed"], json!({"stage": {"from": "Found", "to": "Sent"}}));
+    let after = kept.join("\n").replace("agent: claude", "agent: cowork");
+    let t = read(&d, path);
+    assert!(t.starts_with(&format!("---\norg: Lumen\ntitle: DE\nstage: Sent\n{after}\n---\n")), "{t}");
+    // right below a value that changes, a quoted name that holds its own quote, or a backslash
+    for line in ["'Bob''s call: notes': 2027-02-01", "\"\\\"Can't miss\\\" list\": yes", "\"a \\\\\": 1", "'b\\': 2"] {
+        write_file(d.path(), path, &format!("---\norg: Lumen\ntitle: DE\nstage: Found\nagent: claude\n{line}\n---\n\nbody\n"));
+        upsert_(&d, &f(&[("org", s("Lumen")), ("title", s("DE")), ("stage", s("Sent"))]));
+        let t = read(&d, path);
+        assert!(t.contains(&format!("\nagent: cowork\n{line}\n---\n")), "{t}");
+    }
+}
+
+#[test]
+fn sheets_sh_40() {
+    let d = mini_vault();
+    write_file(d.path(), "Hiring/Roles/_schema.md", "---\nsheet: roles\nfilename: \"{org}\"\nkey: [org]\ncolumns:\n  org: {type: string, required: true}\n  Next Step: {type: string}\n---\nx\n");
+    write_file(d.path(), "Hiring/Roles/Lumen.md", "---\norg: Lumen\nNext Step:\n- call\n# later\n- write\nOwn Note: kept\n---\n\nbody\n");
+    for step in ["apply", "wait"] {
+        upsert_(&d, &f(&[("org", s("Lumen")), ("Next Step", s(step))]));
+        assert_eq!(read(&d, "Hiring/Roles/Lumen.md"), format!("---\norg: Lumen\nNext Step: {step}\nOwn Note: kept\nagent: cowork\n---\n\nbody\n"));
+    }
+    write_file(d.path(), "Hiring/Roles/Lumen.md", "---\norg: Lumen\n\"Next Step\": call\n---\n\nbody\n");
+    upsert_(&d, &f(&[("org", s("Lumen")), ("Next Step", s("wait"))]));
+    assert_eq!(read(&d, "Hiring/Roles/Lumen.md"), "---\norg: Lumen\nNext Step: wait\nagent: cowork\n---\n\nbody\n");
+}
+
+#[test]
+fn sheets_sh_41() {
+    // 10 §6 step 6: where a value ends is a guess in frontmatter that does not parse, so nothing is written there
+    let broken = ["org: \"Lumen\"\nstage: \"Found\nmy first line\nmy second line\nnotes: mine", "org: Lumen\nnotes: \"first\nstage: my own words\nlast\"\nstage: Found", "- a list\n- of mine"];
+    for fm in broken {
+        let d = jobs();
+        let text = format!("---\n{fm}\n---\n\nmy text\n");
+        write_file(d.path(), "Hiring/Roles/Row.md", &text);
+        // no key field: the row's own key cannot be read either, so the two match
+        let e = upsert(&open(&d), "roles", &f(&[("stage", s("Sent"))]), None, "cowork", &now()).unwrap_err();
+        assert!(e.kind == Kind::SheetError && e.msg.contains("Hiring/Roles/Row.md") && e.msg.contains("nothing was changed"), "{fm}: {}", e.msg);
+        assert_eq!(read(&d, "Hiring/Roles/Row.md"), text);
+    }
+    // frontmatter that holds only a comment is read, and is updated as before
+    let d = jobs();
+    write_file(d.path(), "Hiring/Roles/Row.md", "---\n# mine\n---\n\nmy text\n");
+    upsert_(&d, &f(&[("stage", s("Sent"))]));
+    assert!(read(&d, "Hiring/Roles/Row.md").starts_with("---\n# mine\nstage: Sent\nagent: cowork\n---\n\nmy text\n"));
+}
+
+#[test]
+fn sheets_sh_42() {
+    // 10 §6 step 9: a row that a changed line would make unreadable, or whose other fields it would change, is left alone
+    for fm in ["{org: Lumen, title: DE, stage: Found}", "{\n\"org\": \"Lumen\",\n\"title\": \"DE\",\n\"stage\": \"Found\"\n}", "  org: Lumen\n  title: DE\n  notes: mine"] {
+        let d = jobs();
+        let text = format!("---\n{fm}\n---\n\nmy text\n");
+        write_file(d.path(), "Hiring/Roles/Row.md", &text);
+        let e = upsert(&open(&d), "roles", &f(&[("org", s("Lumen")), ("title", s("DE")), ("stage", s("Sent"))]), None, "cowork", &now()).unwrap_err();
+        assert!(e.kind == Kind::SheetError && e.msg.contains("Hiring/Roles/Row.md") && e.msg.contains("nothing was changed"), "{fm}: {}", e.msg);
+        assert_eq!(read(&d, "Hiring/Roles/Row.md"), text);
+    }
+    // a line separator in pasted text is part of its line
+    let d = jobs();
+    write_file(d.path(), "Hiring/Roles/Row.md", "---\norg: Lumen\ntitle: DE\nstage: Found\nnotes: one\u{2028}two\u{85}three\n---\n\nmy text\n");
+    upsert_(&d, &f(&[("org", s("Lumen")), ("title", s("DE")), ("stage", s("Sent"))]));
+    assert!(read(&d, "Hiring/Roles/Row.md").starts_with("---\norg: Lumen\ntitle: DE\nstage: Sent\nnotes: one\u{2028}two\u{85}three\nagent: cowork\n---\n"));
+    // properties behind a byte-order mark, or behind a fence that is never closed, cannot be read either
+    for text in ["\u{FEFF}---\norg: Lumen\nstage: Found\n---\n\nmy text\n", "---\norg: Lumen\nstage: Found\n\nmy text\n"] {
+        let d = jobs();
+        write_file(d.path(), "Hiring/Roles/Row.md", text);
+        assert!(upsert(&open(&d), "roles", &f(&[("stage", s("Sent"))]), None, "cowork", &now()).is_err());
+        assert_eq!(read(&d, "Hiring/Roles/Row.md"), text);
+    }
+}
+
+#[test]
+fn sheets_sh_43() {
+    // 10 §6 step 9: what the check on the new text must not refuse, and a key that stands twice
+    for own in ["notes: |\n  text\n  ", "notes: |\n", "notes: |+\n  text\n\n", "ratio: .nan"] {
+        let d = jobs();
+        write_file(d.path(), "Hiring/Roles/Row.md", &format!("---\norg: Lumen\ntitle: DE\nstage: Found\n{own}\n---\n\nmy text\n"));
+        upsert_(&d, &f(&[("org", s("Lumen")), ("title", s("DE")), ("stage", s("Sent"))]));
+        let t = read(&d, "Hiring/Roles/Row.md");
+        assert!(t.contains("stage: Sent\n") && t.contains(own.trim_end()), "{own:?}: {t}");
+    }
+    // the last of two is the one that counts, so it is the one replaced
+    let d = jobs();
+    write_file(d.path(), "Hiring/Roles/Row.md", "---\norg: Lumen\ntitle: DE\nstage: Found\nstage: Sent\n---\n\nmy text\n");
+    upsert_(&d, &f(&[("org", s("Lumen")), ("title", s("DE")), ("stage", s("Found"))]));
+    let t = read(&d, "Hiring/Roles/Row.md");
+    assert!(t.starts_with("---\norg: Lumen\ntitle: DE\nstage: Found\nstage: Found\nagent: cowork\n---\n"), "{t}");
+}

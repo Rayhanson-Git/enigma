@@ -18,3 +18,19 @@ fn media_md_09() {
     // nothing of model B at all: no hit
     assert!(rank(&rows[..1], "B", &[1.0, 0.0], &parents, |_| true).is_empty());
 }
+
+#[test]
+fn media_md_13() {
+    // 22 §5 step 3: an excerpt holds no part of a link's target
+    use enigma_mcp::lane::without_targets;
+    for (excerpt, clean) in [
+        ("here ![scan](pics/(2024) trip/passport.png) of it", "here ![scan] of it"),
+        ("cut ![scan](attachments/202", "cut ![scan]"),
+        ("cut ![scan](attachments/202\nthe next line stays", "cut ![scan]\nthe next line stays"),
+        ("cut in brackets ![scan](pics/(2024", "cut in brackets ![scan]"),
+        ("an embed ![[Scans/passport.png|small]] of it, and one cut ![[Scans/pass", "an embed ![[]] of it, and one cut ![["),
+        ("[a](x)([b](y)) after (all of it) [[A Note]]", "[a]([b]) after (all of it) [[A Note]]"),
+    ] {
+        assert_eq!(without_targets(excerpt), clean, "{excerpt:?}");
+    }
+}

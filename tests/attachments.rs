@@ -359,7 +359,7 @@ fn attachments_as_19() {
     std::fs::set_permissions(ex.vault.join(ALPHA), std::fs::Permissions::from_mode(0o600)).unwrap();
     let before = tree(&ex.vault);
     // the change: Alpha.md is a second name of the file the sort copies the catalog to, after its look at every note
-    let copy = ex.state.join("attachment-sort").join(now().format("%Y%m%d-%H%M%S").to_string()).join("before").join(CATALOG);
+    let copy = ex.state.join("attachment-sort").join(common::compact(&now())).join("before").join(CATALOG);
     std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
     std::fs::hard_link(ex.vault.join(ALPHA), &copy).unwrap();
     let e = ex.sort().expect_err("a note changed during the sort must stop it");
@@ -792,4 +792,22 @@ fn attachments_as_17() {
     write_file(&ex.vault, &format!("{S}/notes.md"), "# Notes\n");
     let plan = attachments::plan(&ex.v(), "Exp", &[CATALOG.to_string()]).unwrap();
     assert!(plan.moves.iter().any(|(from, _)| from == &format!("{S}/notes.md")));
+}
+
+#[test]
+fn attachments_as_30() {
+    // 21 §6: a note changed since the sort that is no longer valid UTF-8 is never written back with other bytes
+    let ex = ex();
+    ex.sort().unwrap();
+    let beta = ex.vault.join(BETA);
+    let latin = [std::fs::read(&beta).unwrap(), b"caf\xe9\n".to_vec()].concat();
+    std::fs::write(&beta, &latin).unwrap();
+    let e = attachments::undo(&ex.v(), &ex.states(), true).expect_err("its links cannot be pointed back");
+    assert!(e.msg.contains("Beta.md") && e.msg.contains("not valid UTF-8"), "{e}");
+    assert_eq!(std::fs::read(&beta).unwrap(), latin);
+    // with no link to point back there is nothing to write, and the undo goes on
+    std::fs::write(&beta, b"caf\xe9\n").unwrap();
+    ex.undo(true);
+    assert_eq!(std::fs::read(&beta).unwrap(), b"caf\xe9\n");
+    assert_eq!(ex.journal()["status"], json!("undone"));
 }

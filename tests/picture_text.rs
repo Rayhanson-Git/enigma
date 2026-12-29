@@ -4,7 +4,7 @@ mod common;
 use common::fake_server::{Rig, alive};
 use common::lane_rig::{AWAY, Fix, NEAR, Q, chat};
 use common::{stub_program, write_file};
-use enigma_mcp::documents::Failure;
+use enigma_mcp::documents::{Failure, Text};
 use enigma_mcp::faults::{self, Fault};
 use enigma_mcp::night_embed::{self, Cover, Health, Options, Pictures, Report, conclude};
 use enigma_mcp::picture_text::{self, CAP, Reader};
@@ -695,9 +695,18 @@ fn picture_text_pt_18() {
     assert_eq!(on[1], json!({"path": NEW, "excerpt": "User: Look at this card [card]\n\nAssistant: Nice card.", "anchors": ["t1"], "media": "image"}));
     assert_eq!(on[2..], off.iter().filter(|h| h["path"] != TRIP).cloned().collect::<Vec<_>>()[..], "the other hits are not moved");
     nothing_of_a_picture(&on);
+    // both pictures released by their bytes (27 §7.3), and the switches that make the list count
+    let hashes: String = [PASS, CARD].iter().map(|rel| format!("{}\n", enigma_mcp::store::sha256_hex(&std::fs::read(f.vault.path().join(rel)).unwrap()))).collect();
     std::fs::create_dir_all(f.rig.state.join("gate")).unwrap();
-    std::fs::write(f.rig.state.join("gate/cleared.txt"), format!("{PASS}\n{CARD}\n")).unwrap();
-    assert_eq!(plain(&f, "windlass"), on, "a cleared picture's path is not returned by a plain search either");
+    std::fs::write(f.rig.state.join("gate/released.tsv"), format!("{}\n{hashes}", enigma_mcp::gate::rules())).unwrap();
+    let mut released = opened(&f, "0.5");
+    released["captions"] = json!("on");
+    released["ocr"] = json!("on");
+    switches(&f, released);
+    let v = Vault::open(f.vault.path()).unwrap();
+    let set = enigma_mcp::gate::released(&f.rig.state, &enigma_mcp::switches::Switches::load(&f.rig.state));
+    assert!(enigma_mcp::gate::leaves(&set, &v, PASS) && enigma_mcp::gate::leaves(&set, &v, CARD), "the gate has released both");
+    assert_eq!(plain(&f, "windlass"), on, "a released picture's path is not returned by a plain search either");
     let mut routed = opened(&f, "0.5");
     routed["router"] = json!("on");
     switches(&f, json!({"search_lane": "on", "router": "on"}));
@@ -705,11 +714,31 @@ fn picture_text_pt_18() {
     switches(&f, routed);
     let on = plain(&f, "windlass");
     assert_eq!((&on[0]["why"], &on[1]["why"], &on[1]["media"]), (&why, &json!(["passages"]), &json!("image")), "{on:?}");
-    let v = Vault::open(f.vault.path()).unwrap();
     // the test's picture is a few bytes of text, so reading it gives those; a unit of its text is never what is read
     let before = enigma_mcp::reader::read(&v, PASS, Some("x1"), None).map_err(|e| e.msg);
     let now = enigma_mcp::reader::read_in(&v, Some(&f.rig.state), PASS, Some("x1"), None).map_err(|e| e.msg);
     assert!(now == before && !format!("{now:?}").contains(PICMARK), "a picture's text is not read by anchor: {now:?}");
+}
+
+#[test]
+fn picture_text_pt_36() {
+    let f = gallery();
+    write_file(f.vault.path(), "Chats/other.md", &chat(&["Tides today", "High at noon."]));
+    f.store_or("Chats/other.md", &f.model(), &[], &AWAY);
+    let key = window_hash(&f.model(), "key: when is the tide high");
+    let mut s = Store::open(&f.rig.state).unwrap();
+    s.put_keys("Chats/other.md", "t1", &[("question".into(), "when is the tide high".into(), key.clone())]).unwrap();
+    s.put_vector(&key, &f.model(), &[2.0, 0.0, 0.0, 0.0]).unwrap();
+    drop(s);
+    let first_two = |keys: &str| {
+        let mut sw = opened(&f, "0.5");
+        sw["search_keys"] = json!(keys);
+        switches(&f, sw);
+        plain(&f, "windlass")[..2].to_vec()
+    };
+    let (on, off) = (first_two("on"), first_two("off"));
+    assert_eq!((paths(&on), on.iter().all(has_media)), (vec![TRIP, NEW], true), "a key above the pictures moves neither: {on:?}");
+    assert_eq!(on, off);
 }
 
 #[test]
@@ -838,7 +867,7 @@ fn picture_text_pt_22() {
     assert_eq!(lanes(full.clone()), "words, meaning, passages with picture text; router on; scopes chats, media, archive");
     let mut all = full.clone();
     (all["search_keys"], all["documents"]) = (json!("on"), json!("on"));
-    assert_eq!(lanes(all), "words, meaning, passages with keys, documents and picture text; router on; scopes chats, media, archive");
+    assert_eq!(lanes(all), "words, meaning, passages with documents and picture text, keys; router on; scopes chats, media, archive");
     assert_eq!(lanes(json!({"search_lane": "on", "router": "on", "picture_text": "on"})), "words, meaning, passages; router on; scopes chats, media, archive", "no threshold: not opened, not named");
     let mut lane_off = full;
     lane_off["search_lane"] = json!("off");
@@ -1123,7 +1152,13 @@ struct Cloud {
 }
 
 /// The vault of PT-25, a night run, then the cloud stages and the index with a claude that records what it is given.
-fn cloud(picture_text: bool, captions: bool) -> Cloud {
+fn cloud(picture_text: bool, captions: bool, ocr: bool) -> Cloud {
+    cloud_with(picture_text, captions, ocr, false)
+}
+
+/// The same; with `picture_notes` the words of cleared pictures go into the notes (36 §8), and the stages run twice,
+/// so that the second run's cloud stages find the note the first one wrote.
+fn cloud_with(picture_text: bool, captions: bool, ocr: bool, picture_notes: bool) -> Cloud {
     let f = Fix::new(&[
         ("Chats/sea.md", &chat(&[&format!("{NOTEMARK} here is my boarding pass [pass](../Pics/pass.png)"), "Have a good flight."])),
         ("Claude/Sessions/2026-11-18 log.md", &format!("# Log\n\n{NOTEMARK} we fixed the windlass.\n")),
@@ -1154,12 +1189,25 @@ fn cloud(picture_text: bool, captions: bool) -> Cloud {
     if captions {
         sw["captions"] = json!("on");
     }
+    if ocr {
+        sw["ocr"] = json!("on");
+    }
+    if picture_notes {
+        sw["picture_notes"] = json!("on");
+    }
+    // the gate's reader (27 §7.2): it says its version, and for a picture what READER says
+    let gate_reader = stub_program(&dir, "gate-reader", &format!("#!/bin/sh\ncase \"$1\" in --version) echo 'reader 9.9';; *) echo '{PICMARK} gate four boards at nine tonight';; esac\n"), "");
     // under full, since the night's stages do nothing under lite (20 §4); focus_edits and documents keep lite's values
     (sw["focus_edits"], sw["documents"]) = (json!("off"), json!("off"));
     std::fs::write(f.rig.state.join("switches.json"), sw.to_string()).unwrap();
     let (vault, state) = (f.vault.path().to_str().unwrap(), f.rig.state.to_str().unwrap());
-    let stages = clean(env!("CARGO_BIN_EXE_enigma-night")).args(["stages", vault, "--state-dir", state, "--attended", "--minutes", "30"]).envs(f.rig.env()).output().unwrap();
-    let said = format!("{}{}", String::from_utf8_lossy(&stages.stdout), String::from_utf8_lossy(&stages.stderr));
+    let run_stages = || clean(env!("CARGO_BIN_EXE_enigma-night")).args(["stages", vault, "--state-dir", state, "--attended", "--minutes", "30"]).envs(f.rig.env()).env("ENIGMA_TESSERACT", &gate_reader).output().unwrap();
+    let stages = run_stages();
+    // the second run's stages find the note that the first one wrote
+    let again = picture_notes.then(run_stages);
+    assert!(again.as_ref().is_none_or(|run| run.status.success()));
+    let again = again.map(|run| format!("{}{}", String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr))).unwrap_or_default();
+    let said = format!("{}{}{again}", String::from_utf8_lossy(&stages.stdout), String::from_utf8_lossy(&stages.stderr));
     assert!(stages.status.success() && said.contains("self-test: "), "{said}");
     let packs: usize = said.split("re-read: ").nth(1).and_then(|rest| rest.split(' ').next()).and_then(|n| n.parse().ok()).unwrap_or(0);
     assert!(packs >= 1, "the re-read read its packs: {said}");
@@ -1179,7 +1227,7 @@ fn cloud(picture_text: bool, captions: bool) -> Cloud {
 
 #[test]
 fn picture_text_pt_25() {
-    let (off, on) = (cloud(false, false), cloud(true, false));
+    let (off, on) = (cloud(false, false, false), cloud(true, false, false));
     for run in [&off, &on] {
         assert!(!run.given.contains(PICMARK) && !run.given.contains(BYTEMARK), "no picture and no picture's text in any prompt or argument");
         assert!(!run.said.contains(PICMARK) && !run.said.contains("captions"), "{}", run.said);
@@ -1187,11 +1235,44 @@ fn picture_text_pt_25() {
     }
     assert_eq!(on.given, off.given, "the stand-in is given exactly what it is given with picture_text off");
     // the reader's presence clears nothing: with captions on, the stage still only writes its lists
-    let both = cloud(true, true);
-    assert!(both.said.contains("captions: 0 pictures cleared, 1 held (no text reader on this Mac)"), "{}", both.said);
+    let both = cloud(true, true, false);
+    assert!(both.said.contains("captions: 0 pictures released, 1 held (no text reader on this Mac)"), "{}", both.said);
     let gate = both.fix.rig.state.join("gate");
-    assert!(std::fs::read_to_string(gate.join("skip.txt")).unwrap().starts_with(&format!("{PASS}\t")) && !gate.join("cleared.txt").exists());
+    assert!(std::fs::read_to_string(gate.join("skip.txt")).unwrap().starts_with(&format!("{PASS}\t")));
+    assert_eq!(std::fs::read_to_string(gate.join("released.tsv")).unwrap(), format!("{}\n", enigma_mcp::gate::rules()), "no hash is released");
     assert_eq!(both.given, on.given, "and the stand-in is given nothing more");
+}
+
+/// acceptance/transcripts.yaml TR-53, its last sentence: the words of a cleared picture stand in its conversation's
+/// note, and no cloud stage is given one of them.
+#[test]
+fn transcripts_tr_53_no_prompt_holds_a_picture_word() {
+    let run = cloud_with(true, true, true, true);
+    let note = std::fs::read_to_string(run.fix.vault.path().join(enigma_mcp::transcripts::path_of("Chats/sea.md"))).unwrap();
+    assert!(note.contains(&format!("> {PICMARK} gate four boards at nine tonight")) && note.contains("[picture]("), "{note}");
+    // in each of the two runs the pass comes after the gate: the first run's note has the words that run read
+    assert_eq!(run.said.matches("picture notes: 1 picture(s) linked, 1 with words, 0 cut short").count(), 2, "{}", run.said);
+    assert!(!run.said.contains(PICMARK), "{}", run.said);
+    assert!(run.given.contains(NOTEMARK), "the stages called the stand-in");
+    assert!(!run.given.contains(PICMARK) && !run.given.contains(BYTEMARK), "no picture's word in any prompt or argument, in either run");
+    assert!(!run.given.contains("(transcript)"), "and the note is named to no agent");
+}
+
+/// acceptance/gate.yaml GT-18: the gate's reading in the night's own stages.
+#[test]
+fn gate_gt_18() {
+    let (off, on) = (cloud(true, true, false), cloud(true, true, true));
+    let line = format!("captions: 0 pictures released; verdicts by rules {}: 1 clear, 0 held, 0 with no verdict (1 read); 0 released since the last run, 1 wait for the owner's look, 0 kept back; nothing is sent", enigma_mcp::gate::RULES);
+    assert!(on.said.contains(&line), "{}", on.said);
+    let gate = on.fix.rig.state.join("gate");
+    assert_eq!(std::fs::read_to_string(gate.join("send.txt")).unwrap(), format!("{PASS}\n"));
+    assert_eq!(std::fs::read_to_string(gate.join("released.tsv")).unwrap(), format!("{}\n", enigma_mcp::gate::rules()), "a clear verdict releases nothing");
+    for entry in std::fs::read_dir(&gate).unwrap() {
+        let file = entry.unwrap().path();
+        assert!(!String::from_utf8_lossy(&std::fs::read(&file).unwrap()).contains(PICMARK), "{}", file.display());
+    }
+    assert!(!on.said.contains(PICMARK), "{}", on.said);
+    assert_eq!(on.given, off.given, "the stand-in is given exactly what it is given with ocr off");
 }
 
 // ------------------------------------------------------------------ the program and the tool
@@ -1421,4 +1502,25 @@ fn picture_text_pt_35() {
     let rep = night(&rig, &vault, Some(reader(&by_name(rig.dir.path()))));
     assert_eq!(store(&rig).picture_read(SHOT).unwrap(), Some(sha256_hex(&std::fs::read(&shot).unwrap())), "read again the next night");
     assert_eq!(pictures(&rep).failed, 0);
+}
+
+#[test]
+fn picture_text_pt_37() {
+    let (_d, dir) = folder();
+    let shot = file(&dir, "shot.png", PICTURE);
+    // three words: no text for the search, the whole text for the gate
+    let short = reader(&reader_program(&dir, "printf 'Gate 4\\r\\ntonight\\f'"));
+    assert_eq!(picture_text::read(&shot, &short, LIMIT).unwrap(), "");
+    assert_eq!(picture_text::read_all(&shot, &short, LIMIT).unwrap(), Text { text: "Gate 4\ntonight".into(), cut: false });
+    // more than the cap: the first 20,000 characters, and the cut is said
+    let long = reader(&reader_program(&dir, "yes 'tide table' | head -c 20001"));
+    let whole = picture_text::read_all(&shot, &long, LIMIT).unwrap();
+    assert_eq!((whole.text.len(), whole.cut), (picture_text::CAP, true));
+    assert_eq!(picture_text::read(&shot, &long, LIMIT).unwrap(), whole.text);
+    // no picture: the same failure from both, and the reader is not started for it
+    let before = runs(&dir).len();
+    let list = file(&dir, "list.png", b"/etc/hosts\n/etc/passwd\n");
+    assert_eq!(picture_text::read_all(&list, &short, LIMIT), picture_text::read(&list, &short, LIMIT).map(|text| Text { text, cut: false }));
+    assert!(picture_text::read_all(&list, &short, LIMIT).is_err());
+    assert_eq!(runs(&dir).len(), before);
 }

@@ -66,7 +66,7 @@ pub fn stage(v: &Vault, state: &Path, model: &str, complete: &dyn Complete, dead
     let mut todo: Vec<(String, String, String)> = vec![]; // (path, anchor, text)
     for (abs, rel) in crate::search::walk(v, None)? {
         let Ok(text) = crate::vault::read_lenient(&abs) else { continue };
-        if crate::passages::kind(&rel, Some(&text)) != crate::passages::Kind::Chat {
+        if crate::passages::kind(&rel, Some(&text)) != crate::passages::Kind::Chat || crate::picture_notes::written(&text) {
             continue;
         }
         for p in exchanges(&rel, &text) {
@@ -82,9 +82,14 @@ pub fn stage(v: &Vault, state: &Path, model: &str, complete: &dyn Complete, dead
         }
     }
     first.append(&mut todo);
-    let todo = first;
+    // 27 §9 step 7: an exchange that is sensitive is not sent to an agent whose text is redacted; it waits
+    let lane = complete.lane();
+    let redacted = crate::agents::get(lane).is_some_and(|a| a.redacted);
+    let all = first.len();
+    let todo: Vec<_> = first.into_iter().filter(|(_, _, text)| !(redacted && crate::redact::sensitive(text))).collect();
+    let waiting = all - todo.len();
     let mut rekeyed: Vec<String> = vec![];
-    let mut prog = Progress { left: todo.len(), ..Default::default() };
+    let mut prog = Progress { left: todo.len() + waiting, ..Default::default() };
     let mut i = 0;
     while i < todo.len() {
         if SystemTime::now() >= deadline {
@@ -98,7 +103,7 @@ pub fn stage(v: &Vault, state: &Path, model: &str, complete: &dyn Complete, dead
             pack.push(&todo[i]);
             i += 1;
         }
-        if let Err(e) = crate::lanes::reserve(state, "claude") {
+        if let Err(e) = crate::lanes::reserve(state, lane) {
             prog.stopped = Some(e.msg);
             break;
         }
@@ -107,6 +112,7 @@ pub fn stage(v: &Vault, state: &Path, model: &str, complete: &dyn Complete, dead
         let reply = match complete.complete_json(&format!("{PROMPT}{body}")) {
             Ok(r) => r,
             Err(e) if matches!(e.kind, Kind::UsageLimit | Kind::RunFailure | Kind::CapReached) => {
+                crate::lanes::halt_on_limit(state, lane, &e);
                 prog.stopped = Some(e.msg);
                 break;
             }

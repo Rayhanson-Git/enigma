@@ -390,12 +390,13 @@ fn switches_sw_23() {
     let d = tempfile::tempdir().unwrap();
     let r = Switches::load(d.path()).report();
     let m = r.as_object().unwrap();
-    assert_eq!(m.len(), 72, "71 keys and problems");
+    assert_eq!(m.len(), 78, "77 keys and problems");
     let id = "embeddinggemma-2-BF16:68bae29d62fb8c7d";
     let built_in = json!({
         "mode": "full",
         "query_server": "on", "documents": "on", "facts": "on", "self_test": "on", "profile_refresh": "on", "focus_edits": "on",
         "search_lane": "on", "note_lane": "on", "router": "on", "seal": "on", "guards": "on", "drawers": "on", "search_cache": "on",
+        "spelled_words": "on", "time_search": "on",
         "organizer_model": "propose", "merge_model": "propose", "daily_calls": "60",
         "organizer_model_min": "0.70", "organizer_model_neighbours": "3", "organizer_model_shape": "first", "organizer_model_k": "5",
         "organizer_model_centred": "yes", "organizer_model_id": id,
@@ -415,7 +416,8 @@ fn switches_sw_26() {
     // 22 §1: a value the file holds wins; an unset key takes its default from the column `mode` selects
     let d = tempfile::tempdir().unwrap();
     let seven = ["search_lane", "note_lane", "router", "seal", "guards", "drawers", "search_cache"];
-    let lite_off = ["search_lane", "note_lane", "router", "seal", "query_server", "documents", "facts", "self_test", "profile_refresh", "focus_edits", "organizer_model", "merge_model"];
+    let lite_off = ["search_lane", "note_lane", "router", "seal", "query_server", "documents", "facts", "self_test", "profile_refresh", "focus_edits", "organizer_model", "merge_model",
+        "spelled_words", "time_search"];
     let owner = r#"{"pulse": "on", "search_lane": "on", "note_lane": "on", "router": "on", "seal": "on", "guards": "on", "drawers": "on", "search_cache": "on""#;
     // the owner's file: his seven equal full's values, so nothing changes
     put(d.path(), &format!("{owner}}}"));
@@ -556,9 +558,7 @@ organizer and merge: the small model's vote and candidates; the Librarian's appl
 const LITE_CLOUD: &str = "cloud: with no lane or cap, waiting notes go to codex (or ENIGMA_EXTRACTOR) unsealed with no daily limit;
   enigma-mcp switch extractor_lane claude and daily_calls N limit it
 ";
-const LITE_NEXT: &str = "next: the small model must be in the Hugging Face cache:
-  hf download TaylorAI/bge-micro-v2 config.json tokenizer.json model.safetensors
-";
+const LITE_NEXT: &str = "next: the small model (34 MB), fetched and checked into the Hugging Face cache: enigma-mcp fetch small\n";
 const FULL_HEAD: &str = "mode: full (was lite)
 search: words, passages and meaning from the store; until the store is built each search says why meaning was not used
 next: enigma-mcp switch eg2_model PATH; enigma-mcp switch eg2_model_sha256 HEX; then enigma-night embed VAULT --attended

@@ -5,7 +5,7 @@ use crate::mover;
 use crate::search::{cosine, note_vectors};
 use crate::vault::{Vault, get, parse};
 use crate::yaml::Y;
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
@@ -104,7 +104,7 @@ fn round3(x: f64) -> f64 {
 }
 
 /// run(vault, embedder, apply, max_moves) (09 §3).
-pub fn run(v: &Vault, state_dir: &Path, emb: &dyn Embedder, apply: bool, max_moves: Option<i64>, now: &NaiveDateTime) -> Result<Value> {
+pub fn run(v: &Vault, state_dir: &Path, emb: &dyn Embedder, apply: bool, max_moves: Option<i64>, now: &DateTime) -> Result<Value> {
     let sw = crate::switches::Switches::load(state_dir);
     let mode = sw.mode("organizer_model");
     // 34 §6: the old model's vectors are read only with the switch off
@@ -290,7 +290,7 @@ pub fn render_block(open: &[Open]) -> String {
 }
 
 /// Steps 1–7 of 09 §3.1 for an applying run; `unjudged` are the candidates the new space had no vector for (34 §7.1 step 4).
-fn update_block(v: &Vault, state_dir: &Path, sugg: &mut Suggestions, ticked: &[(String, String)], proposals: &[Value], unjudged: &[&str], now: &NaiveDateTime) -> Result<()> {
+fn update_block(v: &Vault, state_dir: &Path, sugg: &mut Suggestions, ticked: &[(String, String)], proposals: &[Value], unjudged: &[&str], now: &DateTime) -> Result<()> {
     let before = sugg.clone();
     let stamp = mover::second_stamp(now);
     let today = now.date();
@@ -314,7 +314,7 @@ fn update_block(v: &Vault, state_dir: &Path, sugg: &mut Suggestions, ticked: &[(
             None if !unjudged.contains(&o.path.as_str()) => log("suggestion dropped (no longer applies)", &o.path, &o.suggested),
             // in P, or not judged and so counted as in P with its own reason
             found => {
-                let age = chrono::NaiveDate::parse_from_str(&o.proposed, "%Y-%m-%d").map_or(SUGGESTION_TTL_DAYS, |d| (today - d).num_days());
+                let age = crate::text::parse_day(&o.proposed).map_or(SUGGESTION_TTL_DAYS, |d| today.duration_since(d).as_secs() / 86400);
                 if age >= SUGGESTION_TTL_DAYS {
                     log("suggestion expired after 15 days", &o.path, &o.suggested);
                     expired.push((o.path.clone(), o.suggested.clone()));

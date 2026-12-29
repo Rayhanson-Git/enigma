@@ -20,7 +20,7 @@ between machines.
 - `Claude/Tasks.md` — follow-up work as Obsidian Tasks checkboxes.
 - `Claude/Decisions.md` — the append-only decision ledger.
 - `Claude/Graph/` — the semantic entity graph (People, Organizations,
-  Domains, Topics, Projects, Sources). Ask it before exploring by hand.
+  Domains, Topics, Projects, Sources, Tools). Ask it before exploring by hand.
 
 <!-- When a new top-level content folder appears, add one routing line for it here, e.g.:
 - `Interviews/` — interviews the owner ran (agents read only)

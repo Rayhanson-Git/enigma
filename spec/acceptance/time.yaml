@@ -1,0 +1,216 @@
+# Acceptance: time search (spec/39-time-search.md). Section 1: read(question, today) gives the first and the last day,
+# or none. Every question here is made up.
+cases:
+  - id: TS-01
+    today: "2026-03-01"
+    read:
+      - {question: "what did I do today", window: "2026-03-01 2026-03-01"}
+      - {question: "YESTERDAY's calls", window: "2026-02-28 2026-02-28"}
+      - {question: "today and also today", window: "2026-03-01 2026-03-01"}
+  - id: TS-02
+    today: "2028-03-01"
+    read:
+      - {question: "the plan from yesterday", window: "2028-02-29 2028-02-29"}
+      - {question: "last month in numbers", window: "2028-02-01 2028-02-29"}
+      - {question: "1 day ago", window: "2028-02-29 2028-02-29"}
+      - {question: "this month", window: "2028-03-01 2028-03-01"}
+  - id: TS-03
+    today: "2026-12-14"
+    read:
+      - {question: "notes from last week", window: "2026-12-07 2026-12-13"}
+      - {question: "this week", window: "2026-12-14 2026-12-14"}
+      - {question: "last weekend", window: "2026-12-12 2026-12-13"}
+      - {question: "everything since Monday", window: "2026-12-07 2026-12-14"}
+      - {question: "one week ago", window: "2026-12-07 2026-12-13"}
+  - id: TS-04
+    today: "2026-12-20"
+    read:
+      - {question: "last week", window: "2026-12-07 2026-12-13"}
+      - {question: "this week", window: "2026-12-14 2026-12-20"}
+      - {question: "last weekend", window: "2026-12-12 2026-12-13"}
+      - {question: "since monday", window: "2026-12-14 2026-12-20"}
+      - {question: "2 weeks ago", window: "2026-11-30 2026-12-06"}
+  - id: TS-05
+    today: "2027-01-01"
+    read:
+      - {question: "last year", window: "2026-01-01 2026-12-31"}
+      - {question: "this year", window: "2027-01-01 2027-01-01"}
+      - {question: "last month", window: "2026-12-01 2026-12-31"}
+      - {question: "last week", window: "2026-12-21 2026-12-27"}
+      - {question: "this week", window: "2026-12-28 2027-01-01"}
+      - {question: "in January", window: "2027-01-01 2027-01-01"}
+      - {question: "in December", window: "2026-12-01 2026-12-31"}
+      - {question: "yesterday", window: "2026-12-31 2026-12-31"}
+      - {question: "a couple of months ago", window: "2026-11-01 2026-11-30"}
+  - id: TS-06
+    today: "2026-05-31"
+    read:
+      - {question: "3 months ago", window: "2026-02-01 2026-02-28"}
+      - {question: "a month ago", window: "2026-04-01 2026-04-30"}
+      - {question: "twelve months ago", window: "2025-05-01 2025-05-31"}
+      - {question: "99 days ago", window: "2026-02-21 2026-02-21"}
+      - {question: "a few days ago", window: "2026-05-28 2026-05-28"}
+      - {question: "A Couple weeks ago", window: "2026-05-11 2026-05-17"}
+      - {question: "an day  ago", window: "2026-05-30 2026-05-30"}
+      - {question: "11 month ago", window: "2025-06-01 2025-06-30"}
+      - {question: "about 2 weeks ago", window: "2026-05-11 2026-05-17"}
+  - id: TS-07
+    today: "2026-05-31"
+    read:
+      - {question: "in May I moved", window: "2026-05-01 2026-05-31"}
+      - {question: "in June", window: "2025-06-01 2025-06-30"}
+      - {question: "in march", window: "2026-03-01 2026-03-31"}
+      - {question: "March 2026", window: "2026-03-01 2026-03-31"}
+      - {question: "in February 2024", window: "2024-02-01 2024-02-29"}
+      - {question: "March, 2025", window: "2025-03-01 2025-03-31"}
+      - {question: "in March of 2024", window: "2024-03-01 2024-03-31"}
+      - {question: "May 2026", window: "2026-05-01 2026-05-31"}
+      - {question: "mid-March 2026", window: "2026-03-01 2026-03-31"}
+      - {question: "June 2026", window: "none"}
+      - {question: "June 2027 and what I did yesterday", window: "2026-05-30 2026-05-30"}
+  - id: TS-08
+    today: "2026-12-16"
+    read:
+      - {question: "before last week", window: "none"}
+      - {question: "after yesterday", window: "none"}
+      - {question: "since last month", window: "none"}
+      - {question: "until today", window: "none"}
+      - {question: "till last weekend", window: "none"}
+      - {question: "prior to March 2026", window: "none"}
+      - {question: "since March 2026", window: "none"}
+      - {question: "since Tuesday", window: "none"}
+      - {question: "up to yesterday", window: "none"}
+      - {question: "the day before yesterday", window: "none"}
+      - {question: "since the start of this year", window: "none"}
+      - {question: "after about 2 weeks ago", window: "none"}
+      - {question: "more than 2 weeks ago", window: "none"}
+      - {question: "over a month ago", window: "none"}
+      - {question: "at least 3 days ago", window: "none"}
+      - {question: "from last week onwards", window: "none"}
+      - {question: "before last week, and what I did today", window: "none"}
+      - {question: "over last week", window: "2026-12-07 2026-12-13"}
+  - id: TS-09
+    today: "2026-12-16"
+    read:
+      - {question: "the last week of term", window: "none"}
+      - {question: "last month of the lease", window: "none"}
+      - {question: "this week of rest", window: "none"}
+      - {question: "over the last month", window: "none"}
+      - {question: "my last year at school", window: "none"}
+      - {question: "the note \"last week\"", window: "none"}
+      - {question: "a song called \u201cyesterday\u201d", window: "none"}
+      - {question: "the file 'last month'", window: "none"}
+      - {question: "today.md", window: "none"}
+      - {question: "notes/yesterday", window: "none"}
+      - {question: "#today", window: "none"}
+      - {question: "last-week", window: "none"}
+      - {question: "yesterdays", window: "none"}
+      - {question: "in 2 days", window: "none"}
+      - {question: "100 days ago", window: "none"}
+      - {question: "0 days ago", window: "none"}
+      - {question: "1.5 weeks ago", window: "none"}
+      - {question: "half a month ago", window: "none"}
+      - {question: "twenty one days ago", window: "none"}
+      - {question: "twenty-one days ago", window: "none"}
+      - {question: "2 or 3 weeks ago", window: "none"}
+      - {question: "2-3 weeks ago", window: "none"}
+      - {question: "in March or April", window: "none"}
+      - {question: "in March 15", window: "none"}
+      - {question: "3 March 2026", window: "none"}
+      - {question: "3rd of March 2026", window: "none"}
+      - {question: "31 February 2026", window: "none"}
+      - {question: "May I ask", window: "none"}
+      - {question: "march on", window: "none"}
+      - {question: "April said so", window: "none"}
+      - {question: "in March next year", window: "none"}
+      - {question: "during March", window: "none"}
+      - {question: "next week", window: "none"}
+      - {question: "this weekend", window: "none"}
+      - {question: "last Monday", window: "none"}
+      - {question: "a year ago", window: "none"}
+      - {question: "2 years ago", window: "none"}
+      - {question: "what is a time phrase", window: "none"}
+      - {question: "", window: "none"}
+  - id: TS-10
+    today: "2026-12-16"
+    read:
+      - {question: "last week or this week", window: "none"}
+      - {question: "yesterday and 3 days ago", window: "none"}
+      - {question: "in March last year", window: "none"}
+      - {question: "last week, that is 1 week ago", window: "2026-12-07 2026-12-13"}
+      - {question: "next week, like last week", window: "2026-12-07 2026-12-13"}
+      - {question: "don't say \"today\": what about yesterday", window: "2026-12-15 2026-12-15"}
+      - {question: "it's the dog's bed from last week's walk", window: "2026-12-07 2026-12-13"}
+      - {question: "yesterday.", window: "2026-12-15 2026-12-15"}
+      - {question: "(last week)", window: "2026-12-07 2026-12-13"}
+  - id: TS-12
+    today: "2026-12-16"
+    read:
+      - {question: "in March and in April", window: "none"}
+      - {question: "in March or April 2026", window: "none"}
+      - {question: "from March to April 2026", window: "none"}
+      - {question: "March\u2013April 2026", window: "none"}
+      - {question: "between March 2026 and June 2026", window: "none"}
+      - {question: "in March, April and May", window: "none"}
+      - {question: "in March & April", window: "none"}
+      - {question: "in March 2025 or 2026", window: "none"}
+      - {question: "in March of next year", window: "none"}
+      - {question: "in March of '24", window: "none"}
+      - {question: "from Monday to today", window: "none"}
+      - {question: "from March to yesterday", window: "none"}
+      - {question: "between 1 December and yesterday", window: "none"}
+      - {question: "from yesterday to Friday", window: "none"}
+      - {question: "between last week and Friday", window: "none"}
+      - {question: "the mail from Tom and today's notes", window: "2026-12-16 2026-12-16"}
+  - id: TS-13
+    today: "2026-12-16"
+    read:
+      - {question: "since mid-March 2026", window: "none"}
+      - {question: "before mid-March 2026", window: "none"}
+      - {question: "since sometime last week", window: "none"}
+      - {question: "since back in March", window: "none"}
+      - {question: "until the very end of last month", window: "none"}
+      - {question: "since Monday 7 December 2026", window: "none"}
+      - {question: "since Monday the 7th", window: "none"}
+      - {question: "2 weeks and 3 days ago", window: "none"}
+      - {question: "a year and 2 months ago", window: "none"}
+      - {question: "2 weeks or 3 weeks ago", window: "none"}
+      - {question: "a hundred and one days ago", window: "none"}
+      - {question: "one hundred and ten days ago", window: "none"}
+      - {question: "the third of March 2026", window: "none"}
+      - {question: "on the twenty-first of March 2026", window: "none"}
+      - {question: "a year ago today", window: "none"}
+      - {question: "in March two years ago", window: "none"}
+      - {question: "today a year ago", window: "none"}
+  - id: TS-14
+    today: "2026-12-16"
+    read:
+      - {question: "In March 2026, 3 people joined", window: "2026-03-01 2026-03-31"}
+      - {question: "In March, 3 people joined", window: "2026-03-01 2026-03-31"}
+      - {question: "in mid-March", window: "2026-03-01 2026-03-31"}
+      - {question: "what did I do...yesterday?", window: "2026-12-15 2026-12-15"}
+      - {question: "music from the '90s last week at my parents' house", window: "2026-12-07 2026-12-13"}
+      - {question: "a song called \u201eyesterday\u201c", window: "none"}
+      - {question: "\u00bbyesterday\u00ab", window: "none"}
+      - {question: "la\u017ft week", window: "2026-12-07 2026-12-13"}
+      - {question: "before                                                                                          last week", window: "none"}
+      - {question: "last week                                                                                          of term", window: "none"}
+      - {question: "last\nweek", window: "2026-12-07 2026-12-13"}
+      - {question: "last weekend of May", window: "none"}
+      - {question: "over the last weekend", window: "none"}
+      - {question: "our this week plan", window: "2026-12-14 2026-12-16"}
+      - {question: "In March 2026 3 people joined", window: "2026-03-01 2026-03-31"}
+  - {id: TS-11, given: "a question of about 200,000 characters that names today 5,000 times", then: "it is read in under a second, and so are 100,000 opening quotation marks of two kinds that never close: the reader never costs the question's length times itself"}
+
+# Sections 2 to 4: what a search does with the window.
+search:
+  - {id: TL-01, given: "a window of 8 days; in its slice 1 a note A scoring 0.9 and a note B 0.8, in slice 2 B again 0.7 and C 0.6, in slice 8 D 0.5; rows outside the window, at score 0, and of the month and the year around it", then: "the lane is A, B, D, C: the best of each slice first (A 0.9, B 0.7 in slice 2, D 0.5), then the second (B again, passed over, C), each with the anchor of the row that placed it. In a window of one day the lane is by score alone; a row of a month lies in a window of that month and in none that is shorter"}
+  - {id: TL-02, given: "the boosts, for the window 2026-12-07 to 2026-12-13 and today 2026-12-16", then: "the factor of a note is 1 without a date; 1.1 times (1 + 0.2 (1 - 6/365 - 0.5)) on 2026-12-10, the middle; on 2026-12-07 the first of the two is 1 + 0.2 (1 - 3/7 - 0.5); outside it is 0.9; in 2020 the second is 0.92; of a month it is at most 1. A chat counts by its turn nearest the middle. The scores of the list stay in their row, and what stands after the 50th never moves"}
+# TL-03 to TL-05: one vault, asked on 2026-12-16 (ENIGMA_TODAY) 'unfindable words yesterday', words that no note holds, the
+# passage lane and the router on. OLD is a chat of 2024 at the question, NEW a chat a little farther off whose third turn
+# is dated yesterday.
+  - {id: TL-03, when: "time_search on, off, and on for the same question without 'yesterday'", then: "on: NEW is first, its why is passages and time, its first anchor is yesterday's exchange, no exchange twice, its excerpt that exchange's, and its window 'yesterday: 2026-12-15 to 2026-12-15'; no other hit has window or time. Off: OLD is first and no hit has window. Without the word the bytes are those of off"}
+  - {id: TL-04, when: "the question with after, with before, with scope archive, documents, pictures and 'pictures,chats', with search_lane off and shadow (each also with a question whose other word the chats hold), and through context_bundle's search; and 'unfindable words 99 days ago', a day on which nothing is dated", then: "each gives the same bytes with time_search on and off, but the last, whose first hit alone gains window; with scope chats the window is used"}
+  - {id: TL-05, given: "beside them, each with a row at yesterday's date and near the question: a chat of 2024 whose title row has yesterday's date, a note changed since the night read it, a chat whose exchange of yesterday is archived, and a chat of 2024 whose transcript note has it", then: "of these only the last has time in its why, under its own path, its first anchor the transcript's exchange without a window number"}
+  - {id: TL-06, given: "TL-05's vault and six notes without a date that hold a word more often than the changed note", when: "that word and 'yesterday', time_search on, then boosts", then: "with boosts fewer of the undated notes stand before the changed one, dated yesterday, than with on: only the boosts can have moved it. The chats of 2024 keep their order among each other, also the one whose note is dated yesterday and the one whose exchange of yesterday is archived"}
+  - {id: TL-07, then: "today_or gives the day put in the clock's place, and the clock's for none and for a text that is no date"}

@@ -5,9 +5,9 @@ use crate::extractor::{Complete, ENTITY_TYPES, json_to_y};
 use crate::graph::{self, MENTIONS, RELATIONS, entity_summary, find_entity_note, folder, section_lines, stem, strip_md, truthy};
 use crate::search::{Cache, Entry, cosine, load_cache, save_cache};
 use crate::text::{casefold, display, minute_stamp, strip};
-use crate::vault::{Vault, get, parse, read_lenient, str_list};
+use crate::vault::{Vault, get, parse, read_lenient, str_list, unreadable};
 use crate::yaml::{Y, dump_block};
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -36,7 +36,7 @@ pub fn gather(v: &Vault) -> Result<Vec<Ent>> {
     for (abs, rel) in crate::search::walk(v, Some("Claude/Graph"))? {
         let text = read_lenient(&abs)?;
         let meta = parse(&text)?;
-        if truthy(get(&meta, "merged_into")) || truthy(get(&meta, "retired")) {
+        if truthy(get(&meta, "merged_into")) || truthy(get(&meta, "retired")) || unreadable(&text)? {
             continue;
         }
         let ty = match get(&meta, "entity") {
@@ -372,7 +372,7 @@ fn dup_note(v: &Vault, ty: &str, d: &str) -> Result<Option<String>> {
 }
 
 /// Applying a merge (07 §4).
-pub fn apply_merge(v: &Vault, m: &Merge, now: &NaiveDateTime) -> Result<()> {
+pub fn apply_merge(v: &Vault, m: &Merge, now: &DateTime) -> Result<()> {
     let canon = find_entity_note(v, &m.ty, &m.canonical)?;
     for d in &m.duplicates {
         let dup = dup_note(v, &m.ty, d)?;
@@ -380,7 +380,11 @@ pub fn apply_merge(v: &Vault, m: &Merge, now: &NaiveDateTime) -> Result<()> {
         if dup == canon {
             continue;
         }
-        let text = v.read(&dup)?;
+        let (text, into) = (v.read(&dup)?, v.read(canon)?);
+        // a canonical note without readable frontmatter takes no alias, and a duplicate's would be lost with the duplicate
+        if unreadable(&text)? || unreadable(&into)? || crate::vault::fence_end(&into).is_none() {
+            continue;
+        }
         for line in section_lines(&text, MENTIONS) {
             let marker = match line.find('|') {
                 Some(i) => format!("{}|", &line[..i]),
@@ -408,7 +412,7 @@ pub fn apply_merge(v: &Vault, m: &Merge, now: &NaiveDateTime) -> Result<()> {
 }
 
 /// run (07 §5).
-pub fn run(v: &Vault, state_dir: &Path, backend: &dyn Complete, apply: bool, emb: &dyn Embedder, now: &NaiveDateTime) -> Result<Value> {
+pub fn run(v: &Vault, state_dir: &Path, backend: &dyn Complete, apply: bool, emb: &dyn Embedder, now: &DateTime) -> Result<Value> {
     let ents = gather(v)?;
     let mut result = json!({"entities": ents.len(), "proposed": [], "applied": false, "merged_entities": 0, "skipped_batches": 0});
     if ents.is_empty() {

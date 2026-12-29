@@ -26,6 +26,7 @@ including empty and unset, is off.
 | `ENIGMA_AUTO_CLEANUP` | at sweep start when no CLI flag decides | off | Truthy: the Librarian applies mechanical graph repairs. | 08 |
 | `ENIGMA_OWNER` | when conventions are installed without an owner argument | the system account's full name, else `the vault owner` | Owner name placed in the constitution and the root guides. | 15 |
 | `ENIGMA_LAUNCHCTL` | each launchctl command of `schedule` | `/bin/launchctl` | Path of the launchctl binary that `schedule` runs; tests point it at a stub. | 15 §9.2 |
+| `ENIGMA_TODAY` | each search with `time_search` not `off` | the local day | A day `YYYY-MM-DD` that stands for today, for measuring on a copy; a text that is no date counts as unset. | 39 §2 |
 | `CLAUDE_SETTINGS_PATH` | hook-sync | `~/.claude/settings.json` | Claude Code settings file that hook-sync inspects or edits. Name kept because it is that tool's file. | 15 |
 | `HF_HOME`, `HF_HUB_CACHE`, `HF_HUB_OFFLINE` | model load | Hugging Face defaults | Model cache location and offline mode. | §8 |
 | `HOME` (POSIX), `USERPROFILE` (Windows) | state-dir derivation, default paths | — | The user's home directory. | §4 |
@@ -213,7 +214,8 @@ forgetting an environment variable cannot switch it off.
 - Refusal is the error `VaultError: staged build refuses live path: {path}`. It is raised before anything is
   created or written, by: opening a vault root (§3), resolving the state directory (§4, both the explicit and
   the derived one), the commands that take a vault without opening it that way (`install-conventions`,
-  `provision`, `evals --init-live`), and the commands that write agent settings: `mcp-sync` (its config file), `skill-sync`
+  `provision`, `evals --init-live`), `enigma-night run`, `morning`, `snapshot take` and `snapshot restore` (the vault, the state folder, the
+  snapshot folder and the night's folder, before the log, the stamp and the lock; exit 2), and the commands that write agent settings: `mcp-sync` (its config file), `skill-sync`
   (its destination), `hook-sync` (the settings file) and `schedule` (the `Library/LaunchAgents` and `.enigma-mcp` folders under the home folder).
 - Installing a build is done by moving the binary out of the folder tree that holds `.enigma-staged`; the
   same bytes then run unstaged. `.enigma-staged` names private paths and is never committed.

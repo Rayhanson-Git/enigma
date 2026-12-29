@@ -20,24 +20,29 @@ The state dir is `~/.enigma-mcp/<digest>/` or `ENIGMA_STATE_DIR` (01 §4).
 | `organizer_suggestions.json` | indented File JSON | organizer (09 §3.1) | no (written in place) | §8.1 |
 | `eval_history.jsonl` | JSON Lines (compact) | evals (13) | append | §9 |
 | `passages.db` | SQLite 3 (plus its `-wal` and `-shm` files) | night embedding (20) | row by row, in transactions | 19 §1 |
-| `helper.lock` | compact JSON `{pid, port, load, model, server}` | embedding helper (19 §3) | no (written in place) | 19 §3.2 |
+| `helper.lock` | compact JSON `{pid, port, load, model, server, started}` (`started` only when the system reports it) | embedding helper (19 §3) | no (written in place) | 19 §3.2 |
 | `helper.log` | the model server's own output | embedding helper (19 §3) | replaced at each start | 19 §3.2 |
 | `helper.start.lock` | empty file, OS lock | embedding helper: every start (19 §3.2, 22 §3) | — | 22 §3 |
 | `attachment-sort/{run}/` | `journal.json` and `before/` copies | attachment sort (21 §5) | journal through a temp file and a rename | 21 §5 |
 | `embed_night.json` | compact JSON `{alerted, stalled}` | night embedding (20 §4) | yes (temp + rename) | 20 §4 |
 | `embed.lock` | empty file, OS lock | night embedding (20 §2) | — | 20 §2 |
 | `caretaker.lock` | empty file, OS lock | caretakers (03 §10) | — | §10 |
+| `tasks.lock` | empty file, OS lock | add_task and finish_task through the server (03 §8) | — | §10 |
+| `switches.json` | JSON, the owner's settings | `enigma-mcp switch` (with `--restore` too, which the night runs), `mode`, and the owner by hand (22 §1) | yes (temp + rename) | 22 §1 |
+| `speech_names.txt` | one name a line | the owner (36 §7) | — | 36 §7 |
 | `switches.good.json` | the bytes of the last `switches.json` that `enigma-mcp switch NAME VALUE` wrote | `enigma-mcp switch NAME VALUE` only (22 §1) | yes (temp + rename) | 22 §1 |
 | `switches.damaged-{YYYYMMDD-HHMMSS}.json` | the bytes of a damaged `switches.json`, as they were | `enigma-mcp switch --restore` (22 §1) | yes (temp + rename) | 22 §1 |
 
 All text files are UTF-8 with LF line endings on every OS. Everything except
 the journal, the Librarian state, the organizer suggestions state (which
 holds the acknowledged suggestions) and the attachment sort's run folders
-(without them a sort cannot be undone) is derived and may be deleted. The
-two `switches.*` files above are not derived either: the good copy is what a
-damaged `switches.json` is read from and put back from (without it every
-part is off), and a kept damaged file is only for the owner to look at.
-Neither is ever deleted by Enigma.
+(without them a sort cannot be undone) is derived and may be deleted. `switches.json` and
+`speech_names.txt` hold what the owner chose and are not derived. The good copy and
+the damaged one are not derived either: the good copy is what a
+damaged `switches.json` is read from and put back from (without it the
+defaults of Full are in use and no cloud call is made), and a kept damaged file is only for the owner to look at.
+Neither is ever deleted by Enigma. A file that another part of the
+specification describes (the profile, `gate/`, the call counts) follows that part.
 
 ## 2. YAML
 
@@ -164,7 +169,8 @@ All non-string scalars are written plain.
      by space; ch = `-` followed by space → flow and block indicator.
    - i > 0: ch in `, ? [ ] { }` → flow indicator; ch = `:` → flow indicator,
      and block indicator if followed by space; ch = `#` preceded by space →
-     flow and block indicator.
+     flow and block indicator; ch = `-` preceded by space at the last position →
+     flow indicator (`[O -, b]` does not parse).
 2. *Characters.* line break characters are LF, U+0085, U+2028, U+2029. A
    character is **special** if it is not LF and not in U+0020..U+007E
    (this includes tab, CR and every non-ASCII character, because output is
@@ -384,8 +390,9 @@ file is loaded is specified once, in 06 §2.
 This section is the normative on-disk format and save mechanism; the
 default state, the blocks, load and `status()` rules are in 08 §2 only.
 Indented File JSON (§3.3), no trailing newline. Saved by writing
-`librarian_state.json.tmp` in the state dir and atomically renaming it over
-the file, so an interrupted save never leaves a truncated state. Example after
+`librarian_state.json.tmp` in the state dir, syncing it to the disk and atomically renaming it over
+the file, so an interrupted save, a power loss included, never leaves a truncated state. The other state files
+that are replaced whole are written the same way, but not the caches, which are built again (`graph.db`, `code/`, the search's kept rows). Example after
 one sweep:
 
 ```json
@@ -422,7 +429,7 @@ only while `merge_model` is not `off` and is left as it is when the switch goes 
 ## 8. organizer_journal.jsonl
 
 One compact File JSON object per line, each line ending in `\n`. Moves are
-appended; an undo rewrites the whole file with the entry's `undone` set to
+appended, each in one write and on a line of its own also after a line that was cut short; an undo rewrites the whole file with the entry's `undone` set to
 true. Blank lines are ignored when reading; a missing file means no entries.
 
 | Key | Value |
@@ -457,6 +464,8 @@ order: `ts` (ISO second stamp), `git` (short commit id or null), `vault`,
 
 **caretaker.lock** — an empty file in the state dir used only as an OS lock
 target (03 §10). Created on first use; never written, truncated or deleted.
+
+**tasks.lock** — the same for the tasks file's one writer at a time (03 §8). It is waited for, never refused.
 
 **enigma-index.lock** — a directory `$TMPDIR/enigma-index.lock` (`/tmp` when
 `TMPDIR` is unset) used by `enigma-mcp index-nightly` (14). Created with an
@@ -493,7 +502,8 @@ Enigma never writes them. Parsing rules: 04 §6.
 | `Claude/Index.md` | log_session (append) | 03 §7.3 |
 | `Claude/Inbox/<day>.md` | capture (append) | 03 §7.4 |
 | `Claude/Concepts/<name>.md` | upsert_concept | 03 §7.5 |
-| `Claude/Tasks.md` | add_task | 03 §8 |
+| `Claude/Tasks.md` | add_task, finish_task | 03 §8 |
+| `Claude/Decisions.md` | add_decision (append); its seed by add_decision or the conventions install | 03 §8, 15 |
 | `Claude/Graph/<Folder>/<name>.md` | indexer, consolidation, cleanup | 05, 07, 12 |
 | `Claude/Organizer.md` | organizer (move log, suggestions block), undo | 09 |
 | `Claude/Librarian.md` | Librarian sweep reports | 08 |

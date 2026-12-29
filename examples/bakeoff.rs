@@ -286,6 +286,8 @@ fn score(a: &Args) -> Res<()> {
         let today: Vec<String> = hybrid(&v, state, &bge, &query, None, None, DEPTH as i64)?.iter().map(|h| field(h, "path")).collect();
         today_secs += clock.elapsed().as_secs_f64();
         bump("today (keyword + small model on whole notes)", &set, "note", position(&today, &path));
+        // shortcut: ranks every candidate, also a transcript note whose turns hold nothing, which search leaves out
+        // (36 §2 rule 7); leave those out here too before this lane is compared on a vault that has such notes.
         let lane: Vec<String> = rank(&corpus, &query, 50).into_iter().map(|(p, _)| p).collect();
         bump("keyword only", &set, "note", position(&lane, &path));
         keyword.push(lane);

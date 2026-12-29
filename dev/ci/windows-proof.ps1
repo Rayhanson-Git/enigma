@@ -2,7 +2,7 @@
 <#
   The Windows end-to-end proof (.github/workflows/windows-proof.yml): the release programs, a real llama-server.exe
   and model, the sealed cloud call with a stand-in claude.exe, the night script by hand and through Task Scheduler,
-  and Lite. One line per check: PASS, FAIL or NOTRUN, then the counts. Exit 1 when any check failed.
+  Lite, and the first run of AGENTS.md with the night installed by `schedule install`. One line per check: PASS, FAIL or NOTRUN, then the counts. Exit 1 when any check failed.
   Every note here is made up. Raw output of every command is kept in -Logs.
 #>
 param(
@@ -10,7 +10,10 @@ param(
     [Parameter(Mandatory)] [string] $Cache,  # downloads kept between runs (actions/cache)
     [Parameter(Mandatory)] [string] $Logs,
     [string] $Stub = '',                     # claude.exe, the stand-in built from dev/ci/claude-stub.rs
-    [string] $Work = (Join-Path $env:RUNNER_TEMP 'enigma proof')
+    [string] $Work = (Join-Path $env:RUNNER_TEMP 'enigma proof'),
+    [int] $OtherPid = 0,                     # AA-04: a model server that another account runs, under another file name
+    [int] $OtherPort = 9,                    # and its port
+    [switch] $NoTasks                        # an account with no desktop session: a task of its own never starts there
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -25,13 +28,18 @@ $LlamaSha = $env:LLAMA_SHA256
 $ModelSha = $env:MODEL_SHA256
 $ModelName = 'embeddinggemma-2-BF16.gguf'
 # Only for a machine with nothing of the user's running: the checks end every llama-server.exe and create, replace
-# and delete the scheduled task "Enigma night". Either one already there stops the proof before it changes anything.
+# and delete the scheduled tasks "Enigma night" and "Enigma morning check". Any of them already there stops the proof
+# before it changes anything.
 if (Get-Process -Name 'llama-server' -ErrorAction SilentlyContinue) {
     Write-Output 'STOP a llama-server.exe is already running, and this proof would end it'
     exit 2
 }
 if (Get-ScheduledTask -TaskName 'Enigma night' -ErrorAction SilentlyContinue) {
     Write-Output 'STOP a scheduled task named "Enigma night" exists, and this proof would replace and delete it'
+    exit 2
+}
+if (Get-ScheduledTask -TaskName 'Enigma morning check' -ErrorAction SilentlyContinue) {
+    Write-Output 'STOP a scheduled task named "Enigma morning check" exists, and this proof would replace and delete it'
     exit 2
 }
 New-Item -ItemType Directory -Force -Path $Logs, $Cache | Out-Null
@@ -486,7 +494,45 @@ public static class NoWindow {
         Need ($units -eq $expected -and $units -match 'crème brûlée') "read '$units', expected '$expected'"
     } finally { if (-not $other.HasExited) { $other.Kill() } }
 }
-Report 'NOTRUN' 'AA-04' 'access denied (another account''s or an elevated process) reads as dead (the job runs elevated as the only account: every process opens)'
+# the program's own question (src/helper.rs): PROCESS_QUERY_LIMITED_INFORMATION. 0: opened; else the error, 5 for access denied
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class Ask {
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    public static int Open(uint pid) {
+        IntPtr h = OpenProcess(0x1000, false, pid);
+        if (h == IntPtr.Zero) { int e = Marshal.GetLastWin32Error(); return e == 0 ? -1 : e; }
+        CloseHandle(h); return 0;
+    }
+}
+'@
+Check 'AA-04' 'another account''s or an elevated model server: access denied reads as dead, its lock is forgotten, it is not ended, and a server of our own answers' {
+    if (-not $OtherPid) { Skip 'the job runs elevated as the only account: every process opens; give -OtherPid' }
+    Passed 'RM-02'
+    $alive = { $null -ne (Get-Process -Id $OtherPid -ErrorAction SilentlyContinue) }
+    Need (& $alive) "no process $OtherPid"
+    $refused = [Ask]::Open($OtherPid)
+    Info "AA-04: process $OtherPid is $((Get-Process -Id $OtherPid).ProcessName); opening it gives error $refused (0: opened, 5: access denied)"
+    Need ($refused -ne 0) "process $OtherPid opens from this account, so it tests nothing"
+    # a lock that is right in all but the owner of the process: the model id is read from a lock of our own
+    $null = Mcp-Session -Vault $VaultA -Queries @('arborio') -Until $ByPassages -Seconds 150 -Log 'aa04-own'
+    $own = Lock $script:StateA
+    Need ($null -ne $own) 'no server of our own to take the model id from'
+    Stop-Servers
+    Set-Content -LiteralPath (Join-Path $script:StateA 'helper.lock') -Value (@{ pid = $OtherPid; port = $OtherPort; load = $own.load; model = $own.model; server = $own.server } | ConvertTo-Json -Compress) -NoNewline
+    $s = Mcp-Session -Vault $VaultA -Queries @('ladle of warm stock') -Until $ByPassages -Seconds 150 -Log 'aa04-search'
+    Need ((Why $s.Replies[$s.Replies.Count - 1]) -contains 'passages') 'no server of our own answered'
+    $l = Lock $script:StateA
+    Need ($l.pid -ne $OtherPid -and $l.port -ne $OtherPort) "the lock still names the other server: $($l | ConvertTo-Json -Compress)"
+    Need (& $alive) 'the other process was ended by a search'
+    Stop-Servers
+    Set-Content -LiteralPath (Join-Path $script:StateA 'helper.lock') -Value (@{ pid = $OtherPid; port = $OtherPort; load = $own.load; model = $own.model; server = $own.server } | ConvertTo-Json -Compress) -NoNewline
+    $r = Run -Exe $Night -Argv @('stop', $VaultA) -Log 'aa04-stop' -Timeout 60
+    Need (-not $r.TimedOut -and $r.Code -eq 0) "stop: exit $($r.Code), $($r.Ms) ms: $(Short ($r.Out + $r.Err))"
+    Need ($null -eq (Lock $script:StateA)) 'the lock was kept'
+    Need (& $alive) 'the other process was ended by a stop'
+}
 Report 'NOTRUN' 'AA-05' 'a harness that kills its job may also kill the shared server (no agent harness with a job object here)'
 
 # ------------------------------------------------------------------ SC: the sealed cloud call
@@ -591,6 +637,7 @@ $Documented = ([regex]::Match($readme, '(?m)^schtasks /Create /TN "Enigma night"
 $SchedDir = Join-Path $Work 'sched'
 $SchedScript = Join-Path $SchedDir 'night-windows.cmd'
 function Run-Task([string] $Log) {
+    if ($NoTasks) { Skip 'this account has no desktop session' }
     $before = (Night-Log $SchedDir).Length
     $r = Run -Exe 'schtasks.exe' -Argv @('/Run', '/TN', 'Enigma night') -Log "$Log-run"
     Need ($r.Code -eq 0) "schtasks /Run: exit $($r.Code): $(Short ($r.Out + $r.Err))"
@@ -745,6 +792,135 @@ Check 'LT-03' 'a search still answers, with the small model' {
     Need ((First $r).path -eq 'Kitchen/Risotto.md') "first hit: $(Short $r.Raw)"
     Info "lite search: $(Short $r.Raw)"
 }
+
+# ------------------------------------------------------------------ FW: the first run of AGENTS.md (38), the night from Task Scheduler
+
+Stop-Servers
+$VaultF = Join-Path $Work 'first full'
+$VaultG = Join-Path $Work 'first lite'
+New-Vault $VaultF
+New-Vault $VaultG
+function Guide([string[]] $Argv, [string] $Log, [int] $Want = 0, [hashtable] $Vars = @{}) {
+    $r = Run -Exe $Mcp -Argv $Argv -Vars $Vars -Log $Log -Timeout 600
+    Need ($r.Code -eq $Want) "$($Argv -join ' '): exit $($r.Code), not $Want`: $(Short ($r.Out + $r.Err))"
+    $r
+}
+# the owner's notes: everything outside Claude/ but the two guides that install-conventions adds
+function Owned([string] $Vault) {
+    (Get-ChildItem -LiteralPath $Vault -Recurse -File -Filter '*.md' |
+        Where-Object { $_.FullName -notlike "$Vault\Claude\*" -and $_.Name -notin 'CLAUDE.md', 'AGENTS.md' } |
+        Sort-Object FullName | ForEach-Object { "$($_.FullName) $((Get-FileHash -LiteralPath $_.FullName).Hash)" }) -join "`n"
+}
+# the stand-in's starts; -Sent leaves out its --version probes, which send nothing
+function Call-Count([switch] $Sent) {
+    $pattern = if ($Sent) { '^ARGS\t(?!--version)' } else { '^ARGS' }
+    if (Test-Path -LiteralPath $Calls) { @(Select-String -LiteralPath $Calls -Pattern $pattern).Count } else { 0 }
+}
+# starts a task as its time would, and waits for its end; the log is the part of nightly.log this run added
+function Run-Installed([string] $Task, [string] $State, [string] $Log) {
+    if ($NoTasks) { Skip 'this account has no desktop session' }
+    $file = Join-Path $State 'night\nightly.log'
+    $before = if (Test-Path -LiteralPath $file) { (Get-Content -LiteralPath $file -Raw).Length } else { 0 }
+    $from = (Get-Date).AddSeconds(-2)
+    $r = Run -Exe 'schtasks.exe' -Argv @('/Run', '/TN', $Task) -Log "$Log-run"
+    Need ($r.Code -eq 0) "schtasks /Run: exit $($r.Code): $(Short ($r.Out + $r.Err))"
+    # 267009: running; 267011: has not run yet
+    $done = Eventually {
+        $i = Get-ScheduledTaskInfo -TaskName $Task
+        $i.LastRunTime -ge $from -and $i.LastTaskResult -notin 267009, 267011 -and (Get-ScheduledTask -TaskName $Task).State -eq 'Ready'
+    } 600
+    $result = (Get-ScheduledTaskInfo -TaskName $Task).LastTaskResult
+    # a night left running would hold the lock against the next one
+    if (-not $done) { $null = Run -Exe 'schtasks.exe' -Argv @('/End', '/TN', $Task) -Log "$Log-end" }
+    $text = if (Test-Path -LiteralPath $file) { (Get-Content -LiteralPath $file -Raw).Substring($before) } else { '' }
+    Set-Content -LiteralPath "$Logs\$Log.nightly.log" -Value $text
+    Need $done "the task did not finish (Last Run Result $result)"
+    [pscustomobject]@{ Result = $result; Log = $text }
+}
+function Task-Start([string] $Task) {
+    $t = Get-ScheduledTask -TaskName $Task -ErrorAction SilentlyContinue
+    if ($t) { ([DateTime]$t.Triggers[0].StartBoundary).ToString('HH:mm', [cultureinfo]::InvariantCulture) } else { 'no task' }
+}
+
+Check 'FW-01' 'the guide''s commands under Full with a yes to Claude and no model files: each exits 0, and the agent passes its check' {
+    Need (Test-Path -LiteralPath $StubExe) 'no stand-in claude.exe'
+    $before = States
+    $null = Guide @('install-conventions', $VaultF) 'fw01-conventions'
+    $null = Guide @('mode', '--vault', $VaultF, 'full') 'fw01-mode'
+    $script:StateF = Find-NewState $before
+    $set = [ordered]@{ transcripts = 'off'; extractor_lane = 'claude'; claude_bin = $StubExe; agent_check = 'on'; keys_stage = 'off'; search_keys = 'off'; daily_calls = '60'; captions = 'off' }
+    foreach ($k in $set.Keys) { $null = Guide @('switch', '--vault', $VaultF, $k, $set[$k]) "fw01-$k" }
+    $r = Guide @('agent-check', '--vault', $VaultF) 'fw01-check'
+    Need ($r.Out -match 'claude passed its safety check') "agent-check: $(Short ($r.Out + $r.Err))"
+}
+Check 'FW-02' 'the skills and both hooks install into an empty home folder' {
+    $h = @{ HOME = (Join-Path $Work 'first home') }
+    New-Item -ItemType Directory -Force -Path $h.HOME | Out-Null
+    $null = Guide @('skill-sync') 'fw02-skills' 0 $h
+    $null = Guide @('hook-sync', '--install') 'fw02-hooks' 0 $h
+    $r = Guide @('hook-sync', '--check') 'fw02-check' 0 $h
+    Need (($r.Out | ConvertFrom-Json).present.Count -eq 2) "present: $(Short $r.Out)"
+}
+Check 'FW-03' 'the first sweep: the warning, the preview, then once with --max-moves 0; no note of the owner''s changes' {
+    Passed 'FW-01'
+    $p = Guide @('schedule', 'print', '--job', 'night', $VaultF) 'fw03-print'
+    Need ($p.Err -match 'no Librarian sweep has run on this vault yet' -and $p.Err -match '--confirm-first-run --max-moves 0') "warning: $(Short $p.Err)"
+    $owned = Owned $VaultF
+    $null = Guide @('librarian', $VaultF, '--dry-run') 'fw03-preview'
+    $callsBefore = Call-Count -Sent
+    $s = Guide @('librarian', $VaultF, '--confirm-first-run', '--max-moves', '0') 'fw03-sweep'
+    Need ((Owned $VaultF) -eq $owned) 'a note of the owner''s changed or moved'
+    Need ((Call-Count -Sent) -gt $callsBefore -and $s.Out -match '"processed": [1-9]') "the sweep read no note: $(Short $s.Out)"
+}
+Check 'FW-04' 'schedule install --job night makes both tasks at their times, and a second install leaves them so' {
+    Passed 'FW-03'
+    foreach ($n in 1, 2) {
+        $r = Guide @('schedule', 'install', '--job', 'night', $VaultF, '--at', '03:30', '--', '--no-embed') "fw04-install$n"
+        Need ($r.Out -match 'scheduled: the night at 03:30, the morning check at 05:05') "install $n`: $(Short $r.Out)"
+        $at = "$(Task-Start 'Enigma night') and $(Task-Start 'Enigma morning check')"
+        Need ($at -eq '03:30 and 05:05') "install $n`: the tasks start at $at"
+    }
+}
+Check 'FW-05' 'the installed night reads a new note, takes a snapshot and ends with Last Run Result 0; so does the morning check' {
+    Passed 'FW-04'
+    Set-Content -LiteralPath (Join-Path $VaultF 'Kitchen\Soup.md') -Value "# Soup`n`nRoast the squash first.`n" -NoNewline
+    $snaps = Join-Path $UserHome '.enigma-snapshots'
+    $had = @(Get-ChildItem -LiteralPath $snaps -Directory -ErrorAction SilentlyContinue).Count
+    $owned = Owned $VaultF; $callsBefore = Call-Count -Sent
+    $t = Run-Installed 'Enigma night' $script:StateF 'fw05-night'
+    Info "the installed night: Last Run Result $($t.Result)"
+    Need ($t.Result -eq 0) "Last Run Result $($t.Result): $(Short $t.Log)"
+    Need ($t.Log -match 'done rc=0' -and $t.Log -match 'processed=[1-9]') "log: $(Short $t.Log)"
+    Need ((Call-Count -Sent) -gt $callsBefore) 'the new note was not read'
+    Need (@(Get-ChildItem -LiteralPath $snaps -Directory).Count -gt $had) 'no snapshot was taken'
+    Need ((Owned $VaultF) -eq $owned) 'a note of the owner''s changed or moved'
+    $m = Run-Installed 'Enigma morning check' $script:StateF 'fw05-morning'
+    Need ($m.Result -eq 0) "morning check: Last Run Result $($m.Result): $(Short $m.Log)"
+}
+Check 'FW-06' 'schedule uninstall removes both tasks' {
+    Passed 'FW-04'
+    $null = Guide @('schedule', 'uninstall', '--job', 'night') 'fw06-uninstall'
+    $at = "$(Task-Start 'Enigma night') and $(Task-Start 'Enigma morning check')"
+    Need ($at -eq 'no task and no task') "left: $at"
+}
+Check 'FW-07' 'the guide under Lite with a no to the cloud: the installed night ends with 0, says that nothing is sent, and starts no agent' {
+    $before = States; $callsBefore = Call-Count; $path = @{ PATH = "$StubDir;$env:PATH"; ENIGMA_EXTRACTOR = 'claude' }  # what would be started if the no were ignored
+    $null = Guide @('install-conventions', $VaultG) 'fw07-conventions'
+    $null = Guide @('mode', '--vault', $VaultG, 'lite') 'fw07-mode'
+    $state = Find-NewState $before
+    $null = Guide @('fetch', '--vault', $VaultG, 'small') 'fw07-fetch'
+    $null = Guide @('switch', '--vault', $VaultG, 'extractor_lane', 'none') 'fw07-no'
+    $owned = Owned $VaultG
+    $null = Guide @('librarian', $VaultG, '--dry-run') 'fw07-preview' 0 $path
+    $null = Guide @('librarian', $VaultG, '--confirm-first-run', '--max-moves', '0') 'fw07-sweep' 0 $path
+    $null = Guide @('schedule', 'install', '--job', 'night', $VaultG, '--at', '03:30') 'fw07-install'
+    $t = Run-Installed 'Enigma night' $state 'fw07-night'
+    Need ($t.Result -eq 0) "Last Run Result $($t.Result): $(Short $t.Log)"
+    Need ($t.Log -match 'extractor_lane is none: nothing is sent' -and $t.Log -notmatch 'no cloud lane is recorded') "log: $(Short $t.Log)"
+    Need ((Call-Count) -eq $callsBefore) 'an agent was started after a no'
+    Need ((Owned $VaultG) -eq $owned) 'a note of the owner''s changed or moved'
+}
+foreach ($t in 'Enigma night', 'Enigma morning check') { $null = Run -Exe 'schtasks.exe' -Argv @('/Delete', '/TN', $t, '/F') -Log 'fw-delete' }
 
 # ------------------------------------------------------------------ the end
 

@@ -2,47 +2,18 @@
 """Draws the README's illustrations into assets/. Run: python3 dev/art/build_art.py  (add --check to compare only).
 
 Every file is one self-contained SVG: system fonts, no script, no outside reference. Motion is CSS inside the
-file and stops under prefers-reduced-motion; without motion each file shows its complete, final frame.
+file and runs only when the reader has not asked for reduced motion; without it each file is a complete still.
+The look: names in plain text at the ends of thin lines, and light that runs along the lines. No cards.
 The logo's shapes are read from assets/logo.svg, so the mark is drawn in one place only.
 """
-import pathlib, sys
+import pathlib, re, sys
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-ASSETS = ROOT / 'assets'
-W = 1280
-BG, PANEL, CARD, LINE = '#05071A', '#0B1130', '#101A3E', '#25315F'
-BLUE, DEEP, CYAN, TEXT, MUTE, OFF = '#6FA0FF', '#3D6BE0', '#5ED0E6', '#E6ECFF', '#8FA3D6', '#5A6690'
+ASSETS = pathlib.Path(__file__).resolve().parents[2] / 'assets'
+BLUE, CYAN, TEXT, MUTE = '#6FA0FF', '#5ED0E6', '#E6ECFF', '#8FA3D6'
 GREEN, RED, VIOLET = '#5EC28F', '#F0635B', '#A78BFA'
 SANS = "-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
 MONO = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace"
-
-CSS = '''
-.r{animation:e-rise 1s cubic-bezier(.16,1,.3,1) both}
-@keyframes e-rise{from{transform:translateY(10px)}to{transform:none}}
-.f{stroke-linecap:round;stroke-dasharray:4 96;animation:e-flow 5s linear infinite}
-@keyframes e-flow{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}
-.m{animation:e-march 1.4s linear infinite}
-@keyframes e-march{to{stroke-dashoffset:-16}}
-.p{animation:e-pulse 7s ease-in-out infinite}
-@keyframes e-pulse{0%,100%{opacity:1}50%{opacity:.8}}
-.s{transform-box:fill-box;transform-origin:center;animation:e-spin 70s linear infinite}
-@keyframes e-spin{to{transform:rotate(360deg)}}
-.q{animation:e-step 8s infinite}
-@keyframes e-step{0%,2%{opacity:0}6%,22%{opacity:1}28%,100%{opacity:0}}
-.x1{animation:e-scan1 9s infinite}.x2{animation:e-scan2 9s infinite}.x3{animation:e-hit 9s infinite}
-@keyframes e-scan1{0%,63%{opacity:0}66%,71%{opacity:1}74%,100%{opacity:0}}
-@keyframes e-scan2{0%,72%{opacity:0}75%,80%{opacity:1}83%,100%{opacity:0}}
-@keyframes e-hit{0%,58%{opacity:1}62%,90%{opacity:0}94%,100%{opacity:1}}
-.b{animation:e-beam 9s infinite}
-@keyframes e-beam{0%,58%{stroke-dasharray:100;stroke-dashoffset:0;opacity:1}62%{stroke-dasharray:100;stroke-dashoffset:100;opacity:0}63%,84%{stroke-dasharray:100;stroke-dashoffset:100;opacity:1}92%,100%{stroke-dasharray:100;stroke-dashoffset:0;opacity:1}}
-.c{animation:e-card 9s infinite}
-@keyframes e-card{0%,58%{opacity:1;transform:none}62%,93%{opacity:0;transform:translateY(8px);animation-timing-function:cubic-bezier(.16,1,.3,1)}99%,100%{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){*{animation:none!important}.f{visibility:hidden}}
-'''
-
-DEFS = f'''<radialGradient id="glow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="{BLUE}" stop-opacity=".36"/><stop offset=".55" stop-color="{DEEP}" stop-opacity=".10"/><stop offset="1" stop-color="{DEEP}" stop-opacity="0"/></radialGradient>
-<pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="{LINE}" opacity=".7"/></pattern>
-<linearGradient id="mRed" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5E0E0D"/><stop offset="0.22" stop-color="#A31C1B"/><stop offset="0.42" stop-color="#F0635B"/><stop offset="0.5" stop-color="#FFD2CC"/><stop offset="0.58" stop-color="#E0423F"/><stop offset="0.8" stop-color="#8E1716"/><stop offset="1" stop-color="#4A0B0A"/></linearGradient>
+METAL = '''<linearGradient id="mRed" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5E0E0D"/><stop offset="0.22" stop-color="#A31C1B"/><stop offset="0.42" stop-color="#F0635B"/><stop offset="0.5" stop-color="#FFD2CC"/><stop offset="0.58" stop-color="#E0423F"/><stop offset="0.8" stop-color="#8E1716"/><stop offset="1" stop-color="#4A0B0A"/></linearGradient>
 <linearGradient id="mGreen" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0E2419"/><stop offset="0.25" stop-color="#1E3A2C"/><stop offset="0.45" stop-color="#5E947A"/><stop offset="0.52" stop-color="#CFE6DA"/><stop offset="0.6" stop-color="#4F8068"/><stop offset="0.82" stop-color="#1C3528"/><stop offset="1" stop-color="#0A1A12"/></linearGradient>
 <linearGradient id="mSteel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4B4944"/><stop offset="0.22" stop-color="#8A8780"/><stop offset="0.44" stop-color="#DAD6CD"/><stop offset="0.5" stop-color="#FFFFFF"/><stop offset="0.58" stop-color="#C9C4B9"/><stop offset="0.8" stop-color="#77736B"/><stop offset="1" stop-color="#3A3835"/></linearGradient>'''
 
@@ -51,29 +22,7 @@ def esc(s):
     return s.replace('&', '&amp;').replace('<', '&lt;').replace('"', '&quot;')
 
 
-def t(x, y, s, size=15, w=500, fill=TEXT, anchor='start', font=SANS, sp=None, cls=None, style=None):
-    extra = (f' letter-spacing="{sp}"' if sp else '') + (f' class="{cls}"' if cls else '') + (f' style="{style}"' if style else '')
-    return f'<text x="{x}" y="{y}" font-family="{font}" font-size="{size}" font-weight="{w}" fill="{fill}" text-anchor="{anchor}"{extra}>{esc(s)}</text>'
-
-
-def box(x, y, w, h, r=12, fill=CARD, stroke=LINE, sw=1.2, cls=None, style=None, extra=''):
-    a = (f' class="{cls}"' if cls else '') + (f' style="{style}"' if style else '')
-    return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" fill="{fill}" stroke="{stroke}" stroke-width="{sw}"{a}{extra}/>'
-
-
-def wire(d, col=BLUE, dim=.32, flow=True, delay=0.0, sw=1.6):
-    """A quiet line, and on top of it a short bright stroke that travels its length."""
-    out = f'<path d="{d}" fill="none" stroke="{col}" stroke-width="{sw}" opacity="{dim}"/>'
-    if flow:
-        out += f'<path d="{d}" fill="none" stroke="{col}" stroke-width="{sw + .8}" pathLength="100" class="f" style="animation-delay:-{delay:.2f}s" opacity="0"><set attributeName="opacity" to="1" begin="0s"/></path>'
-    return out
-
-
-def dashed(d, col=CYAN, delay=0.0, sw=1.6):
-    return f'<path d="{d}" fill="none" stroke="{col}" stroke-width="{sw}" stroke-dasharray="3 5" opacity=".75" class="m" style="animation-delay:{delay:.2f}s"/>'
-
-
-def logo(cx, cy, size):
+def flat_logo(cx, cy, size):
     s = (ASSETS / 'logo.svg').read_text(encoding='utf-8')
     body = s[s.index('<path fill="var(--signal)"'):s.rindex('</svg>')].strip()
     ring_at = body.index('<circle cx="128" cy="128" r="67.2"')
@@ -86,201 +35,193 @@ def logo(cx, cy, size):
     return f'<g transform="translate({cx - size / 2:.1f} {cy - size / 2:.1f}) scale({k:.4f})">{arcs}{ring}{rest}</g>'
 
 
-def svg(name, h, body, title, desc):
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {h}" width="{W}" height="{h}" role="img" aria-labelledby="{name}-title {name}-desc">'
-            f'<title id="{name}-title">{esc(title)}</title><desc id="{name}-desc">{esc(desc)}</desc>'
-            f'<defs><style>{CSS}</style>{DEFS}<clipPath id="clip"><rect width="{W}" height="{h}" rx="20"/></clipPath></defs>'
-            f'<g clip-path="url(#clip)"><rect width="{W}" height="{h}" fill="{BG}"/><rect width="{W}" height="{h}" fill="url(#dots)"/>{body}</g></svg>\n')
+W, BG, SOFT, FAINT = 1120, '#05071A', '#AAB8E2', '#2A3767'
 
 
-def rows(x, y, w, names, mono=False, delay0=0.0):
-    out = []
-    for i, name in enumerate(names):
-        out.append(f'<g class="r" style="animation-delay:{delay0 + i * .06:.2f}s">' + box(x, y + i * 42, w, 34, 10) + t(x + 18, y + i * 42 + 22, name, 14.5, 500, font=MONO if mono else SANS) + '</g>')
-    return ''.join(out)
+def t(x, y, s, size=24, w=500, fill=TEXT, a='start', font=SANS, cls=None):
+    return f'<text x="{x:g}" y="{y:g}" font-family="{font}" font-size="{size}" font-weight="{w}" fill="{fill}" text-anchor="{a}"{f" class={chr(34)}{cls}{chr(34)}" if cls else ""}>{esc(s)}</text>'
+# Light falls off in eased steps: a two-stop fade has a kink in the middle and an edge at the end
+FALL = [(0, 1), (.25, .80), (.50, .42), (.75, .13), (.88, .035), (1, 0)]
+
+
+def radial(i, col, peak): return f'<radialGradient id="{i}">' + ''.join(f'<stop offset="{o}" stop-color="{col}" stop-opacity="{peak * v:.3f}"/>' for o, v in FALL) + '</radialGradient>'
+
+
+def cubic(x1, y1, x2, y2):
+    def f(x):
+        lo, hi = 0, 1
+        for _ in range(40):
+            m = (lo + hi) / 2; lo, hi = (m, hi) if 3 * (1 - m)**2 * m * x1 + 3 * (1 - m) * m * m * x2 + m**3 < x else (lo, m)
+        return 3 * (1 - m)**2 * m * y1 + 3 * (1 - m) * m * m * y2 + m**3
+    return f
+EASE = (.38, .12, .55, .92); TAILS = [(34, .14), (27, .18), (20, .24), (13, .34), (7, .5)]; TAIL = TAILS[0][0] + 6
+ARRIVE = next(x / 500 for x in range(500) if cubic(*EASE)(x / 500) >= 103 / (103 + TAIL))   # the part of a run after which the head is at the far end
+
+
+class Film:
+    def __init__(s, T): s.T, s.css, s.n = T, [], 0
+    def lane(s, name, starts, dur):
+        ks = {0.0: 'stroke-dashoffset:-103', 100.0: 'stroke-dashoffset:-103'}
+        assert all(b - a > dur for a, b in zip(sorted(starts), sorted(starts)[1:])), (name, 'two runs overlap on one line')
+        for x in starts:
+            a, b = x / s.T * 100, (x + dur) / s.T * 100; assert 0 < a < b < 100, (name, x, dur, s.T)
+            ks[a] = f'stroke-dashoffset:-103;animation-timing-function:cubic-bezier{EASE}'; ks[b] = f'stroke-dashoffset:{TAIL}'; ks[b + .01] = 'stroke-dashoffset:-103'
+        s.css.append(f'@keyframes {name}{{' + ''.join(f'{k:.2f}%{{{v}}}' for k, v in sorted(ks.items())) + f'}}.{name}{{animation:{name} {s.T:.2f}s linear infinite}}')
+    def flash(s, name, times, rise=.2, fall=1.3, lo=0, hi=1, hold=0):
+        def v(x):
+            r = 0
+            for z in times:
+                d = (x - z) % s.T
+                r = max(r, d / rise if d < rise else 1 if d < rise + hold else (1 - (d - rise - hold) / fall)**2 if d < rise + hold + fall else 0)
+            return r
+        N = 90; s.css.append(f'@keyframes {name}{{' + ''.join(f'{100 * n / N:.2f}%{{opacity:{lo + (hi - lo) * v(n / N * s.T):.2f}}}' for n in range(N + 1)) + f'}}.{name}{{animation:{name} {s.T:.2f}s linear infinite}}')
+    def run(s, path, starts, dur=1.7, col=BLUE, base=.32, w=1.8, head=None):
+        """A faint line and, on it, light: nothing travels but the light. `path` is drawn from where the light arrives back to where it starts."""
+        s.n += 1; name = f'z{s.n}'; head = head or {BLUE: '#86B4FF', CYAN: '#7CE4F6', GREEN: '#8FE6BC', VIOLET: '#C6B4FF'}[col]
+        still = f'<path d="{path}" fill="none" stroke="{col}" stroke-width="{w}" opacity="{base}"/>'
+        if not starts: return still, ''
+        s.lane(name, starts, dur); p = f'<path d="{path}" pathLength="100"'; disc, below = '', 0
+        for k in range(14, 0, -1): # discs stacked so that together they follow the eased falloff
+            r = k / 14; goal = .62 * next(a + (b - a) * (r - x) / (y - x) for (x, a), (y, b) in zip(FALL, FALL[1:]) if x <= r <= y); o = max(0, 1 - (1 - goal) / (1 - below)); below = max(below, goal)
+            if o > .004: disc += f'{p} stroke="{head}" stroke-width="{38 * r:.1f}" opacity="{o:.3f}" stroke-dasharray=".1 400"/>'
+        body = ''.join(f'{p} stroke="{head}" stroke-width="{2 + .2 * n:.1f}" opacity="{o}" stroke-dasharray="{ln} 400"/>' for n, (ln, o) in enumerate(TAILS))
+        return still, f'<g class="z {name}">{disc}{body}{p} stroke="#EAF6FF" stroke-width="2.8" opacity=".7" stroke-dasharray="3 400"/>{p} stroke="#FFFFFF" stroke-width="4.4" stroke-dasharray=".1 400"/></g>'
+    def name(s, x, y, text, times, col, a='start', size=24, dot=None, w=500, fall=1.5, hold=0, font=SANS):
+        """A name in plain text. It brightens when light leaves it or reaches it."""
+        s.n += 1; c = f'n{s.n}'; out = t(x, y, text, size, w, SOFT, a, font)
+        if times: s.flash(c, times, .2, fall, hold=hold); out += t(x, y, text, size, w, '#FFFFFF', a, font, c)
+        if dot is not None:
+            out += f'<circle cx="{dot:g}" cy="{y - size * .35:.1f}" r="3.6" fill="{col}" opacity=".75"/>'
+            if times: out += f'<g class="{c}" opacity="0"><circle cx="{dot:g}" cy="{y - size * .35:.1f}" r="17" fill="url(#gdot)"/><circle cx="{dot:g}" cy="{y - size * .35:.1f}" r="3.8" fill="#fff"/></g>'
+        return out.replace(f'class="{c}">', f'class="{c}" opacity="0">')
+    def mark(s, cx, cy, size, hits):
+        """The logo, lit in layers by role: a still halo, a tight core that answers each arrival, a shadow straight down, a rim on the metal."""
+        g = flat_logo(cx, cy, size); a, b = g.index('>') + 1, g.index('<circle cx="128" cy="128" r="67.2"'); head, arcs, rest = g[:a], g[a:b], g[b:]; k = size / 262
+        shape = re.sub(r'fill="[^"]*"', '', arcs)
+        shade = ''.join(f'<g fill="#010310" opacity="{o}" transform="translate(0 {y})" filter="url(#b{n})">{shape}</g>' for n, (y, o) in enumerate(((2.5, .60), (9, .42), (22, .34))))
+        rim = f'<g fill="none" stroke="url(#rim)" stroke-width="1.3">{shape}</g>'
+        s.flash('hot', hits, .22, 1.2, lo=.35, hi=1)
+        return (f'<circle cx="{cx}" cy="{cy}" r="{250 * k:.0f}" fill="url(#halo)"/><circle cx="{cx}" cy="{cy}" r="{150 * k:.0f}" fill="url(#mid)"/><circle class="hot" cx="{cx}" cy="{cy}" r="{86 * k:.0f}" fill="url(#core)" opacity=".5"/>'
+                + head + shade + arcs + rim + rest)
+    def svg(s, name, h, body, title, desc):
+        blur = ''.join(f'<filter id="b{n}" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="{d}"/></filter>' for n, d in enumerate((2, 7, 18)))
+        rim = '<linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="0" y1="18" x2="0" y2="230"><stop offset="0" stop-color="#fff" stop-opacity=".58"/><stop offset=".45" stop-color="#DDEBFF" stop-opacity=".22"/><stop offset="1" stop-color="#9FC0FF" stop-opacity=".06"/></linearGradient>'
+        css = '\n.z{fill:none;stroke-linecap:round;stroke-dashoffset:-103}\n@media (prefers-reduced-motion:no-preference){' + '\n'.join(s.css) + '\n.s{transform-box:fill-box;transform-origin:center;animation:sp 70s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}}\n'
+        out = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {h}" width="{W}" height="{h}" role="img" aria-labelledby="{name}-t {name}-d"><title id="{name}-t">{esc(title)}</title><desc id="{name}-d">{esc(desc)}</desc><defs><style>{css}</style>'
+               + METAL + rim + blur + radial('halo', '#4C7DFF', .26) + radial('mid', '#5B8CFF', .30) + radial('core', '#CFE6FF', .46) + radial('gdot', '#CFE6FF', .55) + radial('wash', CYAN, .16)
+               + f'<clipPath id="clip"><rect width="{W}" height="{h}" rx="20"/></clipPath></defs><g clip-path="url(#clip)"><rect width="{W}" height="{h}" fill="{BG}"/>{body}</g></svg>\n')
+        assert '<script' not in out and 'http' not in out.replace('http://www.w3.org/2000/svg', ''); return out
+
+
+def pill(x, y, s, col=FAINT, tag='', size=20, font=SANS, cls=None):
+    w = round((len(s) * .605 if font == MONO else sum(.28 if c in 'iljtfr ' else .56 for c in s)) * size + 42 + (len(tag) * 11 + 8 if tag else 0)); text = esc(s) + (f'<tspan dx="8" font-size="20" font-weight="600" fill="{CYAN}">{tag}</tspan>' if tag else '')
+    return w, f'<g{f" class={chr(34)}{cls}{chr(34)} opacity={chr(34)}0{chr(34)}" if cls else ""}><rect x="{x:g}" y="{y:g}" width="{w}" height="40" rx="20" fill="#0C1435" stroke="{col}" stroke-width="1.3"/><text x="{x + w / 2:g}" y="{y + 27:g}" font-family="{font}" font-size="{size}" font-weight="500" fill="{TEXT}" text-anchor="middle">{text}</text></g>'
+
+
+AGENTS = ['Claude Code', 'Codex', 'OpenClaw', 'Hermes', 'OpenCode', 'Any MCP client']
 
 
 def hero():
-    """Agents on one side, one memory on the other, and the parts of Full running below, Lite's marked."""
-    agents = ['Claude Code', 'Codex', 'OpenClaw', 'Hermes', 'Any MCP client']
-    memory = ['Notes in Markdown', 'Knowledge graph', 'Tasks and decisions', 'Session logs', 'Passage store']
-    g = [f'<circle cx="640" cy="170" r="210" fill="url(#glow)" class="p"/>']
-    for i in range(5):
-        y = 101 + i * 42
-        g.append(wire(f'M324 {y} C 440 {y}, 430 170, 564 170', BLUE, delay=i * .9))
-        g.append(wire(f'M716 170 C 850 170, 840 {y}, 956 {y}', CYAN, delay=2.4 + i * .9))
-    g.append(box(48, 36, 276, 268, 16, PANEL, LINE) + t(70, 68, 'Your agents', 18, 600) + rows(66, 84, 240, agents))
-    g.append(box(956, 36, 276, 268, 16, PANEL, LINE) + t(978, 68, 'One shared memory', 18, 600) + rows(974, 84, 240, memory, delay0=.2))
-    g.append(logo(640, 170, 172))
-    g.append(box(566, 270, 148, 34, 17, PANEL, BLUE, 1) + t(640, 292, 'enigma-mcp', 15, 600, anchor='middle', font=MONO))
-    g.append(box(48, 328, 1184, 112, 16, PANEL, LINE))
-    g.append(t(72, 358, 'FULL, THE DEFAULT', 12.5, 700, BLUE, sp=2.4) + t(1208, 358, 'every part below runs in Full; the ones marked Lite also run in Lite', 13.5, 400, MUTE, 'end'))
-    parts = [('Word search', 1), ('Passage search', 0), ('Night embedding', 0), ('Documents', 0), ('The graph', 1), ('Librarian', 1), ('Guards', 1)]
-    widths = [round(len(n) * 7.8 + 46 + 36 * lite) for n, lite in parts]
-    gap = (1208 - 72 - sum(widths)) / (len(parts) - 1)
-    x = 72
-    for i, ((name, lite), w) in enumerate(zip(parts, widths)):
-        g.append(box(x, 376, w, 36, 18, CARD, CYAN, 1.2) + f'<circle cx="{x + 18}" cy="394" r="4" fill="{CYAN}" class="p" style="animation-delay:-{i * .9:.1f}s"/>' + t(x + 30, 399, name, 14, 500, TEXT))
-        if lite:
-            g.append(t(x + w - 16, 398, 'Lite', 11.5, 600, MUTE, 'end', sp=.4))
-        x += w + gap
-    return svg('hero', 470, ''.join(g), 'Enigma MCP: one memory for every agent, with the parts of Full running',
-               'Claude Code, Codex, OpenClaw, Hermes and any other MCP client connect through enigma-mcp to one shared memory: notes in Markdown, a knowledge graph, tasks and decisions, session logs and a passage store. Below, the parts of Full, the default mode, are shown running: word search, passage search, night embedding, documents, the graph, the Librarian and guards. Word search, the graph, the Librarian and guards also run in Lite.')
+    CX, CY, DUR, GAP = 540, 222, 1.7, .58
+    order = [(0, 3), (3, 1), (1, 0), (5, 4), (2, 5), (4, 2), (0, 1), (3, 5), (1, 3), (4, 0), (2, 4), (5, 2), (0, 0), (1, 5), (3, 3), (4, 1), (5, 0), (2, 2), (0, 4), (3, 0), (1, 1), (4, 3)]
+    T = len(order) * GAP + 2.6; f = Film(T); fire = [(.15 + n * GAP + (0, .12, -.08)[n % 3], a, m) for n, (a, m) in enumerate(order)]; hit = DUR * ARRIVE; back = hit + .05
+    memory = ['Notes in Markdown', 'Knowledge graph', 'Tasks and decisions', 'Session logs', 'Documents', 'Passage store']; lines, runs, names = '', '', ''
+    for i in range(6):
+        y = 102 + i * 48; sa, sm = [s for s, a, _ in fire if a == i], [s + back for s, _, m in fire if m == i]
+        a, b = f.run(f'M{CX - 125} {CY}C354 {CY} 354 {y} 270 {y}', sa, DUR); lines += a; runs += b; a, b = f.run(f'M810 {y}C728 {y} 728 {CY} {CX + 117} {CY}', sm, DUR, CYAN); lines += a; runs += b
+        names += f.name(246, y + 8.4, AGENTS[i], [s - .1 for s in sa], BLUE, 'end', dot=266) + f.name(834, y + 8.4, memory[i], [s + hit - .06 for s in sm], CYAN, dot=814)
+    g = lines + runs + f.mark(CX, CY, 300, [s + hit - .06 for s, _, _ in fire]) + names + t(246, 50, 'Your agents', 24, 650, a='end') + t(834, 50, 'One shared memory', 24, 650) + t(CX, 392, 'enigma-mcp', 21, 500, SOFT, 'middle', MONO)
+    for r, (label, parts) in enumerate([('Full and Lite', [('Word and meaning search', ''), ('Knowledge graph', ''), ('Librarian', ''), ('Guards', '')]), ('Full adds', [('Passage search', ''), ('Time search', 'New'), ('Documents', ''), ('Night embedding', '')])]):
+        x, y = 266, 436 + r * 54; g += t(246, y + 27, label, 20, 500, SOFT, 'end')
+        for s, tag in parts: w, p = pill(x, y, s, CYAN if tag else FAINT, tag); g += p; x += w + 12
+    return f.svg('hero', 552, g, 'Enigma MCP: one memory for every agent', 'Claude Code, Codex, OpenClaw, Hermes, OpenCode and any other MCP client connect through enigma-mcp to one shared memory: notes in Markdown, a knowledge graph, tasks and decisions, session logs, documents and a passage store. Signals of light run from the agents into Enigma and on to the memory. Full and Lite both have word and meaning search, the knowledge graph, the Librarian and guards. Full adds passage search, time search (new), documents and night embedding.')
 
 
 def shifts():
-    """Two shifts: what every call does by day, and what the night does once, on the same machine."""
-    g = [f'<circle cx="640" cy="212" r="230" fill="url(#glow)" class="p"/>']
-    g.append(f'<path d="M640 104 A108 108 0 0 0 640 320" fill="none" stroke="{BLUE}" stroke-width="2.4" stroke-linecap="round"/>')
-    g.append(f'<path d="M640 104 A108 108 0 0 1 640 320" fill="none" stroke="{CYAN}" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="2 9"/>')
-    g.append(t(64, 66, 'BY DAY', 12.5, 700, BLUE, sp=2.4) + t(64, 96, 'Every agent asks one memory', 23, 600))
-    for i, name in enumerate(['Claude Code', 'Codex', 'OpenClaw', 'Hermes']):
-        y = 122 + i * 46
-        g.append(wire(f'M240 {y + 18} C 330 {y + 18}, 330 212, 396 212', BLUE, delay=i * 1.1))
-        g.append(f'<g class="r" style="animation-delay:{i * .06:.2f}s">' + box(64, y, 176, 36, 10) + t(84, y + 23, name, 14.5) + '</g>')
-    g.append(wire('M520 212 H 564', BLUE, dim=.6, flow=False))
-    g.append(box(396, 176, 124, 72, 12, PANEL, BLUE, 1.4) + t(458, 206, 'search', 15, 600, anchor='middle') + t(458, 229, 'in milliseconds', 13.5, 500, MUTE, 'middle'))
-    g.append(t(64, 330, 'Words, meaning and the exact passage,', 14, 400, MUTE) + t(64, 350, 'with the reason each hit matched.', 14, 400, MUTE))
-    g.append(t(1216, 66, 'BY NIGHT', 12.5, 700, CYAN, 'end', sp=2.4) + t(1216, 96, 'The vault reads itself', 23, 600, anchor='end'))
-    for i, name in enumerate(['Snapshot', 'Librarian sweep', 'Night stages', 'Embed passages']):
-        y = 122 + i * 46
-        g.append(dashed(f'M1040 {y + 18} C 950 {y + 18}, 950 212, 884 212', CYAN, delay=i * .2))
-        g.append(f'<g class="r" style="animation-delay:{.2 + i * .06:.2f}s">' + box(1040, y, 176, 36, 10) + t(1060, y + 23, name, 14.5) + t(1202, y + 23, str(i + 1), 12.5, 600, CYAN, 'end', MONO) + '</g>')
-        g.append(box(1040, y, 176, 36, 10, 'none', CYAN, 1.6, cls='q', style=f'animation-delay:{i * 2}s', extra=' opacity="0"'))
-    g.append(dashed('M760 212 H 716', CYAN))
-    g.append(box(760, 176, 124, 72, 12, PANEL, CYAN, 1.4) + t(822, 206, 'passages.db', 13.5, 600, anchor='middle', font=MONO) + t(822, 229, 'rebuildable', 13.5, 500, MUTE, 'middle'))
-    g.append(t(1216, 330, 'On your machine, with a local model.', 14, 400, MUTE, 'end') + t(1216, 350, 'No note is uploaded to be embedded.', 14, 400, MUTE, 'end'))
-    g.append(logo(640, 212, 176))
-    g.append(box(512, 376, 256, 36, 18, PANEL, BLUE, 1) + t(640, 399, 'enigma-mcp · enigma-night', 14, 600, anchor='middle', font=MONO))
-    return svg('shifts', 440, ''.join(g), 'How Enigma 2.0 works: a day shift and a night shift',
-               'By day every agent searches one memory through enigma-mcp and gets an answer in milliseconds. By night, on the same machine, the vault is snapshotted, swept by the Librarian, run through the night stages and embedded into the passage store by enigma-night with a local model.')
+    """Day on the left, night on the right, the same memory between them."""
+    CX, CY, R, T, DUR = 540, 250, 152, 16.0, 1.7; f = Film(T); hit = DUR * ARRIVE; lines = runs = names = ''
+    day = [(.2, 0), (.9, 3), (1.6, 1), (2.4, 4), (3.1, 2), (3.8, 5), (4.6, 0), (5.3, 3), (6.0, 1)]
+    for i, a in enumerate(AGENTS):
+        y = 142 + i * 44; st = [s for s, k in day if k == i]; p, q = f.run(f'M{CX - R} {CY}C330 {CY} 336 {y} 254 {y}', st, DUR); lines += p; runs += q
+        names += f.name(230, y + 8, a, [s - .1 for s in st], BLUE, 'end', 23, dot=250)
+    steps = ['Snapshot', 'Librarian', 'Stages', 'Embedding', 'Voice, optional']; go = [8.0 + n * 1.25 for n in range(5)]
+    for i, a in enumerate(steps):
+        y = 148 + i * 52; p, q = f.run(f'M826 {y}C744 {y} 750 {CY} {CX + R} {CY}', [go[i]], DUR, CYAN); lines += p; runs += q
+        names += f.name(850, y + 8, f'{i + 1}', [go[i] + hit - .1], CYAN, size=21, font=MONO, dot=830, hold=.5) + f.name(878, y + 8, a, [go[i] + hit - .1], CYAN, size=23, hold=.5)
+    f.flash('dn', [.1], .4, 1.0, lo=.45, hold=6.4); f.flash('nt', [7.9], .4, 1.0, lo=.45, hold=5.9)
+    arcs = f'<path class="dn" d="M{CX} {CY - R}A{R} {R} 0 0 0 {CX} {CY + R}" fill="none" stroke="{BLUE}" stroke-width="2.4" stroke-linecap="round"/><path class="nt" d="M{CX} {CY - R}A{R} {R} 0 0 1 {CX} {CY + R}" fill="none" stroke="{CYAN}" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="1 10"/>'
+    g = '<g transform="translate(20 0)">' + lines + runs + f.mark(CX, CY, 262, [s + hit - .06 for s, _ in day] + [x - .1 for x in go]) + arcs + names + '</g>'
+    mono = lambda s, n: s.replace(n + '</text>', f'<tspan font-family="{MONO}">{n}</tspan></text>')
+    g += mono(t(56, 46, 'By day, enigma-mcp', 20, 500, '#8FB4FF'), 'enigma-mcp') + t(56, 82, 'Every agent asks one memory', 28, 650) + mono(t(1064, 46, 'By night, enigma-night', 20, 500, CYAN, 'end'), 'enigma-night') + t(1064, 82, 'The vault reads itself', 28, 650, a='end')
+    g += t(56, 450, 'Words, meaning and the exact passage,', 20, 400, SOFT) + t(56, 478, 'with the reason each hit matched.', 20, 400, SOFT) + t(1064, 450, 'Embedded on your machine, by a local model.', 20, 400, SOFT, 'end') + t(1064, 478, 'No note is uploaded to be embedded.', 20, 400, SOFT, 'end')
+    return f.svg('shifts', 512, g, 'How Enigma works: a day shift and a night shift', 'By day every agent searches, reads and writes one memory through enigma-mcp. By night enigma-night takes a snapshot, runs the Librarian and the stages, embeds what changed with a model on your machine, and reads voice clips if you turned that on.')
 
 
 def passage():
-    """The passage: a search lands on the paragraph, and the hit says which one and why."""
-    g = [f'<circle cx="300" cy="220" r="260" fill="url(#glow)" class="p"/>']
-    g.append(t(64, 74, 'PASSAGE SEARCH', 12.5, 700, BLUE, sp=2.4) + t(64, 108, 'The paragraph, not just the file', 23, 600))
-    g.append(box(64, 150, 416, 44, 22, PANEL, BLUE, 1.4) + t(86, 177, 'search_brain("what did we decide on backups?")', 13, 500, TEXT, font=MONO))
-    for i, name in enumerate(['words', 'meaning', 'passages']):
-        g.append(box(64 + i * 112, 218, 104, 34, 17, PANEL, BLUE if i < 2 else CYAN, 1.2) + t(116 + i * 112, 240, name, 13.5, 500, anchor='middle'))
-    g.append(t(64, 300, 'Three rankings are merged by position.', 15, 500) + t(64, 326, 'The passage ranking reads vectors the night stored.', 14, 400, MUTE) + t(64, 346, 'By day only the question itself is embedded.', 14, 400, MUTE))
-    g.append(box(560, 44, 412, 352, 16, PANEL, LINE) + t(584, 76, 'Projects/Backups.md', 13, 500, MUTE, font=MONO))
-    slots, y = [], 96
-    for k, h in enumerate([52, 52, 84, 52]):
-        slots.append((y, h))
-        g.append(box(576, y, 380, h, 10, CARD, LINE, 1))
-        for r in range((h - 20) // 16):
-            g.append(f'<rect x="596" y="{y + 14 + r * 16}" width="{[330, 300, 344, 250][(k + r) % 4]}" height="6" rx="3" fill="{MUTE}" opacity=".28"/>')
-        y += h + 10
-    for k, cls, base in ((0, 'x1', 0), (1, 'x2', 0), (2, 'x3', 1)):
-        sy, sh = slots[k]
-        lines = ''.join(f'<rect x="596" y="{sy + 14 + r * 16}" width="{[330, 300, 344, 250][(k + r) % 4]}" height="6" rx="3" fill="{TEXT}" opacity=".85"/>' for r in range((sh - 20) // 16))
-        g.append(f'<g class="{cls}" opacity="{base}">' + box(576, sy, 380, sh, 10, '#12224F', CYAN, 1.6) + f'<rect x="576" y="{sy}" width="5" height="{sh}" rx="2" fill="{CYAN}"/>' + lines + '</g>')
-    ly = slots[2][0] + slots[2][1] / 2
-    g.append(f'<path d="M480 172 C 536 172, 520 {ly}, 576 {ly}" fill="none" stroke="{CYAN}" stroke-width="2.2" pathLength="100" class="b"/>')
-    g.append(f'<path d="M956 {ly} C 986 {ly}, 976 220, 1004 220" fill="none" stroke="{CYAN}" stroke-width="1.8" class="x3"/>')
-    card = box(1004, 132, 236, 176, 16, PANEL, CYAN, 1.2) + t(1026, 162, 'THE HIT', 12.5, 700, CYAN, sp=2.4)
-    for i, (a, b) in enumerate([('note', 'Backups.md'), ('anchor', 'that passage'), ('why', 'words, passages'), ('read', 'only that part')]):
-        card += t(1026, 192 + i * 28, a, 13.5, 500, MUTE, font=MONO) + t(1104, 192 + i * 28, b, 14, 500, TEXT)
-    g.append(f'<g class="c">{card}</g>')
-    return svg('passage', 440, ''.join(g), 'Passage search: the hit names the passage and why it matched',
-               'A search from an agent is ranked by words, by meaning and by passages. It lands on one passage of a note, and the hit carries the note, an anchor to that passage, the rankings that matched, and lets the agent read only that part.')
-
-
-def glance():
-    """What 2.0 adds, in five tiles."""
-    tiles = [('Passage search', 'Finds the paragraph and', 'says why it matched', BLUE),
-             ('A night that reads', 'Embeds the vault on your', 'machine, with a local model', CYAN),
-             ('Documents and pictures', 'PDFs and the text inside', 'pictures are found too', VIOLET),
-             ('A current profile', 'Checked edits each night;', 'your own lines stay yours', GREEN),
-             ('Guard rails', 'Sealed, counted cloud calls;', 'the night deletes no note', RED)]
-    g, x, w = [], 40, 228
-    for i, (name, a, b, col) in enumerate(tiles):
-        g.append(f'<g class="r" style="animation-delay:{i * .08:.2f}s">' + box(x, 32, w, 136, 16, PANEL, LINE)
-                 + f'<rect x="{x + 20}" y="52" width="28" height="4" rx="2" fill="{col}"/><circle cx="{x + w - 26}" cy="54" r="4" fill="{col}" class="p" style="animation-delay:{i * .5:.1f}s"/>'
-                 + t(x + 20, 88, name, 16, 600) + t(x + 20, 116, a, 13.5, 400, MUTE) + t(x + 20, 136, b, 13.5, 400, MUTE) + '</g>')
-        x += w + 15
-    return svg('glance', 200, ''.join(g), 'What Enigma 2.0 adds',
-               'Passage search that finds the paragraph and says why it matched; a night that embeds the vault on your machine with a local model; documents and the text inside pictures found by search; a profile that stays current through checked edits; and guard rails: sealed, counted cloud calls, and a night that deletes no note.')
-
-
-def node(x, y, w, h, name, sub=None, col=LINE, fill=CARD, mono=False, size=14.5):
-    out = box(x, y, w, h, 10, fill, col, 1.3) + t(x + w / 2, y + (h / 2 + 5 if not sub else h / 2 - 3), name, size, 600, anchor='middle', font=MONO if mono else SANS)
-    if sub:
-        out += t(x + w / 2, y + h / 2 + 16, sub, 13.5, 400, MUTE, 'middle')
-    return out
-
-
-def zone(x, y, w, h, label, col):
-    return box(x, y, w, h, 16, PANEL, col, 1.2) + t(x + 20, y + 28, label, 12.5, 700, col, sp=2.4)
-
-
-def architecture():
-    """One map of the whole system: who calls, the two programs, where truth lives, what is derived, which models."""
-    g = []
-    # connectors first, so they sit behind the boxes
-    g.append(wire('M320 104 V 128 H 162 V 150', BLUE, dim=.6) + wire('M540 104 V 128 H 378 V 150', BLUE, dim=.6, delay=1.2))
-    # the scheduler starts the night: the Librarian in one program, then the other program
-    g.append(wire('M900 104 V 150', CYAN, dim=.6, delay=1.5) + wire('M900 128 H 596 V 150', CYAN, dim=.6, delay=2.1))
-    g.append(wire('M280 338 V 392', BLUE, dim=.6, delay=.8) + wire('M640 338 V 392', BLUE, dim=.6, delay=2.2))
-    g.append(wire('M900 338 V 392', CYAN, dim=.6, delay=3))
-    g.append(dashed('M1040 212 H 1068', VIOLET) + dashed('M720 292 H 740 V 366 H 1048 V 468 H 1068', VIOLET, delay=.4))
-    g.append(zone(40, 28, 1000, 76, 'WHO CALLS IT', MUTE))
-    g.append(node(220, 44, 200, 44, 'Agents', 'MCP over stdio') + node(440, 44, 200, 44, 'You', 'at a terminal') + node(780, 44, 240, 44, 'A scheduler', 'once a night'))
-    g.append(zone(40, 150, 680, 188, 'enigma-mcp', BLUE))
-    g.append(node(64, 194, 196, 56, 'MCP server', '25 tools') + node(280, 194, 196, 56, 'Operator commands', '22 of them') + node(496, 194, 200, 56, 'Librarian', 'the nightly sweep'))
-    g.append(node(64, 266, 632, 52, 'Write rules · search · graph · organizer · profile', 'one library, shared by both programs'))
-    g.append(zone(760, 150, 280, 188, 'enigma-night', CYAN))
-    g.append(node(784, 194, 232, 36, 'embed', None, CYAN, mono=True) + node(784, 238, 232, 36, 'stages', None, CYAN, mono=True) + node(784, 282, 232, 36, 'attachments', None, CYAN, mono=True))
-    g.append(zone(40, 392, 480, 196, 'THE VAULT: SOURCE OF TRUTH', GREEN))
-    g.append(node(64, 436, 432, 56, 'Markdown notes', 'yours to read, edit, move and back up', GREEN) + node(64, 508, 432, 56, 'Claude/Graph/', 'one note per entity', GREEN))
-    g.append(zone(560, 392, 480, 196, 'STATE FOLDER: REBUILT FROM THE NOTES', CYAN))
-    for i, (name, sub) in enumerate([('graph.db', 'the graph, cached'), ('passages.db', 'passage vectors'), ('manifest.json', 'what was indexed'), ('switches.json', 'yours, not derived')]):
-        g.append(node(584 + (i % 2) * 224, 436 + (i // 2) * 72, 208, 56, name, sub, CYAN if i < 3 else MUTE, mono=True))
-    g.append(zone(1056, 150, 184, 438, 'MODELS', VIOLET))
-    g.append(node(1068, 194, 160, 76, 'EmbeddingGemma 2', 'local, loopback', VIOLET, size=14) + node(1068, 430, 160, 76, 'claude or codex', 'tools off, sealed', VIOLET, size=14))
-    g.append(t(1148, 298, 'embeds passages', 13.5, 400, MUTE, 'middle') + t(1148, 316, 'and questions', 13.5, 400, MUTE, 'middle') + t(1148, 534, 'reads new notes,', 13.5, 400, MUTE, 'middle') + t(1148, 552, 'under a daily limit', 13.5, 400, MUTE, 'middle'))
-    return svg('architecture', 616, ''.join(g), 'Enigma 2.0 architecture',
-               'Agents call the MCP server over stdio, you run operator commands at a terminal, and a scheduler starts the night. Two programs share one library: enigma-mcp with its MCP server, operator commands and Librarian, and enigma-night with its embed, stages and attachments commands. The vault of Markdown notes and entity notes is the source of truth; the state folder holds what is rebuilt from it (graph.db, passages.db, manifest.json) plus switches.json. A local EmbeddingGemma 2 model embeds passages and queries on loopback; a claude or codex command reads new notes with its tools off, sealed and under a daily limit.')
+    """A question goes to one passage of one note. The words are real output from the README's example vault."""
+    T, DUR = 9.0, 2.0; f = Film(T); hit = DUR * ARRIVE; f.flash('ask', [.1], .4, 1.4, lo=.35, hold=.4); f.flash('got', [.9 + hit], .3, 1.5, lo=0, hold=4.2)
+    g = t(56, 50, 'Passage search', 20, 500, '#8FB4FF') + t(56, 88, 'The paragraph, not just the file', 28, 650)
+    g += f'<rect x="56" y="122" width="526" height="52" rx="26" fill="#0C1435" stroke="{FAINT}" stroke-width="1.4"/><rect class="ask" x="56" y="122" width="526" height="52" rx="26" fill="none" stroke="{BLUE}" stroke-width="1.8"/>' + t(319, 155, 'what did we decide on backups last week', 20, 500, a='middle', font=MONO)
+    g += t(56, 224, 'Found by', 20, 400, SOFT); x = 162
+    for n, s in enumerate(['words', 'passages', 'time']): f.flash(f'w{n}', [.35 + n * .22], .25, 1.6, hold=4.4); w, p = pill(x, 197, s); _, q = pill(x, 197, s, CYAN, cls=f'w{n}'); g += p + q; x += w + 10
+    g += t(56, 284, 'Each ranking keeps its best notes, and they are merged', 20, 400, SOFT) + t(56, 312, 'by position. The agent reads only the part that matched.', 20, 400, SOFT)
+    a, b = f.run('M632 234C596 234 604 148 584 148', [.9], DUR, CYAN, .4); X = 660
+    note = f'<ellipse class="got" cx="{X + 170}" cy="234" rx="250" ry="106" fill="url(#wash)"/>' + t(X, 50, '2026-12-22 Backups for the', 20, 500, TEXT, font=MONO) + t(X, 76, 'photo archive.md', 20, 500, TEXT, font=MONO)
+    note += ''.join(t(X, 116 + n * 27, s, 20, 400, '#8494C6', font=MONO) for n, s in enumerate(['created: 2026-12-22 21:18', 'agent: claude-code', 'project: photo-archive']))
+    para = lambda col, w: t(X, 222, 'Backups go to the NAS every Sunday.', 20, w, col) + t(X, 258, 'The old USB disk is kept as a second copy.', 20, w, col)
+    note += f'<rect x="{X - 22}" y="198" width="4" height="72" rx="2" fill="{FAINT}"/>' + para(SOFT, 500) + f'<g class="got"><rect x="{X - 22}" y="198" width="4" height="72" rx="2" fill="{CYAN}"/>' + para('#FFFFFF', 500) + '</g>'
+    return f.svg('passage', 344, g + a + b + note, 'Passage search: the paragraph, not just the file', 'The question "what did we decide on backups last week" is ranked by words, by passages and by time. It lands on one passage of one note: Backups go to the NAS every Sunday. The old USB disk is kept as a second copy.')
 
 
 def night():
-    """The night, step by step, and what its exit code means."""
-    g = []
-    steps = [('Snapshot', 'vault and state, 14 kept'), ('Librarian', 'index, file, check, report'), ('Night stages', 'focus, self-test, facts'), ('Embed passages', 'local model, with a deadline'), ('Exit code', 'one number for the night')]
-    x, w = 40, 216
-    g.append(wire(f'M{x + w} 110 H {x + 4 * (w + 30)}', CYAN, dim=.5, flow=False, sw=1.8))
-    for i, (name, sub) in enumerate(steps):
-        last = i == len(steps) - 1
-        g.append(f'<g class="r" style="animation-delay:{i * .07:.2f}s">' + node(x, 78, w, 64, name, sub, BLUE if last else CYAN, PANEL) + t(x + 14, 98, str(i + 1), 12, 700, BLUE if last else CYAN, font=MONO) + '</g>')
-        g.append(box(x, 78, w, 64, 10, 'none', TEXT, 1.6, cls='q', style=f'animation-delay:{i * 1.6:.1f}s', extra=' opacity="0"'))
-        x += w + 30
-    g.append(t(40, 52, 'THE NIGHT', 12.5, 700, CYAN, sp=2.4) + t(1240, 52, 'a failed step is recorded and the next still runs', 13.5, 400, MUTE, 'end'))
-    codes = [('0', 'clean', GREEN), ('1', 'the sweep reported an error', RED), ('2', 'vault or settings unreadable', RED), ('3', 'skipped: another run holds the lock', MUTE), ('4', 'every note failed: an outage', RED), ('5', 'snapshot failed, so no sweep', RED), ('6', 'ran, but a step needs attention', '#E6B450')]
-    g.append(box(40, 176, 1200, 108, 16, PANEL, LINE))
-    for i, (code, meaning, col) in enumerate(codes):
-        cx, cy = 64 + (i % 4) * 296, 212 + (i // 4) * 40
-        g.append(box(cx, cy - 17, 30, 26, 8, CARD, col, 1.3) + t(cx + 15, cy + 1, code, 13.5, 700, col, 'middle', MONO) + t(cx + 42, cy + 1, meaning, 13.5, 400, TEXT))
-    g.append(t(952 + 42, 253, 'next morning: a check reports a night', 13, 400, MUTE) + t(952 + 42, 271, 'that did not finish', 13, 400, MUTE))
-    return svg('night', 312, ''.join(g), 'The night run and its exit codes',
-               'The night takes a snapshot of the vault and the state folder, runs the Librarian, runs the night stages, embeds passages with the local model under a deadline, and ends with one exit code: 0 clean, 1 the sweep reported an error, 2 the vault or settings could not be read, 3 skipped because another run holds the lock, 4 every note failed, 5 the snapshot failed so the sweep did not run, 6 the night ran but a step needs attention. A morning check reports a night that did not finish.')
+    """Five steps on one line, one exit code at the end."""
+    T, DUR = 10.5, 1.5; f = Film(T); hit = DUR * ARRIVE; xs = [152 + n * 204 for n in range(5)]; steps = [('Snapshot', 'the last 14 dates', 'are kept'), ('Librarian', 'indexes, checks', 'and reports'), ('Stages', 'focus, self-test', 'and facts'), ('Embedding', 'on your machine,', 'with a deadline'), ('Voice clips', 'only if you', 'turn them on')]
+    g = t(56, 50, 'enigma-night run', 20, 500, CYAN, font=MONO) + t(56, 88, 'One command does the night', 28, 650); on = [.2 + n * 1.75 for n in range(5)]
+    for n in range(4): a, b = f.run(f'M{xs[n + 1] - 16} 146H{xs[n] + 16}', [on[n] + .35], DUR, CYAN, .4, 2); g += a + b
+    for n, (a, b, c) in enumerate(steps): g += f'<circle cx="{xs[n]}" cy="146" r="7" fill="{BG}" stroke="{CYAN}" stroke-width="2"/>'; f.flash(f'd{n}', [on[n] if n == 0 else on[n - 1] + .35 + hit - .06], .2, 1.2, hold=.7); g += f'<g class="d{n}" opacity="0"><circle cx="{xs[n]}" cy="146" r="26" fill="url(#gdot)"/><circle cx="{xs[n]}" cy="146" r="6" fill="#fff"/></g>' + f.name(xs[n], 194, a, [on[n] if n == 0 else on[n - 1] + .35 + hit - .06], CYAN, 'middle', 24, w=600, hold=.7).replace(SOFT, TEXT) + t(xs[n], 224, b, 20, 400, SOFT, 'middle') + t(xs[n], 250, c, 20, 400, SOFT, 'middle')
+    g += t(56, 320, 'It ends with one exit code', 24, 650); codes = [('0', 'clean', GREEN), ('1', 'the sweep reported an error', RED), ('2', 'vault unreadable, or a wrong value', RED), ('3', 'skipped, another run is going', MUTE), ('4', 'every note failed, likely an outage', RED), ('5', 'the snapshot failed, so no sweep', RED), ('6', 'it ran, but needs attention', '#E6B450')]
+    for n, (k, s, col) in enumerate(codes): x, y = 56 + (n + 1) % 2 * 0 + (0 if n < 4 else 540), 362 + (n if n < 4 else n - 4) * 36; g += t(x, y, k, 22, 700, col, font=MONO) + t(x + 34, y, s, 20, 400, SOFT)
+    return f.svg('night', 500, g, 'The night run and its exit codes', 'enigma-night run takes a snapshot, runs the Librarian, the stages and the embedding, and reads voice clips if you turned that on. It ends with one exit code: 0 clean, 1 the sweep reported an error, 2 the vault could not be read or a value was wrong, 3 skipped because another run is going, 4 every note failed, 5 the snapshot failed so no sweep ran, 6 the night ran but the settings file or a step needs attention.')
 
 
-ART = {'hero.svg': hero, 'shifts.svg': shifts, 'passage.svg': passage, 'glance.svg': glance, 'architecture.svg': architecture, 'night.svg': night}
+def glance():
+    """What 2.1 adds, five lines, lit one after another."""
+    T, DUR = 10.8, 1.5; f = Film(T); hit = DUR * ARRIVE
+    rows = [('A time in the question', '"last week" also ranks that week\'s notes', ''), ('Search by kind', 'chats, sessions, documents, pictures, clips and more', ''), ('One command for the night', 'on macOS, Linux and Windows', ''), ('Voice clips as text', 'heard by a model on your machine', 'you turn it on'), ('A check on pictures', 'only your yes releases one', 'you turn it on')]
+    g = t(56, 56, 'What 2.1 adds', 28, 650); on = [.2 + n * 1.9 for n in range(5)]
+    for n in range(4): a, b = f.run(f'M70 {110 + (n + 1) * 54 - 11}V{110 + n * 54 + 11}', [on[n] + .3], DUR, BLUE, .4, 2); g += a + b
+    for n, (a, b, c) in enumerate(rows): y = 110 + n * 54; at = [on[n] if n == 0 else on[n - 1] + .3 + hit - .06]; g += f.name(100, y + 8, a, at, BLUE, size=24, w=600, dot=70, hold=.8).replace(SOFT, TEXT) + t(484, y + 8, b, 20, 400, SOFT) + (t(1064, y + 8, c, 20, 400, MUTE, 'end') if c else '')
+    return f.svg('glance', 372, g, 'What Enigma 2.1 adds', 'A time in the question also ranks the notes dated in it. Search by kind. One command for the night on macOS, Linux and Windows. Two parts you turn on yourself: voice clips read as text by a model on your machine, and a check on pictures where only your yes releases one.')
+
+
+def architecture():
+    """Who calls, the two programs, where the truth lives, what is rebuilt from it, and the models."""
+    T, DUR = 12.0, 1.5; f = Film(T); hit = DUR * ARRIVE; A, B, C = 205, 540, 895; g = ''; k = lambda x, y, s, sub, col=TEXT, font=SANS: t(x, y, s, 23, 600, col, 'middle', font) + t(x, y + 27, sub, 20, 400, SOFT, 'middle')
+    P, Q, Y, r = 376, C, 322, 16
+    down = lambda a, b: f'M{b} 358V{Y + r}Q{b} {Y} {b + (r if a > b else -r)} {Y}H{a + (-r if a > b else r)}Q{a} {Y} {a} {Y - r}V288' if a != b else f'M{b} 358V288'
+    g += f'<path d="{down(P, A)}{down(P, B)}{down(P, C)}{down(Q, C)}{down(Q, B)}" fill="none" stroke="{BLUE}" stroke-width="2" opacity=".42"/>'
+    wires = [(f'M{A} 146V88', [.2, 6.4], BLUE, .42), (f'M{B} 146V88', [3.4], BLUE, .42), (f'M{C} 146V88', [8.0], CYAN, .42), (down(P, A), [1.4], BLUE, 0), (down(P, B), [4.6], BLUE, 0), (down(P, C), [7.6 - .2], BLUE, 0), (down(Q, C), [9.4], CYAN, 0), (down(Q, B), [9.9], CYAN, 0)]
+    lines = runs = ''
+    for d, s, c, o in wires: a, b = f.run(d, s, DUR, c, o, 2); lines += a if o else ''; runs += b
+    g += lines + runs + k(A, 44, 'Your agents', 'over MCP') + k(B, 44, 'You', 'at a terminal') + k(C, 44, 'A scheduler', 'once a night')
+    for x, w, col, name, cols in ((56, 640, BLUE, 'enigma-mcp', [(205, '27 tools', 'for your agents'), (376, 'Librarian', 'the sweep'), (540, '25 commands', 'for you')]), (726, 338, CYAN, 'enigma-night', [(895, 'The night', 'snapshot to embedding')])):
+        g += f'<rect x="{x}" y="146" width="{w}" height="142" rx="22" fill="#0A1130"/>' + t(x + 26, 182, name, 21, 600, '#8FB4FF' if col == BLUE else CYAN, font=MONO) + ''.join(t(cx, 228, a, 22, 600, a='middle') + t(cx, 256, b, 20, 400, SOFT, 'middle') for cx, a, b in cols)
+    def group(x, head, sub, col, items): return t(x, 386, head, 23, 650, col, 'middle') + t(x, 413, sub, 20, 400, SOFT, 'middle') + ''.join(t(x, 456 + n * 33, s, 21, 500, TEXT, 'middle', fo) for n, (s, fo) in enumerate(items))
+    g += group(A, 'The vault', 'your notes, the source of truth', TEXT, [('Markdown notes', SANS), ('Claude/Graph/', MONO)]) + group(B, 'State folder', 'caches, rebuilt from the notes', TEXT, [('graph.db', MONO), ('passages.db', MONO), ('manifest.json', MONO)]) + group(C, 'Models', 'in Full, cloud only if you name one', TEXT, [('EmbeddingGemma 2', SANS), ('claude or codex', MONO)])
+    return f.svg('architecture', 548, g, 'Enigma 2.1 architecture', 'Your agents call the server over MCP, you run commands at a terminal, and a scheduler starts the night. Two programs do the work: enigma-mcp with 27 tools, 25 commands and the Librarian, and enigma-night with the night. The vault of Markdown notes and entity notes is the source of truth. The state folder holds caches rebuilt from it (graph.db, passages.db and manifest.json) and your settings, which are not rebuilt. EmbeddingGemma 2 runs on your machine for search. In Full, a claude or codex command reads new notes only if you name one.')
+
+
+ART = {'hero.svg': hero, 'glance.svg': glance, 'shifts.svg': shifts, 'passage.svg': passage, 'night.svg': night, 'architecture.svg': architecture}
 
 if __name__ == '__main__':
-    check = '--check' in sys.argv
-    stale = []
+    check, stale = '--check' in sys.argv, []
     for name, draw in ART.items():
-        new = draw()
-        assert '<script' not in new and 'http' not in new.replace('http://www.w3.org/2000/svg', ''), f'{name}: must be self-contained'
-        path = ASSETS / name
-        if check:
-            if not path.exists() or path.read_text(encoding='utf-8') != new:
-                stale.append(name)
-        else:
+        new, path = draw(), ASSETS / name
+        if not check:
             path.write_text(new, encoding='utf-8')
             print(f'wrote assets/{name} ({len(new) // 1024} KB)')
+        elif not path.exists() or path.read_text(encoding='utf-8') != new:
+            stale.append(name)
     if check:
         print('assets are up to date' if not stale else 'out of date, run dev/art/build_art.py: ' + ', '.join(stale))
         sys.exit(1 if stale else 0)

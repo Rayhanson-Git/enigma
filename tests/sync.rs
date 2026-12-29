@@ -557,6 +557,93 @@ fn sync_hs_09() {
     assert!(s.p("home/.claude/settings.json").is_file());
 }
 
+#[test]
+fn sync_hs_10() {
+    // 15 §5: the command hook-sync writes is one a shell runs as it stands, also from a folder with a space in its name
+    let s = Sandbox::new();
+    let dir = s.p("pro grams");
+    fs::create_dir_all(&dir).unwrap();
+    let copy = dir.join(std::path::Path::new(bin()).file_name().unwrap());
+    fs::copy(bin(), &copy).unwrap();
+    let clean = |c: &mut Command| {
+        for (k, _) in std::env::vars() {
+            if k.starts_with("ENIGMA_") || k.starts_with("CLAUDE") {
+                c.env_remove(k);
+            }
+        }
+        c.env("HOME", s.p("home")).env("CLAUDE_SETTINGS_PATH", s.settings()).stdin(Stdio::null());
+    };
+    let mut install = Command::new(&copy);
+    install.args(["hook-sync", "--install"]);
+    clean(&mut install);
+    assert_eq!(code(&install.output().unwrap()), 0);
+    let command = settings(&s)["hooks"]["SessionStart"][0]["hooks"][0]["command"].as_str().unwrap().to_string();
+    assert!(command.contains("pro grams") && command.ends_with(" hook session-start"), "{command}");
+    let mut shells: Vec<Command> = vec![];
+    #[cfg(unix)]
+    {
+        let mut sh = Command::new("sh");
+        sh.args(["-c", &command]);
+        shells.push(sh);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // /S: cmd.exe takes off the outer quotes and runs the rest as typed
+        let mut cmd = Command::new("cmd");
+        cmd.raw_arg(format!("/S /C \"{command}\""));
+        shells.push(cmd);
+        let bash = std::path::Path::new(r"C:\Program Files\Git\bin\bash.exe");
+        if bash.is_file() {
+            let mut git_bash = Command::new(bash);
+            git_bash.args(["-c", &command]);
+            shells.push(git_bash);
+        }
+    }
+    for mut shell in shells {
+        clean(&mut shell);
+        // the hook reads what Claude Code sends it; with a project and no vault it says so (HK-05)
+        let mut child = shell.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(br#"{"cwd": "/tmp/t/gravel-bike"}"#).unwrap();
+        let o = child.wait_with_output().unwrap();
+        assert_eq!(code(&o), 0, "{shell:?}: {}", err(&o));
+        assert!(err(&o).contains("enigma session-start: ENIGMA_VAULT_PATH is not set"), "{shell:?}: {}", err(&o));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn sync_hs_11() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let s = Sandbox::new();
+    fs::write(s.settings(), "{\"env\": {\"A\": \"made-up\"}}\n").unwrap();
+    fs::set_permissions(s.settings(), fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(code(&s.go(&["hook-sync", "--install"])), 0);
+    assert_eq!((mode(&s.settings()), settings(&s)["env"].clone()), (0o600, json!({"A": "made-up"})));
+
+    let s = Sandbox::new();
+    let real = s.settings().with_file_name("dotfiles-settings.json");
+    fs::write(&real, "{}\n").unwrap();
+    std::os::unix::fs::symlink(&real, s.settings()).unwrap();
+    assert_eq!(code(&s.go(&["hook-sync", "--install"])), 0);
+    assert!(fs::symlink_metadata(s.settings()).unwrap().file_type().is_symlink());
+    assert!(fs::read_to_string(&real).unwrap().contains("hook session-start"));
+    // a dotfiles folder whose file is not there yet
+    fs::remove_file(&real).unwrap();
+    assert_eq!(code(&s.go(&["hook-sync", "--install"])), 0);
+    assert!(fs::symlink_metadata(s.settings()).unwrap().file_type().is_symlink());
+    assert!(fs::read_to_string(&real).unwrap().contains("hook session-start"));
+
+    let s = Sandbox::new();
+    let bytes = b"{\"model\": \"caf\xe9\"}\n";
+    fs::write(s.settings(), bytes).unwrap();
+    let o = s.go(&["hook-sync", "--install"]);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).starts_with("error: ") && err(&o).contains("settings.json"), "{}", err(&o));
+    assert_eq!(fs::read(s.settings()).unwrap(), bytes);
+}
+
 // ---------------------------------------------------------------- skill-sync
 
 fn skills(s: &Sandbox, args: &[&str]) -> (Value, i32) {
@@ -1175,6 +1262,20 @@ fn sync_pv_07() {
     std::thread::sleep(std::time::Duration::from_millis(20));
     assert!(provision::enable_plugins(v.path(), &ids(&["dataview"])).unwrap().is_empty());
     assert_eq!(filetime(&path), before);
+}
+
+#[test]
+fn sync_pv_14() {
+    // 15 §7.2: the manifest's version says the plugin is whole, so it is written last
+    let d = tempfile::tempdir().unwrap();
+    let (p, f) = dataview();
+    let dir = d.path().join(".obsidian/plugins/dataview");
+    fs::create_dir_all(dir.join("main.js")).unwrap(); // a folder in the file's place: it cannot be written
+    assert!(provision::install_plugin(d.path(), &p, &f).is_err());
+    assert!(!dir.join("manifest.json").exists());
+    fs::remove_dir(dir.join("main.js")).unwrap();
+    assert_eq!(provision::install_plugin(d.path(), &p, &f).unwrap(), "installed");
+    assert!(dir.join("main.js").is_file() && dir.join("manifest.json").is_file());
 }
 
 #[test]

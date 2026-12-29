@@ -18,9 +18,8 @@ The tests load the real embedding model. Put it in your Hugging Face cache once:
 pip install -U huggingface_hub && hf download TaylorAI/bge-micro-v2 config.json tokenizer.json model.safetensors
 ```
 
-A clean test run is 1129 passing tests on macOS and no clippy warnings (Linux and Windows were last counted
-before the night program: 543 and 512). CI runs the
-same on macOS, Ubuntu and Windows.
+A clean test run is 1,441 passing tests on macOS, 1,421 on Linux and 968 on Windows, with no clippy warnings. CI
+runs the same on macOS, Ubuntu and Windows.
 
 Code that differs by system goes behind `cfg(unix)` or `cfg(windows)`, with the other systems left as they were.
 A test that needs something only POSIX has (mode bits, signals, a shell script) is marked `#[cfg(unix)]`, and the
@@ -34,9 +33,11 @@ Windows behaviour gets its own case in `tests/windows.rs`.
 3. **Then a test** in `tests/` named after the acceptance case.
 4. One change per commit.
 
-Agents and anyone with a live install on the same machine run the tests through `dev/staged-test.sh`, which
-needs a `.enigma-staged` file (spec 01 §10) and blocks writes to the paths listed in it. Turn the commit guard
-on once per clone: `git config core.hooksPath dev/hooks` (spec 17 §2).
+Agents and anyone with a live install on the same machine run the tests through `dev/staged-test.sh` (macOS only; it
+refuses to run between 04:15 and 06:30). It needs a `.enigma-staged` file (spec 01 §10) and blocks writes to the paths
+listed in it. If your own vault is on this machine, turn the commit guard on once per clone: build its data with
+`dev/hooks/build-guard.sh VAULT_COPY GUARD`, then `git config enigma.guardDir GUARD` and
+`git config core.hooksPath dev/hooks` (spec 17 §2). Without the data the guard refuses every commit.
 
 ## Rules
 

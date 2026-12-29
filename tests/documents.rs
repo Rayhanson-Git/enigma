@@ -773,6 +773,31 @@ fn documents_dc_20() {
 }
 
 #[test]
+fn documents_dc_35() {
+    let f = library(true, true);
+    on(&f);
+    let scoped = |scope: &str, after: Option<&str>| brain(&f, "windlass", None, None, &Hints { scope: Some(scope.into()), after: after.map(String::from), ..Default::default() });
+    let only = scoped("documents", None);
+    assert_eq!(paths(&only), [MANUAL, SECOND], "{only:?}");
+    let both = scoped("documents,notes", None);
+    assert!(documents_in(&both) == [MANUAL, SECOND] && paths(&both).contains(&"Notes/boat.md"), "{both:?}");
+    assert!(both.iter().all(|h| h.get("kind").is_some() || !h["path"].as_str().unwrap().starts_with("Chats/")), "{both:?}");
+    let notice = |hits: &[Value]| hits.len() == 1 && hits[0].as_object().unwrap().len() == 1 && hits[0]["notice"].as_str().unwrap().starts_with("documents were not searched: ");
+    let dated = scoped("documents", Some("2026-01-01"));
+    assert!(notice(&dated), "{dated:?}");
+    let with_date = scoped("documents,notes", Some("2026-01-01"));
+    assert!(paths(&with_date).contains(&"Notes/boat.md") && documents_in(&with_date).is_empty(), "{with_date:?}");
+    assert!(with_date.iter().all(|h| !h["notice"].as_str().is_some_and(|n| n.starts_with("documents were not searched"))), "{with_date:?}");
+    let tagged = brain(&f, "windlass", Some(&["boat".to_string()]), None, &Hints { scope: Some("documents".into()), ..Default::default() });
+    assert!(notice(&tagged), "{tagged:?}");
+    for sw in [json!({"search_lane": "on"}), json!({"documents": "on"})] {
+        switches(&f, sw.clone());
+        let off = scoped("documents", None);
+        assert!(notice(&off), "{sw}: {off:?}");
+    }
+}
+
+#[test]
 fn documents_dc_21() {
     let f = library(true, true);
     on(&f);
@@ -831,7 +856,7 @@ fn documents_dc_24() {
         enigma_mcp::guards::status(state.path()).unwrap()["lanes"].clone()
     };
     assert_eq!(lanes(json!({"search_lane": "on", "router": "on", "documents": "on"})), "words, meaning, passages with documents; router on; scopes chats, media, archive");
-    assert_eq!(lanes(json!({"search_lane": "on", "router": "on", "documents": "on", "search_keys": "on"})), "words, meaning, passages with keys and documents; router on; scopes chats, media, archive");
+    assert_eq!(lanes(json!({"search_lane": "on", "router": "on", "documents": "on", "search_keys": "on"})), "words, meaning, passages with documents, keys; router on; scopes chats, media, archive");
     assert_eq!(lanes(json!({"router": "on", "documents": "on"})), "words, meaning; router on; scopes chats, media, archive");
 }
 

@@ -7,7 +7,7 @@ const UNFINISHED_AFTER: u64 = 2 * 3600;
 const STALE_AFTER: u64 = 26 * 3600;
 
 fn local(epoch: u64, format: &str) -> String {
-    chrono::DateTime::from_timestamp(epoch as i64, 0).map(|d| d.with_timezone(&chrono::Local).format(format).to_string()).unwrap_or_default()
+    jiff::Timestamp::from_second(epoch as i64).map(|t| t.to_zoned_datetime(jiff::tz::TimeZone::system()).strftime(format).to_string()).unwrap_or_default()
 }
 
 /// The night's problem (23 §1 rules 2-5), or none.

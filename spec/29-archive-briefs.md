@@ -15,7 +15,9 @@ normal search, at read time.
   with `Archive` and ends `.md`): a tick in any copy restores. Regenerating keeps every existing line and tick:
   the list's text stays word for word, each line with its own date, and the new lines are appended to it in one
   atomic write (03 §5.2). A line or tick that stands only in a conflict copy keeps counting from there. A list
-  file that exists but cannot be read refuses the run and nothing changes.
+  file that exists but cannot be read refuses the run and nothing changes; so does one that is not, right before the
+  write, what it was when the run read it (AR-13). A search goes on without it, and since its
+  exchanges then show again, the list counts in the search's notice as a note that could not be read (24 §2).
 - **Who is listed** (`enigma-mcp archive VAULT [--apply]`): a chat exchange whose first-family value (27 §5) and
   second-family value (28 §3) are both 2 or lower, or that the owner approved in `archive-approved.txt` in the
   state folder (one `path#anchor` a line: the path without the Codex lane). Never: an exchange of a profile
@@ -26,7 +28,8 @@ normal search, at read time.
 - **The filter.** An archived exchange's passage rows, key rows and media whose parent it is never score in the
   passage lane; the keyword and substring lanes and excerpts read the note without its archived exchanges. The
   note's own small-model vector still carries the whole note (it is keyed by the note's bytes); a note that is
-  only archived exchanges is left out of search altogether.
+  only archived exchanges is left out of search altogether. An exchange archived in a chat is archived in the
+  chat's transcript note under the same anchor (36 §2.4).
 - **`scope=archive`** finds archived exchanges on purpose, by their words: each hit is the note, the anchor and an
   excerpt, with `archived: true`.
 - Entity lookup, related notes and context bundles count mentions per note, not per exchange: an archived
@@ -44,7 +47,9 @@ With the switch `repo_briefs` on, for each repository in the switch `repos` (abs
 (`enigma-night stages`) writes `briefs/{name}-{key}.md` in the state folder, at most 1,200 characters, with no
 model call: name, path, branch, last commit subject, the README's opening lines and the top-level names. `{key}`
 is the first 8 hex digits of the SHA-256 of the listed path, so two repositories with the same folder name (or
-names that differ only by case) keep separate briefs; the first-touch stamp uses the same key.
+names that differ only by case) keep separate briefs; the first-touch stamp uses the same key. The stage's line is
+`briefs: N written`. A brief that cannot be written is not counted and gets a line of its own after it,
+`briefs: not written: {file}: {reason}`; the other briefs are still written.
 
 - **First touch.** The hook `enigma-mcp hook first-touch` (a tool hook, after a read or edit) reads the payload's
   `tool_input.file_path` (or `path`). A path in no listed repository → no output, before anything else is read.

@@ -1,7 +1,6 @@
 //! acceptance/cleanup.yaml (NOW = 2026-07-13 12:00)
 mod common;
 use common::*;
-use chrono::{NaiveDate, NaiveDateTime};
 use enigma_mcp::cleanup::*;
 use enigma_mcp::graph::{self, Entity, Extraction, Graph, resolve_redirect};
 use enigma_mcp::indexer::{Failure, Manifest};
@@ -11,8 +10,8 @@ use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-fn now13() -> NaiveDateTime {
-    NaiveDate::from_ymd_opt(2026, 7, 13).unwrap().and_hms_opt(12, 0, 0).unwrap()
+fn now13() -> At {
+    at(2026, 7, 13, 12, 0, 0)
 }
 
 fn org(name: &str) -> Entity {
@@ -310,4 +309,35 @@ fn cleanup_cl_17() {
     assert_eq!(repair_relations(&open(&d), 200, true).unwrap(), (0, 1));
     assert_eq!(flatten_stubs(&open(&d), &now13(), true).unwrap(), (1, 0));
     assert_eq!(snapshot(d.path()), before);
+}
+
+#[test]
+fn cleanup_cl_18() {
+    // 12 §6: a note whose frontmatter does not parse is no orphan: retiring it would write that frontmatter anew
+    let d = orphan_fixture();
+    let text = "---\nentity: topic\naliases: [Mine]\nnote: a: b\n---\n\n# Broken\n";
+    write_file(d.path(), "Claude/Graph/Topics/Broken.md", text);
+    let v = open(&d);
+    assert!(orphan_paths(&find_orphans(&v).unwrap()).iter().all(|p| !p.contains("Broken")));
+    let st = tempfile::tempdir().unwrap();
+    apply_retirements(&v, st.path(), None, &now13()).unwrap();
+    assert_eq!(read(&d, "Claude/Graph/Topics/Broken.md"), text);
+}
+
+#[test]
+fn cleanup_cl_19() {
+    // 12 §4: a note that is not valid UTF-8 is not written back: the reading for a scan drops such bytes
+    let d = mini_vault();
+    note(&d, "Source", "", "", &uses("Ghost"));
+    note(&d, "Good", "", "", &uses("Ghost"));
+    stub(&d, "Lost", "Ghost");
+    let bytes = |name: &str| std::fs::read(d.path().join(format!("{ORGS}/{name}.md"))).unwrap();
+    for name in ["Source", "Lost"] {
+        let text = [bytes(name), b"caf\xe9\n".to_vec()].concat();
+        std::fs::write(d.path().join(format!("{ORGS}/{name}.md")), text).unwrap();
+    }
+    let before = (bytes("Source"), bytes("Lost"));
+    assert_eq!(repair_relations(&open(&d), 200, false).unwrap(), (0, 1), "the good note is still repaired");
+    assert_eq!(flatten_stubs(&open(&d), &now13(), false).unwrap(), (0, 0));
+    assert_eq!((bytes("Source"), bytes("Lost")), before);
 }

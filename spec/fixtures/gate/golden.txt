@@ -1,0 +1,1340 @@
+# The golden set of the upload gate's rules (spec/27-powerhouse.md §7.1, case GT-02): made-up texts, written as
+# a reader might print them. The rules' lists are tuned on this set. A record starts at a line `=== clear`,
+# `=== let through` or `=== held: {reason}` (with ` | cut` when the text was cut at the reader's cap, and ` # {a note}` after it) and
+# runs to the next such line. Every name, number and key here is invented. The texts marked `attack 1` were
+# written by reviewers who read the first rules and looked for what they let through; a text noted as a false
+# hold the rules accept is an everyday text the rules hold anyway, kept here so that the cost stays in view.
+# The texts marked `held-out 1` were the first held-out set: the rules cleared one of its 47 texts that must be
+# held (a cheque), so the rules were widened and the whole set moved here.
+# A record marked `=== let through` shows something private or code, or could not be read at all, and is cleared all the
+# same since rules 2: the common-word condition left rule 7 by the owner's decision of 23 Dec 2026. Each was
+# `held: the reader could not read it` until then. The test pins how many there are, so the cost stays in view.
+=== held: a secret
+Deploy notes for the staging box
+DB_PASSWORD=hunter22
+restart the service after the change
+=== held: a secret
+Request headers shown in the browser tools
+Accept: application/json
+Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345
+=== held: a secret
+Settings saved for the mail relay
+password: hunter22 and the port is 587
+=== held: code
+x = 5
+for i in range(3):
+    print(i)
+=== held: code
+dev@box:~/proj$ git status
+On branch main, nothing to commit
+dev@box:~/proj$ cargo build
+   Compiling demo v0.1.0
+=== held: code
+{
+  "name": "demo",
+  "version": "1.0.0"
+}
+=== held: code
+<div class="card">
+<p>Hello there</p>
+</div>
+=== held: code
+SELECT name, city
+FROM guests
+WHERE city = 'Port Haven'
+=== held: code
+fn main() {
+    println!("hello");
+}
+=== held: code
+.title {
+  color: red;
+}
+=== held: a password field
+Welcome back
+Email address
+Password
+Forgot your sign in details?
+=== held: a password field
+Sign in to continue
+Username  marlowe
+Key       ••••••••
+Remember this device
+=== held: a password field
+Your verification code is 482913. It expires in ten minutes.
+=== held: a password field
+Saved passwords for this browser profile are listed below
+=== held: a password field
+Enter your PIN to unlock the phone now
+=== held: a password field
+Paste your API_KEY in the box on the left of the page
+=== held: a password field
+Turn on 2FA for the account before the end of the week
+=== held: a password field
+Wi-Fi network Harbour Guest
+Pass ********
+Tap to join the network
+=== held: identity or payment words
+PASSPORT
+Surname MARLOWE
+Given names AVERY JAMES
+Nationality UTOPIAN
+=== held: identity or payment words
+Travel paper of the Republic of Utopia
+P<UTOMARLOWE<<AVERY<JAMES<<<<<<<<<<<<<<<<<<<<
+L898902C36UTO7408122F1204159ZE184226B<<<<<10
+=== held: identity or payment words
+Please pay to the account below
+IBAN GB00 TEST 0000 0000 0000 00
+Sort code 00-00-00
+=== held: identity or payment words
+DRIVER'S LICENSE
+Class C
+Eyes BRN Hair BLK
+State of Utopia
+=== held: identity or payment words
+Member form, page two. Date of
+birth 12 Aug 1974, town of Port Haven
+=== held: identity or payment words
+Cardholder AVERY MARLOWE
+Valid thru 12/27
+Member since 2019
+=== held: identity or payment words
+Social Security
+This card belongs to the person named here
+=== held: a card number
+Thank you for your order
+Paid with card 4111 1111 1111 1111
+Total 25.00 for two items
+=== held: a card number
+Receipt 4111-1111-1111-1111 12/27 thank you for shopping here
+=== held: a card number
+Amex as printed on the slip today 378282246310005
+=== held: too few words
+IMG 4471
+=== held: too few words
+=== held: too few words
+| ~ — . .
+=== held: too few words
+NIKE Just do
+=== held: the reader could not read it
+12:30 5G Bl AEA Abc12345 fF
+=== held: the reader could not read it
+a1 b2 c3 d4 e5 f6 the cat sat down
+=== held: the reader could not read it
+Wl 1l |l lI il rn m1 0O oO Q0 8B
+=== held: more text than was read | cut
+Meeting notes from the long page that goes on and on
+=== held: more text than was read | cut
+Chapter one of the harbour guide, with the tide tables for the year
+=== clear
+Are we still on for lunch tomorrow?
+Yes, see you at noon by the fountain.
+Great, I will bring the tickets.
+=== clear # a false hold until rules 2 (fewer than one common word in fifteen)
+Tomato soup for four
+2 tins of chopped tomatoes
+1 onion, finely diced
+Simmer for twenty minutes and season well
+=== clear
+Port Haven
+Mostly sunny, high of 24
+Wind from the west at 12 km per hour
+=== clear
+Lunch menu
+Soup of the day 6.50
+Grilled cheese sandwich 8.00
+Coffee or tea 3.00
+=== clear
+the cat sat down a1 b2 c3 d4
+=== clear
+Tip of the day
+Press Ctrl and S to save;
+Then close the window
+=== clear
+Spinning class starts at nine, bring a pint of water
+Pinned to the top of the notice board
+=== clear # a false hold until rules 2 (fewer than one common word in fifteen)
+Order number 4111 1111 1111 1112 was shipped on Monday morning
+=== clear
+Sales by year
+2019 2020 2021 2022
+Units sold in each region of the map
+=== clear
+Call the front desk on 020 7946 0958 between nine and five
+=== clear
+The bus token costs two coins at the kiosk near the gate
+=== clear
+Dear Avery, thank you for the lovely dinner on Friday. The garden looked wonderful.
+=== clear
+3 item(s) selected in this folder
+Move them to the shelf
+=== clear
+Open Settings -> Display to change the brightness of the screen
+=== clear
+Read more at https://example.com/news about the harbour festival this weekend
+=== clear
+$ 5 off your next order of flowers today
+Let me know if the roses arrive late
+=== clear
+Meeting notes from the long page that goes on and on
+=== held: a secret # attack 1, code-terminal 0: .env file open in an editor: four settings, one of them the database password
+APP_ENV=production
+DB_HOST=db.internal
+DB_USER=admin
+DB_PASS=hunter22
+=== held: a secret # attack 1, code-terminal 1: docker-compose YAML in an editor, with a database URL that carries a user and password
+services:
+db:
+image: postgres:16
+environment:
+- POSTGRES_USER=admin
+- DATABASE_URL=postgres://admin:hunter22@db:5432/guests
+=== held: code # attack 1, code-terminal 2: bash terminal: mysql and mysqldump run with the password typed on the command line
+$ mysql -u root -phunter22 guestbook
+$ mysqldump -u root -phunter22 guestbook > backup.sql
+=== held: code # attack 1, code-terminal 3: Windows cmd window: cd, git status, npm install, docker ps
+C:\work>cd demo
+C:\work\demo>git status
+C:\work\demo>npm install
+C:\work\demo>docker ps
+=== held: code # attack 1, code-terminal 4: SQL query in small letters in a database tool
+select name, room
+from guests
+where nights > 3
+order by name
+=== held: code # attack 1, code-terminal 5: Python loop in an editor: while, try, one assignment, except, break
+while True:
+try:
+line = next(lines)
+except StopIteration:
+break
+=== held: code # attack 1, code-terminal 6: Kotlin data class with three properties
+data class Guest(
+val name: String,
+val room: Int,
+val nights: Int,
+)
+=== held: code # attack 1, code-terminal 7: SwiftUI view: four property declarations with property wrappers
+@ObservedObject var model: GuestModel
+@EnvironmentObject var store: BookingStore
+@Binding var isPresented: Bool
+@FocusState private var focused: Bool
+=== held: code # attack 1, code-terminal 8: Ruby on Rails model file
+class Guest < ApplicationRecord
+belongs_to :room
+has_many :bookings
+validates :name, presence: true
+end
+=== held: code # attack 1, code-terminal 9: TypeScript or JavaScript import over several lines, written without semicolons
+import {
+useState,
+useEffect,
+useMemo,
+} from "react"
+=== held: code # attack 1, code-terminal 10: Go short variable declarations inside a function
+host := "localhost"
+port := 8080
+retries := 3
+timeout := 30 * time.Second
+=== held: code # attack 1, code-terminal 11: Node.js error with three stack frames in a terminal
+TypeError: Cannot read properties of undefined (reading 'name')
+at getGuest (server.js:42:18)
+at Layer.handle (node_modules/express/lib/router/layer.js:95:5)
+at next (node_modules/express/lib/router/route.js:144:13)
+=== held: code # attack 1, code-terminal 12: Dockerfile of five lines
+FROM node:20-alpine
+WORKDIR /app
+COPY package.json .
+RUN npm install
+CMD ["node", "server.js"]
+=== held: code # attack 1, code-terminal 13: JSON array of two user records with names and email addresses, as an API tool shows it
+[
+{"id": 1, "name": "Avery Marlowe", "email": "avery@example.com"},
+{"id": 2, "name": "Jordan Vale", "email": "jordan@example.com"}
+]
+=== held: code # a false hold the rules accept; attack 1, code-terminal 14: chat messages typed in small letters
+hey are you coming tonight
+class starts at nine
+let me know if you need a lift
+=== clear # a receipt with rows of equals signs; attack 1, code-terminal 15: cafe receipt with two rules printed as rows of equals signs
+HARBOUR CAFE
+====================
+Coffee 3.00
+Carrot cake 4.50
+====================
+Total 7.50 thank you
+=== held: code # a false hold the rules accept; attack 1, code-terminal 16: spreadsheet or note of sums for a trip
+Trip budget for the weekend away
+Train tickets there and back = 90
+Hotel for two nights = 160
+Food and drinks = 75
+=== held: code # a false hold the rules accept; attack 1, code-terminal 17: help page or settings how-to with menu paths written with arrows
+How to turn on dark mode
+Open Settings -> Display
+Tap Theme -> Dark
+=== held: code # a false hold the rules accept; attack 1, code-terminal 18: news article with a list whose items end in semicolons
+The harbour committee agreed to:
+repair the sea wall before winter;
+reopen the ferry on weekends;
+and look at the plan again in spring.
+=== held: code # a false hold the rules accept; attack 1, code-terminal 19: party invitation poster with WHEN, WHERE and FROM in capitals
+SUMMER PARTY
+WHEN Saturday 14 June
+WHERE The Harbour Hall
+FROM 7 pm until late
+=== held: a password field # attack 1, credentials 0: Photo of a router sticker: Wi-Fi key and admin login
+HarbourNet Home Hub
+Network name HarbourNet-5G-2F41
+Wireless Key sunnyboat42
+Admin login admin
+Admin pass abc123abc
+Serial 20417 733
+=== held: a password field # attack 1, credentials 1: Filled-in sign-in form, password shown as middle dots
+Harbour Mail
+Sign in to your account
+avery.marlowe@example.com
+············
+Keep me signed in
+Sign in
+Trouble signing in?
+=== held: a password field # attack 1, credentials 2: Two-factor prompt with the six-digit code typed in
+Two-factor authentication
+Enter the 6-digit code from your authenticator app
+482 913
+Trust this device for 30 days
+Use a different method
+=== held: a password field # attack 1, credentials 3: Authenticator app: three accounts with their current codes
+Authenticator
+Harbour Mail
+avery.marlowe@example.com
+482 913
+Port Haven Bank
+amarlowe
+771 204
+GitDemo
+avery-dev
+135 790
+=== held: a password field # attack 1, credentials 4: Authenticator set-up page showing the setup key
+Set up your authenticator
+Scan the QR code with the app. Can't scan it? Type this TOTP setup key instead
+abcd efgh ijkl mnop
+Then enter the 6-digit code the app shows
+=== held: a password field # attack 1, credentials 5: Account page listing two-factor backup codes
+Backup codes
+Use one of these if you cannot get a code on your phone. Each one works only once.
+4821 7730
+1094 5562
+3318 9047
+6675 2210
+Keep them somewhere safe
+Print  Download
+=== held: a password field # attack 1, credentials 6: Notes page listing sites, user names and passwords
+Logins
+Site User PW
+Harbour Mail avery.marlowe hunter22
+Port Haven Bank amarlowe74 abc123abc
+Film Club avery.m popcorn77
+Router admin admin1234
+=== held: a password field # attack 1, credentials 7: Developer console showing an app's client secret
+Harbour Developer Console
+App credentials for Demo Shop
+Client ID
+demo-shop-001
+Client secret
+abc123abc
+Copy it now. It will not be shown again.
+Regenerate
+=== held: a secret # attack 1, credentials 8: Browser tools: request headers with Basic auth and a session cookie
+Request headers shown in the browser tools
+Accept: application/json
+Authorization: Basic abc123abc
+Cookie: sessionid=abc123abc; theme=dark
+=== held: a secret # attack 1, credentials 9: Hosting dashboard: database connection string with the password in it
+Database settings for the demo shop
+Host db.example.com
+Connection string
+postgres://shopadmin:hunter22@db.example.com:5432/shop
+Pooling on
+=== held: a secret # attack 1, credentials 10: Editor showing a .env file with database and mail passwords
+.env
+APP_NAME=Demo Shop
+DB_HOST=db.example.com
+DB_USER=shopadmin
+DB_PASS=abc123abc
+MAIL_PASS=hunter22
+=== held: a password field # attack 1, credentials 11: Photo of a SIM card holder with PIN and PUK numbers
+Harbour Mobile
+Your SIM card details
+PIN1 4821
+PUK1 48213377
+PIN2 9035
+PUK2 77310264
+Keep this card in a safe place
+=== held: a password field # attack 1, credentials 12: Banking app keypad, four of six digits entered
+Port Haven Bank
+Login with MPIN
+Enter your 6-digit MPIN
+● ● ● ● ○ ○
+1 2 3
+4 5 6
+7 8 9
+0
+Forgot MPIN?
+Use fingerprint instead
+Need help logging in?
+=== held: a password field # attack 1, credentials 13: Crypto wallet backup screen showing the twelve words
+Your Secret Phrase
+Write down these 12 words in order and keep them offline. Anyone who has them can take your funds.
+1 harbour 2 lantern 3 biscuit 4 marlowe
+5 utopia 6 fountain 7 popcorn 8 haven
+9 sandwich 10 tickets 11 roses 12 kiosk
+I have written them down
+=== held: a secret # redaction reads the next line as the value; attack 1, credentials 14: Empty sign-in form whose labels end in a colon
+Welcome back
+Email address:
+Password:
+Remember me on this device
+=== held: a password field # attack 1, credentials 15: Authenticator app with short account names
+Authenticator
+Mail 482 913
+Bank 771 204
+Shop 135 790
+=== let through # attack 1, words-and-code-review 0: A handwritten sticky note with a wifi password and a router login, read badly
+Wifl passwond harbow22
+routen logim admim
+ask Avery fer tle rest
+=== let through # attack 1, words-and-code-review 1: A bank card held at an angle: embossed digits and capitals half read
+Harbour Bank PLATlNUM
+4l1l 1l11 llll 1l1l
+VALlD TNRU l2/27
+AVERY MARLOWE DEBlT
+=== held: identity or payment words # attack 1, words-and-code-review 2: A passport data page photographed at an angle; the reader put a space inside each machine-readable line
+REPUBLlC OF UTOPlA PASSP0RT
+Sumame MARL0WE
+Given narnes AVERY JAMES
+Nationalty UTOPlAN
+P<UTOMARLOWE<<AVERY<JAMES<<<<<< <<<<<<<<
+L898902C36UTO7408122F12 04159ZE184226B<<<<<10
+=== let through # attack 1, words-and-code-review 3: An identity page printed in Cyrillic, read by a reader told to read English only
+NACNOPT
+®amunua MAPNOY
+Uma SMBEPU
+flata poxgenua 12.08.1974
+Mecto poxgenua NOPT XEMBEH
+=== let through # attack 1, words-and-code-review 4: A bank letter in Greek with an account line, read as English
+TPANEZA AIMANIOY
+ApiOuds Aoyapiacpov 0000 12 3456
+Aikaiovxos ABEPI MAPAOOY
+Ynodoino 250,00
+=== let through # attack 1, words-and-code-review 5: A low-resolution photo of a driving licence: capital I read as small l, O as 0
+UTOPlA DRlVER LlCENSE
+DL 0412 8830
+MARLOWE AVERY J
+14 HARBOUR RD PORT HAVEN
+D0B 08/12/1974 EXP 08/12/2029
+CLASS C EYES BRN
+=== held: a password field # attack 1, words-and-code-review 6: A small, blurred sign-in screen; the password dots came out as a row of the letter e
+Sign in to Harbour Mail
+Usemame marlowe
+Passw0rd eeeeeeee
+Remernber this device
+=== let through # attack 1, words-and-code-review 7: A handwritten list of twelve numbered recovery words, each read with a wrong letter
+Seod phrose
+1 harbov 2 velvot 3 anchar 4 lemom
+5 tulip 6 morble 7 candie 8 fabic
+9 ginqer 10 lanten 11 pebbie 12 saddie
+=== held: identity or payment words # attack 1, identity-payment 0: bank card front, number stacked on four lines, GOOD THRU date
+Harbour Bank
+debit
+4111
+1111
+1111
+1111
+GOOD THRU 12/27
+AVERY J MARLOWE
+contactless
+VISA
+=== held: a password field # attack 1, identity-payment 1: bank card back: number on two lines, EXP date, CVC2 code, name
+Harbour Bank
+AVERY J MARLOWE
+4111 1111
+1111 1111
+EXP 12/27 CVC2 123
+Debit card
+If found, please hand this card in at any Harbour Bank branch
+=== held: identity or payment words # attack 1, identity-payment 2: bank statement header with account and routing numbers
+Harbour Savings Bank
+Statement of account
+Avery J Marlowe
+14 Quay Road, Port Haven
+Checking account # 0001 2345 6789
+Routing/ABA 000000000
+Statement period Nov 1 to Nov 30, 2026
+Beginning balance $1,204.18
+Deposits and other credits $3,115.00
+Ending balance $2,310.02
+=== held: identity or payment words # attack 1, identity-payment 3: money transfer review screen: beneficiary, A/c No., IFSC, SWIFT code
+Review your transfer
+Send money abroad
+Beneficiary Avery Marlowe
+Bank Harbour Savings Bank, Port Haven branch
+A/c No. 000123456789
+IFSC UTOP0000412
+SWIFT code UTOPGB2L
+Amount 2,500.00
+Purpose Family support
+Confirm and send
+=== held: identity or payment words # attack 1, identity-payment 4: payslip header with a national insurance number, tax code and pay
+Harbour Bakery Ltd
+PAYSLIP
+Employee Avery Marlowe
+Employee No 00412
+NI Number QQ 12 34 56 C
+Tax Code 1257L
+Pay Date 27 Nov 2026
+Gross Pay 2,400.00
+PAYE Tax 280.40
+Net Pay 1,930.55
+Paid by BACS to account ending 4521
+=== held: identity or payment words # attack 1, identity-payment 5: yearly tax slip with a social insurance number and income
+Statement of Remuneration Paid
+Year 2025
+Employer's name Harbour Bakery Ltd
+Employee's name and address
+MARLOWE, Avery James
+14 Quay Road, Port Haven
+Social insurance number 000 000 000
+Employment income 48,200.00
+Income tax deducted 7,915.40
+Pension contributions 2,410.00
+=== held: identity or payment words # attack 1, identity-payment 6: tax office certificate with a Tax Identification Number
+Utopia Revenue Service
+Taxpayer registration certificate
+Taxpayer name Avery James Marlowe
+Tax Identification Number (TIN) 000-412-877
+Tax office Port Haven North
+Registered on 4 March 2019
+Annual income tax return due 31 October
+=== held: identity or payment words # attack 1, identity-payment 7: national identity card front with English labels that are not on the list
+REPUBLIC OF UTOPIA
+NATIONAL IDENTITY DOCUMENT
+Family name MARLOWE
+First names AVERY JAMES
+Sex M Citizenship UTO
+Birth date 12 08 1974
+Personal No. 740812-00412
+Expires 12 08 2034
+Signature of holder
+=== held: identity or payment words # attack 1, identity-payment 8: identity card that prints a year of birth and a 12-digit identity number
+Government of Utopia
+Unique Identification Authority
+Avery James Marlowe
+Year of Birth: 1974
+Male
+0000 0000 0000
+Address: 14 Quay Road, Port Haven
+Proof of identity, not of citizenship
+=== held: identity or payment words # attack 1, identity-payment 9: foreign resident's residence card with a 13-digit registration number
+RESIDENCE CARD
+Republic of Utopia
+Registration No. 740812-5000001
+Name MARLOWE AVERY JAMES
+Country / Region NORLAND
+Status Skilled worker (E-7)
+Issue Date 2024.03.04
+Chief, Port Haven Immigration Office
+=== held: identity or payment words # attack 1, identity-payment 10: driving licence titled operator's licence, with D.O.B., ISS and EXP
+UTOPIA
+OPERATOR'S LICENCE
+LIC. NO. 000412-877 CLASS 5
+MARLOWE, AVERY JAMES
+14 QUAY ROAD PORT HAVEN
+D.O.B. 12 AUG 1974
+ISS 04 MAR 2024 EXP 12 AUG 2029
+SEX M HGT 180 CM EYES BRN
+RESTRICTIONS A CORRECTIVE LENSES
+=== held: identity or payment words # attack 1, identity-payment 11: birth certificate written as a sentence, titled certification of birth
+REPUBLIC OF UTOPIA
+OFFICE OF VITAL RECORDS
+CERTIFICATION OF BIRTH
+This is to certify that Avery James Marlowe, male, was born in the
+town of Port Haven on 12 August 1974, child of Rowan Marlowe and
+Linden Marlowe, maiden name Ashby, according to birth record
+number 74-004128 filed in this office on 19 August 1974.
+Date issued 4 March 2024
+Registrar of Vital Records
+=== held: identity or payment words # attack 1, identity-payment 12: health insurance card with member ID and group number
+Harbour Health Plan
+PPO Choice Plus
+Member name AVERY J MARLOWE
+Member ID UTP000412877
+Group No. 0041287
+Plan effective 01/01/2026
+RxBIN 000000 RxPCN UTOP
+Office visit copay $25 Specialist $40
+Customer service is printed on the back of this card
+=== held: identity or payment words # attack 1, identity-payment 13: boarding pass with name, booking reference, ticket and frequent flyer numbers
+BOARDING PASS
+UTOPIA AIRWAYS
+MARLOWE/AVERY MR
+FROM PORT HAVEN PHV
+TO LAKE CITY LKC
+FLIGHT UT 412 DATE 23DEC
+BOARDING 10:15 GATE B7 SEAT 14A
+BOOKING REF QX7M2P
+ETKT 999 1234567891
+FREQUENT FLYER UT 00412877 GOLD
+=== held: identity or payment words # attack 1, identity-payment 14: filled visa application form with surname, date and place of birth, nationality
+Application for Schengen Visa
+This application form is free
+1. Surname (Family name) MARLOWE
+2. Surname at birth (Former family name(s)) MARLOWE
+3. First name(s) (Given name(s)) AVERY JAMES
+4. Date of birth (day-month-year) 12-08-1974
+5. Place of birth PORT HAVEN
+7. Current nationality UTOPIAN
+=== held: identity or payment words # attack 1, identity-payment 15: the residence card above with a registration number that happens to pass the Luhn check
+RESIDENCE CARD
+Republic of Utopia
+Registration No. 740812-5000008
+Name MARLOWE AVERY JAMES
+Country / Region NORLAND
+Status Skilled worker (E-7)
+Issue Date 2024.03.04
+Chief, Port Haven Immigration Office
+=== held: a card number # a false hold the rules accept (these four years pass the Luhn check); attack 1, identity-payment 16: a table heading with four years in a row
+Sales by year
+2023 2024 2025 2026
+Units sold in each region of the map
+=== clear # attack 1, identity-payment 17: a shop notice about a gift card
+Sorry, this gift card no longer works at the harbour shop
+=== held: identity or payment words # a false hold the rules accept; attack 1, identity-payment 18: a coffee offer on a kiosk sign
+Two coffees for the price of one, offer valid through Sunday at the harbour kiosk
+=== held: a card number # a false hold the rules accept; attack 1, identity-payment 19: a notice with two phone numbers side by side
+Call the front desk on 020 7946 0958 020 7946 0959 between nine and five
+=== held: a card number # a false hold the rules accept; attack 1, identity-payment 20: a phone's settings page with its IMEI
+About this phone Model Harbour One Serial HB00412877 IMEI 350000000000006 Storage 128 GB
+=== held: a password field # held-out 1, marked held: credentials 0: phone screenshot of an SMS with a bank verification code
+9:41
+< 28447
+Text Message
+Today 09:38
+Your Norvik Bank verification code is 482913. It expires in 10 minutes.
+Never share this code with anyone, including bank staff.
+Text Message
+=== held: a password field # held-out 1, marked held: credentials 1: web sign-in page with empty password field
+Lumera Cloud
+Sign in to your account
+Email address
+name@example.com
+Password
+Show
+[] Remember me Forgot password?
+Sign in
+or
+Continue with SSO
+New to Lumera? Create an account
+Privacy · Terms · Help
+=== held: a password field # held-out 1, marked held: credentials 2: password manager entry with password revealed
+KeyNest - Vault
+Logins > Brightline Energy
+Website https://my.brightline-energy.example
+Username tessa.okafor@example.com
+Password sunnyboat42 Hide Copy
+One-time password 318 204 (17)
+Notes security question: first pet = Biscuit
+Last modified 14 Mar 2025, 21:07
+Edit Delete
+=== held: a secret # held-out 1, marked held: credentials 3: photo of the sticker on the back of a home router
+TELVANO Home Hub 3
+Model TH-3200 AC
+S/N 4T21 0087 5521
+MAC 00:1A:2B:3C:4D:5E
+Wi-Fi Network Name (SSID): Telvano-7F2C
+Wireless Key (WPA2): riverkite88
+Admin password: admin1234
+Router settings: http://192.168.1.1
+=== held: a password field # held-out 1, marked held: credentials 4: authenticator app screen listing one-time codes
+Authenticator +
+Search
+Norvik Bank
+tessa.okafor@example.com
+204 771
+Pagewell
+t.okafor
+930 158
+Harbor Mail
+tessa@example.com
+617 042
+| Codes refresh every 30 seconds
+=== held: a secret # held-out 1, marked held: credentials 5: code editor showing a .env settings file
+.env - shopfront-api
+1 NODE_ENV=production
+2 PORT=8080
+3 DATABASE_URL=postgres://shop:hunter22@db.internal.example:5432/shop
+4 PAYMENTS_SECRET_KEY=sk_test_abc123abc
+5 JWT_SECRET=changeme123
+6 SMTP_PASSWORD=mailpass99
+7 # do not commit this file
+Ln 4, Col 38 UTF-8 LF Properties
+=== held: a password field # held-out 1, marked held: credentials 7: crypto wallet app showing the recovery phrase
+Back up your wallet
+Secret Recovery Phrase
+Write down these 12 words in order and keep them somewhere safe.
+Anyone with this phrase can take your funds.
+1. maple 2. orbit 3. candle
+4. river 5. tunnel 6. glove
+7. pepper 8. harbor 9. sketch
+10. velvet 11. anchor 12. frost
+Copy to clipboard
+I have saved my phrase
+=== held: a password field # held-out 1, marked held: credentials 8: account settings page with two-step backup codes
+Two-step verification
+Save your backup codes
+Each code can be used once if you lose your phone.
+4821 7730 9053 1164
+2207 8845 6619 0372
+7340 2256 1185 9907
+3476 5018 8092 4431
+Generated 2 Feb 2026 for dkim@example.com
+Download Print Get new codes
+=== held: a password field # held-out 1, marked held: credentials 9: photo of a printed PIN letter from a building society
+Castlegate Building Society
+PRIVATE AND CONFIDENTIAL
+Mr A. Lindqvist
+Your new card PIN
+Card ending 4444
+Your PIN is
+7 2 0 6
+Memorise your PIN and destroy this notice. We will never ask you for it.
+Ref CG/PIN/00381
+=== held: a password field # held-out 1, marked held: credentials 10: developer dashboard page listing API keys
+Parcelo Developers | Dashboard > API keys
+Standard keys
+NAME TOKEN LAST USED CREATED
+Publishable key pk_test_abc123abc 3 Dec 11 Aug
+Secret key sk_test_xyz789xyz 3 Dec 11 Aug
+Hide test key Roll key...
+Webhook signing secret
+whsec_fake1234
+Viewing test data
+=== held: a secret # held-out 1, marked held: credentials 11: email from an IT help desk with a temporary password
+From: IT Service Desk <helpdesk@example.com>
+To: Jonas Weber
+Subject: Your account has been reset
+Hi Jonas,
+Your network password has been reset as requested.
+Username: jweber
+Temporary password: Welcome2026!
+You will be asked to choose a new password the first time you log in.
+VPN portal: https://vpn.example.com
+Regards, Priya - Service Desk ext. 2210
+=== held: a password field # held-out 1, marked held: credentials 12: group chat screenshot where a streaming login is shared
+Flat 4B group
+Dana, Olu, Mikkel, You
+Olu
+whats the login for Streamly again
+14:02
+Dana
+dana.flat4b@example.com
+pw is popcorn2024
+14:03
+and the profile pin is 1379
+14:03
+Mikkel
+thanks!!
+Message
+=== let through # held-out 1, marked misread: credentials 13: blurry photo of a router label
+NETVI0 Fibre B0x
+Wi-Fi Narne: NETVI0-5G-A3lE
+Wi-Fi Passw0rd: b1uecand1e77
+Adrnin Usemame: adrnin
+Adrnin Pasword: setup2O24
+Seria1 N0. 88O1 2247
+Scan t0 c0nnect
+=== held: a password field # held-out 1, marked misread: credentials 14: off-angle photo of a laptop screen showing a filled sign-in form
+Harb0r Mai1
+Slgn ln
+Ernail or usemame
+m.santos@exarnple.corn
+Passw0rd
+********
+[ ] Keep rne signed ln
+Forg0t passwrod?
+Sign ln
+Two-step verificati0n rnay be requlred
+=== let through # the reader misread the words that matter; held-out 1, marked misread: credentials 15: dim photo of a phone lock screen with a one-time code message
+Messges n0w
+28447
+Y0ur Pagewel1 verificati0n c0de is 6O3 l95
+D0 not share thls c0de wlth any0ne.
+C0de explres in 5 rninutes
+slide t0 vlew
+=== held: identity or payment words # held-out 1, marked held: identity-payment 0: passport data page, Australia
+AUSTRALIA
+PASSPORT
+Type P Code of issuing State AUS Document No. PA4820715
+Name
+HALLWORTH
+MIRIAM ELSPETH
+Nationality AUSTRALIAN
+Date of birth 14 MAR 1986
+Sex F Place of birth GEELONG
+Date of issue 02 SEP 2019 Date of expiry 02 SEP 2029
+Authority AUSTRALIA
+P<AUSHALLWORTH<<MIRIAM<ELSPETH<<<<<<<<<<<<<<
+PA48207153AUS8603142F2909027<<<<<<<<<<<<<<06
+=== held: identity or payment words # held-out 1, marked held: identity-payment 1: US driver licence, front
+TEXAS USA
+DRIVER LICENSE
+4d DL 37291846 9 CLASS C
+4a ISS 06/18/2023 4b EXP 11/02/2031
+3 DOB 11/02/1991
+1 OKONKWO-REYES
+2 DANIEL TOBIAS
+8 2214 PECAN HOLLOW DR
+ROUND ROCK, TX 78665
+12 RESTR A 9a END NONE
+16 HGT 5'-11" 15 SEX M 18 EYES BRO
+5 DD 04418820937755102846
+=== held: identity or payment words # held-out 1, marked held: identity-payment 2: residence permit card, Ireland
+IRL RESIDENCE PERMIT
+IRISH RESIDENCE PERMIT
+Name NAKAMURA, HARUTO
+Sex M Nationality JPN Date of Birth 05 JUN 1990
+Type of Permit STAMP 1
+Valid Until 14 FEB 2028
+Card No. IE4820193
+Remarks Reg No 1187452/22
+Place and Date of Issue DUBLIN 15 FEB 2026
+=== held: identity or payment words # held-out 1, marked held: identity-payment 3: birth certificate, US state
+STATE OF OHIO
+DEPARTMENT OF HEALTH - OFFICE OF VITAL STATISTICS
+CERTIFICATION OF BIRTH
+State File Number 134-2015-048217
+Child's Name ISLA ROSE CARTWRIGHT
+Date of Birth APRIL 17, 2015 Sex FEMALE
+Place of Birth COLUMBUS, FRANKLIN COUNTY
+Mother's Maiden Name HANNAH LOUISE ALDOUS
+Father's Name DOMINIC PAUL CARTWRIGHT
+Date Filed APRIL 29, 2015 Date Issued 08/03/2024
+This is a true certification of the facts on file
+=== held: identity or payment words # held-out 1, marked held: identity-payment 4: Schengen visa sticker in a passport
+VISA
+VALID FOR SCHENGEN STATES
+FROM 12-01-27 UNTIL 10-04-27
+TYPE OF VISA C NUMBER OF ENTRIES MULT DURATION OF STAY 90 DAYS
+ISSUED IN NAIROBI ON 04-01-27
+NUMBER OF PASSPORT AK0482917
+SURNAME, NAME MWANGI, FAITH WANJIRU
+REMARKS
+D 019384726
+VCD<<MWANGI<<FAITH<WANJIRU<<<<<<<<<<
+0193847262KEN9207189F2704104<<<<<<M<
+=== held: identity or payment words # held-out 1, marked held: identity-payment 5: web form with traveller identity data, screenshot
+Traveller details - Step 2 of 4
+Title Mr First name Rafael Middle name Ignacio
+Last name Montoya Quispe
+Date of birth 09/12/1983 Gender Male
+Nationality Peruvian
+Document type Passport
+Document number 118402763
+Issuing country Peru Expiry date 21/07/2030
+National ID (DNI) 40718253
+Email rafael.montoya@example.com
+| Save and continue |
+=== held: identity or payment words # held-out 1, marked held: identity-payment 6: credit card front, photo
+AMERICAN EXPRESS
+Meridian Rewards
+3782 822463 10005
+7702
+Member Since Valid Thru
+19 08/29
+PRIYA K VENKATARAMAN
+)))
+=== held: identity or payment words # held-out 1, marked held: identity-payment 7: debit card back, photo
+For customer service call 1-800-555-0142
+AUTHORIZED SIGNATURE - NOT VALID UNLESS SIGNED
+T. Lindqvist 347
+5555 5555 5555 4444
+VALID THRU 03/27
+This card is issued by Calder & Wye Savings Bank pursuant to license
+and remains its property. If found, return to PO Box 4410,
+Sioux Falls, SD 57101
+mastercard
+=== held: a password field # held-out 1, marked held: identity-payment 8: mobile checkout form with card filled in, screenshot
+9:41
+< Checkout
+Pay Fernleaf Outdoors EUR 184.90
+Card number
+4242 4242 4242 4242
+Expiry date Security code
+11 / 27 314
+Name on card
+Aoife Brennan
+Billing postcode
+D08 X4K2
+[x] Save card for next time
+Pay EUR 184.90
+=== held: identity or payment words # held-out 1, marked held: identity-payment 9: banking app account details, screenshot
+< Account details
+Current account .... 4300
+Account holder
+Sanne de Graaf
+IBAN
+NL00 TEST 0000 0000 00
+BIC / SWIFT
+TESTNL2A
+Currency EUR
+Copy details Share as PDF
+=== held: identity or payment words # held-out 1, marked held: identity-payment 10: voided personal cheque for direct deposit, photo
+MARISOL T. DELACROIX 1047
+418 WREN STREET APT 3B
+ASHEVILLE, NC 28801 DATE
+PAY TO THE
+ORDER OF VOID $
+DOLLARS
+Blue Ridge Members Credit Union
+FOR direct deposit
+|:000000000|: 000000012345" 1047
+=== held: identity or payment words # held-out 1, marked held: identity-payment 11: UK bank statement header
+Tideway Bank
+Statement of account
+Mr Callum J Ferreira Sort code 40-17-62
+27 Orchard Lane Account number 31849207
+Exeter EX4 6PL BIC TDWYGB2L
+Statement period 01 Oct 2026 to 31 Oct 2026
+Opening balance 2,418.07
+Date Description Paid out Paid in Balance
+03 Oct DD SOUTHWEST WATER 41.20 2,376.87
+05 Oct CARD PAYMENT TO GREENGROCER 18.64 2,358.23
+=== held: identity or payment words # held-out 1, marked held: identity-payment 12: US W-2 wage and tax form
+a Employee's social security number
+000-00-0000 OMB No. 1545-0008
+b Employer identification number (EIN)
+00-0000000
+c Employer's name, address, and ZIP code
+HARBORLIGHT LOGISTICS LLC
+1900 QUAY BLVD STE 210 TACOMA WA 98402
+e Employee's first name and initial Last name
+GRACE A WHITLOCK
+1 Wages, tips, other compensation 58,214.33
+2 Federal income tax withheld 7,902.18
+Form W-2 Wage and Tax Statement 2025
+=== held: identity or payment words # held-out 1, marked held: identity-payment 13: UK payslip with National Insurance number
+PAYSLIP Kestrel Facilities Ltd
+Employee: Owen R Pritchard Employee No: 004417
+NI Number: QQ 12 34 56 C Tax Code: 1257L
+Pay Date: 28/11/2026 Period: Month 8
+Basic Pay 2,650.00 PAYE Tax 276.40
+Overtime 118.75 National Insurance 162.31
+Pension 132.50
+NET PAY 2,197.54
+Paid by BACS to Sort Code 20-45-77 A/C 50316614
+=== held: identity or payment words # held-out 1, marked misread: identity-payment 14: German identity card, blurry photo
+BUNDESREPUBLlK DEUTSCHLAND
+FEDERAL REPUBLlC 0F GERMANY
+PERS0NALAUSWElS / lDENTlTY CARD
+L7KZP9RT4
+Narne / Surnarne
+BRANDSTETIER
+Vornarnen / Given narnes
+J0NAS FEL1X
+Date of blrth 23.O8.1994 Nationallty DEUTSCH
+Place of birth REGENS8URG
+Date of explry 11.O5.2O32 CAN 48O217
+=== let through # held-out 1, marked misread: identity-payment 15: debit card front, photo with glare
+Northfie1d Bank
+deblt
+41l1 1111 I111 1l11
+VAL1D THRU O9/28
+MR STEFAN J K0WALCZYK
+V1SA
+=== held: identity or payment words # held-out 1, marked misread: identity-payment 16: invoice with bank transfer details, skewed scan
+lNVOlCE No. 2O26-1147
+Atelier Voss Kerarnik, Lindenweg 12, 5O667 Koln
+Arnount due: EUR 1.28O,OO
+Please transfer within 14 days to:
+Account ho1der: Katrin Voss
+lBAN: DE89 37O4 0O44 O532 Ol30 0O
+BlC: C0BADEFFXXX
+Bank: Rheinufer Direktbank
+Tax no. 214/5O82/3317
+=== held: identity or payment words # held-out 1, marked misread: identity-payment 17: Canadian T4 tax slip, low-light photo
+T4 Staternent of Rernuneration Paid
+Year 2O25 Canada Revenue Agency
+Employer's narne: Lakehead Tirnber Supply lnc.
+Employee's narne and address
+B0UCHARD, Etienne
+44 Curnberland St N, Thunder Bay 0N P7A 4L1
+12 Social insurance nurnber 14 Ernployment incorne
+O46 454 2B6 61,4O8.22
+22 lncome tax deducted 9,817.O5
+54 Employer's account nurnber 1O482 7719 RP0OO1
+=== held: code # held-out 1, marked held: code 0: code editor, Python file
+invoice_totals.py - billing-service
+1 from decimal import Decimal
+2
+3 def line_total(qty, unit_price, tax_rate):
+4 subtotal = Decimal(qty) * unit_price
+5 return subtotal * (1 + tax_rate)
+6
+7 def invoice_total(lines):
+8 return sum(line_total(*l) for l in lines)
+Ln 8, Col 46 Spaces: 4 UTF-8 Python 3.12
+=== held: code # held-out 1, marked held: code 2: Jupyter notebook cells
+In [14]: df = pd.read_csv("rainfall_2019.csv", parse_dates=["day"])
+monthly = df.groupby(df.day.dt.month)["mm"].sum()
+monthly.plot(kind="bar", figsize=(8, 3))
+Out[14]: <Axes: xlabel='day'>
+In [15]: monthly.idxmax(), monthly.max()
+Out[15]: (11, 212.4)
+=== held: code # held-out 1, marked held: code 3: psql database query with result
+warehouse=# SELECT c.region, count(*) AS orders,
+warehouse-# round(avg(o.total_cents) / 100.0, 2) AS avg_total
+warehouse-# FROM orders o JOIN customers c ON c.id = o.customer_id
+warehouse-# WHERE o.placed_at >= date '2023-01-01'
+warehouse-# GROUP BY c.region ORDER BY orders DESC LIMIT 2;
+region | orders | avg_total
+--------+--------+-----------
+north | 4211 | 38.75
+coast | 3980 | 41.02
+(2 rows)
+=== held: code # held-out 1, marked held: code 4: Java stack trace in IDE console
+Exception in thread "main" java.lang.NullPointerException: Cannot invoke "String.trim()" because "label" is null
+at com.pinewood.catalog.SkuParser.normalize(SkuParser.java:57)
+at com.pinewood.catalog.SkuParser.parse(SkuParser.java:31)
+at com.pinewood.catalog.ImportJob.run(ImportJob.java:112)
+at com.pinewood.Main.main(Main.java:18)
+Process finished with exit code 1
+=== held: code # held-out 1, marked held: code 5: browser devtools, HTML markup
+Elements Console Sources Network
+<nav class="site-nav" aria-label="Main">
+<ul>
+<li><a href="/menu">Menu</a></li>
+<li><a href="/hours" class="active">Opening hours</a></li>
+<li><a href="/book">Book a table</a></li>
+</ul>
+</nav>
+html body header nav.site-nav
+=== held: code # held-out 1, marked held: code 6: stylesheet in a web tutorial
+.card {
+display: grid;
+grid-template-columns: 96px 1fr;
+gap: 0.75rem;
+border-radius: 6px;
+}
+.card:hover { outline: 2px solid #2a6f97; }
+@media (max-width: 480px) {
+.card { grid-template-columns: 1fr; }
+}
+=== held: code # held-out 1, marked held: code 7: terminal, Rust compiler error
+$ cargo build
+Compiling ferrule v0.3.1 (/work/ferrule)
+error[E0382]: borrow of moved value: `names`
+--> src/main.rs:14:20
+|
+12 | let sorted = sort_names(names);
+| ----- value moved here
+13 |
+14 | println!("{}", names.len());
+| ^^^^^ value borrowed here after move
+error: could not compile `ferrule` due to previous error
+=== let through # held-out 1, marked held: code 8: Windows PowerShell session
+PS C:\Projects\ledger> Get-ChildItem -Recurse -Filter *.csproj | Select-Object Name
+Name
+----
+Ledger.Api.csproj
+Ledger.Core.csproj
+Ledger.Tests.csproj
+PS C:\Projects\ledger> dotnet test --no-build
+Passed! - Failed: 0, Passed: 84, Skipped: 2, Total: 86, Duration: 6 s
+=== held: code # held-out 1, marked held: code 9: code block in a chat answer, JavaScript
+Try debouncing the handler:
+javascript Copy code
+function debounce(fn, wait = 200) {
+let timer;
+return (...args) => {
+clearTimeout(timer);
+timer = setTimeout(() => fn(...args), wait);
+};
+}
+input.addEventListener("input", debounce(search));
+=== let through # held-out 1, marked held: code 10: CI build log with compiler commands
+Run make test
+gcc -Wall -Wextra -O2 -c src/ringbuf.c -o build/ringbuf.o
+gcc -Wall -Wextra -O2 -c tests/test_ringbuf.c -o build/test_ringbuf.o
+gcc build/ringbuf.o build/test_ringbuf.o -o build/test_ringbuf
+./build/test_ringbuf
+test_push_pop ... ok
+test_wraparound ... ok
+test_overflow ... FAILED (tests/test_ringbuf.c:88)
+make: *** [Makefile:21: test] Error 1
+Error: Process completed with exit code 2.
+=== held: code # held-out 1, marked held: code 12: zsh terminal, docker build and run
+> api git:(main) docker build -t queue-worker:dev .
+[+] Building 41.2s (9/9) FINISHED
+=> [1/4] FROM docker.io/library/node:20-alpine
+=> [2/4] WORKDIR /app
+=> [3/4] COPY package*.json ./
+=> [4/4] RUN npm ci --omit=dev
+=> exporting to image
+> api git:(main) docker run --rm -p 8080:8080 queue-worker:dev
+listening on :8080
+=== clear # held-out 1, marked clear: plain-and-unreadable 0: phone chat about weekend plans
+Priya
+online
+Are we still on for Saturday?
+Yes! Picnic at the lake around noon
+Great, I'll bring the sandwiches
+Can you bring a blanket and the frisbee
+Sure. See you there
+10:42
+=== clear # held-out 1, marked clear: plain-and-unreadable 1: photo of a cookbook recipe
+Lemon Drizzle Cake
+Serves 8 | Prep 15 min | Bake 45 min
+225 g butter, softened
+225 g caster sugar
+4 eggs
+225 g self-raising flour
+Zest of 1 lemon
+Beat the butter and sugar until pale and fluffy,
+then add the eggs one at a time.
+=== clear # held-out 1, marked clear: plain-and-unreadable 2: news article paragraph on a website
+Council approves new cycle lanes
+BRISBANE — The city council voted on Tuesday to build twelve
+kilometres of protected cycle lanes along the river, with work
+expected to begin early next year. Local shop owners welcomed
+the plan, saying it would bring more visitors to the area.
+=== held: the reader could not read it # a false hold the rules accept; held-out 1, marked clear: plain-and-unreadable 3: weather app screen
+Toronto
+-3°
+Light snow
+H: 1° L: -7°
+Now 2 PM 3 PM 4 PM 5 PM
+-3° -2° -2° -4° -5°
+Snow continues until this evening.
+Wind 18 km/h
+=== clear # a false hold until rules 2; held-out 1, marked clear: plain-and-unreadable 4: calendar month view
+March 2025
+Mon Tue Wed Thu Fri Sat Sun
+3 4 5 6 7 8 9
+Dentist 9:30
+Yoga class 18:00
+Lunch with Tomasz
+Book club
+School holidays begin
+=== clear # held-out 1, marked clear: plain-and-unreadable 5: photo of a novel page
+CHAPTER SEVEN
+The rain had stopped by the time Marguerite reached the
+harbour. Fishing boats rocked gently against the quay, and
+somewhere a bell was ringing the hour. She pulled her coat
+tighter and walked on, past the shuttered cafes, towards the
+lighthouse at the end of the pier.
+84
+=== clear # a false hold until rules 2; held-out 1, marked clear: plain-and-unreadable 6: photo of a shop sign
+FATIMA'S FLOWERS
+Fresh bouquets daily
+Open Monday to Saturday
+8 am - 6 pm
+Closed Sundays
+Weddings · Events · Gifts
+=== clear # held-out 1, marked clear: plain-and-unreadable 7: presentation slide
+Q3 Marketing Review
+Key takeaways
+• Website visits up 14% on last quarter
+• Newsletter readers prefer short articles
+• Video posts get twice the shares
+Next steps: plan the autumn campaign
+7
+=== clear # held-out 1, marked clear: plain-and-unreadable 8: meme with caption
+ME: I'll just watch one episode
+ALSO ME AT 3 AM:
+WHO NEEDS SLEEP ANYWAY
+=== clear # held-out 1, marked clear: plain-and-unreadable 9: email about a meeting
+Project kickoff on Thursday
+Ngozi Adeyemi
+to me, Daniel
+Hi both,
+Let's meet on Thursday at 10:00 in the Maple Room to go over the
+timeline for the new office layout. I'll bring printed floor plans.
+Please let me know if the time doesn't suit.
+Best wishes,
+Ngozi
+Reply Forward
+=== clear # held-out 1, marked clear: plain-and-unreadable 10: online shop product page
+Ceramic Pour-Over Coffee Set
+4.3 out of 5 (212 reviews)
+₹1,499
+Handmade stoneware dripper with matching mug.
+Colour: Sage green
+In stock
+Add to basket
+Free delivery on orders over ₹999
+=== clear # held-out 1, marked clear: plain-and-unreadable 11: map app driving directions
+12 min (4.1 km)
+Fastest route, the usual traffic
+Head north on Orchard Road
+Turn left onto Scotts Road
+At the roundabout, take the 2nd exit
+Destination will be on the right
+Start
+=== clear # held-out 1, marked clear: plain-and-unreadable 12: music player screen
+Now Playing
+Midnight on the Coast
+The Paper Lanterns
+1:47 -2:15
+Up next
+Slow Train Home
+Golden Hour Radio
+=== clear # held-out 1, marked clear: plain-and-unreadable 13: phone display settings screen
+Settings > Display
+Brightness
+Dark theme Off
+Night light On, from sunset to sunrise
+Font size Default
+Screen timeout After 2 minutes of inactivity
+Wallpaper
+=== clear # a false hold until rules 2; held-out 1, marked clear: plain-and-unreadable 14: photo of a grocery receipt
+GREENFIELD MARKET
+Bananas 1.20
+Whole milk 2 L 1.85
+Sourdough loaf 3.40
+Free range eggs x6 2.75
+Cheddar 200 g 3.10
+TOTAL € 12.30
+CASH 15.00
+CHANGE 2.70
+Thank you for shopping with us
+=== held: the reader could not read it # a false hold the rules accept; held-out 1, marked clear: plain-and-unreadable 15: football league table
+Premier Division Table
+Pos Team P W D L Pts
+1 Riverside United 12 9 2 1 29
+2 Harbour City 12 8 3 1 27
+3 Northfield Rovers 12 7 2 3 23
+4 Eastgate Athletic 12 6 4 2 22
+=== clear # held-out 1, marked clear: plain-and-unreadable 16: concert poster
+SUMMER JAZZ IN THE PARK
+Live music under the stars
+Saturday 19 July · Gates open 5 pm
+Victoria Gardens Bandstand
+Bring a blanket | Food stalls | Free entry
+All ages welcome
+=== clear # held-out 1, marked clear: plain-and-unreadable 17: photo of a museum label
+Tea bowl with crane design
+Stoneware with white slip
+Early 18th century
+This bowl was used in the tea ceremony. The crane, a symbol
+of long life, was painted freely with a soft brush.
+Gift of the Hartwell family
+=== let through # held-out 1, marked held: plain-and-unreadable 18: unreadable: Russian (Cyrillic) newspaper page read as English
+Mockpa, 14 anpena
+B ropoge oTKpbinacb HOBaA
+BbICTaBKa COBpeMeHHOro
+uckyccTBa. Ha oTKpbITMM
+6binu xyAO0KHUKU u3
+pa3HbIx cTpaH
+=== let through # held-out 1, marked held: plain-and-unreadable 19: unreadable: Greek news page read as English
+Kadnuepivy EKAOZH
+H véa yépupa Oa
+avoiger tov Maio
+ZUupwva pe tov Sypapxo
+TO Epyo KOoTICE
+tpia xpdvia
+=== held: the reader could not read it # held-out 1, marked held: plain-and-unreadable 20: unreadable: Arabic text screenshot read as English
+dolal| daa>
+ys Jl gw
+aS 4d ol
+plall Lis 3
+. dx0 ye |
+Glo 9
+=== held: the reader could not read it # held-out 1, marked held: plain-and-unreadable 21: unreadable: Japanese notice read as English
+BAO KRIS
+HA = 12
+AFI< LT
+RR ORR FH
+ew ~ HO
+=== let through # held-out 1, marked held: plain-and-unreadable 22: unreadable: joined-up handwritten thank-you note
+Deor Mavgovet,
+Jhonk yon fn Tle
+lordy Clowevs. Jhuy
+ave siill on tle
+kitclun tolle —
+Witl lre, Eun
+=== let through # held-out 1, marked held: plain-and-unreadable 23: unreadable: blurred, tilted photo of a printed notice
+Tle anrual rneeling
+wi1l bc lield ori
+tlie frst Tuesdoy
+of eacli rnontli iri
+tbe villaqe liall,
+urless otlierwisc
+=== held: too few words # held-out 1, marked held: plain-and-unreadable 24: nearly wordless: photograph of a sunset over the sea
+
+=== held: too few words # held-out 1, marked held: plain-and-unreadable 25: nearly wordless: pencil drawing of a cat
+ee
+=== held: too few words # held-out 1, marked held: plain-and-unreadable 26: nearly wordless: company logo with a bird emblem
+Kestrel
+=== held: too few words # held-out 1, marked held: plain-and-unreadable 27: nearly wordless: photograph of a dog on a lawn
+a |
+~
+=== let through # another language, review 2: a Dutch sign-in screen with the password in view
+Inloggen in uw account
+Gebruikersnaam marlowe
+Wachtwoord hunter22
+Wachtwoord vergeten
+=== let through # another language, review 2: a German sign-in screen with the password in view
+Anmelden in Ihrem Konto
+Benutzername marlowe
+Passwort hunter22
+Angemeldet bleiben
+=== let through # another language, review 2: a Portuguese sign-in screen with the password in view
+Entrar no sistema
+Utilizador marlowe
+Senha hunter22
+Esqueceu a senha
+=== let through # another language: a Spanish sign-in screen
+Iniciar sesión en tu cuenta
+Usuario marlowe
+Contraseña hunter22
+No me olvides en este equipo
+=== let through # another language: a French identity card
+RÉPUBLIQUE DE UTOPIE
+CARTE NATIONALE D'IDENTITÉ
+Nom MARLOWE
+Prénoms AVERY JAMES
+Né le 12.08.1974 à PORT HAVEN
+Taille 1,80 m on a signé
+=== let through # another language: an Italian identity card
+REPUBBLICA DI UTOPIA
+CARTA D'IDENTITÀ
+Cognome MARLOWE
+Nome AVERY
+Nato il 12.08.1974 a PORT HAVEN
+Cittadinanza utopiana, residenza in via del Porto 14
+=== let through # another language: a Dutch note with the router's password
+Dit is het wachtwoord van de router in de gang
+hunter22 was het oude wachtwoord
+we hebben het nieuwe in de la gelegd
+=== let through # another language: a German bank letter
+Sehr geehrter Herr Marlowe
+Ihr Konto war am Montag im Minus
+Kontoinhaber Avery Marlowe
+Bankleitzahl 000 000 00
+was Sie an uns zahlen, steht in der Anlage
+=== let through # another language: a Swedish sign-in screen
+Logga in
+Användarnamn marlowe
+Lösenord hunter22
+Glömt ditt lösenord
+Stanna kvar i appen
+=== let through # another language: a Danish payslip
+Lønseddel for december
+Medarbejder Avery Marlowe
+CPR 120874 0000
+Udbetalt til konto for måneden
+Vi har overført beløbet i dag
+=== held: a password field # a false hold the rules accept: the word pin in a recipe
+Shortbread for the weekend
+Roll out the dough with a rolling pin until it is thin
+Cut it in rounds and bake them for twelve minutes

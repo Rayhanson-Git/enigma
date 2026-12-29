@@ -280,7 +280,7 @@ const CAP: &str = "cap reached: 2 of 2 calls today";
 const WEEK: &str = "cap reached: 1 of 1 Codex calls this week";
 
 fn tomorrow() -> String {
-    (chrono::Local::now().date_naive() + chrono::Duration::days(1)).to_string()
+    common::today_plus(1)
 }
 
 /// The sentence of a lane that rests.
@@ -336,7 +336,7 @@ impl enigma_mcp::extractor::Extract for Nothing {
 /// SWEEP: an applying Librarian sweep `days` after NOW that builds its own judge → its consolidate step.
 fn sweep(vault: &TempDir, st: &Path, days: i64) -> Value {
     let deps = enigma_mcp::librarian::Deps { extractor: Some(&Nothing), consolidator: None, emb: &FnEmb(numbered) };
-    let r = enigma_mcp::librarian::run_sweep(&open(vault), st, &deps, true, None, &(now() + chrono::Duration::days(days)), false).unwrap();
+    let r = enigma_mcp::librarian::run_sweep(&open(vault), st, &deps, true, None, &common::plus_days(&now(), days), false).unwrap();
     assert!(r["errors"].get("consolidate").is_none(), "{}", r["errors"]);
     r["steps"]["consolidate"].clone()
 }
@@ -427,7 +427,7 @@ fn lanes_ln_25() {
         assert_eq!(s.ran(), (0, 0), "{site}: no program starts");
         assert_eq!(allowance(s.state.path()), resting, "{site}: nothing is reserved");
     }
-    let today = chrono::Local::now().date_naive().to_string();
+    let today = common::today();
     for merge_model in ["off", "on", "propose"] {
         let (dir, vault, st, _stand_ins) = paired(json!({"merge_model": merge_model}));
         halt_claude(st.path(), far);
@@ -517,8 +517,7 @@ fn lanes_ln_28() {
     assert_eq!((starts, &a["codex_week_used"], stop(&r)), ((0, 1), &json!(1), (Some(WEEK), Some(2))), "{r}");
     let (starts, a, r) = codex(json!({}), "limit1");
     let until = a["halts"]["codex"].as_str().expect("the codex lane is halted").to_string();
-    let monday = chrono::NaiveDate::parse_from_str(&until, "%Y-%m-%d").unwrap();
-    assert_eq!((starts, chrono::Datelike::weekday(&monday)), ((0, 1), chrono::Weekday::Mon));
+    assert_eq!((starts, common::is_monday(&until)), ((0, 1), true));
     assert_eq!(stop(&r), (Some(rests("codex", &until).as_str()), Some(3)), "{r}");
 }
 

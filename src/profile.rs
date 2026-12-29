@@ -11,7 +11,7 @@ pub fn file(state: &Path) -> PathBuf {
 }
 
 fn stamp() -> String {
-    crate::text::now().format("%Y%m%d-%H%M%S").to_string()
+    crate::text::now().strftime("%Y%m%d-%H%M%S").to_string()
 }
 
 /// Moves the published profile into `profile/{folder}/` (nothing is deleted) → where it went.
@@ -61,7 +61,7 @@ pub fn publish(state: &Path, text: &str) -> std::io::Result<PathBuf> {
     crate::config::owner_only(&state.join("profile"), 0o700)?;
     // written first, and the present one copied aside, not moved: a publication that fails leaves it published
     let tmp = target.with_extension("md.tmp");
-    std::fs::write(&tmp, text).and_then(|_| crate::config::owner_only(&tmp, 0o600))?;
+    crate::vault::write_synced(&tmp, text).and_then(|_| crate::config::owner_only(&tmp, 0o600))?;
     let done = set_aside_as(state, "replaced", false).and_then(|_| std::fs::rename(&tmp, &target));
     if done.is_err() {
         let _ = std::fs::remove_file(&tmp);
@@ -147,7 +147,8 @@ pub fn allowed(sw: &Switches, source: Option<&str>, var: &dyn Fn(&str) -> Option
     if !sw.list("personal_require").iter().all(|i| holds(i)) {
         return Err("a required variable is missing");
     }
-    if sw.list("personal_deny").iter().any(|i| holds(i)) {
+    // set and empty is set: on the side of saying no
+    if sw.list("personal_deny").iter().any(|i| holds(i) || names.contains(i)) {
         return Err("a denied variable is set");
     }
     let denied = sw.list("personal_deny_ancestors");

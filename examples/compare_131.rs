@@ -1,4 +1,4 @@
-//! The release compare (RC-STATUS): drives any `enigma-mcp` binary as an MCP server over stdio, so 1.3.1 and the
+//! The release compare: drives any `enigma-mcp` binary as an MCP server over stdio, so 1.3.1 and the
 //! candidate are measured through the same door. Writes only ranks, timings and output hashes (never text) to OUT.
 //! Usage: compare_131 sweep BIN VAULT STATE OUT                 (tools/list + read-only tool calls, hashed)
 //!        compare_131 search BIN VAULT STATE OUT QUESTIONS...   (search_brain per question: rank of the target, ms)

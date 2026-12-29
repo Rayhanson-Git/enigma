@@ -4,7 +4,7 @@ use crate::graph::strip_md;
 use crate::indexer::Manifest;
 use crate::text::casefold;
 use crate::vault::{Vault, retry};
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::Write;
@@ -46,39 +46,34 @@ pub fn duplicate_stem_exists(v: &Vault, path: &str) -> Result<bool> {
     Ok(crate::search::walk(v, None)?.iter().filter(|(_, rel)| casefold(stem_of(rel)) == want).count() > 1)
 }
 
-/// One planned rewrite: (rel, abs, new bytes, count).
-pub type Plan = (String, PathBuf, Vec<u8>, usize);
+/// One note whose links would change: (rel, abs).
+pub type Plan = (String, PathBuf);
 
 /// Notes whose links to old would change.
 pub fn plan(v: &Vault, old: &str, new: &str) -> Result<Vec<Plan>> {
     let mut out = Vec::new();
     for (abs, rel) in crate::search::walk(v, None)? {
         let bytes = fs::read(&abs).map_err(|e| Error::io(&e, &abs))?;
-        let (b, n) = rewrite(&bytes, old, new);
-        if n > 0 {
-            out.push((rel, abs, b, n));
+        if rewrite(&bytes, old, new).1 > 0 {
+            out.push((rel, abs));
         }
     }
     Ok(out)
 }
 
 /// Atomic replace through "{file name}.tmp-move".
-fn replace(path: &Path, bytes: &[u8]) -> Result<()> {
-    crate::faults::os("move_write").map_err(|e| Error::io(&e, path))?;
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let tmp = path.with_file_name(format!("{name}.tmp-move"));
-    fs::write(&tmp, bytes).map_err(|e| Error::io(&e, &tmp))?;
-    retry("move_replace", || fs::rename(&tmp, path)).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        Error::io(&e, path)
-    })
+/// With `was`, only while the file still holds those bytes.
+fn replace(path: &Path, was: Option<&[u8]>, bytes: &[u8]) -> Result<()> {
+    crate::faults::os("move_write").and_then(|()| crate::vault::replace_owned(path, ".tmp-move", "move_replace", was, bytes)).map_err(|e| Error::io(&e, path))
 }
 
 fn rename(from: &Path, to: &Path) -> Result<()> {
     if let Some(dir) = to.parent() {
         fs::create_dir_all(dir).map_err(|e| Error::io(&e, dir))?;
     }
-    retry("move_rename", || fs::rename(from, to)).map_err(|e| Error::io(&e, to))
+    // looked at last: the first look is older than the walk of the vault, and a file may have arrived there since
+    // shortcut: one that arrives between this look and the rename is still replaced; use attachments::move_new if that is ever seen
+    retry("move_rename", || if fs::symlink_metadata(to).is_ok() { Err(std::io::ErrorKind::AlreadyExists.into()) } else { fs::rename(from, to) }).map_err(|e| Error::io(&e, to))
 }
 
 /// move_note(old, new, protect) (09 §4.3).
@@ -97,33 +92,45 @@ pub fn move_note(v: &Vault, state_dir: &Path, old: &str, new: &str, protect: Opt
             return Err(Error::new(Kind::ProtectedLink, format!("move would edit protected notes: {}", hit.join(", "))));
         }
     }
+    // shortcut: a stop between this rename and the journal line (record_move) leaves a move undo_move cannot find; write the line before the move if that is ever seen
     rename(&old_abs, &new_abs)?;
-    let mut written: Vec<(PathBuf, Vec<u8>)> = Vec::new();
-    for (rel, abs, bytes, _) in &plans {
-        let target = if rel == old { new_abs.clone() } else { abs.clone() };
-        let original = match fs::read(&target) {
-            Ok(b) => b,
-            Err(e) => {
-                rollback(&written, &old_abs, &new_abs);
-                return Err(Error::io(&e, &target));
+    let mut written: Vec<Written> = Vec::new();
+    let done = (|| -> Result<Vec<Value>> {
+        let mut rewrites: Vec<Value> = Vec::new();
+        for (rel, abs) in &plans {
+            let target = if rel == old { new_abs.clone() } else { abs.clone() };
+            // read anew: the plan is as old as the walk, and an editor or a sync client may have saved the note since
+            let original = fs::read(&target).map_err(|e| Error::io(&e, &target))?;
+            let (bytes, n) = rewrite(&original, old, new);
+            if n > 0 {
+                replace(&target, Some(&original), &bytes)?;
+                written.push((target, original, bytes));
+                crate::faults::at("move_rewritten");
+                rewrites.push(json!({"path": rel, "count": n}));
             }
-        };
-        if let Err(e) = replace(&target, bytes) {
-            rollback(&written, &old_abs, &new_abs);
-            return Err(e);
         }
-        written.push((target, original));
+        Manifest::rename_entry(state_dir, old, new)?;
+        Ok(rewrites)
+    })();
+    match done {
+        Ok(rewrites) => Ok(json!({"from": old, "to": new, "rewrites": rewrites})),
+        Err(e) => {
+            rollback(&written, old, new);
+            let _ = rename(&new_abs, &old_abs);
+            Err(e)
+        }
     }
-    Manifest::rename_entry(state_dir, old, new)?;
-    let rewrites: Vec<Value> = plans.iter().map(|(rel, _, _, n)| json!({"path": rel, "count": n})).collect();
-    Ok(json!({"from": old, "to": new, "rewrites": rewrites}))
 }
 
-fn rollback(written: &[(PathBuf, Vec<u8>)], old_abs: &Path, new_abs: &Path) {
-    for (p, bytes) in written.iter().rev() {
-        let _ = fs::write(p, bytes);
+/// A note as move_note left it: (path, the bytes before, the bytes written).
+pub type Written = (PathBuf, Vec<u8>, Vec<u8>);
+
+/// Turns the rewritten links back (09 §4.3 step 6): the old bytes, or in a note saved since only its links.
+fn rollback(written: &[Written], old: &str, new: &str) {
+    for (path, before, after) in written.iter().rev() {
+        let Ok(now) = fs::read(path) else { continue };
+        let _ = if now == *after { replace(path, Some(&now), before) } else { replace(path, Some(&now), &rewrite(&now, new, old).0) };
     }
-    let _ = fs::rename(new_abs, old_abs);
 }
 
 /// The ProtectedLink error's path list (09 §3 row 8).
@@ -131,8 +138,8 @@ pub fn protected_paths(e: &Error) -> Vec<String> {
     e.msg.strip_prefix("move would edit protected notes: ").map(|s| s.split(", ").map(String::from).collect()).unwrap_or_default()
 }
 
-/// reverse_rewrites(old, new, paths) (09 §4.4).
-pub fn reverse_rewrites(v: &Vault, old: &str, new: &str, paths: &[String]) -> Result<()> {
+/// reverse_rewrites(old, new, paths) (09 §4.4). Each note it wrote is added to `written`.
+pub fn reverse_rewrites(v: &Vault, old: &str, new: &str, paths: &[String], written: &mut Vec<Written>) -> Result<()> {
     for p in paths {
         let abs = v.resolve(p)?;
         if !abs.is_file() {
@@ -141,14 +148,15 @@ pub fn reverse_rewrites(v: &Vault, old: &str, new: &str, paths: &[String]) -> Re
         let bytes = fs::read(&abs).map_err(|e| Error::io(&e, &abs))?;
         let (b, n) = rewrite(&bytes, new, old);
         if n > 0 {
-            replace(&abs, &b)?;
+            replace(&abs, Some(&bytes), &b)?;
+            written.push((abs, bytes, b));
         }
     }
     Ok(())
 }
 
-pub fn second_stamp(now: &NaiveDateTime) -> String {
-    now.format("%Y-%m-%d %H:%M:%S").to_string()
+pub fn second_stamp(now: &DateTime) -> String {
+    now.strftime("%Y-%m-%d %H:%M:%S").to_string()
 }
 
 /// Makes sure the move log note exists (create-only seed when unreadable).
@@ -173,26 +181,24 @@ pub fn journal_ready(state_dir: &Path) -> Result<()> {
 }
 
 /// record_move(record, share, neighbours) (09 §5).
-pub fn record_move(v: &Vault, state_dir: &Path, rec: &Value, share: f64, neighbours: &[String], now: &NaiveDateTime) -> Result<()> {
+pub fn record_move(v: &Vault, state_dir: &Path, rec: &Value, share: f64, neighbours: &[String], now: &DateTime) -> Result<()> {
     let ts = second_stamp(now);
     let line = json!({
         "ts": ts, "from": rec["from"], "to": rec["to"], "share": share,
         "neighbors": neighbours.iter().take(3).collect::<Vec<_>>(), "rewrites": rec["rewrites"], "undone": false,
     });
     let jp = journal_path(state_dir);
-    let mut f = fs::OpenOptions::new().append(true).create(true).open(&jp).map_err(|e| Error::io(&e, &jp))?;
-    writeln!(f, "{}", crate::json::compact(&line)).map_err(|e| Error::io(&e, &jp))?;
+    // one write, on a line of its own also after a line that was cut short
+    let own = fs::read(&jp).is_ok_and(|b| b.last().is_some_and(|c| *c != b'\n'));
+    let line = format!("{}{}\n", if own { "\n" } else { "" }, crate::json::compact(&line));
+    fs::OpenOptions::new().append(true).create(true).open(&jp).and_then(|mut f| f.write_all(line.as_bytes())).map_err(|e| Error::io(&e, &jp))?;
     ensure_log(v)?;
     let to = rec["to"].as_str().unwrap_or_default();
     let from = rec["from"].as_str().unwrap_or_default();
-    v.append(
-        LOG_NOTE,
-        &format!("- {ts} \u{2014} moved [[{}|{}]] from \u{60}{from}\u{60} (share {share:.2})\n", strip_md(to), stem_of(to)),
-        false,
-    )?;
-    Ok(())
+    crate::notes::append_line(v, LOG_NOTE, &format!("- {ts} \u{2014} moved [[{}|{}]] from \u{60}{from}\u{60} (share {share:.2})", strip_md(to), stem_of(to)))
 }
 
+/// The journal's lines: a line that is no record (cut short by a full disk) is carried as its own text.
 fn read_journal(state_dir: &Path) -> Result<Vec<Value>> {
     let jp = journal_path(state_dir);
     let text = match fs::read_to_string(&jp) {
@@ -200,14 +206,12 @@ fn read_journal(state_dir: &Path) -> Result<Vec<Value>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
         Err(e) => return Err(Error::io(&e, &jp)),
     };
-    text.lines()
-        .filter(|l| !l.trim().is_empty())
-        .map(|l| serde_json::from_str(l).map_err(|e| Error::new(Kind::InvalidData, format!("bad journal line in {}: {e}", jp.display()))))
-        .collect()
+    let record = |l: &str| serde_json::from_str(l).ok().filter(Value::is_object).unwrap_or_else(|| Value::String(l.into()));
+    Ok(text.lines().filter(|l| !l.trim().is_empty()).map(record).collect())
 }
 
 /// undo_move(path) (09 §5).
-pub fn undo_move(v: &Vault, state_dir: &Path, path: &str, now: &NaiveDateTime) -> Result<Value> {
+pub fn undo_move(v: &Vault, state_dir: &Path, path: &str, now: &DateTime) -> Result<Value> {
     let mut entries = read_journal(state_dir)?;
     let Some(i) = entries.iter().rposition(|e| e["to"].as_str() == Some(path) && e["undone"] != json!(true)) else {
         return Err(Error::vault(format!("No undoable move found for: {path}")));
@@ -221,15 +225,23 @@ pub fn undo_move(v: &Vault, state_dir: &Path, path: &str, now: &NaiveDateTime) -
     if from_abs.exists() {
         return Err(Error::vault(format!("Cannot undo: original location occupied: {from}")));
     }
-    rename(&to_abs, &from_abs)?;
     let paths: Vec<String> =
         entries[i]["rewrites"].as_array().into_iter().flatten().filter_map(|r| r["path"].as_str().map(String::from)).collect();
-    reverse_rewrites(v, &from, &to, &paths)?;
-    Manifest::rename_entry(state_dir, &to, &from)?;
     entries[i]["undone"] = json!(true);
-    let text: String = entries.iter().map(|e| format!("{}\n", crate::json::compact(e))).collect();
-    replace(&journal_path(state_dir), text.as_bytes())?; // temp file, then rename
+    let text: String = entries.iter().map(|e| e.as_str().map_or_else(|| crate::json::compact(e), String::from) + "\n").collect();
+    rename(&to_abs, &from_abs)?;
+    let mut written = Vec::new();
+    let done = reverse_rewrites(v, &from, &to, &paths, &mut written)
+        .and_then(|()| Manifest::rename_entry(state_dir, &to, &from))
+        .and_then(|()| replace(&journal_path(state_dir), None, text.as_bytes())); // temp file, then rename
+    if let Err(e) = done {
+        // the note goes back to where the move had put it, so that the undo can be asked for again
+        rollback(&written, &to, &from);
+        let _ = rename(&from_abs, &to_abs);
+        let _ = Manifest::rename_entry(state_dir, &from, &to);
+        return Err(e);
+    }
     ensure_log(v)?;
-    v.append(LOG_NOTE, &format!("- {} \u{2014} UNDID move of \u{60}{to}\u{60} back to \u{60}{from}\u{60}\n", second_stamp(now)), false)?;
+    crate::notes::append_line(v, LOG_NOTE, &format!("- {} \u{2014} UNDID move of \u{60}{to}\u{60} back to \u{60}{from}\u{60}", second_stamp(now)))?;
     Ok(json!({"restored": from, "was": to}))
 }

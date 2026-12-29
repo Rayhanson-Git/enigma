@@ -2,11 +2,12 @@
 use crate::error::{Error, Result};
 use crate::vault::{Vault, read_lenient};
 use serde_json::{Map, Value, json};
-use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
-// shortcut: one count per process, so two tool calls at the same moment may share a notice; per-call counts if that confuses an agent
-static SKIPPED: AtomicUsize = AtomicUsize::new(0);
+// shortcut: one list per process, so two tool calls at the same moment may share a notice; per-call counts if that confuses an agent
+static SKIPPED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 /// The scan hash of a skipped note: never pending, never deleted (24 §2 rule 2).
 pub const SKIPPED_HASH: &str = "-";
 const PLACEHOLDER: &str = ".icloud";
@@ -16,15 +17,24 @@ const SKIPPED_DIRS: [&str; 3] = [".obsidian", ".trash", ".git"];
 /// Reads the switches for this call (22 §1) and starts a fresh count.
 pub fn refresh(state: &Path) {
     crate::switches::refresh_call(state);
-    SKIPPED.store(0, Ordering::SeqCst);
+    lock().clear();
 }
 
 pub fn active() -> bool {
     crate::switches::call_on("guards")
 }
 
+fn lock() -> std::sync::MutexGuard<'static, BTreeSet<PathBuf>> {
+    SKIPPED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Counts a note that could not be read, once however often a call comes to it.
+pub fn skip(abs: &Path) {
+    lock().insert(abs.to_path_buf());
+}
+
 pub fn skipped() -> usize {
-    SKIPPED.load(Ordering::SeqCst)
+    lock().len()
 }
 
 /// Is the file a dataless iCloud file (its bytes are not on this Mac)?
@@ -59,7 +69,7 @@ pub fn read(abs: &Path) -> Result<Option<String>> {
     {
         return Ok(Some(text));
     }
-    SKIPPED.fetch_add(1, Ordering::SeqCst);
+    skip(abs);
     Ok(None)
 }
 
@@ -88,7 +98,8 @@ pub fn with_notice(hits: Vec<Value>) -> Vec<Value> {
 
 /// with_notice for a result in which a picture `placed` conversations (33 §5 step 7): the notice goes on none of them.
 pub fn with_notice_placed(mut hits: Vec<Value>, placed: &std::collections::HashSet<String>) -> Vec<Value> {
-    if let (Some(n), Some(first)) = (notice(), crate::search::notice_hit(&mut hits, placed)) {
+    if let Some(n) = notice() {
+        let first = crate::search::notice_item(&mut hits, placed);
         let joined = match first.get("notice").and_then(Value::as_str) {
             Some(old) => format!("{old}; {n}"),
             None => n,
@@ -148,11 +159,14 @@ pub fn status(state: &Path) -> Result<Value> {
     {
         m.insert("lanes".into(), json!(crate::search::lanes_line(state))); // 30 §6
     }
+    if let (Value::Object(m), Some(line)) = (&mut full, crate::agents::status_line(state)) {
+        m.insert("agents".into(), json!(line)); // 27 §9 step 9
+    }
     if !active() {
         return Ok(full);
     }
     let mut out = Map::new();
-    for key in ["status", "last_sweep", "steps", "lanes"] {
+    for key in ["status", "last_sweep", "steps", "lanes", "agents"] {
         if let Some(v) = full.get(key) {
             out.insert(key.into(), v.clone());
         }

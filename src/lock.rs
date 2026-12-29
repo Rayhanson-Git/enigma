@@ -3,13 +3,24 @@ use crate::error::{Error, Kind, Result};
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::Path;
 
-/// Held while alive; dropping closes the file, which releases the lock.
-pub struct CaretakerLock(#[allow(dead_code)] File);
+/// A file whose OS lock, when it has one, is given up by an explicit unlock when this is dropped. Closing alone
+/// leaves the lock with any copy of the open file, and a child process that another thread is starting holds one
+/// until its program begins (03 §10).
+pub struct Held(pub File);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+/// Held while alive; dropping unlocks the file and closes it.
+pub struct CaretakerLock(#[allow(dead_code)] Held);
 
 pub fn acquire(state_dir: &Path) -> Result<CaretakerLock> {
     let path = state_dir.join("caretaker.lock");
-    let f = OpenOptions::new().read(true).append(true).create(true).open(&path).map_err(|e| Error::io(&e, &path))?;
-    match f.try_lock() {
+    let f = Held(OpenOptions::new().read(true).append(true).create(true).open(&path).map_err(|e| Error::io(&e, &path))?);
+    match f.0.try_lock() {
         Ok(()) => Ok(CaretakerLock(f)),
         Err(TryLockError::WouldBlock) => Err(Error::new(
             Kind::LockBusy,
@@ -19,5 +30,18 @@ pub fn acquire(state_dir: &Path) -> Result<CaretakerLock> {
             ),
         )),
         Err(TryLockError::Error(e)) => Err(Error::io(&e, &path)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn lk_06_a_copy_of_the_open_file_does_not_keep_the_lock() {
+        let d = tempfile::tempdir().unwrap();
+        let held = super::acquire(d.path()).unwrap();
+        // what a child process being started holds for a moment: the same open file
+        let _copy = held.0.0.try_clone().unwrap();
+        drop(held);
+        super::acquire(d.path()).unwrap();
     }
 }

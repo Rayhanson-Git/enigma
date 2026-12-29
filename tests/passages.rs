@@ -25,7 +25,11 @@ fn passages_kd_01() {
         "Agent/skills/pdf/SKILL.md",
         "x/snapshots/a.md",
         "Export/Attachment Inventory 2026-04-27.md",
+        // 36 §1.5: a stray copy in the transcripts' folder, on every system
+        "Claude/Transcripts/Chats/Sea (transcript) 2.md",
+        "Claude/Transcripts/x.md",
     ] {
+        assert_eq!(kind(p, Some("### 1. User - 2026-01-01 10:00:00\n\na\n\n### 2. Assistant - 2026-01-01 10:00:05\n\nb\n")), Kind::Derived, "{p}");
         assert_eq!(kind(p, Some("text")), Kind::Derived, "{p}");
     }
     for k in [Kind::Chat, Kind::Entity, Kind::Session, Kind::Instruction, Kind::Media, Kind::Note] {

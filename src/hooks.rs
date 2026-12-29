@@ -88,7 +88,7 @@ pub fn session_start_codex() -> String {
         return String::new();
     }
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let date = format!("Today is {}.", crate::text::now().format("%Y-%m-%d"));
+    let date = format!("Today is {}.", crate::text::now().strftime("%Y-%m-%d"));
     let health = crate::pulse::health_line(&sw, 0, now).map_or(date.clone(), |h| format!("{date}\n{h}"));
     let names: Vec<String> = std::env::vars_os().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
     let interactive = crate::profile::ancestors().is_some_and(|a| !a.iter().any(|l| codex_batch(l)));
@@ -228,7 +228,8 @@ fn sync_error(msg: String) -> Error {
 
 pub fn read_settings(path: &Path) -> Result<Map<String, Value>> {
     let text = match std::fs::read(path) {
-        Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+        // a file that is not UTF-8 is refused: rewritten, its bytes would be others
+        Ok(b) => String::from_utf8(b).map_err(|e| sync_error(format!("{}: {e}", path.display())))?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Map::new()),
         Err(e) => return Err(Error::io(&e, path)),
     };
@@ -309,11 +310,8 @@ pub fn hook_sync(path: &Path, exe: &Path, install: bool) -> Result<Value> {
             std::fs::create_dir_all(parent).map_err(|e| Error::io(&e, parent))?;
         }
         // temp file, then rename: a crash can never leave settings.json cut short
-        let tmp = path.with_extension("json.enigma-tmp");
-        std::fs::write(&tmp, format!("{}\n", crate::json::indented(&settings))).and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| {
-            let _ = std::fs::remove_file(&tmp);
-            Error::io(&e, path)
-        })?;
+        let text = format!("{}\n", crate::json::indented(&settings));
+        crate::vault::replace_owned(path, ".enigma-tmp", "settings_replace", None, text.as_bytes()).map_err(|e| Error::io(&e, path))?;
     }
     Ok(report)
 }

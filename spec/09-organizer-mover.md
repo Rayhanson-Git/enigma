@@ -212,22 +212,27 @@ stem of `path`.
 1. Resolve both (escape errors per 03-vault-rules). `old` not a file →
    VaultError `Cannot move: not a file: {old}`. `new` exists → VaultError
    `Cannot move: destination exists: {new}`.
-2. *Plan*: for every note in vault-wide iteration order, compute the rewritten
-   bytes and the match count; keep notes with count > 0. Nothing is written.
+2. *Plan*: for every note in vault-wide iteration order, count the links that
+   would change; keep notes with count > 0. Nothing is written.
 3. If `protect` is given and accepts any planned path → ProtectedLink
    `move would edit protected notes: {paths joined by ", "}` (plan order); the
    error carries the list. Nothing has been touched.
 4. Move the file: create the destination's parent folders, atomic rename
-   (with the lock-retry policy of 03-vault-rules).
-5. Write each plan in order; a plan for the moved note itself is written at
-   its new location. Each write goes to `{file name}.tmp-move` in the same
-   folder, then an atomic replace (lock-retry).
-6. If anything in step 5 fails: restore every file already written to its
-   original bytes (newest first, ignoring errors), move the note back
-   (ignoring errors), and re-raise. The vault ends byte-identical.
-7. `rename_manifest_entry(old, new)` (06 §2).
-8. Return `{from: old, to: new, rewrites: [{path, count}]}` with each plan's
-   original path.
+   (with the lock-retry policy of 03-vault-rules). Right before the rename the
+   destination is looked at again: a file that arrived there since step 1 makes
+   the move fail instead of being replaced.
+5. For each planned note in order (the moved note itself at its new location):
+   read it again and rewrite the links in what it holds now, so that a save made
+   since the plan stays; a note that no longer holds one is left as it is. Each
+   write goes to `{file name}.tmp-move` in the same folder, then an atomic
+   replace (lock-retry), as 03 §5.4 says.
+6. `rename_manifest_entry(old, new)` (06 §2).
+7. If anything in step 5 or 6 fails: give every file already written its
+   original bytes back (newest first, ignoring errors; in a file saved since,
+   only its links are turned back), move the note back (ignoring errors), and
+   re-raise. With no save in between the vault ends byte-identical.
+8. Return `{from: old, to: new, rewrites: [{path, count}]}` with the original
+   path of each note rewritten in step 5.
 
 ### 4.4 reverse_rewrites(old, new, paths)
 
@@ -249,7 +254,9 @@ match.
    ```
 
 **undo_move(path)** → `{restored: from, was: to}`:
-1. Read the journal (absent → no entries; each non-blank line is JSON). Find
+1. Read the journal (absent → no entries; each non-blank line is JSON; a line
+   that is no JSON object, cut short by a full disk, is no entry and step 4
+   writes it back as it is). Find
    the latest entry whose `to` equals `path` exactly and whose `undone` is not
    true. None → VaultError `No undoable move found for: {path}`.
 2. `to` is not a file → VaultError `Cannot undo: file no longer at {to}`;
@@ -258,7 +265,11 @@ match.
    to, the entry's rewrite paths); rename_manifest_entry(to, from) (a failure
    record moves back too).
 4. Mark the entry undone and rewrite the whole journal (one compact line per
-   entry, LF-terminated).
+   entry, LF-terminated). If a part of step 3 after the file's move, or this
+   step, fails: the links, the file and the manifest entry go back to what the
+   move had made of them (ignoring errors) and the error is raised, so the same
+   undo can be asked for again. A rewritten note gets its bytes back as in §4.3 step 6: a link the owner wrote to the
+   old place since the move stays.
 5. Make sure the move log note exists and append
 
    ```text
@@ -288,4 +299,4 @@ was replaced after v1 by the suggestions block of §3.1.)
 
 ## 8. Acceptance map
 
-OR-01…OR-24 → §§1–3, 5 (OR-17…OR-24: §3.1); MV-01…MV-10 → §4.
+OR-01…OR-24 → §§1–3, 5 (OR-17…OR-24: §3.1); MV-01…MV-17 → §§4, 5.

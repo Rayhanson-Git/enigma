@@ -57,6 +57,7 @@ truth; graph.db (§3) is a disposable cache.
 | topic | `Claude/Graph/Topics` |
 | project | `Claude/Graph/Projects` |
 | source | `Claude/Graph/Sources` |
+| tool | `Claude/Graph/Tools` |
 
 - *entity rel path* for (type, name) = `Claude/Graph/{Folder}/{safe_filename(name)}.md`
   (`safe_filename` from 03-vault-rules). `Bad:Name?` as person →
@@ -154,7 +155,10 @@ match wins:
 
 ### 2.6 merge_aliases(rel, candidates) → bool
 
-Read the note (strict). Current aliases = `str_list(aliases)`. *Known* = casefolds
+Read the note (strict). A note whose properties are *unreadable* → false and the file is untouched (GS-19), because
+the frontmatter written below would lose them. Unreadable means: after an optional byte-order mark the text starts
+with `---`, something other than comments and empty lines stands from there to the closing fence (to the end, when
+there is none), and the parse (01 §3) yields no field. Current aliases = `str_list(aliases)`. *Known* = casefolds
 of current aliases plus the casefolded stem of `rel`. *Added* = candidates, in
 order, that are non-empty and whose casefold is not in Known (Known is not
 updated while scanning, so two equal new candidates are both added). If Added
@@ -169,7 +173,12 @@ closing fence's four characters (LF `---`). Return true.
 Entity = `{name, type, aliases, summary}`.
 
 1. `find_entity_note(type, name)` is none → write the §2.2 template at the
-   entity rel path (create-only) → (rel, true).
+   entity rel path (create-only) → (rel, true). **One exception, for the type `tool`, new in 2.1:** the
+   instructions of 2.0 filed a product, an app or a software tool as an `organization`. So a `tool` with no
+   note of its own is looked for once more as `find_entity_note(organization, name)`; when that finds a note,
+   the steps below go on with it and no second note is made for the same thing. The note keeps its place and
+   its type; nothing is moved. A tombstone found this way is not used: the tool gets its own note, and the
+   retired organization stays as it is.
 2. Found note is a tombstone → *revive*: aliases = entity aliases followed by
    the tombstone's aliases whose casefold is neither an entity alias casefold
    nor the entity name casefold; overwrite the note with a fresh §2.2 template

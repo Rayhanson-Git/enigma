@@ -97,18 +97,25 @@ fn extractor_ex_02() {
 #[test]
 fn extractor_ex_03() {
     let x = coerce(&json!({
-        "entities": [{"name": "Rocket", "type": "spaceship", "aliases": null}],
-        "relations": [{"from": "A", "from_type": "alien", "rel": "zaps", "to": "B", "to_type": "planet"}]
+        "entities": [{"name": "Rocket", "type": "spaceship", "aliases": null}, {"name": "Untyped"}, {"name": "Obsidian", "type": "Tool", "aliases": null}],
+        "relations": [
+            {"from": "A", "from_type": "alien", "rel": "zaps", "to": "B", "to_type": "topic"},
+            {"from": "A", "from_type": "person", "rel": "uses", "to": "B", "to_type": "gadget"},
+            {"from": "A", "rel": "uses", "to": "B", "to_type": "topic"},
+            {"from": "A", "from_type": "person", "rel": "uses", "to": "B"},
+            {"from": "A", "from_type": "person", "rel": "zaps", "to": "Obsidian", "to_type": "tool"}
+        ]
     }));
-    assert_eq!(x.entities[0], ent("Rocket", "topic", &[], ""));
+    assert_eq!(x.entities, [ent("Obsidian", "tool", &[], "")], "a type nobody listed is no topic: the entity is left out");
+    assert_eq!(x.relations.len(), 1, "a relation with an end of unknown type would make a note under a type nobody gave: {:?}", x.relations);
     let r = &x.relations[0];
-    assert_eq!((r.rel.as_str(), r.from_type.as_str(), r.to_type.as_str()), ("related_to", "topic", "topic"));
+    assert_eq!((r.rel.as_str(), r.from_type.as_str(), r.to_type.as_str()), ("related_to", "person", "tool"));
 }
 
 #[test]
 fn extractor_ex_04() {
     let x = coerce(&json!({
-        "entities": [{"name": "  ", "type": "person"}, {"name": null}, "not an object", {"name": "Kept"}],
+        "entities": [{"name": "  ", "type": "person"}, {"name": null}, "not an object", {"name": "Kept", "type": "topic"}],
         "relations": [{"from": " ", "to": "B"}, {"from": "A", "to": ""}]
     }));
     assert_eq!(x.entities.len(), 1);
@@ -196,6 +203,8 @@ fn ex_09_env() {
 #[test]
 fn extractor_ex_10() {
     assert!(ENTITY_TYPES.contains(&"organization"));
+    assert_eq!((ENTITY_TYPES.len(), enigma_mcp::graph::folder("tool")), (7, Some("Tools")));
+    assert!(ENTITY_TYPES.iter().all(|ty| enigma_mcp::graph::folder(ty).is_some()));
     assert!(RELATIONS.contains(&"related_to"));
 }
 
@@ -212,8 +221,8 @@ fn extractor_ex_11() {
     let script = common::stub_program(
         dir.path(),
         "codex",
-        "#!/bin/sh\ncat > /dev/null\necho '{\"entities\": [{\"name\": \"Echo\"}]}'\n",
-        "[Console]::In.ReadToEnd() | Out-Null\n'{\"entities\": [{\"name\": \"Echo\"}]}'\n",
+        "#!/bin/sh\ncat > /dev/null\necho '{\"entities\": [{\"name\": \"Echo\", \"type\": \"topic\"}]}'\n",
+        "[Console]::In.ReadToEnd() | Out-Null\n'{\"entities\": [{\"name\": \"Echo\", \"type\": \"topic\"}]}'\n",
     );
     let real = Cli::new(Some("codex"), "", at(script.to_str().unwrap()), Box::new(run_process)).unwrap();
     assert_eq!(real.extract("big.md", &content).unwrap().entities[0].name, "Echo");

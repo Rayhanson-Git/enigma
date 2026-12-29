@@ -69,6 +69,16 @@ fn runs_index(cmd: &str) -> bool {
     if cfg!(windows) { windows_command(cmd).contains("enigma-mcp index ") } else { cmd.contains("enigma-mcp index ") }
 }
 
+/// Is an `enigma-mcp index` run in the process list (17 §3.2 step 4)? `ENIGMA_NIGHT_INDEX_RUNNING` set to `yes` or
+/// `no` answers instead, for a test that must not depend on what else this machine runs.
+pub fn index_running() -> bool {
+    match crate::config::var("ENIGMA_NIGHT_INDEX_RUNNING").as_deref() {
+        Some("yes") => true,
+        Some("no") => false,
+        _ => processes().iter().any(|(_, cmd)| runs_index(cmd)),
+    }
+}
+
 /// The last SIGINT/SIGTERM/SIGHUP received while the lock is held (0: none).
 static SIGNAL: AtomicI32 = AtomicI32::new(0);
 

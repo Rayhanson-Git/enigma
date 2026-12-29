@@ -12,7 +12,7 @@ fn setup() -> (tempfile::TempDir, tempfile::TempDir, std::path::PathBuf) {
     std::fs::create_dir_all(repo.join("src")).unwrap();
     std::fs::write(repo.join("README.md"), format!("# Gizmo\n\nGizmo turns {} into widgets.\n", "sprockets ".repeat(300))).unwrap();
     std::fs::write(st.path().join("switches.json"), json!({"repo_briefs": "on", "repos": [repo]}).to_string()).unwrap();
-    assert_eq!(briefs::build(st.path()), 1);
+    assert_eq!(briefs::build(st.path()), (1, vec![]));
     (st, repos, repo)
 }
 
@@ -63,11 +63,31 @@ fn briefs_bf_04() {
         std::fs::create_dir_all(r).unwrap();
     }
     std::fs::write(st.path().join("switches.json"), json!({"repo_briefs": "on", "repos": [a, b]}).to_string()).unwrap();
-    assert_eq!(briefs::build(st.path()), 2);
+    assert_eq!(briefs::build(st.path()), (2, vec![]));
     for r in [&a, &b] {
         let out: Value = serde_json::from_str(&touch(&st, "s1", &r.join("main.rs").to_string_lossy()).expect("its own brief")).unwrap();
         assert!(out["hookSpecificOutput"]["additionalContext"].as_str().unwrap().contains(&format!("({})", r.display())), "{out}");
     }
+}
+
+#[test]
+fn briefs_bf_06() {
+    let st = tempfile::tempdir().unwrap();
+    let repos = tempfile::tempdir().unwrap();
+    let (a, b) = (repos.path().canonicalize().unwrap().join("alpha"), repos.path().canonicalize().unwrap().join("beta"));
+    for r in [&a, &b] {
+        std::fs::create_dir_all(r).unwrap();
+    }
+    std::fs::write(st.path().join("switches.json"), json!({"repo_briefs": "on", "repos": [a, b]}).to_string()).unwrap();
+    assert_eq!(briefs::build(st.path()), (2, vec![]));
+    // a folder where alpha's brief belongs: that one cannot be written, beta's still is
+    let dir = st.path().join("briefs");
+    let alpha = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).find(|p| p.file_name().unwrap().to_string_lossy().starts_with("alpha-")).unwrap();
+    std::fs::remove_file(&alpha).unwrap();
+    std::fs::create_dir(&alpha).unwrap();
+    let (written, failed) = briefs::build(st.path());
+    assert_eq!((written, failed.len()), (1, 1), "{failed:?}");
+    assert!(failed[0].starts_with(&format!("{}: ", alpha.display())) && failed[0].len() > alpha.display().to_string().len() + 2, "{failed:?}");
 }
 
 #[test]

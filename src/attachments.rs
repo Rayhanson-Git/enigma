@@ -3,7 +3,7 @@ use crate::error::{Error, Kind, Result};
 use crate::indexer::Manifest;
 use crate::store::{file_sha256, sha256_hex};
 use crate::vault::Vault;
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -32,24 +32,27 @@ fn io(path: &Path) -> impl Fn(std::io::Error) -> Error + '_ {
 
 // ------------------------------------------------------------------ links (21 §2)
 
+/// Where the link target that starts at `start` ends: at its closing bracket, on the same line; nothing for one with none.
+pub(crate) fn target_end(text: &str, start: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, b) in text.as_bytes()[start..].iter().enumerate() {
+        match b {
+            b'\n' => return None,
+            b'(' => depth += 1,
+            b')' if depth == 0 => return Some(start + i),
+            b')' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
 /// The byte spans of the link targets in a note: the text between `](` and its matching `)`.
 fn target_spans(text: &str) -> Vec<(usize, usize)> {
-    let (bytes, mut out, mut at) = (text.as_bytes(), vec![], 0);
+    let (mut out, mut at) = (vec![], 0);
     while let Some(found) = text[at..].find("](") {
         let start = at + found + 2;
-        let (mut depth, mut end) = (0usize, None);
-        for (i, b) in bytes[start..].iter().enumerate() {
-            match b {
-                b'\n' => break,
-                b'(' => depth += 1,
-                b')' if depth == 0 => {
-                    end = Some(start + i);
-                    break;
-                }
-                b')' => depth -= 1,
-                _ => {}
-            }
-        }
+        let end = target_end(text, start);
         at = end.map_or(start, |e| e + 1);
         out.extend(end.map(|e| (start, e)));
     }
@@ -67,7 +70,7 @@ fn percent_decode(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-fn percent_encode(s: &str) -> String {
+pub(crate) fn percent_encode(s: &str) -> String {
     let plain = |b: u8| b.is_ascii_alphanumeric() || b"-._~/".contains(&b);
     s.bytes().map(|b| if plain(b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
@@ -118,7 +121,7 @@ fn readings(note: &str, target: &str) -> Vec<(String, bool)> {
 }
 
 /// The path from a note's folder to a file, both vault-relative.
-fn relative(note: &str, to: &str) -> String {
+pub(crate) fn relative(note: &str, to: &str) -> String {
     let from: Vec<&str> = dir_of(note).split('/').filter(|p| !p.is_empty()).collect();
     let dest: Vec<&str> = to.split('/').collect();
     let shared = from.iter().zip(&dest).take_while(|(a, b)| a == b).count();
@@ -692,6 +695,7 @@ fn write_keeping_time(run: &Path, path: &Path, unchanged: &str, bytes: &[u8], mt
         file.write_all(bytes)?;
         file.set_permissions(std::fs::metadata(path)?.permissions())?;
         file.set_modified(SystemTime::UNIX_EPOCH + Duration::new(mtime.0, mtime.1))?;
+        file.sync_all()?; // on the disk before it takes the note's place
         crate::faults::at("sort_staged");
         // looked at last: the caller's look is older than every move, and an editor or a sync client may have saved since
         // shortcut: a save between this look and the rename is still replaced; swap the two files in one call and check what came out if that is ever seen
@@ -758,7 +762,7 @@ fn locks(states: &[PathBuf]) -> Result<Vec<crate::lock::CaretakerLock>> {
 }
 
 /// The sort (21 §5) → the lines of its summary.
-pub fn sort(v: &Vault, export: &str, catalogs: &[String], states: &[PathBuf], now: &NaiveDateTime) -> Result<Vec<String>> {
+pub fn sort(v: &Vault, export: &str, catalogs: &[String], states: &[PathBuf], now: &DateTime) -> Result<Vec<String>> {
     let Some(first) = states.first() else { return refuse("no state folder") };
     let _held = locks(states)?;
     if let Some((run, journal)) = open_run(first)?
@@ -776,7 +780,7 @@ pub fn sort(v: &Vault, export: &str, catalogs: &[String], states: &[PathBuf], no
     let source = format!("{}/{SOURCE}", export.trim_matches('/'));
     let abs = |rel: &str| v.resolve(rel);
     // the journal and the copies exist before anything moves
-    let run = first.join(JOURNALS).join(now.format("%Y%m%d-%H%M%S").to_string());
+    let run = first.join(JOURNALS).join(now.strftime("%Y%m%d-%H%M%S").to_string());
     if run.join("journal.json").exists() {
         return refuse(format!("a sort already ran this second ({}); try again", run.display()));
     }
@@ -889,7 +893,11 @@ fn undo_run(v: &Vault, states: &[PathBuf], run: &Path, journal: &mut Journal) ->
         }
         // changed since the sort: the change stays, only the links go back
         let new = if crate::vault::is_md(&w.path) {
-            repoint(&w.path, &String::from_utf8_lossy(&now), &back).0.into_bytes()
+            match (repoint(&w.path, &String::from_utf8_lossy(&now), &back), std::str::from_utf8(&now)) {
+                ((_, 0), _) => now.clone(),
+                (_, Err(_)) => return refuse(format!("{} is not valid UTF-8, so its links cannot be pointed back; save it as UTF-8 and run the undo again", w.path)),
+                ((text, _), Ok(_)) => text.into_bytes(),
+            }
         } else {
             catalog_rewrite(&now, &back, &w.path)?.0
         };

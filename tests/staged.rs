@@ -38,7 +38,11 @@ impl Stage {
     }
 
     fn run_env(&self, args: &[&str], state: Option<&Path>, env: &[(&str, &Path)]) -> Output {
-        let mut cmd = Command::new(self.p("stage/bin/enigma-mcp"));
+        self.run_bin("enigma-mcp", args, state, env)
+    }
+
+    fn run_bin(&self, name: &str, args: &[&str], state: Option<&Path>, env: &[(&str, &Path)]) -> Output {
+        let mut cmd = Command::new(self.p("stage/bin").join(name));
         for (k, _) in std::env::vars() {
             if k.starts_with("ENIGMA_") || k == "CLAUDE_SETTINGS_PATH" {
                 cmd.env_remove(k);
@@ -215,4 +219,37 @@ fn staged_sg_13() {
         assert!(profile.contains(&format!("(deny file-write* (subpath \"{p}\"))")), "{p} is not denied: {profile}");
     }
     assert_eq!(profile.matches("(deny file-write*").count(), 2, "{profile}");
+}
+
+#[test]
+fn staged_sg_14() {
+    // 01 §10: the night program too refuses before it writes a stamp, a log line, a lock or a snapshot
+    let s = stage_refusing(&["live", "live-state"]);
+    fs::copy(env!("CARGO_BIN_EXE_enigma-night"), s.p("stage/bin/enigma-night")).unwrap();
+    fs::create_dir_all(s.p("live-state")).unwrap();
+    let night = |words: &[&str]| s.run_bin("enigma-night", words, None, &[]);
+    let p = |rel: &str| s.p(rel).to_string_lossy().into_owned();
+    let (live, live_state, inside, test, state, snaps, lock) = (p("live"), p("live-state"), p("live-state/x"), p("test"), p("state"), p("snaps"), p("lock"));
+    for start in [vec!["run", "--lock", &lock], vec!["snapshot", "take"]] {
+        let mut asked = vec![
+            [start.clone(), vec![&live, "--state-dir", &state, "--root", &snaps]].concat(),
+            [start.clone(), vec![&test, "--state-dir", &live_state, "--root", &snaps]].concat(),
+            [start.clone(), vec![&test, "--state-dir", &state, "--root", &inside]].concat(),
+        ];
+        if start[0] == "run" {
+            asked.push([start.clone(), vec![&test, "--state-dir", &state, "--root", &snaps, "--home", &inside]].concat());
+        }
+        for words in asked {
+            let o = night(&words);
+            assert_eq!(o.status.code(), Some(2), "{words:?}: {}", err(&o));
+            assert!(err(&o).contains("staged build refuses live path: "), "{words:?}: {}", err(&o));
+        }
+    }
+    let o = night(&["snapshot", "restore", &live, "latest", "vault", "Note.md", "--state-dir", &state, "--root", &snaps, "--apply"]);
+    assert!(o.status.code() == Some(2) && err(&o).contains("staged build refuses live path: "), "{}", err(&o));
+    assert_eq!(fs::read_dir(s.p("live")).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(s.p("live-state")).unwrap().count(), 0);
+    assert!(!s.p("lock").exists() && !s.p("snaps").exists());
+    let o = night(&["snapshot", "take", &test, "--state-dir", &state, "--root", &snaps]);
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
 }

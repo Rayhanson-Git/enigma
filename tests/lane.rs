@@ -121,6 +121,19 @@ fn lane_pl_09() {
 }
 
 #[test]
+fn lane_pl_18() {
+    // 22 §2 step 7: a result with no hit still says what was not used
+    let f = Fix::new(&[("Freight.md", "# Freight\n\nfreight rates\n")]);
+    f.switch("on");
+    let hits = f.search("zebra", None);
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    let item = hits[0].as_object().unwrap();
+    assert!(item.len() == 1 && item["notice"].as_str().unwrap().contains("no model server"), "{hits:?}");
+    f.switch("off");
+    assert!(f.search("zebra", None).is_empty());
+}
+
+#[test]
 fn lane_pl_10() {
     let mut f = Fix::new(&[("Chats/Sea.md", &three_chat()), ("Freight.md", "# Freight\n\nfreight rates\n")]);
     f.serve();

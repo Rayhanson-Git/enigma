@@ -3,7 +3,8 @@ use crate::error::{Error, Result};
 use crate::graph::{Graph, truthy};
 use crate::text::{casefold, collapse_ws, display, minute_stamp, split_lines};
 use crate::vault::{Vault, body, get, parse};
-use chrono::{Duration, Local, NaiveDate, NaiveDateTime};
+use jiff::ToSpan;
+use jiff::civil::{Date, DateTime, Time};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
@@ -24,14 +25,15 @@ fn section(f: impl FnOnce() -> Result<Map<String, Value>>) -> Value {
     }
 }
 
-fn mtime_local(path: &Path) -> Result<NaiveDateTime> {
+fn mtime_local(path: &Path) -> Result<DateTime> {
     let m = std::fs::metadata(path).and_then(|m| m.modified()).map_err(|e| Error::io(&e, path))?;
     let secs = m.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-    Ok(chrono::DateTime::from_timestamp(secs, 0).map(|d| d.with_timezone(&Local).naive_local()).unwrap_or_default())
+    // chrono's default for a time it could not hold was 1970-01-01 00:00, not jiff's year 0
+    Ok(jiff::Timestamp::from_second(secs).map_or(jiff::civil::datetime(1970, 1, 1, 0, 0, 0, 0), |t| t.to_zoned_datetime(jiff::tz::TimeZone::system()).datetime()))
 }
 
 /// notes since(cutoff, folder) (11 §1).
-pub fn notes_since(v: &Vault, cutoff: &NaiveDateTime, folder: Option<&str>) -> Result<Vec<Value>> {
+pub fn notes_since(v: &Vault, cutoff: &DateTime, folder: Option<&str>) -> Result<Vec<Value>> {
     let mut out: Vec<(String, String)> = Vec::new();
     for (abs, rel) in crate::search::walk(v, folder)? {
         let t = mtime_local(&abs)?;
@@ -50,15 +52,15 @@ fn one(key: &str, v: Value) -> Map<String, Value> {
 }
 
 /// digest(since, now) (11 §2).
-pub fn digest(v: &Vault, state_dir: &Path, since: Option<&str>, now: &NaiveDateTime) -> Result<Value> {
+pub fn digest(v: &Vault, state_dir: &Path, since: Option<&str>, now: &DateTime) -> Result<Value> {
     let cutoff = match since.filter(|s| !s.is_empty()) {
         Some(s) => {
             let bad = || Error::vault(format!("since must be YYYY-MM-DD: {}", crate::text::quote_str(s)));
             let c = SINCE.captures(s).ok_or_else(bad)?;
             let n = |i: usize| c[i].parse::<u32>().unwrap_or(0);
-            NaiveDate::from_ymd_opt(n(1) as i32, n(2), n(3)).ok_or_else(bad)?.and_hms_opt(0, 0, 0).unwrap_or_default()
+            Date::new(n(1) as i16, n(2) as i8, n(3) as i8).map_err(|_| bad())?.to_datetime(Time::midnight())
         }
-        None => *now - Duration::days(7),
+        None => *now - 7.days(),
     };
     let recent = || notes_since(v, &cutoff, None);
     let status = || crate::librarian::status(state_dir);

@@ -1,5 +1,5 @@
 //! Picture text (33): the words inside a picture, read on this Mac by a program, and the units made of them.
-use crate::documents::{Failure, convert, shaped};
+use crate::documents::{Failure, Text, convert, shaped};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -30,6 +30,16 @@ impl Reader {
         let var = |name: &str, default: &str| crate::config::var(name).unwrap_or_else(|| default.into());
         Reader { program: var("ENIGMA_TESSERACT", "tesseract").into(), langs: var("ENIGMA_TESSERACT_LANGS", "eng") }
     }
+
+    /// The reader's version (27 §7.2): the first line of what it prints for `--version`. One that prints none cannot be used.
+    pub fn version(&self, limit: Duration) -> Result<String, Failure> {
+        // the flag stands where a conversion has its file
+        let said = convert(&self.program, &[], Path::new("--version"), &[], limit, 4096)?;
+        match String::from_utf8_lossy(&said).lines().next().map(str::trim) {
+            Some(line) if !line.is_empty() => Ok(line.to_string()),
+            _ => Err(Failure::Failed(format!("{} printed no version", self.program.display()))),
+        }
+    }
 }
 
 /// The threshold of a plain search (33 §6): the lowest score that counts and the model id it was measured on.
@@ -56,6 +66,12 @@ const HEAD: usize = 12;
 
 /// read(file, reader, limit) (33 §1): the picture's text; the empty text for a picture that has none.
 pub fn read(file: &Path, reader: &Reader, limit: Duration) -> Result<String, Failure> {
+    let text = read_all(file, reader, limit)?.text;
+    Ok(if words(&text).len() < MIN_WORDS { String::new() } else { text })
+}
+
+/// read_all(file, reader, limit) (33 §1): the shaped text as it was read and whether it was cut at the cap.
+pub fn read_all(file: &Path, reader: &Reader, limit: Duration) -> Result<Text, Failure> {
     let mut head = Vec::new();
     std::fs::File::open(file).and_then(|f| f.take(HEAD as u64).read_to_end(&mut head)).map_err(|e| Failure::Failed(format!("{e}: {}", file.display())))?;
     if head.len() < HEAD || !is_picture(&head) {
@@ -63,8 +79,7 @@ pub fn read(file: &Path, reader: &Reader, limit: Duration) -> Result<String, Fai
         return Err(Failure::Failed(format!("{} is not a picture", file.display())));
     }
     let bytes = convert(&reader.program, &[], file, &["stdout", "-l", &reader.langs], limit, CAP * 4)?;
-    let text = shaped(&bytes, CAP).text;
-    Ok(if words(&text).len() < MIN_WORDS { String::new() } else { text })
+    Ok(shaped(&bytes, CAP))
 }
 
 /// The units of a picture's text (33 §3): (anchor, text).

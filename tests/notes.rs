@@ -103,3 +103,23 @@ fn notes_no_11() {
     assert_eq!(str_list(get(&meta, "tags")), tags);
     assert_eq!(get(&meta, "created"), Some(&Y::Str("2026-07-05 14:30".into())));
 }
+
+#[test]
+fn notes_no_12() {
+    use enigma_mcp::mover::{LOG_NOTE, move_note, record_move, undo_move};
+    let d = mini_vault();
+    let (v, state) = (open(&d), tempfile::tempdir().unwrap());
+    write_file(d.path(), "Claude/Inbox/2026-07-05.md", "- 09:00 mine");
+    write_file(d.path(), "Claude/Index.md", "# Index\n\n- [[Mine]]");
+    write_file(d.path(), LOG_NOTE, "# Organizer\n\nmine");
+    capture(&v, "theirs", &now()).unwrap();
+    log_session(&v, "Standup", "text", "p", &[], &now(), "claude").unwrap();
+    let moved = move_note(&v, state.path(), "Daily.md", "Projects/Daily.md", None).unwrap();
+    record_move(&v, state.path(), &moved, 0.9, &[], &now()).unwrap();
+    assert!(read(&d, LOG_NOTE).starts_with("# Organizer\n\nmine\n- 2026-07-05"), "{}", read(&d, LOG_NOTE));
+    write_file(d.path(), LOG_NOTE, "mine again");
+    undo_move(&v, state.path(), "Projects/Daily.md", &now()).unwrap();
+    assert!(read(&d, LOG_NOTE).starts_with("mine again\n- 2026-07-05"), "{}", read(&d, LOG_NOTE));
+    assert_eq!(read(&d, "Claude/Inbox/2026-07-05.md"), "- 09:00 mine\n- 14:30 theirs\n");
+    assert!(read(&d, "Claude/Index.md").starts_with("# Index\n\n- [[Mine]]\n- [[2026-07-05 Standup]]"), "{}", read(&d, "Claude/Index.md"));
+}

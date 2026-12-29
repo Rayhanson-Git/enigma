@@ -4,8 +4,9 @@ Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance:
 `acceptance/sanity.yaml` (SN-01…SN-08) plus the CLI cases in indexer, librarian,
 sheets, recall, evals, locking, sync and switches (MO-01…MO-04). Conventions and error kinds: 05 §0.
 
-Enigma is one executable, `enigma-mcp`. Every maintenance command is a
-subcommand; without a subcommand it is the MCP server.
+This file covers `enigma-mcp`. Every maintenance command is a subcommand;
+without a subcommand it is the MCP server. The second program, `enigma-night`,
+is described in 20, 21, 27, 36 and 37.
 
 ---
 
@@ -14,7 +15,7 @@ subcommand; without a subcommand it is the MCP server.
 | Topic | Rule |
 |---|---|
 | no subcommand | Run the stdio MCP server (01, 02). Closing stdin ends it with exit 0. |
-| `--version`, `-V` | Print `enigma-mcp {VERSION}` + LF to stdout, nothing to stderr, exit 0. VERSION is the Cargo.toml package version (today `enigma-mcp 2.0.3`). Never reads the environment, loads the model, opens a vault or creates a state dir. |
+| `--version`, `-V` | Print `enigma-mcp {VERSION}` + LF to stdout, nothing to stderr, exit 0. VERSION is the Cargo.toml package version (today `enigma-mcp 2.1.0`). Never reads the environment, loads the model, opens a vault or creates a state dir. |
 | `--help`, `-h` | Print usage to stdout naming the binary and every subcommand of §2; exit 0. Each subcommand also accepts `--help`. |
 | usage errors | Unknown subcommand or flag, missing or malformed argument (except the missing VAULT of `index-nightly` and `install-conventions`, which exit 1 as written in §2), or a rule below marked *usage error*: usage text on stderr ending with the line `enigma-mcp {subcommand}: error: {message}` (`enigma-mcp: error: …` at top level), nothing on stdout, exit 2. The usage text itself is not normative; the message is where this spec writes it. |
 | other failures | Unless a subcommand says otherwise, an error ends the command with stderr `error: {Kind}: {message}` + LF (kind display name of 00 §5) and exit 1. |
@@ -26,7 +27,7 @@ subcommand; without a subcommand it is the MCP server.
 
 ### index
 
-`enigma-mcp index VAULT [--backend NAME] [--batch N] [--force] [--retry-failures] [--rebuild-only]`
+`enigma-mcp index VAULT [--backend NAME] [--batch N] [--force] [--retry-failures] [--rebuild-only] [--changed-today]`
 
 Always under the caretaker lock. `--rebuild-only`: rebuild graph.db from the
 markdown (no LLM) and print compact File JSON `{"rebuilt": true, "db": "<db path>"}`
@@ -69,10 +70,11 @@ taken unless `--dry-run`. Prints the report as indented File JSON + LF; exit 0.
 
 `enigma-mcp librarian VAULT [--dry-run] [--max-moves N] [--auto-cleanup] [--confirm-first-run]`
 
-1. `--max-moves` < 0 → usage error `--max-moves must be >= 0`.
+1. `--max-moves` < 0 → usage error `--max-moves must be >= 0`. Without it the command has no cap of its own; the
+   scheduled job of 15 passes `--max-moves 0`, as the night does (17 §3.2).
 2. Not `--dry-run`, not `--confirm-first-run`, and no Librarian state file in
    the vault's state dir → usage error
-   `no Librarian sweep has run on this vault yet. Run it with --dry-run, review the report, then run once by hand with --confirm-first-run before scheduling it.`
+   `no Librarian sweep has run on this vault yet. Run it with --dry-run, review the report, then run once by hand with --confirm-first-run --max-moves 0 before scheduling it.`
    Nothing is written (not even `Claude/Librarian.md`).
 3. Run the sweep (08 §5) under the caretaker lock unless `--dry-run`;
    `--auto-cleanup` forces auto-cleanup on, otherwise `ENIGMA_AUTO_CLEANUP`
@@ -98,6 +100,11 @@ values retires nothing. Exit 0.
 `--check` is required (usage error without it). Prints the 10 §9 report as
 indented File JSON with non-ASCII characters written literally (16 §3.5) + LF. Exit 0 when
 clean, 1 otherwise. A duplicate sheet name is SheetError (exit 1).
+
+### search
+
+`enigma-mcp search --vault V QUERY [--limit N]`: one call of the tool `search_brain`, printed as the tool returns it
+(38 §3). `--limit` is 5 when it is not given. Exit 0; exit 1 with the tool's error line when the tool fails.
 
 ### recall
 
@@ -153,14 +160,15 @@ or 2 (usage or SyncError).
 
 ### hook
 
-`enigma-mcp hook session-start` and `enigma-mcp hook stop-nudge` — 15 §3 and §4.
-Both read stdin and always exit 0, whatever the input (usage errors in the
+`enigma-mcp hook session-start` and `enigma-mcp hook stop-nudge` — 15 §3 and §4;
+`enigma-mcp hook first-touch` — 29 §3; `hook session-start --codex` — 25 §1.
+All read stdin and always exit 0, whatever the input (usage errors in the
 subcommand name still exit 2).
 
 ### schedule
 
-`enigma-mcp schedule (install|uninstall|print) --job (index|librarian) [VAULT] [--force] [--dry-run]`
-— 15 §9.2. Exit 0; 1 for a missing vault or a failed `launchctl bootstrap`;
+`enigma-mcp schedule (install|uninstall|print) --job (index|librarian|night) [VAULT] [--force] [--dry-run] [--at HH:MM] [-- NIGHT_ARGS]`
+— 15 §9.2, and 37 §4 for `night`, the only job that takes `--at` and NIGHT_ARGS. Exit 0; 1 for a missing vault or a failed `launchctl bootstrap`;
 2 for usage errors and refusals (the other job installed, a different plist
 without `--force`).
 
@@ -213,8 +221,7 @@ night: enigma-night embed and stages do nothing in lite
 organizer and merge: the small model's vote and candidates; the Librarian's applying run moves notes, as before there were modes
 cloud: with no lane or cap, waiting notes go to codex (or ENIGMA_EXTRACTOR) unsealed with no daily limit;
   enigma-mcp switch extractor_lane claude and daily_calls N limit it
-next: the small model must be in the Hugging Face cache:
-  hf download TaylorAI/bge-micro-v2 config.json tokenizer.json model.safetensors
+next: the small model (34 MB), fetched and checked into the Hugging Face cache: enigma-mcp fetch small
 ```
 `enigma-mcp mode full` prints:
 ```
@@ -238,6 +245,22 @@ under `full`, are printed only when the switch `extractor_lane` is unset.
 ## 4. Sanity case
 
 `enigma-mcp --version` with no environment at all prints exactly
-`enigma-mcp 2.0.3` + LF and exits 0 (SN-01, SN-04). It is the first check of
+`enigma-mcp 2.1.0` + LF and exits 0 (SN-01, SN-04). It is the first check of
 every build and replaces the reference's import smoke test; the handshake and
 smoke call of SN-05/SN-06 replace its probe script.
+
+### fetch
+
+`enigma-mcp fetch [--vault V] [--to DIR] [--check] [NAME…]` — 15 §11; acceptance `acceptance/models.yaml`. It
+fetches the model files of the compiled-in table (`embed`, `media`, `speech`, `small`) into `{state}/models` or DIR (`small` into the Hugging Face cache or DIR), each accepted
+only when its size and SHA-256 are the table's, and prints one line per file and the `switch` lines that put a
+file to use. It sets no switch. Exit 0 when every file is there and checked, 1 when one is not, 2 for an
+unknown name.
+
+### agent-check
+
+`enigma-mcp agent-check [--vault V] [NAME]` — 27 §9; acceptance `acceptance/agents.yaml`. It runs the safety check
+of the named night agent, or without a name of every agent of the recorded `extractor_lane`, and prints one line
+per agent: `agents: {name} passed its safety check`, or the line of a fail or of a check that could not be made
+(27 §9 steps 4 and 5). Exit 0 when every one passed, else 1; 2 with no name and no recorded lane. Each check is
+one counted cloud call.

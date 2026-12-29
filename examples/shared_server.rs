@@ -26,7 +26,8 @@ fn main() -> Res<()> {
         let q = &qs[n % qs.len()];
         n += 1;
         let hits = hybrid(&v, st, &emb, q["query"].as_str().unwrap_or(""), None, None, 10)?;
-        answered += usize::from(!hits.is_empty());
+        // an item that holds only a notice is no answer
+        answered += usize::from(hits.iter().any(|h| h.get("path").is_some()));
         lane += usize::from(hits.iter().any(|h| h.get("anchors").is_some()));
         most = most.max(servers());
         std::thread::sleep(Duration::from_millis(500));

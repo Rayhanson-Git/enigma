@@ -131,3 +131,23 @@ cases:
   - id: SH-38 librarian health counts invalid rows
     given: sheet "Records" with required column name; row "Bad.md" whose frontmatter lacks it
     then: invalid_sheet_rows == 1; a vault with no sheets reports 0
+  - id: SH-39 the owner's own properties stay whatever their names are
+    given: 'a row whose lines are org, title, stage, then "Date Applied: 2026-01-01", "channel: Referral", "agent: claude", "# mine", an empty line, "Follow Up: 2027-01-05", "\"Quoted: name\": 1", "2nd call: no", "Größe: 3"; and rows whose agent line is followed by a quoted name that holds its own quote or a backslash'
+    when: upsert with stage Sent by agent cowork
+    then: only the stage and agent lines differ (and the body's Log line); every other line is byte-identical and in its place
+  - id: SH-40 a declared column whose name has a space
+    given: 'a sheet with the column "Next Step" and a row holding it as a block list with a comment between its items; then a row that holds the key in quotes'
+    when: upsert with a new value, twice with different values
+    then: the row holds the key once, with the last value; the old items are gone and the frontmatter re-parses
+  - id: SH-41
+    given: "a row whose frontmatter does not parse (an open quote over several lines, a line of a value that looks like a key, a list); then one whose frontmatter is a comment alone"
+    when: upsert with stage and no key field
+    then: SheetError naming the row, and the file is unchanged; the row with the comment is updated and keeps it
+  - id: SH-42
+    given: "rows whose frontmatter is a flow mapping on one line, a JSON object over several lines, or indented; a row with U+2028 and U+0085 inside a value; a row behind a byte-order mark and one whose fence is never closed"
+    when: upsert with the key fields and a new stage; for the last two with stage alone
+    then: SheetError naming the row and the file unchanged, but for the row with the separators, which is updated and keeps that value
+  - id: SH-43
+    given: "rows whose last property is a block text that ends in empty lines, or .nan; a row with the changed column written twice"
+    when: upsert with the key fields and a new stage
+    then: updated, the owner's property kept; of the two lines the last is replaced

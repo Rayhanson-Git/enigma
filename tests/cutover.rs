@@ -265,7 +265,7 @@ fn cutover_co_11() {
     assert!(b.join("state/switches.good.json").is_file(), "the good copy is in the backup");
     assert_eq!([std::fs::read(b.join("state/switches.json")).unwrap(), std::fs::read(b.join("state/switches.good.json")).unwrap()], old);
     assert!(Command::new("shasum").args(["-a", "256", "-c", "--quiet", "SHA256SUMS"]).current_dir(&b).status().unwrap().success());
-    write_file(&t.p(""), "state/switches.json", "not json");
+    write_file(&t.p(""), "state/switches.json", "{\"pulse\": \"off\"}\n");
     write_file(&t.p(""), "state/switches.good.json", "{}\n");
     let (code, out) = t.run("rollback.sh", &b, &[]);
     assert_eq!(code, 0, "{out}");
@@ -445,4 +445,222 @@ fn cutover_co_16() {
     assert!(out.contains("could not be made (mkdir:") && !out.contains("already exists"), "{out}");
     assert_eq!(t.read("install/enigma-mcp"), before);
     assert_eq!(std::fs::read_dir(t.p("backups")).unwrap().count(), 0, "no backup was made");
+}
+
+#[test]
+fn cutover_co_18() {
+    // 26 §4: the program that comes back knows no transcript notes, so the rollback names the folder that holds them
+    for held in [false, true] {
+        let t = Tree::new();
+        t.run("cutover.sh", &t.p("cutover.conf"), &[]);
+        if held {
+            write_file(&t.p(""), "vault/Claude/Transcripts/Chats/A (transcript).md", "---\ntype: transcript\n---\n\n");
+        }
+        let (code, out) = t.run("rollback.sh", &t.backup(), &[]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(out.contains("vault/Claude/Transcripts holds transcript notes"), held, "{out}");
+        assert!(!held || (out.contains("sends them to the cloud agent") && t.p("vault/Claude/Transcripts/Chats/A (transcript).md").is_file()), "{out}");
+    }
+    // a vault that had no graph folder at the cutover; and a backup an older cutover.sh made, which names no vault
+    for older in [false, true] {
+        let t = Tree::new();
+        if !older {
+            std::fs::remove_dir_all(t.p("vault/Claude/Graph")).unwrap();
+        }
+        t.run("cutover.sh", &t.p("cutover.conf"), &[]);
+        let b = t.backup();
+        if older {
+            let sums = std::fs::read_to_string(b.join("SHA256SUMS")).unwrap();
+            std::fs::write(b.join("SHA256SUMS"), sums.lines().filter(|l| !l.ends_with(" ./VAULT_PATH")).map(|l| format!("{l}\n")).collect::<String>()).unwrap();
+            let _ = std::fs::remove_file(b.join("VAULT_PATH"));
+        }
+        write_file(&t.p(""), "vault/Claude/Transcripts/Chats/A (transcript).md", "---\ntype: transcript\n---\n\n");
+        let (code, out) = t.run("rollback.sh", &b, &[]);
+        assert!(code == 0 && out.contains("vault/Claude/Transcripts holds transcript notes"), "{out}");
+    }
+    // a backup that names the vault in neither way: the word is general, and it is still said
+    let t = Tree::new();
+    std::fs::remove_dir_all(t.p("vault/Claude/Graph")).unwrap();
+    t.run("cutover.sh", &t.p("cutover.conf"), &[]);
+    let b = t.backup();
+    let sums = std::fs::read_to_string(b.join("SHA256SUMS")).unwrap();
+    std::fs::write(b.join("SHA256SUMS"), sums.lines().filter(|l| !l.ends_with(" ./VAULT_PATH")).map(|l| format!("{l}\n")).collect::<String>()).unwrap();
+    std::fs::remove_file(b.join("VAULT_PATH")).unwrap();
+    let (code, out) = t.run("rollback.sh", &b, &[]);
+    assert!(code == 0 && out.contains("this backup does not name the vault") && out.contains("Claude/Transcripts"), "{out}");
+}
+
+#[test]
+fn cutover_co_19() {
+    // 26 §4: a night that runs would write its newer manifest over the restored one, so the rollback refuses beside it
+    let t = Tree::new();
+    let conf = conf_with(&t, &night_tree(&t));
+    let sleeper = t.read("install/enigma-mcp");
+    t.run("cutover.sh", &conf, &[]);
+    let b = t.backup();
+    write_file(&t.p(""), "state/manifest.json", "newer");
+    // as this install's night program, and as the night script alone (between two of its steps)
+    for night in ["install/enigma-night", "night/librarian-nightly.sh"] {
+        std::fs::write(t.p(night), &sleeper).unwrap();
+        make_executable(&t.p(night));
+        let mut running = Command::new(t.p(night)).arg("600").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let (code, out) = t.run("rollback.sh", &b, &[]);
+        running.kill().unwrap();
+        running.wait().unwrap();
+        assert_eq!(code, 2, "{night}: {out}");
+        assert!(out.contains("night is running") && out.contains("nothing was changed"), "{out}");
+        assert_eq!(t.read("state/manifest.json"), b"newer");
+    }
+    write_file(&t.p("stubs"), "ps", "#!/bin/bash\nexit 1\n");
+    make_executable(&t.p("stubs/ps"));
+    let path = format!("{}:{}", t.p("stubs").display(), std::env::var("PATH").unwrap_or_default());
+    let (code, out) = t.run("rollback.sh", &b, &[("PATH", &path)]);
+    assert!(code == 2 && out.contains("the process list could not be read"), "{out}");
+    assert_eq!(t.read("state/manifest.json"), b"newer");
+    // with no night it goes through, and says where the replaced files are and that notes are read again
+    let (code, out) = t.run("rollback.sh", &b, &[]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(t.read("state/manifest.json"), b"{\"hashes\": {}}");
+    assert!(out.contains(&format!("{}/replaced-", b.display())) && out.contains("are read again"), "{out}");
+}
+
+/// CO-20, CO-22: a tree with settings after a cutover; `None` leaves a file out.
+fn settled(before: [Option<&str>; 2], now: [Option<&str>; 2]) -> (Tree, PathBuf) {
+    let t = Tree::new();
+    let put = |texts: [Option<&str>; 2]| {
+        for (f, text) in SETTINGS.iter().zip(texts) {
+            let _ = std::fs::remove_file(t.p(f));
+            if let Some(text) = text {
+                write_file(&t.p(""), f, text);
+            }
+        }
+    };
+    put(before);
+    let (code, out) = t.run("cutover.sh", &t.p("cutover.conf"), &[]);
+    assert_eq!(code, 0, "{out}");
+    put(now);
+    let b = t.backup();
+    (t, b)
+}
+
+const SETTINGS: [&str; 2] = ["state/switches.json", "state/switches.good.json"];
+const CLAUDE: &str = "{\n  \"zeta\": \"a/b é\",\n  \"extractor_lane\": \"claude\",\n  \"daily_calls\": \"60\"\n}\n";
+
+#[test]
+fn cutover_co_20() {
+    // 26 §4: a no to cloud calls recorded since the cutover outlives the way back, and so does a file that may hold one.
+    // The lane alone does not hold a 2.0 night: its focus and keys stages ask the day's cap only, so the cap is 0 too.
+    use std::os::unix::fs::PermissionsExt;
+    let no = "{\"extractor_lane\": \"none\"}\n";
+    let held = CLAUDE.replace("\"claude\"", "\"none\"").replace("\"60\"", "\"0\"");
+    let alone = "{\n  \"extractor_lane\": \"none\",\n  \"daily_calls\": \"0\"\n}\n";
+    let was_no = CLAUDE.replace("claude", "none");
+    let (c, bad) = (Some(CLAUDE), Some("{\"extractor_lane\": \"none\",}"));
+    for (name, before, now, after) in [
+        ("a no", [c, c], [Some(no), Some(no)], held.as_str()),
+        ("a near miss", [c, c], [Some("{\"extractor_lane\": \" None\"}"), c], &held),
+        ("damaged", [c, c], [bad, c], &held),
+        ("the file is gone, its copy holds the no", [c, c], [None, Some(no)], &held),
+        ("no settings at the cutover", [None, None], [Some(no), Some(no)], alone),
+        ("no settings at the cutover, damaged since", [None, None], [bad, c], &held),
+        ("a kept file that cannot be read", [Some("{bad"), c], [Some(no), Some(no)], &held),
+        ("no readable settings at all", [None, None], [bad, None], alone),
+        ("the no was there at the cutover, with a cap", [Some(&was_no), c], [Some(&was_no), c], &held),
+        ("the file is gone and its copy cannot be read", [c, c], [None, bad], &held),
+    ] {
+        let (t, b) = settled(before, now);
+        let (code, out) = t.run("rollback.sh", &b, &[]);
+        assert_eq!(code, 0, "{name}: {out}");
+        for f in SETTINGS {
+            assert_eq!(String::from_utf8(t.read(f)).unwrap(), after, "{name}: {f}");
+            assert_eq!(std::fs::metadata(t.p(f)).unwrap().permissions().mode() & 0o777, 0o600, "{name}: {f}");
+        }
+        assert!(out.contains("extractor_lane is none and daily_calls is 0"), "{name}: {out}");
+        assert_eq!(out.contains("a 1.x program reads no settings file"), before[0].is_none(), "{name}: {out}");
+        assert!(before[0].is_some() || out.find("CAREFUL") < out.find("extractor_lane is none and"), "the warning comes first: {out}");
+        assert!(Command::new("shasum").args(["-a", "256", "-c", "--quiet", "SHA256SUMS"]).current_dir(&b).status().unwrap().success(), "the backup itself is not changed");
+    }
+    // a backup of an install that had no state yet: the settings are not found, so both lines are printed
+    let t = Tree::new();
+    std::fs::remove_dir_all(t.p("state")).unwrap();
+    std::fs::create_dir(t.p("state")).unwrap();
+    let (code, out) = t.run("cutover.sh", &t.p("cutover.conf"), &[]);
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = t.run("rollback.sh", &t.backup(), &[]);
+    assert!(code == 0 && out.contains("record it again") && out.contains("a 1.x program reads no settings file"), "{out}");
+    // no no: the settings of the cutover, byte for byte
+    let (t, b) = settled([c, c], [Some(&CLAUDE.replace("claude", "both")); 2]);
+    let (code, out) = t.run("rollback.sh", &b, &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("daily_calls is 0"), "{out}");
+    for f in SETTINGS {
+        assert_eq!(String::from_utf8(t.read(f)).unwrap(), CLAUDE, "{f}");
+    }
+}
+
+#[test]
+fn cutover_co_22() {
+    // 26 §4: what cannot be looked at or put back stops the rollback before its first change
+    use std::os::unix::fs::PermissionsExt;
+    let (t, b) = settled([Some(CLAUDE); 2], [Some("{\"extractor_lane\": \"none\"}\n"); 2]);
+    write_file(&t.p(""), "state/manifest.json", "newer");
+    let refused = |env: &[(&str, &str)], why: &str| {
+        let (code, out) = t.run("rollback.sh", &b, env);
+        assert!(code == 2 && out.contains(why) && out.contains("nothing was changed"), "{out}");
+        assert_eq!(t.read("install/enigma-mcp"), t.read("new/enigma-mcp"));
+        assert_eq!(t.read("state/manifest.json"), b"newer");
+    };
+    write_file(&t.p("stubs"), "osascript", "#!/bin/bash\nexit 1\n");
+    make_executable(&t.p("stubs/osascript"));
+    let path = format!("{}:{}", t.p("stubs").display(), std::env::var("PATH").unwrap_or_default());
+    refused(&[("PATH", &path)], "osascript failed");
+    // the settings, and an entity note deep in the graph folder: unreadable, then a folder in its place
+    for rel in ["state/switches.json", "vault/Claude/Graph/Topics/T.md"] {
+        let file = t.p(rel);
+        let text = std::fs::read(&file).unwrap();
+        if unsafe { libc::geteuid() } != 0 {
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+            refused(&[], "is not a file that can be read");
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        refused(&[], "is not a file that can be read");
+        std::fs::remove_dir(&file).unwrap();
+        std::fs::write(&file, text).unwrap();
+    }
+    // the folder an entity note goes into: a file in its place, then one nobody may enter
+    let topics = t.p("vault/Claude/Graph/Topics");
+    let aside = t.p("vault/aside");
+    std::fs::rename(&topics, &aside).unwrap();
+    std::fs::write(&topics, "a file").unwrap();
+    refused(&[], "is not a folder that can be written to");
+    std::fs::remove_file(&topics).unwrap();
+    std::fs::rename(&aside, &topics).unwrap();
+    if unsafe { libc::geteuid() } != 0 {
+        std::fs::set_permissions(&topics, std::fs::Permissions::from_mode(0o000)).unwrap();
+        refused(&[], "is not a folder that can be written to");
+        std::fs::set_permissions(&topics, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    // a good copy the cutover did not have, with a folder in its place now
+    let (t, b) = settled([Some(CLAUDE), None], [Some("{\"extractor_lane\": \"none\"}\n"), None]);
+    std::fs::create_dir(t.p("state/switches.good.json")).unwrap();
+    let (code, out) = t.run("rollback.sh", &b, &[]);
+    assert!(code == 2 && out.contains("is not a file that can be read"), "{out}");
+    assert_eq!(t.read("install/enigma-mcp"), t.read("new/enigma-mcp"));
+}
+
+#[test]
+fn cutover_co_21() {
+    // 26 §1 step 2: a clone of a folder that stops half way leaves no second copy inside the first
+    let t = Tree::new();
+    write_file(&t.p("stubs"), "cp", "#!/bin/bash\nif [ \"$1\" = -cRp ] && [ -d \"$2\" ]; then mkdir -p \"$3\"; exit 1; fi\nexec /bin/cp \"$@\"\n");
+    make_executable(&t.p("stubs/cp"));
+    let path = format!("{}:{}", t.p("stubs").display(), std::env::var("PATH").unwrap_or_default());
+    let (code, out) = t.run("cutover.sh", &t.p("cutover.conf"), &[("PATH", &path)]);
+    assert_eq!(code, 0, "{out}");
+    let b = t.backup();
+    assert!(b.join("vault/Claude/Graph/Topics/T.md").is_file());
+    assert!(!b.join("vault/Claude/Graph/Graph").exists(), "a second copy stands inside the first");
 }

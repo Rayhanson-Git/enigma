@@ -36,15 +36,21 @@ the personal profile. Paths are absolute. A missing or unreadable `reach.json` �
 installed), so the owner runs it by hand, and the blocks and the OpenClaw gate change only when it runs:
 
 1. **Present.** A block is present when its file holds the start marker, then the end marker on a later line.
+   The block runs from the last start marker before that end marker: the lines below a start marker whose end marker
+   was lost are the owner's (RE-20).
 2. **Put back.** A block that is missing, with `--apply`: the file is first copied to
    `{file}.enigma-{YYYYMMDD-HHMMSS}.bak`, then the block (start marker, master text, end marker) is appended at the
    end, through a temporary file and a rename. The report has the line `put back the Enigma block {name} in
-   {file}`. A block that is present is never rewritten. A file that is there but cannot be read as text
-   (not UTF-8, or no permission) is left as it is and counts as a failed put-back (rule 3): only a file
-   that does not exist is started from nothing.
+   {file}`. A block that is present is never rewritten. A master with a line that is one of the block's own markers is
+   not written, because the block could not be told apart again: it counts as a failed put-back (RE-21).
+   A file that is there but cannot be read as text (not UTF-8, or no permission) is left as it is and counts as a
+   failed put-back (rule 3): only a file that does not exist is started from nothing.
 3. **Twice.** `reach-state.json` in the state folder counts, per block, the nights a put-back failed (the
    file could not be written, or the block is still missing after it). A count of 2 or more → exit 3 with
-   `alert: the Enigma block {name} could not be put back twice`. A night it works resets the count.
+   `alert: the Enigma block {name} could not be put back twice`. A take-out (rule 4) that fails is counted the same
+   way, and so is a block that must be out of a file that cannot be read as text, where it may still stand; its line
+   is `could not take out the Enigma block {name}: {reason}` and its alert ends in `could not be taken out twice`.
+   A night it works resets the count.
 4. **Personal blocks** are put back only while `personal` is on and a profile is published; with `personal`
    off or the profile withdrawn they are taken out (with the same dated backup): the bytes from the start marker line through the end of the end
    marker line go, and every other byte, line endings included, stays. Hermes' personal block is
@@ -81,4 +87,5 @@ Hermes reads `SOUL.md`. Its personal block (a `personal` block of §2) is presen
 messaging platform and no scheduled job: its `config` file names none of `telegram`, `discord`, `slack`,
 `whatsapp`, `signal`, `matrix`, `email` as a key with a value (the key written plain or in quotes), and its `cron_dir` holds no entry at all (hidden files such as
 `.DS_Store` count too). A file that
-cannot be read counts as a platform: no profile.
+cannot be read counts as a platform, and so do a `hermes` entry, a `config` or a `cron_dir` that `reach.json` does
+not name: what was not looked at is not known to be quiet. No profile.

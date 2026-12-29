@@ -37,7 +37,7 @@ fn block(v: &Value) -> Option<Block> {
     })
 }
 
-/// The byte range of a block: the start marker line through the end marker on a later line, its line ending
+/// The byte range of a block: the last start marker line before an end marker, through that end marker, its line ending
 /// included (25 §3 rule 1), so taking it out leaves every other byte as it was.
 fn span(text: &str, b: &Block) -> Option<(usize, usize)> {
     let (mut at, mut start) = (0, None);
@@ -45,6 +45,8 @@ fn span(text: &str, b: &Block) -> Option<(usize, usize)> {
         match start {
             None if line.trim() == b.start => start = Some(at),
             Some(a) if line.trim() == b.end => return Some((a, at + line.len())),
+            // a start marker whose end was lost: the lines below it are the owner's
+            Some(_) if line.trim() == b.start => start = Some(at),
             _ => {}
         }
         at += line.len();
@@ -53,7 +55,7 @@ fn span(text: &str, b: &Block) -> Option<(usize, usize)> {
 }
 
 fn stamp() -> String {
-    crate::text::now().format("%Y%m%d-%H%M%S").to_string()
+    crate::text::now().strftime("%Y%m%d-%H%M%S").to_string()
 }
 
 /// Writes a harness file anew: a dated copy of the old bytes beside it, then a temporary file and a rename.
@@ -62,19 +64,25 @@ fn rewrite(file: &Path, text: &str) -> std::io::Result<()> {
         let bak = file.with_file_name(format!("{}.enigma-{}.bak", file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), stamp()));
         std::fs::copy(file, &bak)?;
     }
-    let tmp = file.with_extension("enigma-tmp");
-    std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, file)).inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })
+    crate::vault::replace_owned(file, ".enigma-tmp", "harness_replace", None, text.as_bytes())
 }
 
-/// Does Hermes have a messaging platform or a scheduled job (25 §5)? Unreadable counts as yes.
+/// Counts one more night a block could not be made right (25 §3 rule 3); the second one is an alert.
+fn failed_again(failures: &mut Map<String, Value>, alerts: &mut Vec<String>, name: &str, what: &str) {
+    let n = failures.get(name).and_then(Value::as_u64).unwrap_or(0) + 1;
+    failures.insert(name.into(), json!(n));
+    if n >= ALERT_AFTER {
+        alerts.push(format!("alert: the Enigma block {name} could not be {what} twice"));
+    }
+}
+
+/// Does Hermes have a messaging platform or a scheduled job (25 §5)? What is not named or cannot be read counts as yes.
 fn hermes_busy(h: &Value) -> bool {
     let path = |k: &str| h.get(k).and_then(Value::as_str).map(PathBuf::from);
     let Some(config) = path("config").and_then(|p| std::fs::read_to_string(p).ok()) else { return true };
     let platform = PLATFORM.captures_iter(&config).any(|c| !matches!(&c[2], "null" | "~" | "false" | "{}" | "[]" | "''" | "\"\""));
     let jobs = match path("cron_dir") {
-        None => false,
+        None => true,
         Some(d) => match std::fs::read_dir(&d) {
             // every entry counts, hidden ones too: a job file may start with a dot
             Ok(mut rd) => rd.next().is_some(),
@@ -117,7 +125,7 @@ fn openclaw_gate(state: &Path, oc: &Value, personal: bool, apply: bool, lines: &
         return;
     }
     let tmp = gate.with_extension("enigma-tmp");
-    if let Err(e) = std::fs::write(&tmp, crate::json::indented(&record)).and_then(|_| std::fs::rename(&tmp, &gate)) {
+    if let Err(e) = crate::vault::write_synced(&tmp, crate::json::indented(&record)).and_then(|_| std::fs::rename(&tmp, &gate)) {
         let _ = std::fs::remove_file(&tmp);
         // fail closed: an old gate may still say allowed, and with no gate the handler adds nothing
         alerts.push(match std::fs::remove_file(&gate) {
@@ -147,7 +155,7 @@ pub fn check(state: &Path, apply: bool) -> Result<(Value, i32)> {
     };
     let sw = Switches::load(state);
     let personal = sw.on("personal") && crate::profile::published(state).is_some();
-    let busy = channels.get("hermes").is_some_and(hermes_busy);
+    let busy = channels.get("hermes").is_none_or(hermes_busy);
     let state_file = state.join(STATE);
     let mut failures: Map<String, Value> = std::fs::read(&state_file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let (mut lines, mut alerts, mut rows) = (vec![], vec![], vec![]);
@@ -166,29 +174,40 @@ pub fn check(state: &Path, apply: bool) -> Result<(Value, i32)> {
                 let master = std::fs::read_to_string(&b.master).unwrap_or_default();
                 let sep = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
                 let new = format!("{text}{sep}{}\n{}\n{}\n", b.start, master.trim_end(), b.end);
-                let ok = readable && !master.trim().is_empty() && rewrite(&b.file, &new).is_ok() && std::fs::read_to_string(&b.file).is_ok_and(|t| span(&t, &b).is_some());
+                // a marker line inside the text would leave part of it behind when the block is taken out
+                let clear = !master.lines().any(|line| line.trim() == b.start || line.trim() == b.end);
+                let ok = readable && clear && !master.trim().is_empty() && rewrite(&b.file, &new).is_ok() && std::fs::read_to_string(&b.file).is_ok_and(|t| span(&t, &b).is_some());
                 if ok {
                     action = "put back";
                     lines.push(format!("put back the Enigma block {} in {}", b.name, b.file.display()));
                     failures.remove(&b.name);
                 } else {
-                    let n = failures.get(&b.name).and_then(Value::as_u64).unwrap_or(0) + 1;
-                    failures.insert(b.name.clone(), json!(n));
                     lines.push(format!("could not put back the Enigma block {} in {}", b.name, b.file.display()));
-                    if n >= ALERT_AFTER {
-                        alerts.push(format!("alert: the Enigma block {} could not be put back twice", b.name));
-                    }
+                    failed_again(&mut failures, &mut alerts, &b.name, "put back");
                 }
             }
         } else if !wanted && let Some((a, z)) = present {
             action = "taken out";
             if apply {
                 match rewrite(&b.file, &format!("{}{}", &text[..a], &text[z..])) {
-                    Ok(()) => lines.push(format!("took out the Enigma block {} from {}", b.name, b.file.display())),
-                    Err(e) => lines.push(format!("could not take out the Enigma block {}: {e}", b.name)),
+                    Ok(()) => {
+                        lines.push(format!("took out the Enigma block {} from {}", b.name, b.file.display()));
+                        failures.remove(&b.name);
+                    }
+                    Err(e) => {
+                        lines.push(format!("could not take out the Enigma block {}: {e}", b.name));
+                        failed_again(&mut failures, &mut alerts, &b.name, "taken out");
+                    }
                 }
             }
-        } else if present.is_some() {
+        } else if !wanted && !readable {
+            // the block may be in there: a profile that was withdrawn must not stay without a word
+            action = "unreadable";
+            lines.push(format!("could not take out the Enigma block {}: {} cannot be read as text", b.name, b.file.display()));
+            if apply {
+                failed_again(&mut failures, &mut alerts, &b.name, "taken out");
+            }
+        } else if present.is_some() || !wanted {
             failures.remove(&b.name);
         }
         rows.push(json!({"name": b.name, "present": present.is_some(), "wanted": wanted, "action": action}));

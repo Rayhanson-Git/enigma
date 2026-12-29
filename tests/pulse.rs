@@ -52,7 +52,10 @@ impl Hook {
     }
     fn run(&self, mut c: Command, stdin: &str) -> (i32, String) {
         let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-        child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+        // a child that refuses before it asks never reads: its exit code is the answer, not the closed pipe
+        if let Err(e) = child.stdin.take().unwrap().write_all(stdin.as_bytes()) {
+            assert_eq!(e.kind(), std::io::ErrorKind::BrokenPipe, "{e}");
+        }
         let o = child.wait_with_output().unwrap();
         (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned())
     }
@@ -170,7 +173,7 @@ fn pulse_pu_12() {
     assert!(told.starts_with("15 characters (at most 8500). "), "{said}");
     assert!(told.contains("no group chat, scheduled job, headless run or Enigma child process starts with it"), "{said}");
     // 28 §1: the nightly focus call is given the profile, so the owner is told before the question
-    assert!(told.contains("With the switch profile_refresh on, a sealed Claude call each night reads the whole profile"), "{said}");
+    assert!(told.contains("With the switch profile_refresh on, a sealed cloud call each night reads the whole profile to keep it current: by Claude, or with agent_check on by the agent that extractor_lane names"), "{said}");
     assert!(!said.contains("never get it"), "{said}");
     assert!(!h.state.path().join("profile/personal.md").exists());
 }
@@ -256,6 +259,18 @@ fn pulse_pu_10() {
     assert_eq!(gate("node worker"), Err("a denied parent program"));
     assert_eq!(gate("/usr/bin/worker --x"), Err("a denied parent program"));
     assert_eq!(gate("node run worker"), Ok(()));
+}
+
+#[test]
+fn pulse_pu_13() {
+    // 23 §2.1 rule 7: a denied variable that is set and empty is set
+    let st = tempfile::tempdir().unwrap();
+    std::fs::write(st.path().join("switches.json"), json!({"personal": "on", "personal_entrypoints": ["cli"], "personal_deny": ["FOO"]}).to_string()).unwrap();
+    let sw = enigma_mcp::switches::Switches::load(st.path());
+    let var = |n: &str| (n == "CLAUDE_CODE_ENTRYPOINT").then(|| "cli".to_string()); // what config::var says of an empty FOO
+    let gate = |names: &[String]| enigma_mcp::profile::allowed(&sw, Some("startup"), &var, names, Some(&["zsh".to_string()]));
+    assert_eq!(gate(&[]), Ok(()));
+    assert_eq!(gate(&["FOO".to_string()]), Err("a denied variable is set"));
 }
 
 /// The ancestor walk over a stand-in process list: a pid missing from `table` is a reader that failed.

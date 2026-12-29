@@ -35,7 +35,8 @@ cached between calls. One search reads it once and its lanes go by that reading.
 | `canary` | `off`, `on` | `off` | the session-start hook records what it can see (26 §2) |
 | `eg2_server`, `eg2_model`, `eg2_model_sha256`, `eg2_mmproj`, `eg2_mmproj_sha256` | a non-empty string | unset | the model server, the text model, the media file and their pins that the day path (§3) and the night (20 §4) start; each, when set, wins over its variable of 19 §3.1 |
 | `claude_bin`, `codex_bin`, `codex_home`, `call_timeout` | a non-empty string | unset | the sealed cloud command's programs, Codex home and time limit in seconds (24 §1) |
-| V3 keys: `extractor_lane`, `reread_snapshot`, `embed_minutes` (strings); `daily_calls`, `codex_week_calls` (whole numbers, written as strings of digits; a JSON whole number written into the file by hand is read as the same number); `search_keys`, `reread`, `keys_stage`, `captions`, `ocr`, `media_files` (off/on); `claude_models`, `codex_models` (lists) | | off or unset; `daily_calls` 60 under `full` | 27 |
+| `agent_check` | `off`, `on` | `off` | every night agent is used only after its own safety check (27 §9) |
+| V3 keys: `extractor_lane`, `reread_snapshot`, `embed_minutes` (strings); `daily_calls`, `codex_week_calls` (whole numbers, written as strings of digits; a JSON whole number written into the file by hand is read as the same number); `search_keys`, `reread`, `keys_stage`, `captions`, `ocr`, `media_files` (off/on); `claude_models`, `codex_models` (lists) | | off or unset; under `full` `daily_calls` is 60 | 27 |
 | V4 keys: `profile_refresh` (on/off, default `on`, `off` under `lite`); `second_rating` (off/on); `timebound_sections` (list) | | as named, else off or empty | 28 |
 | V5 keys: `onboard_personal`, `repo_briefs` (off/on); `onboard_agents`, `repos` (lists) | | off or empty | 29 |
 | V6 keys: `router` (on/off/shadow/all, default `on`, `off` under `lite`); `code_memory` (off/on) | | as named, else off | 30 |
@@ -45,6 +46,11 @@ cached between calls. One search reads it once and its lanes go by that reading.
 | `search_cache` | `on`, `off` | `on` (both modes) | the per-note search cache (04 §9); keeps nothing on Windows |
 | `documents` | `on`, `off` | `on` (`off` under `lite`) | PDFs and other documents are embedded at night, found by `search_brain` and read by anchor (32) |
 | `picture_text` | `off`, `on` | `off` | the text inside each picture is read on this Mac at night and embedded (33); it is not `ocr`, and it opens nothing of the upload gate (27 §7) |
+| `picture_notes` | `off`, `on` | `off` | a conversation's transcript note links its pictures and holds the words the upload gate read in each picture that it clears (27 §7.5, 36 §8); only with `captions` and `ocr` on and not under `lite`: otherwise the night takes the pictures out of the notes and removes what was kept |
+| `spelled_words` | `on`, `off` | `on` (`off` under `lite`) | a word that was spelled out letter by letter is written as one word in transcript notes (36 §6) |
+| `transcripts` | `off`, `on` | `off` | the night step that hears the vault's voice clips on this machine and writes a transcript note per conversation (36 §5); how such notes are searched does not hang on it (36 §2) |
+| `time_search` | `on`, `off`, `boosts` | `on` (`off` under `lite`) | `on`: a question that names a time (`last week`, `in March`) also ranks what is dated in it (39); `boosts` moves close results by their day as well, which missed its mark and is not used (39 §4); an explicit `after` or `before` wins |
+| `speech_model` | a path | unset | the folder that holds the speech model's three files (36 §4.5, 15 §11) |
 | `picture_text_min`, `picture_text_model` | a non-empty string | unset | the calibrated lowest score of a picture's text in a plain search, and the model id it was measured on; with either unset a plain search does not use picture text (33 §6) |
 | `organizer_model`, `merge_model` | `propose`, `off`, `on` | `propose` (`off` under `lite`) | the organizer's vote and the choice of merge candidates on the Google model's stored vectors (34 §7): `propose` reports what the job would do and acts on nothing, `on` acts; either is not ready, and acts on nothing, without its settings or a usable store (34 §6) |
 | `organizer_model_min`, `organizer_model_neighbours`, `organizer_model_shape`, `organizer_model_k`, `organizer_model_centred`, `organizer_model_id`; `merge_model_min`, `merge_model_shape`, `merge_model_k`, `merge_model_mutual`, `merge_model_id` | a non-empty string | built in under `full` (unset under `lite`): `organizer_model_min` `0.70`, `_neighbours` `3`, `_shape` `first`, `_k` `5`, `_centred` `yes`, `_id` `embeddinggemma-2-BF16:68bae29d62fb8c7d`; `merge_model_min` `0.75`, `_shape` `mean`, `_k` `2`, `_mutual` `yes`, `_id` `embeddinggemma-2-BF16:68bae29d62fb8c7d` | each job's measured settings and the model id they were measured on (34 §5); `unset` returns a key to its built-in value; the job, not the switch file, reads each as 34 §5 says, and with one unreadable the job is not ready (34 §6) |
@@ -75,7 +81,9 @@ would have. The copy is **usable** when it is there and is a JSON object.
 
 - A damaged `switches.json` with a usable copy: the keys are read from the copy, each checked as above, and
   the first line of `problems` is `{path of switches.json}: damaged; the last good copy (switches.good.json)
-  is in use`.
+  is in use`. Its `extractor_lane` is not taken: the owner may have written his no (27 §2) into the file that cannot
+  be read, so while the file is damaged, with or without a copy, no cloud call is made, as after a recorded no. No
+  line says so beside the one above.
 - A read never writes. No server, hook or night step puts the file back; only `switch --restore` does.
 - The copy is as old as the last set. What was written into `switches.json` by hand is not in it until the
   next `switch NAME VALUE`.
@@ -94,13 +102,16 @@ error (14 §1).
 
 | `switches.json` | What is changed | stdout, one line | Exit |
 |---|---|---|---|
-| damaged, with a usable copy | the damaged bytes are kept beside it as `switches.damaged-{YYYYMMDD-HHMMSS}.json` (local time, mode 600); then the copy's bytes are put in place, byte for byte: a temporary file, mode 600, a rename | `switches.json was damaged; the last good copy was put back` | 0 |
+| damaged, with a usable copy | the damaged bytes are kept beside it as `switches.damaged-{YYYYMMDD-HHMMSS}.json` (local time, mode 600); then the copy's bytes are put in place, byte for byte: a temporary file, mode 600, a rename. A copy under which notes would be sent to a cloud agent (it names a lane that is no `none`, or it is `lite` and names none, 27 §2) is put back with `extractor_lane` as `none` and every other key as it was | `switches.json was damaged; the last good copy was put back` | 0 |
 | a JSON object, or missing | nothing | `switches.json is not damaged; nothing was changed` | 0 |
 | damaged, without a usable copy | nothing | `switches.json is damaged and there is no good copy to put back; the defaults are in use` | 1 |
 | damaged, with a usable copy that cannot be put back: the damaged bytes cannot be read, so they cannot be kept, or a file cannot be written | `switches.json` is left as it is | `switches.json is damaged and could not be put back; the last good copy is in use` | 1 |
 
 In the second row, when the file holds n > 0 values that are not allowed, one more line follows:
-`settings not allowed: {n}`. These lines are what the night reads (17 §3.2 step 6). In the last row the
+`settings not allowed: {n}`. These lines are what the night reads (17 §3.2 step 6). When the copy came back with
+`none`, one line on stderr says so and names the command that records a lane again (LN-43): the night, whose own
+finding says it too (17 §3.2 step 6), restores before
+its sweep, so without this a no in a file with one wrong comma would send every new note that same night. In the last row the
 reason is one line on stderr as well, and every read goes on taking the keys from the copy. A damaged file
 whose bytes cannot be read cannot be kept, so it is never replaced: nothing is changed. When the kept file
 was written and the copy then could not be put in place, the kept file stays.
@@ -115,15 +126,16 @@ lane is computed beside today's keyword and note lanes, from the passage store t
 1. **Query vector.** The query is embedded by the model server (§3) within 4 seconds. No vector → the lane is
    not used, with the reason.
 2. **Rows.** Every row of `passages.db` in the state folder whose kind is not `image`, `audio` or `video`,
-   with its vector. A row of kind `document` scores only in a search that may return documents (32 §6). It never makes the lane used: that is decided by the other rows, as if the store held no document. A row of kind `picture_text` (33 §3) is no note's row: it never makes the lane used, and it scores only in a search that may use picture text (33 §5), where it gives its picture's conversation a place and takes none of the lane's. A row whose vector was made by another model than the one that embedded the query, or
+   with its vector. A key row (27 §5) never scores in this lane: the key rows are a lane of their own. A row of kind `document` scores only in a search that may return documents (32 §6). It never makes the lane used: that is decided by the other rows, as if the store held no document. A row of kind `picture_text` (33 §3) is no note's row: it never makes the lane used, and it scores only in a search that may use picture text (33 §5), where it gives its picture's conversation a place and takes none of the lane's. A row whose vector was made by another model than the one that embedded the query, or
    whose length differs from the query vector's, is refused: it never scores. No store, an unreadable store,
    or no usable row → the lane is not used, with the reason. The reason names the model only when the store
    holds no row of the query's model and length; when such rows exist but none may score in this search (the
    date window, the scope or archived exchanges leave none), the reason says that instead.
 3. **Scores.** A row scores the dot product of its vector and the query vector scaled to unit length. A note
    scores its best row; its **anchors** are the anchors of its best rows, at most 3, best first. A unit gives
-   one anchor, that of its best row: its other windows and its key rows name the same unit (§4) and are not
-   listed again. Notes are ranked by score, then by path.
+   one anchor, that of its best row: its other windows name the same unit (§4) and are not
+   listed again. With `search_keys` on, a unit's key rows count for the anchors as further windows of it do,
+   and for nothing else in this lane (27 §5). Notes are ranked by score, then by path.
 4. **Live check.** Only the notes among this search's candidates (04 §3: they exist now and pass the tag and
    folder filters) are kept: a note deleted since the night is never returned. A candidate is **fresh** when
    the SHA-256 of its bytes now equals its rows' `note_hash`. A candidate that is not fresh (changed since the
@@ -134,7 +146,8 @@ lane is computed beside today's keyword and note lanes, from the passage store t
    anchors and which of them are fresh are exactly what they are in a search that returns no document.
    With `note_lane` on, the note lane of 35 stands where the small-model lane stands here.
 5. **Fusion.** `on`: the lanes are fused as in 04 §7 (keyword, small model, passages, and the substring lane
-   when the keyword lane is empty), with the same weights. `shadow`: the lane is computed and logged, and the
+   when the keyword lane is empty), with the same weights; with `search_keys` on, the keys lane is fused with
+   them at its own, lower weight (27 §5). `shadow`: the lane is computed and logged, and the
    result is exactly today's. No document stands in a fused lane: the notes are fused alone and a document
    is put between them afterwards, by a place of its own (32 §6 step 3), so a note's fused score never
    depends on the documents that match.
@@ -142,7 +155,14 @@ lane is computed beside today's keyword and note lanes, from the passage store t
    taken from its best anchor's passage (18 §4: what the user and the assistant said, nothing else): the first
    line of the passage that holds the query, ignoring case, else the passage's first 200 characters.
 7. **Fallback.** `on` and the lane was not used: the result is today's, and the first hit also has
-   `notice`: `meaning search over passages was not used: {reason}`.
+   `notice`: `meaning search over passages was not used: {reason}`. **A result with no hit** has no first
+   hit to carry a notice: it is then one item that holds `notice` and nothing else, `[{"notice": "…"}]`.
+   This holds for every notice a search can carry (this one, the media notice of §5 step 4, the small
+   model's of 24 §3 rule 3, the note lane's of 35 §1 step 5 and the guards' of 24 §2 rule 1), joined with
+   `; ` in the order they have on a first hit. A search with no hit and nothing to say stays the empty list.
+   So does a search with no note to look in (an empty vault, or a folder, scope, tag or date window that
+   leaves no candidate): no lane ran, so it has no lane notice; the guards' notice (24 §2 rule 1) still
+   applies to it.
 8. **Log.** Each search with the lane `shadow` or `on` appends one JSON line to `search_lane.jsonl` in the
    state folder: `{at, mode, used, reason, ms, hits}` (`hits`: how many notes the lane kept, documents not
    counted; `ms`: the lane's own time). The query text is never logged. This is the record of how many searches the lane answered.
@@ -203,14 +223,16 @@ query vector and a night vector are comparable. Its settings for the day path, a
 
 **Normative.** Acceptance: `acceptance/hints.yaml` (HN cases). Code: `src/search.rs`, `src/lane.rs`.
 
-`search_brain` gains three optional arguments: `scope` (`chats` or `media`), `after` and `before` (dates
-`YYYY-MM-DD`, both ends included). No tool is added. Without them, search is §2 and 04 §7 unchanged. A
-`scope` that is not one of the two, or a date of another shape, is an error naming the argument.
+`search_brain` gains three optional arguments: `scope` (`chats` or `media`; since 2.1 the kinds of step 5),
+`after` and `before` (dates `YYYY-MM-DD`, both ends included). No tool is added. Without them, search is §2 and
+04 §7 unchanged (with `time_search` on, a question that names a time adds a lane: 39). A `scope` that step 5 does not allow, or a date of another shape, is an error naming the
+argument.
 
 1. **`scope=chats`.** The candidates (04 §3) are the notes of kind `chat` (18 §1).
 2. **Date window.** A candidate is kept when one of its dates lies in the window. A chat's dates are those of
    its turn headings (18 §2), read from the note as it is now; another note's date is its note date (20 §2); a
-   note without a date is left out. Dates are compared by their first 10 characters. In the passage lane a row outside the window does not
+   note without a date is left out. Dates are compared by their first 10 characters. A chat is judged with
+   its archived exchanges (29 §1), so it can be kept for the date of one that is not shown. In the passage lane a row outside the window does not
    score, so every anchor lies in the window.
 3. **`scope=media`.** Pictures, voice clips and video are found by their own vectors, and only through the
    passage lane (`search_lane` on and the lane used). Only rows of kind `image`, `audio` or `video` score
@@ -219,10 +241,10 @@ query vector and a night vector are comparable. Its settings for the day path, a
    link in a unit inside the window counts (a unit's date is that of its first turn heading; the head has none),
    so every anchor lies in the window as in step 2. A chat scores its best
    file; its anchors are those of its best files, at most 3; its hit also has `media`, the kind of its best
-   file; its excerpt is that of §2 step 6 with every link target left out. A file no chat links is left out.
-   **A media file's own path is never returned**: until a later
-   release has checked what an image shows, a file may hold something that must not travel, and the
-   conversation is what an agent can read. A plain search that finds a picture by the words inside it (33 §5)
+   file; its excerpt is that of §2 step 6 with every link target left out: the text between `](` and its matching `)`,
+   to the end of the line when the excerpt's length cut the target off, and the name in an embed `![[…]]`. A file no chat links is left out.
+   **A media file's own path is not returned** while `media_files` is off: a file may hold something that must
+   not travel, and the conversation is what an agent can read. With it on, 27 §4 step 3 says which hit names its file. A plain search that finds a picture by the words inside it (33 §5)
    follows the same rule: the conversation, `media`, never the file.
 4. **Media without the lane.** `scope=media` with the lane off, in shadow or not usable → the chats that
    `scope=chats` finds with `search_lane` off: the passage lane is not run for this search, even when it
@@ -232,3 +254,42 @@ query vector and a night vector are comparable. Its settings for the day path, a
    lane and answers from its words (35 §1 step 5), and that step's notice follows in the same `notice`,
    after `; `: `media search was not used: {reason}; meaning search was not used: the passage lane is not
    run in this search`.
+5. **Search by kind (2.1).** `scope` also takes the kinds below, one or several joined by commas (spaces
+   around a value are ignored; a value named twice counts once; an empty value, as in `""` or `chats,`, is the
+   error below). The schema does not change.
+
+   | value | finds |
+   |---|---|
+   | `chats` | notes of kind `chat` (18 §1), and their transcript notes, whose hits are the chat's (36 §2) |
+   | `notes` | notes of kind `note` |
+   | `sessions` | notes of kind `session` |
+   | `entities` | notes of kind `entity` (the graph's notes) |
+   | `documents` | documents (32) |
+   | `pictures` | chats that link an image, as step 3 |
+   | `clips` | chats that link a voice clip or other sound, as step 3 |
+   | `videos` | chats that link a video, as step 3 |
+   | `media` | `pictures`, `clips` and `videos` together (step 3) |
+
+   `archive` and `code` are views, not kinds (29 §1, 30 §5): each stands alone and is written exactly, with no
+   space around it, and naming one with another value is the error below, which says they stand alone. Notes of kind `instruction` or `derived`, and the store's `key` and `picture_text`
+   rows, have no value; a search without `scope` still finds them as before. An unknown value is the error naming
+   `scope`, listing the values (`code` among them only while code memory is on).
+6. **One value of the four kept scopes** (`chats`, `media`, `archive`, `code`) is answered exactly as in steps 1
+   to 4, 29 §1 and 30 §5.
+7. **Note kinds and documents.** The candidates are the notes of the named note kinds; documents come in only when
+   `documents` is named, and then as in a search without `scope` (32 §6, the `documents` setting on). A document
+   has no date, so with `after` or `before` no document is returned. `documents` alone searches documents only;
+   when they cannot be searched (the `documents` setting off, the passage lane not `on`, a date window or a tag
+   filter) the
+   result is one item holding only `notice`: `documents were not searched: {reason}`.
+8. **Media kinds.** As step 3, with the candidate files only those of the named media kinds (a file still scores by
+   its own vector or by its exchange); a hit's `media` is one of them. Without the passage lane, as step 4.
+9. **Both families at once.** A list with a note kind or `documents` and a media kind is searched as two searches
+   (step 7 and step 8), and the two lists are merged by place: the first hit of the family of the first value, the
+   first of the other, the second of the first, and so on; a note already in the list keeps its first place and
+   is the copy found first, as it stands (so `chats,pictures` gives a chat both found without `media`, and
+   `pictures,chats` gives it with `media`); then the limit on the merged list (a negative limit too). Each search is
+   cut to the same limit first, so with `media_files` on several files of one chat can use up the media kinds' places. A `notice` from step 8 stays on its hit, also when the hit kept is the other family's copy (two
+   notices are joined by `; `, a part both hold said once), and when the limit cuts its hit (it is then an item
+   of its own); an item holding only a notice is not a hit: it comes after
+   the merged hits.

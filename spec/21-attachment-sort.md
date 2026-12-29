@@ -125,7 +125,7 @@ separate state for this vault.
    for the source: after the hard link the old name is removed only while it is still the linked file (same
    device and inode); a file put there in between is left, and the moved file is at its destination. (Windows
    gives no such identity: there the old name is removed unchecked.)
-   Notes and catalogs are rewritten through a temporary file and a rename (the file is staged beside the
+   Notes and catalogs are rewritten through a temporary file, synced to the disk, and a rename (the file is staged beside the
    original as `.enigma-sort-RUN-DIGEST`, RUN being the run's own id and DIGEST the first 16 hex digits of the
    SHA-256 of the original's name, so the staged name fits wherever the original's does; a stop between the
    staging and the rename leaves it. Nothing is taken away there on the name alone. A retry stages under the
@@ -166,7 +166,8 @@ at what is there now:
   modification time back: byte for byte what it was. One that was changed since keeps the change: only its
   links are pointed back, and the summary names it. Its new bytes are staged and it is looked at once more right before the rename, as in §5: a
   save made while the undo worked on it stays, and the undo stops there, before any file is moved back; run
-  again, it takes that save as the change to keep. One that is gone is left. One that cannot be read stops
+  again, it takes that save as the change to keep. One with a link to point back that is not valid UTF-8 stops the
+  undo in the same way (AS-30). One that is gone is left. One that cannot be read stops
   the undo before any file is moved back; once it can be read, the undo is run again and finishes;
 - folders the sort created are removed when empty, folders it removed are made again;
 - note hashes in each `manifest.json` are put back where they are still the ones the sort wrote.

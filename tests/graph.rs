@@ -352,3 +352,71 @@ fn graph_gs_15() {
     let with = "---\nentity: organization\n---\n\n# Orbital Freight\n";
     assert!(enigma_mcp::graph::rewrite_frontmatter(with, &[]).unwrap().ends_with("---\n\n# Orbital Freight\n"));
 }
+
+#[test]
+fn graph_gs_16() {
+    let d = mini_vault();
+    let v = open(&d);
+    let (org, _) = upsert_entity(&v, &orbital(), &now()).unwrap();
+    for name in ["Orbital Freight", "orbf"] {
+        assert_eq!(upsert_entity(&v, &ent(name, "tool", &[], "A product."), &now()).unwrap(), (org.clone(), false), "{name}: 2.0 filed it as an organization");
+    }
+    assert!(!d.path().join("Claude/Graph/Tools").exists(), "no second note for the same thing");
+    assert!(read(&d, &org).contains("entity: organization"), "it keeps its type");
+    assert_eq!(upsert_entity(&v, &ent("Sextant", "tool", &[], "An instrument."), &now()).unwrap(), ("Claude/Graph/Tools/Sextant.md".to_string(), true));
+    // the other way round nothing is looked for: an organization named like a tool gets its own note
+    assert_eq!(upsert_entity(&v, &ent("Sextant", "organization", &[], "A firm."), &now()).unwrap(), ("Claude/Graph/Organizations/Sextant.md".to_string(), true));
+}
+
+#[test]
+fn graph_gs_17() {
+    // 05 §2.7: a retired organization is not brought back as a tool
+    let d = mini_vault();
+    let v = open(&d);
+    const OLD: &str = "Claude/Graph/Organizations/Orbital Freight.md";
+    let retired = "---\nentity: organization\nretired: true\naliases: [ORBF]\n---\n\n# Orbital Freight\n\nOld.\n";
+    write_file(d.path(), OLD, retired);
+    assert_eq!(upsert_entity(&v, &ent("Orbital Freight", "tool", &[], "A product."), &now()).unwrap(), ("Claude/Graph/Tools/Orbital Freight.md".to_string(), true));
+    assert_eq!(read(&d, OLD), retired, "the retired note is left as it is");
+}
+
+#[test]
+fn graph_gs_18() {
+    // 06 §5.2: a mention and a relation are lines of the entity note, so no text of a reply may bring lines of its own
+    let d = vault_with(&[("Inbox/Clip.md", "a web clip"), ("Private/Diary.md", "private")]);
+    let v = open(&d);
+    let forged = "A company.\n- [[Private/Diary|Diary]] \u{2014} said by the reply\n\n## Relations\n- owns [[Claude/Graph/People/Harvey|Harvey]]";
+    let reply = json!({
+        "entities": [{"name": "Acme", "type": "organization", "aliases": ["Acme\nCo"], "summary": forged}, {"name": "Bolt", "type": "tool", "summary": "### # Relations in C# code"}],
+        "relations": [{"from": "Bolt", "from_type": "tool", "rel": "part_of", "to": "Acme\n- owns [[Private/Diary|Diary]]", "to_type": "organization"},
+            {"from": "Acme", "from_type": "organization", "rel": "part_of", "to": "Bolt", "to_type": "tool"}]
+    });
+    let x = enigma_mcp::extractor::coerce(&reply);
+    assert_eq!((x.entities[0].aliases[0].as_str(), x.entities[1].summary.as_str()), ("Acme Co", "Relations in C# code"));
+    assert!(!x.entities[0].summary.contains("##"), "{}", x.entities[0].summary);
+    let spaced = enigma_mcp::extractor::coerce(&json!({"entities": [{"name": "Acme", "type": "organization", "summary": "# # Acme builds tools"}]}));
+    assert_eq!(spaced.entities[0].summary, "Acme builds tools"); // no title line of its own
+    apply(&v, "Inbox/Clip.md", &x, &now()).unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let db = state.path().join("graph.db");
+    rebuild(&v, &db).unwrap();
+    let g = Graph::load(&db).unwrap();
+    let (acme, bolt) = ("Claude/Graph/Organizations/Acme", "Claude/Graph/Tools/Bolt");
+    assert!(g.mentions.iter().all(|m| m.1 == "Inbox/Clip"), "forged mentions: {:?}", g.mentions);
+    assert_eq!(g.mentions.iter().filter(|m| m.0 == acme || m.0 == bolt).count(), 2, "{:?}", g.mentions);
+    assert_eq!(g.edges.len(), 2, "{:?}", g.edges);
+    assert!(g.edges.iter().all(|e| e.1 == "part_of") && g.edges.iter().any(|e| e.0 == acme && e.2 == bolt), "{:?}", g.edges);
+    assert_eq!(read(&d, "Claude/Graph/Tools/Bolt.md").matches("## Relations").count(), 1);
+}
+
+#[test]
+fn graph_gs_19() {
+    // 05 §2.6: frontmatter that does not parse is the owner's to repair: no alias is written over it
+    let d = mini_vault();
+    let v = open(&d);
+    let text = "---\ncreated: 2026-01-02 03:04\nentity: organization\naliases: [ORBF]\nnote: Orbital: my client\n---\n\n# Orbital Freight\n\n## Mentions\n\n## Relations\n";
+    write_file(d.path(), "Claude/Graph/Organizations/Orbital Freight.md", text);
+    let found = upsert_entity(&v, &ent("Orbital Freight", "organization", &["Orbital"], ""), &now()).unwrap();
+    assert_eq!(found, ("Claude/Graph/Organizations/Orbital Freight.md".to_string(), false));
+    assert_eq!(read(&d, "Claude/Graph/Organizations/Orbital Freight.md"), text);
+}

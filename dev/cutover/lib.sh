@@ -18,6 +18,14 @@ plain_dir() { # NAME: the process list is matched against this folder as text, s
   */. | */.. | */./* | */../*) die "$1 must not hold a . or .. folder: the process list is matched against it as text" ;;
   esac
 }
+no_night() { # INSTALL_DIR NIGHT_DIR WHAT: dies while a night of this install runs, or when that cannot be told
+  # shortcut: a night that starts in the moment after this check is not seen, upgrade to holding the night's lock if that ever bites
+  local listing
+  listing="$(ps -Ao args=)" && [ -n "$listing" ] || die "the process list could not be read (ps failed); the $3 does not swap on what it cannot tell (nothing was changed)"
+  if grep -q -F -e "$1/enigma-night" -e "$1/enigma-mcp librarian" -e "$1/enigma-mcp index" ${2:+-e "$2/librarian-nightly.sh"} <<<"$listing"; then
+    die "this install's night is running; run the $3 again when it has ended (nothing was changed)"
+  fi
+}
 newest_backup() { ls -1d "$BACKUP_ROOT"/[0-9]*-[0-9]* 2>/dev/null | sort | tail -1; }
 epoch_of_pid() { # start time of a process in seconds since the epoch (macOS ps; C locale, since lstart follows the language)
   local lstart; lstart="$(LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null | sed 's/^ *//')" || return 1

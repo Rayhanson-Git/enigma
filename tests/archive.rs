@@ -144,3 +144,33 @@ fn archive_ar_10() {
     let lines = archive::propose(&Vault::open(d.path()).unwrap(), st.path(), true, "2026-11-19").unwrap();
     assert_eq!(lines, ["- [ ] [[Chats/Long#t3]] 2026-11-19"]);
 }
+
+#[test]
+fn archive_ar_12() {
+    // 31 §4: a ledger that cannot be read says nothing about what to protect
+    let (d, st) = setup();
+    let v = Vault::open(d.path()).unwrap();
+    std::fs::write(st.path().join("switches.json"), r#"{"facts": "on"}"#).unwrap();
+    assert_eq!(archive::propose(&v, st.path(), false, "2026-11-18").unwrap().len(), 1, "no ledger yet: the list as before");
+    std::fs::create_dir_all(st.path().join("facts")).unwrap();
+    std::fs::write(st.path().join("facts/ledger.json"), "{ cut short").unwrap();
+    let e = archive::propose(&v, st.path(), true, "2026-11-18").unwrap_err();
+    assert!(e.msg.contains("facts/ledger.json cannot be read"), "{}", e.msg);
+    assert!(!d.path().join("Claude/Archive.md").exists());
+}
+
+#[test]
+fn archive_ar_13() {
+    // 29 §1: a line ticked while the vault is read stays: the run stops instead of writing the older list back
+    let (d, st) = setup();
+    let old = "# Archive\n\n- [ ] [[Chats/Long#t7]] 2026-10-02\n";
+    write_file(d.path(), "Claude/Archive.md", old);
+    let (file, ticked) = (d.path().join("Claude/Archive.md"), old.replace("[ ]", "[x]"));
+    let (to, text) = (file.clone(), ticked.clone());
+    enigma_mcp::faults::act("archive_look", move || std::fs::write(to, text).unwrap());
+    let e = archive::propose(&Vault::open(d.path()).unwrap(), st.path(), true, "2026-11-19");
+    enigma_mcp::faults::reset();
+    assert!(e.is_err_and(|e| e.msg.contains("changed while the vault was read")));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), ticked);
+    assert_eq!(archive::propose(&Vault::open(d.path()).unwrap(), st.path(), true, "2026-11-19").unwrap().len(), 1, "run again, it finishes");
+}

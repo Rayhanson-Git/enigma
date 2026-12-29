@@ -1,10 +1,10 @@
 //! Structured sheets (10): schemas, validation, row matching, upsert, query, check.
 use crate::error::{Error, Kind, Result};
 use crate::extractor::json_to_y;
-use crate::text::{casefold, collapse_ws, display, minute_stamp, quoted, split_lines, strip};
-use crate::vault::{Vault, get, json_safe, parse, read_lenient};
+use crate::text::{casefold, collapse_ws, display, minute_stamp, quoted, strip};
+use crate::vault::{Vault, get, json_safe, parse, read_lenient, unreadable};
 use crate::yaml::{Y, dump_block};
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::sync::LazyLock;
@@ -23,7 +23,6 @@ fn re(p: &str) -> Regex {
 static DATE: LazyLock<Regex> = LazyLock::new(|| re(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"));
 static TRACKING: LazyLock<Regex> = LazyLock::new(|| re(r"^(utm_.*|ref|src|gh_src|lever-origin)$"));
 static URL: LazyLock<Regex> = LazyLock::new(|| re(r"^(?:([A-Za-z][A-Za-z0-9+.-]*):)?(?://([^/?#]*))?([^?#]*)(?:\?([^#]*))?(?:#(.*))?$"));
-static TOP_KEY: LazyLock<Regex> = LazyLock::new(|| re(r"^([A-Za-z_][\w-]*):"));
 static LOG_HEAD: LazyLock<Regex> = LazyLock::new(|| re(r"^## Log[ \t]*$"));
 static HEADING: LazyLock<Regex> = LazyLock::new(|| re(r"^#{1,6} "));
 static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| re(r"\{([^{}]*)\}"));
@@ -272,8 +271,8 @@ pub fn normalize(v: &Y) -> Y {
     match v {
         Y::Date(d) => Y::Str(crate::text::date_display(d)),
         Y::DateTime(dt, off) => {
-            let mut t = dt.format("%Y-%m-%dT%H:%M:%S").to_string();
-            let us = chrono::Timelike::nanosecond(dt) / 1000;
+            let mut t = dt.strftime("%Y-%m-%dT%H:%M:%S").to_string();
+            let us = dt.subsec_nanosecond() / 1000;
             if us != 0 {
                 t.push_str(&format!(".{us:06}"));
             }
@@ -491,6 +490,37 @@ pub fn match_row(v: &Vault, sc: &Schema, fields: &[(Y, Y)]) -> Result<(Option<St
 
 // ------------------------------------------------------------------ writing
 
+/// The top-level key a frontmatter line starts (10 §6 step 8), as YAML reads it: any name before a colon that a space
+/// or the line's end follows, its quotes left out. A continued value, a list item and a comment start none.
+fn top_key(line: &str) -> Option<&str> {
+    let first = line.chars().next()?;
+    if matches!(first, '"' | '\'') {
+        // the quote that closes the name: not one written with a backslash, or twice, inside it
+        let (mut at, inner) = (0, &line[1..]);
+        while let Some(c) = inner[at..].chars().next() {
+            let twice = c == '\'' && first == '\'' && inner[at + 1..].starts_with('\'');
+            if c == first && !twice {
+                return inner[at + 1..].trim_start().starts_with(':').then_some(&inner[..at]);
+            }
+            let pair = twice || (c == '\\' && first == '"');
+            at += c.len_utf8() + if pair { inner[at + 1..].chars().next().map_or(0, char::len_utf8) } else { 0 };
+        }
+        return None;
+    }
+    if first.is_whitespace() || first == '#' || line == "-" || line.starts_with("- ") {
+        return None;
+    }
+    let colon = line.match_indices(':').find(|(i, _)| line[i + 1..].chars().next().is_none_or(char::is_whitespace))?.0;
+    Some(line[..colon].trim_end())
+}
+
+/// Where the value of the key at `at` ends: before the next key, and before the comments and empty lines above that key.
+fn value_end(lines: &[String], at: usize) -> usize {
+    let next = lines.iter().skip(at + 1).position(|l| top_key(l).is_some()).map_or(lines.len(), |n| n + at + 1);
+    let above = lines[at + 1..next].iter().rev().take_while(|l| l.starts_with('#') || l.trim().is_empty()).count();
+    next - above
+}
+
 /// One frontmatter line (or a block) for key: value (10 §6).
 fn fm_line(k: &str, v: &Y) -> String {
     match v {
@@ -515,7 +545,7 @@ pub fn append_log(body: &str, line: &str) -> String {
     format!("{}{mid}{}", &body[..start], &body[end..])
 }
 
-fn log_line(now: &NaiveDateTime, col: &str, from: Option<&Y>, to: &Y, agent: &str) -> String {
+fn log_line(now: &DateTime, col: &str, from: Option<&Y>, to: &Y, agent: &str) -> String {
     let from = from.filter(|f| !matches!(f, Y::Null)).map_or("(new)".to_string(), display);
     format!("- {} {col}: {from} \u{2192} {} (agent: {agent})", crate::text::day(now), display(to))
 }
@@ -524,7 +554,7 @@ fn set(meta: &mut Vec<(Y, Y)>, k: &str, v: Y) {
     crate::graph::set_key(meta, k, v);
 }
 
-fn create(v: &Vault, sc: &Schema, merged: &[(Y, Y)], body: Option<&str>, agent: &str, now: &NaiveDateTime, suffixed: bool) -> Result<Value> {
+fn create(v: &Vault, sc: &Schema, merged: &[(Y, Y)], body: Option<&str>, agent: &str, now: &DateTime, suffixed: bool) -> Result<Value> {
     validate_fields(sc, merged, true)?;
     let mut meta = merged.to_vec();
     set(&mut meta, "created", s(&minute_stamp(now)));
@@ -555,7 +585,7 @@ fn create(v: &Vault, sc: &Schema, merged: &[(Y, Y)], body: Option<&str>, agent: 
 }
 
 /// sheet_upsert (10 §6).
-pub fn upsert(v: &Vault, sheet: &str, fields: &[(Y, Y)], body: Option<&str>, agent: &str, now: &NaiveDateTime) -> Result<Value> {
+pub fn upsert(v: &Vault, sheet: &str, fields: &[(Y, Y)], body: Option<&str>, agent: &str, now: &DateTime) -> Result<Value> {
     let sc = get_schema(v, sheet)?;
     let (mut row, mut backfill) = match_row(v, &sc, fields)?;
     if row.is_none() {
@@ -581,6 +611,10 @@ pub fn upsert(v: &Vault, sheet: &str, fields: &[(Y, Y)], body: Option<&str>, age
     let text = v.read(&path)?;
     let stored = parse(&text)?;
     let (fm, body_text) = split_text(&text);
+    // where a value ends cannot be told in frontmatter that does not parse: a patch could take the owner's lines with it
+    if unreadable(&text)? {
+        return Err(err(format!("The frontmatter of {path} cannot be read; nothing was changed. Repair it by hand first.")));
+    }
     let mut changed = Map::new();
     let mut changes: Vec<(String, Y)> = Vec::new();
     for (k, val) in &merged {
@@ -595,14 +629,15 @@ pub fn upsert(v: &Vault, sheet: &str, fields: &[(Y, Y)], body: Option<&str>, age
     if changed.is_empty() {
         return Ok(json!({"result": "updated", "path": path, "changed": {}}));
     }
-    let mut lines: Vec<String> = fm.map(|f| split_lines(f).into_iter().map(String::from).collect()).unwrap_or_default();
+    let mut lines: Vec<String> = fm.map(|f| f.lines().map(String::from).collect()).unwrap_or_default();
     let mut sets = changes.clone();
     sets.push(("agent".into(), s(agent)));
     for (k, val) in &sets {
         let new = fm_line(k, val);
-        match lines.iter().position(|l| TOP_KEY.captures(l).is_some_and(|c| &c[1] == k)) {
+        // of a key that stands twice the last one counts
+        match lines.iter().rposition(|l| top_key(l) == Some(k.as_str())) {
             Some(i) => {
-                let end = lines.iter().skip(i + 1).position(|l| TOP_KEY.is_match(l)).map_or(lines.len(), |j| j + i + 1);
+                let end = value_end(&lines, i);
                 lines.splice(i..end, new.lines().map(String::from));
             }
             None => lines.extend(new.lines().map(String::from)),
@@ -614,7 +649,19 @@ pub fn upsert(v: &Vault, sheet: &str, fields: &[(Y, Y)], body: Option<&str>, age
             body = append_log(&body, &log_line(now, k, get(&stored, k), val, agent));
         }
     }
-    v.write(&path, &format!("---\n{}\n---\n\n{body}", lines.join("\n")), true, true)?;
+    let out = format!("---\n{}\n---\n\n{body}", lines.join("\n"));
+    // written in braces, or indented, frontmatter cannot be changed line by line
+    let back = parse(&out)?;
+    let is_set = |k: &Y| sets.iter().any(|(set, _)| *set == display(k));
+    // the line breaks that end a text depend on what follows it, and a NaN is not equal to itself
+    let kept = |a: &Y, b: &Y| match (a, b) {
+        (Y::Str(a), Y::Str(b)) => a.trim_end_matches('\n') == b.trim_end_matches('\n'),
+        _ => quoted(a) == quoted(b),
+    };
+    if sets.iter().any(|(k, _)| get(&back, k).is_none()) || stored.iter().any(|(k, val)| !is_set(k) && !back.iter().any(|(k2, val2)| k2 == k && kept(val2, val))) {
+        return Err(err(format!("The frontmatter of {path} cannot be changed line by line; nothing was changed. Write it as `key: value` lines first.")));
+    }
+    v.write(&path, &out, true, true)?;
     Ok(json!({"result": "updated", "path": path, "changed": changed}))
 }
 

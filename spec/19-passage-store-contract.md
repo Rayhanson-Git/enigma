@@ -126,6 +126,8 @@ through CIM, within 2 seconds (or the query's budget when that is shorter), and 
 quotes or `.exe` on both sides. A live recorded process whose command line could not be read in that time is
 **unchecked**: it is never signalled and its lock is kept (§3.4), a start reads it again until it can be checked
 and starts nothing beside it (step 2), and a query sends nothing (§3.6). Stopping (§3.4) and the guard (§3.5) have Windows sentences of their own.
+The read of the command line waits for its reader no longer than that limit: a process the read left behind can
+hold the pipe open, and the read then counts as not done in time.
 The client goes to `127.0.0.1` directly: a proxy named in the environment (`ALL_PROXY`, `HTTP_PROXY`,
 `HTTPS_PROXY`) is not used and no redirect is followed, so the text to embed never leaves for another host.
 
@@ -146,7 +148,8 @@ wall-clock time, handed down by whoever started the work (the night script, 20 �
 Each setting is read from its switch first (22 §1: `eg2_server`, `eg2_model`, `eg2_model_sha256`, `eg2_mmproj`,
 `eg2_mmproj_sha256`), when the switch file holds it, and from the variable otherwise; `ENIGMA_EG2_IDLE_SECONDS`
 has no switch. The night (20 §4) and the day path (22 §3) read them the same way.
-A required setting that is unset in both is a `pin` fault naming its variable. The **model id** is
+A required setting that is unset in both is a `pin` fault naming its switch and its variable:
+`eg2_model is not set (the switch eg2_model, or the variable ENIGMA_EG2_MODEL)`. The **model id** is
 `{file name of the text model without its extension}:{first 16 hex digits of its pin, lowercase}`.
 
 ### 3.2 start(state, settings, load, deadline)
@@ -158,7 +161,13 @@ query's start under way (22 §3 step 3) is never stopped by it and never runs be
 
 1. **Pins.** The SHA-256 of every file to be loaded is computed and compared with its pin (hex, case ignored).
    A missing file, a missing pin or a mismatch is a `pin` fault. Nothing is started.
-2. **One instance.** `helper.lock` in the state folder is JSON: `{pid, port, load, model, server}`. When it
+2. **One instance.** `helper.lock` in the state folder is JSON: `{pid, port, load, model, server, started}`.
+   `started` is the server's creation time as the system reports it (Windows, macOS and Linux), written at the
+   start; a lock without it (an older build, or a system that does not report the time) is checked by the command
+   line alone. A live process whose creation time is known and is not the recorded one is another program that
+   got the pid: it is not the server, and its command line is not read. A live process with the recorded
+   creation time whose command line cannot be read (not in time, no program to read it with, or an empty line,
+   as a process with more rights gives) is unchecked (§3) on every system. When the lock
    names a live process whose command line contains `server` and `--port {port}`, whose model id is the one asked for, whose load
    covers the one asked for (`full` covers `text`) and which answers `GET /health` with 200 within 2 seconds,
    `start` **attaches** to it and starts nothing. Otherwise the leftover is stopped (§3.4) and the lock removed.
@@ -202,11 +211,17 @@ Media takes no prefix.
 
 ### 3.4 stop, stop_leftover(state)
 
-The server's process group gets SIGTERM; if the server is still alive after 5 seconds, SIGKILL. Windows has no
+The server's process group gets SIGTERM; if the server is still alive after 5 seconds, and the process at the
+pid is still the recorded server by the check of §3.2 step 2 (the pid may have gone to another program in
+those seconds), SIGKILL. When that check cannot be made then (the process is unchecked, §3), there is no second
+signal and the lock stays, and a `start` launches nothing beside it: it fails as in §3.2 step 2. Windows has no
 SIGTERM: the server and every process it started are ended at once (`taskkill /T /F`). `stop` first checks, as
 §3.2 step 2 does, that the process at the pid is still the server this helper started or attached to: one that is
 not is never signalled. An unchecked recorded
-process (§3) is not signalled and its lock stays. The lock is
+process (§3) is not signalled and its lock stays. **A check for a stop that cannot be made is made again**, at
+most 5 times in all, a fifth of a second apart, before the stop treats the process as unchecked: one slow read
+of a command line (Windows, 2 seconds each) must not leave a server loaded that the next read would have
+known. This holds for the check before the first signal and for the one before the second. The lock is
 removed when it still names this server: once this one died, a query may have started and recorded its own
 (22 §3), which is left running and recorded. `stop_leftover` does the same from the lock file alone and
 reports whether there was one. In this release the night is the only owner, so stopping an attached helper

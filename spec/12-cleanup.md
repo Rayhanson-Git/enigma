@@ -74,7 +74,8 @@ the pass.
 | stub without canonical, or gone | line dropped, *removed* += 1 |
 
 A changed file is overwritten (not when `dry`). Lines are never touched outside
-the relation grammar, and every other byte is kept.
+the relation grammar, and every other byte is kept. So a note that is not valid UTF-8, of which a lenient reading
+drops bytes, is skipped here and in §4.2 (CL-19).
 
 ### 4.2 flatten_stubs(now, dry = false) → {flattened, retired_stubs}
 
@@ -107,7 +108,7 @@ leniently):
 1. For every note — stubs and tombstones included — each relation section
    line (05 §2.3) whose trimmed form matches the relation regex adds its
    target to the *inbound* set.
-2. Live notes become candidates `{path: entity path, name: file stem, type:
+2. Live notes, but for one whose properties are unreadable (05 §2.6, CL-18), become candidates `{path: entity path, name: file stem, type:
    display() of entity or "topic", supported}` where supported = the Mentions
    section has any line starting `- ` or the Relations section has any.
 Result: candidates not supported and not in inbound, as `{path, name, type,

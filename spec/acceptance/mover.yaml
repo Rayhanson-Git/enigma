@@ -17,3 +17,19 @@ cases:
   - id: MV-08 CRLF and undecodable bytes preserved (only the link bytes change)
   - id: MV-09 self link travels with the note ("[[Signal#Top]]" inside Signal.md becomes "[[02 - Orbit/Signal#Top]]" in the moved file)
   - id: MV-10 protected rewrite refuses before touching anything; error lists ["Claude/Graph/Topics/Signal Topic.md"]
+  - id: MV-11 a note saved between the plan and its rewrite keeps the save, and its link is rewritten
+  - id: MV-12 a manifest that cannot be read
+    then: the move fails, the note is at its old place, every note is byte-identical and nothing is left to undo
+  - id: MV-13 a note saved after its rewrite, in a move that then fails
+    then: the saved line stays and its link is turned back
+  - id: MV-14 a file that arrives at the destination during the plan
+    then: the move fails; both files keep their bytes
+  - id: MV-15 an undo whose manifest step fails
+    then: the error is raised and the note, its links and the journal are what the move had made of them; once the manifest is whole the same undo works
+  - id: MV-17 a note saved while its rewrite is being written beside it
+    then: the move fails, the save stays and the moved note is at its old place
+  - id: MV-16 a rewritten note keeps its permissions, and one that is a link stays a link (POSIX)
+  - id: MV-18 a journal line that was cut short
+    then: the next move's record starts a line of its own; an earlier move can still be undone, and the undo writes the cut line back as it is
+  - id: MV-19 an undo whose manifest step fails, in a vault where the owner has since written a link to the old place
+    then: every file is what it was before the undo, that link too
