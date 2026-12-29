@@ -817,7 +817,8 @@ fn attachments_as_31() {
     // 21 §3: moving a link would move the file it leads to, so the plan refuses it by name
     let ex = ex();
     write_file(&ex.vault, "Mine/own.png", "OWN");
-    common::symlink(ex.vault.join("Mine/own.png"), &ex.vault.join(S).join("file_l1-link.png"));
+    // relative: a full path that goes through a short 8.3 name on Windows counts as one out of the vault
+    common::symlink("../../Mine/own.png", &ex.vault.join(S).join("file_l1-link.png"));
     let e = ex.sort().unwrap_err();
     assert!(e.msg.contains("file_l1-link.png: a link stands in the export"), "{}", e.msg);
     assert_eq!(ex.read("Mine/own.png"), "OWN");
