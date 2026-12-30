@@ -535,7 +535,11 @@ fn value_end(lines: &[String], at: usize) -> usize {
 fn fm_line(k: &str, v: &Y) -> String {
     match v {
         // a day that does not exist stays a text: bare, it would make the row, and so the sheet, unreadable
-        Y::Str(t) if DATE.is_match(t) && parse(&format!("---\nd: {t}\n---\n")).is_ok() => format!("{k}: {t}"),
+        Y::Str(t) if DATE.is_match(t) && parse(&format!("---\nd: {t}\n---\n")).is_ok() => {
+            // a name such as No keeps its quotes, or YAML would read another key
+            let key = if crate::yaml::parse_doc(k).is_ok_and(|read| read == Some(s(k))) { k.to_string() } else { json!(k).to_string() };
+            format!("{key}: {t}")
+        }
         _ => dump_block(&[(s(k), v.clone())]).trim().to_string(),
     }
 }

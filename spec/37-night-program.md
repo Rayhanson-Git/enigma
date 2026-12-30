@@ -132,7 +132,8 @@ slash; the credential rule reads it with `/`.
    `part or all of the present {REL} is missing there; the whole of it is {place under replaced}`.
 3. **A linked settings file** (KIND `harness`) is put back where the link leads, so the link stays. A snapshot that holds
    only the link (one taken before 2.1) → `restore: {REL} is only a link in {SNAPSHOT}; there is no copy to put back`, exit 2.
-   One that leads to a credential file now → the credential refusal, exit 2.
+   One that leads to a credential file now → the credential refusal, exit 2. Where a folder stands by now, a link to
+   one included → `restore: {REL} is a folder now; nothing was changed`, exit 2. The script says the same.
 4. **A link on the way.** A linked folder is kept as a link, so what lies behind it was never copied: a REL behind a
    link in the snapshot → `restore: {REL} is not in {SNAPSHOT}/{KIND}`, exit 2. For KIND `vault` and `state`, a REL behind
    a link in the target's folder → `restore: {REL} lies behind a link in the {KIND} folder; nothing was changed`, exit 2.

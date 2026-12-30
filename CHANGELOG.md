@@ -26,6 +26,7 @@ running servers after the update.
   - Two snapshots at the same moment no longer delete each other's unfinished folder.
   - `--keep 0` is refused when you schedule the night. Before, it was accepted and then every night failed.
   - A linked settings file that leads into a folder for credentials is not copied.
+  - `restore` refuses to set a whole folder aside for one settings file.
   - Before `restore` puts back older answers about pictures, it warns that a no you gave since then no longer holds.
   - The snapshot script refuses what the program refuses: a snapshot folder inside the vault, and a note behind a linked
     folder. It puts a linked settings file back where the link leads.

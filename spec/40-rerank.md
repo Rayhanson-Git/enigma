@@ -49,7 +49,8 @@ The same `llama-server` program as the embedding helper's (19 §3), started with
 with its own `helper.lock`, `helper.start.lock` and `helper.log`, under the rules of 19 §3.2 and 22 §3: attached first,
 started in the background when `query_server` is on, never two starts, none while the night holds `embed.lock`, a
 failed start not repeated for 10 minutes. A search whose passage lane is on begins that start before its own lanes run,
-so that a cold start loads both models at once. It unloads the model after the idle seconds of 19 §3.1.
+so that a cold start loads both models at once. It has four places of 2,048 tokens: a text of 600 characters and a usual
+question fit, in any script. It unloads the model after the idle seconds of 19 §3.1.
 
 A running server whose lock names another model than the settings (another file or pin, 19 §3.1) is never asked: with
 `query_server` on it is replaced by the right one, else the reason is `the running reranker has another model`. The
@@ -63,8 +64,8 @@ next stop ends it.
 
 ## 5. When it fails
 
-A search waits for it for 2 seconds at most. Without an answer in time, or with one that has no finite score for every
-text, the list stays as it was and the result carries the notice `the reranker was not used: {reason}`.
+A search waits for it for 2 seconds at most. Without an answer in time, or with one that has not one finite score for
+every text, the list stays as it was and the result carries the notice `the reranker was not used: {reason}`.
 
 It is made for a graphics chip. On a machine where the server runs on the processor alone it may never answer in time:
 leave `rerank` off there.

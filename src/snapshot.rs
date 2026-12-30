@@ -409,10 +409,14 @@ pub fn restore(s: &Settings, r: &Restore, now: &DateTime) -> Done {
     if r.kind == "harness" && leads_to_credential(&dst, base) {
         return failed(2, format!("restore: refusing credential file {rel}"));
     }
+    if r.kind == "harness" && dst.is_dir() {
+        return failed(2, format!("restore: {rel} is a folder now; nothing was changed"));
+    }
     let present = fs::symlink_metadata(&dst).is_ok();
     // 27 §7.4: the answers cannot be made again, and with an older copy a later no is gone
     let looks = Path::new(crate::gate::DIR).join(crate::look::LOOKS);
-    let answers = r.kind == "state" && looks.starts_with(&inside) && base.join(&looks).exists() && !same_entry(&held.join(&looks), &base.join(&looks));
+    // in small letters: a disk may take GATE for gate
+    let answers = r.kind == "state" && looks.starts_with(inside.to_string_lossy().to_lowercase()) && base.join(&looks).exists() && !same_entry(&held.join(&looks), &base.join(&looks));
     let err: Vec<String> = answers
         .then(|| format!("restore: {rel} holds your answers about pictures: with the ones of {name}, a no given since no longer holds; what is replaced is kept in {}", s.root.join("replaced").display()))
         .into_iter()

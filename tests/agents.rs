@@ -520,8 +520,9 @@ fn agents_ag_19() {
 fn agents_ag_20() {
     // 27 §9 step 3: a check waits for the one that is recording, so neither result is lost
     let r = Rig::new();
-    let held = common::hold(r.state.path(), "agent-checks.lock");
     std::thread::scope(|s| {
+        // held in here, so that a panic lets go of it before the scope waits for the check
+        let held = common::hold(r.state.path(), "agent-checks.lock");
         let check = s.spawn(|| r.check("claude"));
         while r.runs("claude") == 0 && !check.is_finished() {
             std::thread::sleep(std::time::Duration::from_millis(20));

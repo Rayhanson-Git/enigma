@@ -64,7 +64,10 @@ class Handler(BaseHTTPRequestHandler):
         if b.get("rerank_fail"):
             return self.reply(500, {"error": {"message": "fake failure"}})
         scores = [None if b.get("rerank_null") else float(b.get("prefer", "?") in d) for d in asked["documents"]]
-        self.reply(200, {"results": [{"index": i, "relevance_score": s} for i, s in enumerate(scores)]})
+        results = [{"index": i, "relevance_score": s} for i, s in enumerate(scores)]
+        if b.get("rerank_twice"):
+            results.append({"index": 0, "relevance_score": 9.0})
+        self.reply(200, {"results": results})
 
     def do_POST(self):
         asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))

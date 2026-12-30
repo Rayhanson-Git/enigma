@@ -13,7 +13,7 @@ pub const GUARD_EXIT: i32 = 75;
 // measured, not taste: video fails at the server's default batch of 512
 const MODEL_FLAGS: [&str; 11] = ["--embedding", "-c", "8192", "-b", "8192", "-ub", "8192", "-np", "1", "--video-fps", "1"];
 // two threads: the graphics chip does the work, and more of them only wait (40 §4)
-const RERANK_FLAGS: [&str; 11] = ["--rerank", "-c", "4096", "-b", "2048", "-ub", "2048", "-np", "4", "-t", "2"];
+const RERANK_FLAGS: [&str; 11] = ["--rerank", "-c", "8192", "-b", "2048", "-ub", "2048", "-np", "4", "-t", "2"];
 /// The reranker's folder in the state folder.
 pub const RERANK_DIR: &str = "rerank";
 const READY_WITHIN: Duration = Duration::from_secs(120);
@@ -646,12 +646,13 @@ impl Helper {
     fn rerank(&self, question: &str, texts: &[String], deadline: SystemTime) -> Res<Vec<f64>> {
         let out = self.post("/v1/rerank", &json!({"query": question, "documents": texts}), deadline)?;
         let mut scores = vec![None; texts.len()];
-        for r in out["results"].as_array().into_iter().flatten() {
+        // as many entries as texts, and below none left empty: one score for each
+        for r in out["results"].as_array().filter(|all| all.len() == texts.len()).into_iter().flatten() {
             if let Some(place) = r["index"].as_u64().and_then(|i| scores.get_mut(usize::try_from(i).ok()?)) {
                 *place = r["relevance_score"].as_f64().filter(|s| s.is_finite());
             }
         }
-        scores.into_iter().collect::<Option<Vec<f64>>>().ok_or_else(|| Failure { fault: Fault::Server, msg: "a text has no score".into() })
+        scores.into_iter().collect::<Option<Vec<f64>>>().ok_or_else(|| Failure { fault: Fault::Server, msg: "not one score for each text".into() })
     }
 
     /// stop (19 §3.4).

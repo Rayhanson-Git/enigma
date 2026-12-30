@@ -8,7 +8,7 @@ cases:
   - {id: RR-04, given: "RR-03 with rerank on", then: "each text asked about begins with the note's title, holds its date in brackets and no more than 600 characters of its passage; the question is with it"}
   - {id: RR-05, given: "a note found by its words only, whose third section holds the question's words", then: "that section is read, not the first"}
   - {id: RR-06, given: "ten notes that share a word, and FAKE prefers a word of the tenth, then of the eighth", then: "the tenth is not read and stays; the eighth moves up; with limit 1 the one result is the first of the new order"}
-  - {id: RR-07, given: "FAKE fails, then sends a score that is no number, then answers later than 2 seconds", then: "each time today's order, and a notice that the reranker was not used, with the reason"}
+  - {id: RR-07, given: "FAKE fails, then sends a score that is no number, then two scores for one text, then answers later than 2 seconds", then: "each time today's order, and a notice that the reranker was not used, with the reason"}
   - {id: RR-08, given: "rerank on", when: "a search that is not search_brain's", then: "nothing is asked and no server starts"}
   - {id: RR-09, given: "no reranker running", when: "a search with query_server on; then stop_leftover on the state folder", then: "it is started once, in its own folder, with --rerank and the pinned file; the stop ends both servers"}
   - {id: RR-10, given: "no reranker running and embed.lock held", then: "no start; the notice says that the night is using the model"}

@@ -196,6 +196,10 @@ restore() {
     fi
     dst="$(readlink -f "$dst")"
   fi
+  if [ "$kind" = harness ] && [ -d "$dst" ]; then
+    echo "restore: $rel is a folder now; nothing was changed" >&2
+    return 2
+  fi
   if [ "$apply" != --apply ]; then
     if [ -d "$src" ]; then diff -rq "$src" "$dst" && echo same; else diff -u "$dst" "$src" && echo same; fi
     return 0

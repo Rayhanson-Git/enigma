@@ -633,4 +633,8 @@ fn sheets_sh_48() {
         assert_eq!(meta.len(), 4, "a column stands twice: {t}");
         assert!(t.contains("\nOwn Note: kept\n") && t.matches("No").count() == 2, "{t}");
     }
+    // a day is written without quotes, its column's name still with them
+    upsert_(&d, &f(&[("org", s("Lumen")), ("No", s("2026-07-11"))]));
+    let t = read(&d, "Hiring/Roles/Lumen.md");
+    assert!(t.contains(": 2026-07-11\n") && enigma_mcp::vault::get(&enigma_mcp::vault::parse(&t).unwrap(), "No").is_some(), "{t}");
 }

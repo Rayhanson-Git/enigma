@@ -119,7 +119,7 @@ fn rerank_rr_07() {
     let f = three();
     set(&f.rig, json!({}));
     f.rig.serve_reranker();
-    for (how, why) in [(json!({"rerank_fail": true}), "HTTP 500"), (json!({"rerank_null": true}), "a text has no score"), (json!({"rerank_delay": 4}), "did not answer within 2 seconds")] {
+    for (how, why) in [(json!({"rerank_fail": true}), "HTTP 500"), (json!({"rerank_null": true}), "not one score for each text"), (json!({"rerank_twice": true}), "not one score for each text"), (json!({"rerank_delay": 4}), "did not answer within 2 seconds")] {
         behave(&f.rig, how);
         let hits = brain(&f, "lighthouse", 20);
         assert_eq!(paths(&hits), TODAY, "{why}");
@@ -154,6 +154,8 @@ fn rerank_rr_09() {
     assert_eq!(starts.len(), 2, "one embedding server, one reranker");
     let (own, model) = (&starts[1], f.rig.settings.mmproj.as_ref().unwrap().to_string_lossy().into_owned());
     assert!(own.contains(&"--rerank".to_string()) && own.contains(&model) && !own.contains(&"--embedding".to_string()), "{own:?}");
+    // 40 §4: four places of 2,048 tokens, or one text of 600 Chinese letters makes it refuse the whole search
+    assert!(own.windows(2).any(|w| w == ["-c", "8192"]) && own.windows(2).any(|w| w == ["-np", "4"]), "{own:?}");
     let pid = |file: &str| serde_json::from_slice::<Value>(&std::fs::read(f.rig.state.join(file)).unwrap()).unwrap()["pid"].as_u64().unwrap() as u32;
     let both = [pid("helper.lock"), pid("rerank/helper.lock")];
     assert!(both.iter().all(|p| alive(*p)) && both[0] != both[1]);

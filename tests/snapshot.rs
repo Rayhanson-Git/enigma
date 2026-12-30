@@ -765,6 +765,12 @@ fn snapshot_np_68() {
         let o = if by_script { script(&d, &[&["restore"][..], &args].concat()) } else { restore(&d, &args) };
         assert_eq!((o.code, &o.err), (2, &refused), "script: {by_script}");
         assert_eq!(std::fs::read_to_string(p("home/secrets/claude.json")).unwrap(), "from secrets");
+        // a folder stands there by now: it is never set aside for one file
+        link("home/dotfiles", "home/.claude/settings.json");
+        let o = if by_script { script(&d, &[&["restore"][..], &args].concat()) } else { restore(&d, &args) };
+        assert_eq!((o.code, o.err), (2, vec!["restore: .claude/settings.json is a folder now; nothing was changed".to_string()]), "script: {by_script}");
+        assert!(p("home/dotfiles/config.toml").is_file());
+        link("home/secrets/claude.json", "home/.claude/settings.json");
         std::fs::remove_dir_all(p("snaps")).unwrap();
         let taken = run();
         assert!(taken.code == 0 && taken.err.contains(&"snapshot: skipped .claude/settings.json (credential file or folder)".to_string()), "script: {by_script} {:?}", taken.err);
@@ -804,6 +810,11 @@ fn snapshot_np_69() {
         std::fs::remove_dir_all(d.path().join("snaps/replaced")).unwrap();
         let o = restore(&d, &["latest", "state", rel]);
         assert_eq!((o.out.as_str(), o.err), ("same", vec![]));
+    }
+    // the folder typed in other letters, where the disk takes them for the same
+    if d.path().join("state/GATE").exists() {
+        put(d.path(), "state/gate/looks.tsv", &new);
+        assert_eq!(restore(&d, &["latest", "state", "GATE"]).err, said("GATE"));
     }
     put(d.path(), "state/manifest.json", "{}\n");
     assert_eq!(restore(&d, &["latest", "state", "manifest.json", "--apply"]).err, Vec::<String>::new());
