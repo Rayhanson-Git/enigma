@@ -23,6 +23,7 @@ The state dir is `~/.enigma-mcp/<digest>/` or `ENIGMA_STATE_DIR` (01 §4).
 | `helper.lock` | compact JSON `{pid, port, load, model, server, started}` (`started` only when the system reports it) | embedding helper (19 §3) | no (written in place) | 19 §3.2 |
 | `helper.log` | the model server's own output | embedding helper (19 §3) | replaced at each start | 19 §3.2 |
 | `helper.start.lock` | empty file, OS lock | embedding helper: every start (19 §3.2, 22 §3) | — | 22 §3 |
+| `rerank/` | the same three files, for the reranker's own server | the reranker (40 §4) | as above | 40 §4 |
 | `attachment-sort/{run}/` | `journal.json` and `before/` copies | attachment sort (21 §5) | journal through a temp file and a rename | 21 §5 |
 | `embed_night.json` | compact JSON `{alerted, stalled}` | night embedding (20 §4) | yes (temp + rename) | 20 §4 |
 | `embed.lock` | empty file, OS lock | night embedding (20 §2) | — | 20 §2 |

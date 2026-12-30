@@ -733,6 +733,21 @@ fn documents_dc_18() {
     assert_eq!(routed.iter().find(|h| h["path"] == MANUAL).unwrap()["why"], json!(["passages"]));
 }
 
+/// acceptance/rerank.yaml
+#[test]
+fn rerank_rr_13() {
+    let f = library(true, true);
+    switches(&f, f.rig.rerank_on(json!({"search_lane": "on", "documents": "on"})));
+    f.rig.serve_reranker();
+    let hits = plain(&f, "windlass");
+    assert!(documents_in(&hits).contains(&MANUAL), "{hits:?}");
+    let asked = f.rig.reranked().unwrap();
+    let name = MANUAL.rsplit('/').next().unwrap();
+    let read = asked["documents"].as_array().unwrap().iter().map(|d| d.as_str().unwrap()).find(|d| d.starts_with(name));
+    assert_eq!(read, Some(format!("{name}\n{D1}").as_str()), "{asked}");
+    enigma_mcp::helper::stop_leftover(&f.rig.state);
+}
+
 #[test]
 fn documents_dc_19() {
     let (with, without) = (library(true, true), library(false, true));

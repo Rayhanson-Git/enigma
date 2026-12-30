@@ -289,6 +289,32 @@ fn transcripts_tr_28() {
 }
 
 #[test]
+fn rerank_rr_18() {
+    let f = fix();
+    f.rig.serve_reranker();
+    std::fs::write(f.rig.state.join("switches.json"), json!({"transcripts": "on"}).to_string()).unwrap();
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_enigma-night"))
+        .args(["transcribe", f.vault.path().to_str().unwrap(), "--state-dir", f.rig.state.to_str().unwrap(), "--attended", "--minutes", "5"])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&o.stdout), "transcripts: not started: the model server is running\n");
+}
+
+#[test]
+fn rerank_rr_17() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let f = stored();
+    f.rig.serve_reranker();
+    std::fs::write(f.rig.state.join("switches.json"), f.rig.rerank_on(json!({"mode": "lite", "search_lane": "on"})).to_string()).unwrap();
+    let read = |query: &str| {
+        f.search_with(query, &Hints::default()).unwrap();
+        let asked = f.rig.reranked().unwrap();
+        asked["documents"].as_array().unwrap().iter().map(|d| d.as_str().unwrap().to_string()).find(|d| d.starts_with("Sea\n")).unwrap()
+    };
+    assert!(read("nothing").contains("zebra quantum crossing"), "by its anchor");
+}
+
+#[test]
 fn transcripts_tr_11() {
     // the drawers count a transcript under its own kind, and a vault without one lists no such key
     let f = fix();

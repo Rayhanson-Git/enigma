@@ -64,6 +64,15 @@ fn query_server_qs_04() {
 }
 
 #[test]
+fn query_server_qs_11() {
+    let rig = Rig::new();
+    std::fs::create_dir_all(&rig.state).unwrap();
+    let other = std::fs::File::create(rig.state.join("embed.lock")).unwrap();
+    other.lock_shared().unwrap();
+    assert!(!helper::night_busy(&rig.state), "another search that looks is not the night");
+}
+
+#[test]
 fn query_server_qs_05() {
     let rig = Rig::new();
     let start = || helper::start(&rig.state, &rig.settings, Load::Text, SystemTime::now() + Duration::from_secs(30)).unwrap();

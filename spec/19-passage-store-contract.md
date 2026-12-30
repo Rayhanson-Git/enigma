@@ -224,7 +224,7 @@ of a command line (Windows, 2 seconds each) must not leave a server loaded that 
 known. This holds for the check before the first signal and for the one before the second. The lock is
 removed when it still names this server: once this one died, a query may have started and recorded its own
 (22 §3), which is left running and recorded. `stop_leftover` does the same from the lock file alone and
-reports whether there was one. In this release the night is the only owner, so stopping an attached helper
+reports whether there was one; the reranker's server (40 §4) is stopped with it. In this release the night is the only owner, so stopping an attached helper
 stops the server too.
 
 ### 3.5 guard(state, deadline)

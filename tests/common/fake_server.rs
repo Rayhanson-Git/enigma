@@ -56,8 +56,21 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.reply(200, {"status": "ok"})
 
+    def rerank(self, asked):
+        with open(os.path.join(here, "reranked.json"), "w") as f:
+            json.dump(asked, f)
+        b = behave()
+        time.sleep(b.get("rerank_delay", 0))
+        if b.get("rerank_fail"):
+            return self.reply(500, {"error": {"message": "fake failure"}})
+        scores = [None if b.get("rerank_null") else float(b.get("prefer", "?") in d) for d in asked["documents"]]
+        self.reply(200, {"results": [{"index": i, "relevance_score": s} for i, s in enumerate(scores)]})
+
     def do_POST(self):
-        inputs = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["input"]
+        asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/v1/rerank":
+            return self.rerank(asked)
+        inputs = asked["input"]
         with open(os.path.join(here, "requests.log"), "a") as f:
             for item in inputs:
                 f.write(json.dumps(item)[:300] + "\n")
@@ -137,6 +150,30 @@ impl Rig {
     /// The inputs the server was asked to embed so far, one JSON text each (cut at 300 characters).
     pub fn inputs(&self) -> Vec<String> {
         std::fs::read_to_string(self.file("requests.log")).map(|t| t.lines().map(String::from).collect()).unwrap_or_default()
+    }
+
+    /// The reranker's server (acceptance/rerank.yaml), up before a search; the media file stands in for its model.
+    /// Attached once more, which reads its command line (Windows), as lane_rig's `serve` does.
+    pub fn serve_reranker(&self) {
+        let (model, model_sha256) = (self.settings.mmproj.clone().unwrap(), self.settings.mmproj_sha256.clone().unwrap());
+        let s = Settings { model, model_sha256, mmproj: None, mmproj_sha256: None, ..self.settings.clone() };
+        for _ in 0..2 {
+            let by = std::time::SystemTime::now() + std::time::Duration::from_secs(30);
+            enigma_mcp::helper::start(&self.state.join(enigma_mcp::helper::RERANK_DIR), &s, enigma_mcp::helper::Load::Rerank, by).unwrap();
+        }
+    }
+
+    /// The switches that turn it on.
+    pub fn rerank_on(&self, mut sw: Value) -> Value {
+        let s = &self.settings;
+        let own = serde_json::json!({"rerank": "on", "eg2_server": s.server, "eg2_model": s.model, "eg2_model_sha256": s.model_sha256, "rerank_model": s.mmproj, "rerank_model_sha256": s.mmproj_sha256});
+        sw.as_object_mut().unwrap().extend(own.as_object().unwrap().clone());
+        sw
+    }
+
+    /// The last question and texts the server was asked to rerank.
+    pub fn reranked(&self) -> Option<Value> {
+        std::fs::read(self.file("reranked.json")).ok().map(|b| serde_json::from_slice(&b).unwrap())
     }
 
     pub fn requests(&self) -> usize {

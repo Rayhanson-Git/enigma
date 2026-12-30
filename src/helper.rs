@@ -12,6 +12,10 @@ pub const LOG: &str = "helper.log";
 pub const GUARD_EXIT: i32 = 75;
 // measured, not taste: video fails at the server's default batch of 512
 const MODEL_FLAGS: [&str; 11] = ["--embedding", "-c", "8192", "-b", "8192", "-ub", "8192", "-np", "1", "--video-fps", "1"];
+// two threads: the graphics chip does the work, and more of them only wait (40 §4)
+const RERANK_FLAGS: [&str; 11] = ["--rerank", "-c", "4096", "-b", "2048", "-ub", "2048", "-np", "4", "-t", "2"];
+/// The reranker's folder in the state folder.
+pub const RERANK_DIR: &str = "rerank";
 const READY_WITHIN: Duration = Duration::from_secs(120);
 const HEALTH_WITHIN: Duration = Duration::from_secs(2);
 const REQUEST_CAP: Duration = Duration::from_secs(600);
@@ -53,11 +57,17 @@ fn fail<T>(fault: Fault, msg: impl Into<String>) -> Res<T> {
 pub enum Load {
     Text,
     Full,
+    /// The reranker's server (40 §4), in a folder of its own.
+    Rerank,
 }
 
 impl Load {
     fn name(self) -> &'static str {
-        if self == Load::Full { "full" } else { "text" }
+        match self {
+            Load::Text => "text",
+            Load::Full => "full",
+            Load::Rerank => "rerank",
+        }
     }
 }
 
@@ -439,14 +449,16 @@ pub fn alive(pid: u32) -> bool {
     os::alive(pid)
 }
 
-/// Is this state folder's model server running (36 §5.1)? A lock whose server cannot be told counts as running.
+/// Is a model server of this state folder running, the reranker's too (36 §5.1, 40 §4)? A lock whose server cannot be told counts as running.
 pub fn running(state: &Path) -> bool {
-    read_lock(state).is_some_and(|lock| checked(&lock) != Some(false))
+    [state.to_path_buf(), state.join(RERANK_DIR)].iter().any(|own| read_lock(own).is_some_and(|lock| checked(&lock) != Some(false)))
 }
 
 /// stop_leftover(state) (19 §3.4): true when there was a lock.
+/// The reranker's server goes with it (40 §4).
 pub fn stop_leftover(state: &Path) -> bool {
-    leftover(state, &checked) != Leftover::Absent
+    let own = leftover(state, &checked) != Leftover::Absent;
+    leftover(&state.join(RERANK_DIR), &checked) != Leftover::Absent || own
 }
 
 fn leftover(state: &Path, check: &dyn Fn(&Lock) -> Option<bool>) -> Leftover {
@@ -516,7 +528,7 @@ pub fn start(state: &Path, s: &Settings, load: Load, deadline: SystemTime) -> Re
 fn start_held(state: &Path, s: &Settings, load: Load, deadline: SystemTime) -> Res<Helper> {
     check_pin(&s.model, &s.model_sha256)?;
     let media = match (load, &s.mmproj, &s.mmproj_sha256) {
-        (Load::Text, ..) => None,
+        (Load::Text | Load::Rerank, ..) => None,
         (Load::Full, Some(file), Some(pin)) => {
             check_pin(file, pin)?;
             Some(file)
@@ -535,7 +547,7 @@ fn start_held(state: &Path, s: &Settings, load: Load, deadline: SystemTime) -> R
                 None => return fail(Fault::Start, "the recorded model server could not be checked"),
             }
         };
-        let covers = lock.load == Load::Full.name() || load == Load::Text;
+        let covers = lock.load == load.name() || (lock.load == Load::Full.name() && load == Load::Text);
         let ours = lock.model == model && covers && server;
         if ours && healthy(lock.port, HEALTH_WITHIN) {
             return Ok(Helper { pid: lock.pid, port: lock.port, model, state: state.to_path_buf(), server: lock.server, started: lock.started });
@@ -567,7 +579,7 @@ fn launch(state: &Path, s: &Settings, media: Option<&PathBuf>, load: Load, model
     if let Some(file) = media {
         cmd.arg("--mmproj").arg(file);
     }
-    cmd.args(MODEL_FLAGS).args(["--host", "127.0.0.1", "--port", &port.to_string()]);
+    cmd.args(if load == Load::Rerank { RERANK_FLAGS } else { MODEL_FLAGS }).args(["--host", "127.0.0.1", "--port", &port.to_string()]);
     cmd.args(["--sleep-idle-seconds", &s.idle_seconds.to_string(), "--offline", "--no-webui"]);
     cmd.stdin(Stdio::null()).stdout(log).stderr(errors);
     let pid = os::spawn(&mut cmd).map_err(|e| start_fault(format!("cannot start {}: {e}", s.server.display())))?;
@@ -597,22 +609,27 @@ fn cut(text: &str) -> String {
 }
 
 impl Helper {
-    /// embed(inputs, deadline) (19 §3.3) → the vectors and the prompt tokens the server counted.
-    pub fn embed(&self, inputs: &[Value], deadline: SystemTime) -> Res<(Vec<Vec<f32>>, u64)> {
+    /// One POST to the server → its reply, read as JSON.
+    fn post(&self, path: &str, body: &Value, deadline: SystemTime) -> Res<Value> {
         let Ok(left) = deadline.duration_since(SystemTime::now()) else { return fail(Fault::Deadline, "the deadline has passed") };
         let late = |e: String| {
             let fault = if SystemTime::now() >= deadline { Fault::Deadline } else { Fault::Server };
             Failure { fault, msg: cut(&e) }
         };
-        let body = serde_json::to_vec(&json!({"input": inputs, "encoding_format": "float"})).map_err(|e| late(e.to_string()))?;
-        let url = format!("http://127.0.0.1:{}/v1/embeddings", self.port);
+        let body = serde_json::to_vec(body).map_err(|e| late(e.to_string()))?;
+        let url = format!("http://127.0.0.1:{}{path}", self.port);
         let mut resp = agent(left.min(REQUEST_CAP)).post(&url).header("Content-Type", "application/json").send(&body[..]).map_err(|e| late(e.to_string()))?;
         let status = resp.status().as_u16();
         let bytes = resp.body_mut().with_config().limit(REPLY_LIMIT).read_to_vec().map_err(|e| late(e.to_string()))?;
         if status != 200 {
             return fail(Fault::Server, format!("HTTP {status}: {}", cut(&String::from_utf8_lossy(&bytes))));
         }
-        let out: Value = serde_json::from_slice(&bytes).map_err(|e| late(format!("unreadable reply: {e}")))?;
+        serde_json::from_slice(&bytes).map_err(|e| late(format!("unreadable reply: {e}")))
+    }
+
+    /// embed(inputs, deadline) (19 §3.3) → the vectors and the prompt tokens the server counted.
+    pub fn embed(&self, inputs: &[Value], deadline: SystemTime) -> Res<(Vec<Vec<f32>>, u64)> {
+        let out = self.post("/v1/embeddings", &json!({"input": inputs, "encoding_format": "float"}), deadline)?;
         // a coordinate that is not a finite number (NaN is sent as null) makes the whole vector unreadable
         let vector = |d: &Value| d["embedding"].as_array()?.iter().map(|x| x.as_f64().map(|f| f as f32).filter(|f| f.is_finite())).collect::<Option<Vec<f32>>>();
         let vectors: Vec<Vec<f32>> = out["data"].as_array().map(|data| data.iter().filter_map(vector).collect()).unwrap_or_default();
@@ -620,6 +637,18 @@ impl Helper {
             return fail(Fault::Server, format!("{} vectors for {} inputs", vectors.len(), inputs.len()));
         }
         Ok((vectors, out["usage"]["prompt_tokens"].as_u64().unwrap_or(0)))
+    }
+
+    /// The reranker's score of each text for the question (40 §3), in the order of the texts.
+    fn rerank(&self, question: &str, texts: &[String], deadline: SystemTime) -> Res<Vec<f64>> {
+        let out = self.post("/v1/rerank", &json!({"query": question, "documents": texts}), deadline)?;
+        let mut scores = vec![None; texts.len()];
+        for r in out["results"].as_array().into_iter().flatten() {
+            if let Some(place) = r["index"].as_u64().and_then(|i| scores.get_mut(usize::try_from(i).ok()?)) {
+                *place = r["relevance_score"].as_f64().filter(|s| s.is_finite());
+            }
+        }
+        scores.into_iter().collect::<Option<Vec<f64>>>().ok_or_else(|| Failure { fault: Fault::Server, msg: "a text has no score".into() })
     }
 
     /// stop (19 §3.4).
@@ -662,6 +691,15 @@ pub fn query_vector(state: &Path, text: &str, budget: Duration) -> Option<Vec<f3
 /// The same with the model id that made the vector, or the reason there is none (22 §2).
 pub fn query_embedding(state: &Path, text: &str, budget: Duration) -> std::result::Result<(String, Vec<f32>), String> {
     let until = SystemTime::now() + budget;
+    let helper = attached(state, budget)?;
+    match helper.embed(&[json!(query(text))], until) {
+        Ok((vectors, _)) => vectors.into_iter().next().map(|v| (helper.model, v)).ok_or_else(|| "the model server sent no vector".into()),
+        Err(f) => Err(unanswered(&f, budget)),
+    }
+}
+
+/// The recorded server, which alone may get a query's text.
+fn attached(state: &Path, budget: Duration) -> std::result::Result<Helper, String> {
     let lock = read_lock(state).ok_or("no model server is running")?;
     // the query text goes to the recorded server or to nobody
     match check_server(&lock, budget) {
@@ -669,11 +707,13 @@ pub fn query_embedding(state: &Path, text: &str, budget: Duration) -> std::resul
         Some(false) => return Err("the recorded model server is gone".into()),
         None => return Err("the recorded model server could not be checked".into()),
     }
-    let helper = Helper { pid: lock.pid, port: lock.port, model: lock.model, state: state.to_path_buf(), server: lock.server, started: lock.started };
-    match helper.embed(&[json!(query(text))], until) {
-        Ok((vectors, _)) => vectors.into_iter().next().map(|v| (helper.model, v)).ok_or_else(|| "the model server sent no vector".into()),
-        Err(f) if f.fault == Fault::Deadline => Err(format!("the model server did not answer within {} seconds", budget.as_secs_f32())),
-        Err(f) => Err(format!("the model server failed: {}", f.msg)),
+    Ok(Helper { pid: lock.pid, port: lock.port, model: lock.model, state: state.to_path_buf(), server: lock.server, started: lock.started })
+}
+
+fn unanswered(f: &Failure, budget: Duration) -> String {
+    match f.fault {
+        Fault::Deadline => format!("the model server did not answer within {} seconds", budget.as_secs_f32()),
+        _ => format!("the model server failed: {}", f.msg),
     }
 }
 
@@ -737,27 +777,35 @@ fn recent_failure(state: &Path, s: &Settings) -> Option<String> {
     failed.get(&fail_key(state, s)).filter(|(at, _)| at.elapsed() < RETRY_AFTER).map(|(_, why)| why.clone())
 }
 
-/// Is a live server recorded, whatever its health? One that could not be checked counts as live: nothing starts beside it.
-fn recorded_alive(state: &Path, within: Duration) -> bool {
-    read_lock(state).is_some_and(|l| check_server(&l, within) != Some(false))
+/// May this recorded server answer for these settings? Vectors name their model and scores do not, so the reranker's
+/// must be of the model the settings name (40 §4).
+fn answers(lock: &Lock, s: &Settings, load: Load) -> bool {
+    load != Load::Rerank || lock.model == model_id(s)
+}
+
+/// Is a live server recorded that may answer, whatever its health? One that could not be checked counts as live:
+/// nothing starts beside it.
+fn recorded_alive(state: &Path, s: &Settings, load: Load, within: Duration) -> bool {
+    read_lock(state).is_some_and(|l| answers(&l, s, load) && check_server(&l, within) != Some(false))
 }
 
 /// Is the night's embedding run holding its lock (20 §2 step 1)?
 pub fn night_busy(state: &Path) -> bool {
     let Ok(f) = std::fs::File::open(state.join(NIGHT_LOCK)).map(crate::lock::Held) else { return false };
-    matches!(f.0.try_lock(), Err(std::fs::TryLockError::WouldBlock))
+    // shared: two searches that look at once never take each other for the night
+    matches!(f.0.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock))
 }
 
 /// One background start under helper.start.lock, never waited for (22 §3 step 3).
-fn start_in_background(state: &Path, s: &Settings) {
-    let (state, s) = (state.to_path_buf(), s.clone());
+fn start_in_background(state: &Path, night: &Path, s: &Settings, load: Load) {
+    let (state, night, s) = (state.to_path_buf(), night.to_path_buf(), s.clone());
     std::thread::spawn(move || {
         let _ = std::fs::create_dir_all(&state);
         let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(state.join(START_LOCK)).map(crate::lock::Held) else { return };
-        if f.0.try_lock().is_err() || recorded_alive(&state, READ_WITHIN) || night_busy(&state) {
+        if f.0.try_lock().is_err() || recorded_alive(&state, &s, load, READ_WITHIN) || night_busy(&night) {
             return;
         }
-        if let Err(e) = start_held(&state, &s, Load::Text, SystemTime::now() + READY_WITHIN) {
+        if let Err(e) = start_held(&state, &s, load, SystemTime::now() + READY_WITHIN) {
             FAILED.lock().unwrap_or_else(|e| e.into_inner()).insert(fail_key(&state, &s), (std::time::Instant::now(), e.to_string()));
         }
     });
@@ -765,11 +813,45 @@ fn start_in_background(state: &Path, s: &Settings) {
 
 /// query_or_start(state, settings, text, budget) (22 §3): attach, or start a text server when allowed and wait within the budget.
 pub fn query_or_start(state: &Path, s: Option<&Settings>, text: &str, budget: Duration) -> std::result::Result<(String, Vec<f32>), String> {
+    ask_or_start(state, state, s, Load::Text, budget, &|left| query_embedding(state, text, left))
+}
+
+/// The reranker's scores (40 §4), from its own server in the state folder, attached or, if it `may_start`, started as a query's.
+pub fn rerank_or_start(state: &Path, s: &Settings, may_start: bool, question: &str, texts: &[String], budget: Duration) -> std::result::Result<Vec<f64>, String> {
+    let own = state.join(RERANK_DIR);
+    ask_or_start(&own, state, may_start.then_some(s), Load::Rerank, budget, &|left| {
+        let until = SystemTime::now() + left;
+        let helper = attached(&own, left)?;
+        if helper.model != model_id(s) {
+            return Err("the running reranker has another model".into());
+        }
+        helper.rerank(question, texts, until).map_err(|f| unanswered(&f, left))
+    })
+}
+
+/// Starts the reranker's server when none is recorded, and never waits: a search calls it before its other model
+/// loads, so that a cold start loads both at once (40 §4).
+pub fn warm_reranker(state: &Path, s: &Settings) {
+    let own = state.join(RERANK_DIR);
+    if recent_failure(&own, s).is_none() {
+        start_in_background(&own, state, s, Load::Rerank);
+    }
+}
+
+/// `state` holds the server's own files, `night` the night's lock.
+fn ask_or_start<T>(
+    state: &Path,
+    night: &Path,
+    s: Option<&Settings>,
+    load: Load,
+    budget: Duration,
+    ask: &dyn Fn(Duration) -> std::result::Result<T, String>,
+) -> std::result::Result<T, String> {
     let clock = std::time::Instant::now();
-    let first = query_embedding(state, text, budget);
+    let first = ask(budget);
     let Some(s) = s else { return first };
     // a live server is never replaced by a query, only waited for (22 §3 step 5): it may still be loading
-    let starting = !recorded_alive(state, budget.saturating_sub(clock.elapsed()));
+    let starting = !recorded_alive(state, s, load, budget.saturating_sub(clock.elapsed()));
     if first.is_ok() || (!starting && clock.elapsed() >= budget) {
         return first;
     }
@@ -777,10 +859,10 @@ pub fn query_or_start(state: &Path, s: Option<&Settings>, text: &str, budget: Du
         if let Some(why) = recent_failure(state, s) {
             return Err(format!("the model server could not start: {why}"));
         }
-        if night_busy(state) {
+        if night_busy(night) {
             return Err("the night is using the model".into());
         }
-        start_in_background(state, s);
+        start_in_background(state, night, s, load);
     }
     loop {
         let left = budget.saturating_sub(clock.elapsed());
@@ -788,10 +870,11 @@ pub fn query_or_start(state: &Path, s: Option<&Settings>, text: &str, budget: Du
             return Err(format!("the model server could not start: {why}"));
         }
         if let Some(lock) = read_lock(state)
+            && answers(&lock, s, load)
             && check_server(&lock, left) == Some(true)
             && healthy(lock.port, left.min(Duration::from_millis(300)))
         {
-            return query_embedding(state, text, budget.saturating_sub(clock.elapsed()));
+            return ask(budget.saturating_sub(clock.elapsed()));
         }
         if left.is_zero() {
             return Err("the model server is starting".into());

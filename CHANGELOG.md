@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.2
+
+- **New, and off until you turn it on: a reranker.** A small model on your machine reads the first eight results of a
+  search with your question and puts them in order. It adds no result and drops none, and the order it finds counts for
+  half. I tested it once, on 160 of my own questions that I had not used before. 135 of them had something useful in the
+  first ten results: the first five got better for 49 and worse for 1. It adds about 0.17 seconds to a search on a Mac mini
+  and uses about 390 MB of memory while it is loaded. The README says
+  [what it needs](README.md#what-some-parts-need).
+
 ## 2.1.1
 
 Fixes only. Nothing you have written changes, no setting changes, and there is no new part. Restart running servers after

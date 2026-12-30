@@ -850,6 +850,7 @@ vault's path is a link and you used the scripts before 2.1, those snapshots hold
 | How a voice clip sounds | what the Media row needs, `media_files` on, and an agent whose model takes sound as input and can open a file on this machine. Enigma finds the clip; that agent listens. No agent I tried could do it from the path alone, so attach the clip by hand |
 | Picture text | the `picture_text` setting, `tesseract` in a usual program folder or named in `ENIGMA_TESSERACT`, and a score you calibrate once ([spec/33-picture-text.md](spec/33-picture-text.md)) |
 | Media | the model's media file, and `ffmpeg` and `ffprobe` for audio and video |
+| The reranker | `gte-reranker-modernbert-base` as a GGUF file (0.3 GB), named in `rerank_model` with its SHA-256 in `rerank_model_sha256`, `rerank` on, and a `llama-server` that runs on a graphics chip ([spec/40-rerank.md](spec/40-rerank.md)) |
 | The profile | a profile you publish with `ENIGMA_VAULT_PATH="/path/to/vault" enigma-mcp profile publish FILE`, the `personal` setting and `personal_entrypoints` |
 | Merge suggestions | a cloud lane recorded in step 3; the merge judge makes no call without one |
 
@@ -951,6 +952,8 @@ the mode. These are the settings worth a decision:
   whether search uses them.
 - The test of the night's agent, `agent_check`. With it off, Claude is used sealed but untested, and Full does not use Codex.
 - Time in a question, `time_search`: on in Full. `off` makes a question that names a time an ordinary one.
+- The reranker, `rerank`: off. With it on, a small model on this machine reads the first eight results of a search with
+  the question and puts them in order. It adds none and drops none.
 - Suggest or act, `organizer_model` and `merge_model`. In Full both start at `propose`: once 90% of the notes are
   embedded, organize and merge report what they would move or merge, and change nothing. Set one to `on` to let it
   act.

@@ -50,6 +50,8 @@ cached between calls. One search reads it once and its lanes go by that reading.
 | `spelled_words` | `on`, `off` | `on` (`off` under `lite`) | a word that was spelled out letter by letter is written as one word in transcript notes (36 §6) |
 | `transcripts` | `off`, `on` | `off` | the night step that hears the vault's voice clips on this machine and writes a transcript note per conversation (36 §5); how such notes are searched does not hang on it (36 §2) |
 | `time_search` | `on`, `off`, `boosts` | `on` (`off` under `lite`) | `on`: a question that names a time (`last week`, `in March`) also ranks what is dated in it (39); `boosts` moves close results by their day as well, which missed its mark and is not used (39 §4); an explicit `after` or `before` wins |
+| `rerank` | `off`, `on` | `off` | a small model on this machine reads the first results of `search_brain` with the question and puts them in order (40) |
+| `rerank_model`, `rerank_model_sha256` | a non-empty string | unset | the reranker's file and its pin (40 §4) |
 | `speech_model` | a path | unset | the folder that holds the speech model's three files (36 §4.5, 15 §11) |
 | `picture_text_min`, `picture_text_model` | a non-empty string | unset | the calibrated lowest score of a picture's text in a plain search, and the model id it was measured on; with either unset a plain search does not use picture text (33 §6) |
 | `organizer_model`, `merge_model` | `propose`, `off`, `on` | `propose` (`off` under `lite`) | the organizer's vote and the choice of merge candidates on the Google model's stored vectors (34 §7): `propose` reports what the job would do and acts on nothing, `on` acts; either is not ready, and acts on nothing, without its settings or a usable store (34 §6) |
@@ -190,7 +192,8 @@ query vector and a night vector are comparable. Its settings for the day path, a
    lock until its deadline and holds it while it starts, so a query's start under way is never stopped by it
    and never runs beside it: the night then attaches to that server or replaces it.
 4. **The night first.** While the night's `embed.lock` is held (20 §2 step 1), no query starts a server (`the
-   night is using the model`).
+   night is using the model`). A search only looks at that lock (a shared one, given up at once), so two searches never
+   take each other for the night.
 5. **A query never stops a server.** A recorded server that is alive but loading, busy or slow is waited for
    until the budget ends, then the lane is not used. Only the night's own start (19 §3.2), which may need the
    full load, replaces a running text server; so two copies of the model are never loaded together.

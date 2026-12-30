@@ -789,6 +789,30 @@ fn picture_text_pt_19() {
     assert!(asked(&f, opened(&f, "0.5")).0.iter().any(has_media), "with the server it is found");
 }
 
+/// acceptance/rerank.yaml
+#[test]
+fn rerank_rr_14() {
+    let f = gallery();
+    // two that disagree half and half stay as they were: a third one is needed to see a move
+    write_file(f.vault.path(), "Notes/third.md", "# Third\n\nA windlass once more.\n");
+    f.store("Notes/third.md", &f.model(), &[("s1", &[0.5, 0.5, 0.0, 0.0])]);
+    switches(&f, opened(&f, "0.5"));
+    let today: Vec<String> = paths(&plain(&f, "windlass")).into_iter().map(String::from).collect();
+    let place = |hits: &[Value]| hits.iter().enumerate().filter(|(_, h)| has_media(h)).map(|(i, h)| (i, h["path"].clone())).collect::<Vec<_>>();
+    let pictures = place(&plain(&f, "windlass"));
+    assert!(!pictures.is_empty() && today.len() - pictures.len() >= 3, "{today:?}");
+    switches(&f, f.rig.rerank_on(opened(&f, "0.5")));
+    f.rig.serve_reranker();
+    let last = today.iter().take(8).rfind(|p| !pictures.iter().any(|(_, x)| x == *p)).unwrap();
+    f.rig.behave(json!({"fixed": Q, "prefer": format!("{}\n", last.rsplit('/').next().unwrap().trim_end_matches(".md"))}));
+    let hits = plain(&f, "windlass");
+    assert_ne!(paths(&hits), today, "the others move");
+    assert_eq!(place(&hits), pictures, "a conversation found by its picture stays");
+    let asked = f.rig.reranked().unwrap().to_string();
+    assert!(pictures.iter().all(|(_, p)| !asked.contains(&format!("\"{}\\n", p.as_str().unwrap().rsplit('/').next().unwrap().trim_end_matches(".md")))), "and is not read: {asked}");
+    enigma_mcp::helper::stop_leftover(&f.rig.state);
+}
+
 /// search_brain's search with a tag or a folder filter.
 fn filtered(f: &Fix, query: &str, tags: Option<&[String]>, folder: Option<&str>) -> Vec<Value> {
     let v = Vault::open(f.vault.path()).unwrap();
