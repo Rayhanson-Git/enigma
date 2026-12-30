@@ -2,6 +2,9 @@
 
 ## 2.1.2
 
+One new part, off until you turn it on, and fixes. Nothing you have written changes, and no setting changes. Restart
+running servers after the update.
+
 - **New, and off until you turn it on: a reranker.** A small model on your machine reads the first eight results of a
   search with your question and puts them in order. It adds no result and drops none, and the order it finds counts for
   half. I tested it once, on 160 of my own questions that I had not used before. 135 of them had something useful in the
@@ -9,8 +12,8 @@
   and uses about 390 MB of memory while it is loaded. The README says
   [what it needs](README.md#what-some-parts-need).
 - **Fixed: the night.**
-  - When the night could not write its number into its lock, for example on a full disk, a second night could start beside
-    it. That night is skipped now, and its last line says why.
+  - When the night could not write its lock file, for example on a full disk, a second night could start beside it. Such a
+    night is skipped now, and its last line says why.
   - A state folder that cannot be made is named, with the reason. The night's log no longer lands in the folder you
     started it from.
   - The step that writes down voice clips stops in time to save its notes. Before, it could run past its end and be
@@ -27,9 +30,10 @@
   - The snapshot script refuses what the program refuses: a snapshot folder inside the vault, and a note behind a linked
     folder. It puts a linked settings file back where the link leads.
   - The rollback script gives its warning about transcripts before it changes anything, also when the vault has moved.
-- **Fixed: damaged files are named, not taken for empty.**
-  - This holds for the index's list of notes, the links to code, the proposals for your profile and the text your profile
-    is measured against. Before, a damaged list of notes sent every note to your agent again.
+- **Fixed: damaged files.**
+  - Four files of the state folder were taken for empty when they were damaged: the index's list of notes, the links to
+    code, the proposals for your profile and the text your profile is measured against. Enigma stops at such a file now
+    and names it. A damaged list of notes could send every note to your agent again.
   - The Librarian's report names entity notes whose properties cannot be read. They get no alias and no merge until you
     repair them. A note whose properties are just `{}` is fine.
   - A search with `scope=archive` says how many listed notes it could not read.
