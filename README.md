@@ -577,8 +577,10 @@ Install the skills and the session hooks:
 
 ### Linux
 
-Rust needs a C compiler and linker, and SQLite is compiled into the program. On Debian and Ubuntu both come with
-the `build-essential` package.
+Rust needs a C compiler and linker, and SQLite is compiled into the program. On Debian and Ubuntu both come with the
+`build-essential` package.
+Enigma also runs the program `ps` (package `procps`), which every ordinary Linux has. A slim container may lack it, and
+then the model server cannot be checked, used or stopped.
 
 ```bash
 git clone https://github.com/Rayhanson-Git/enigma
@@ -878,7 +880,8 @@ next: the small model (34 MB), fetched and checked into the Hugging Face cache: 
 
 If you are coming from Full, notes that were waiting for a lane go out at the next `index` without the seal and
 with no daily limit. To limit them, set `extractor_lane claude` and `daily_calls N` first, as in step 3; with
-`daily_calls` alone, `index` reads nothing in Lite.
+   `daily_calls` alone, `index` reads nothing in Lite. With neither, a note that holds a password goes out too: to Codex
+   with the secrets Enigma recognises blanked out, to Claude as it is.
 
 **2. Fetch the small model once** (three files, 34 MB). Each file is checked against a fingerprint built into
 Enigma and refused when it does not match:

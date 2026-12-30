@@ -119,7 +119,8 @@ note), `s{n}` (a section), each optionally followed by `.{k}` for the k-th windo
 
 The model runs in `llama-server` (llama.cpp) as its own process; Enigma talks to it over loopback HTTP
 (`POST /v1/embeddings`). Enigma never links the model, so a model crash cannot take an Enigma process down.
-On Windows the same steps run with the system's own means: the server starts in a process group of its own with
+On macOS and Linux the command line of step 2 is read with `ps`; where that program is missing the process is unchecked
+(§3.4). On Windows the same steps run with the system's own means: the server starts in a process group of its own with
 no console window (§3.2 step 3); liveness is the process's own state, asked of the system, and a pid names one
 process together with its creation time; the command line of step 2 is read once per process while it lives,
 through CIM, within 2 seconds (or the query's budget when that is shorter), and compared without letter case,

@@ -238,7 +238,7 @@ stem of `path`.
 
 For each listed path that is still a file: rewrite links to `new` into links to
 `old` (same pattern rules) and write atomically when there was at least one
-match.
+match. Every link to `new` in such a note is turned, one the owner wrote included: after the undo nothing stands at `new`.
 
 ## 5. Journal, log and undo
 

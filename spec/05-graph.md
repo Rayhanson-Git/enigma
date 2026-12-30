@@ -158,7 +158,7 @@ match wins:
 Read the note (strict). A note whose properties are *unreadable* → false and the file is untouched (GS-19), because
 the frontmatter written below would lose them. Unreadable means: after an optional byte-order mark the text starts
 with `---`, something other than comments and empty lines stands from there to the closing fence (to the end, when
-there is none), and the parse (01 §3) yields no field. Current aliases = `str_list(aliases)`. *Known* = casefolds
+there is none), and the parse (03 §6) yields no field. Current aliases = `str_list(aliases)`. *Known* = casefolds
 of current aliases plus the casefolded stem of `rel`. *Added* = candidates, in
 order, that are non-empty and whose casefold is not in Known (Known is not
 updated while scanning, so two equal new candidates are both added). If Added

@@ -275,6 +275,8 @@ outside the `PATH` above is found only through its own setting, which the entry 
    itself at its deadline and exits 0 (36 §5 step 4), so a backlog larger than one night's cap is no fault.
    Ended by its guard (75) or killed (128 or more, as when the system takes its memory back), it leaves the
    night's result alone too, as the embedding step does: every clip heard so far is kept and the rest waits.
+   Windows gives a step that was ended from outside an exit code like any other, so there it counts as needing
+   attention; the clips heard are kept all the same.
    Any other exit code is `the hearing step needs attention`, as for the other steps (§3): exit 6 where the
    night was clean so far, and no change to an exit code the night already had. The step itself exits 2 for
    a names file that is no list of names and for a kept file it cannot read (36 §5.6, §7.1): its owner made

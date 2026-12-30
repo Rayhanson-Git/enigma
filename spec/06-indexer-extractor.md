@@ -295,8 +295,8 @@ Let FENCE be three backtick characters.
    wins.
 3. Otherwise ExtractorError `no JSON object in extractor output`.
 
-JSON decoding accepts `NaN`, `Infinity` and `-Infinity` and keeps the last of
-duplicate keys.
+JSON decoding is strict: `NaN`, `Infinity` and `-Infinity` are no JSON, so a text that holds one does not decode (a
+decode error in step 1; in step 2 the next `{` is tried). Of duplicate keys the last is kept.
 
 ### 5.7 complete_json(prompt)
 

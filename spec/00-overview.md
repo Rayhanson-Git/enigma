@@ -285,7 +285,7 @@ contract and tests may pin them. The file named specifies each in detail.
 | Q10 | **Duplicate new aliases in one merge** are both added. | 05 |
 | Q11 | **Directories named `*.md`.** A directory whose name ends in `.md` is yielded by note walks; reading it then fails the operation with IoError. The indexer is the exception: it records the error as a per-note failure (06 §4). | 04 §2 |
 | Q12 | **String aliases split into characters.** When the extractor LLM returns `aliases` (or the consolidation LLM returns `duplicates`) as one string instead of a list, each character becomes an alias (duplicate). | 06 §5.2, 06 §6, 07 §6 |
-| Q13 | **`merged_entities` counts proposals.** The consolidation result counts every proposed duplicate, including duplicates skipped during apply because the note is missing or already a stub. | 07 §6 |
+| Q13 | **`proposed` counts skipped duplicates.** The consolidation result lists every proposed merge, including duplicates skipped during apply because the note is missing, already a stub or has unreadable properties; `merged_entities` counts only those that were merged. | 07 §6 |
 | Q14 | **Stub relations protect from orphaning.** Relation lines inside stubs (`merged_into`) and tombstones (`retired`) still count as inbound support, so their targets are never proposed as orphans. | 12 §10 |
 | Q15 | **Dry-run report stamped at print time.** The Librarian report printed by `--dry-run` carries the time of printing, not the sweep's `now`. | 08 §8, 14 §2 |
 

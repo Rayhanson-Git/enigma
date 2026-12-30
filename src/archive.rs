@@ -165,6 +165,7 @@ pub fn propose(v: &Vault, state: &Path, apply: bool, today: &str) -> Result<Vec<
         if std::fs::read_to_string(&file).ok().as_deref() != was {
             return Err(Error::invalid(format!("refused: {NOTE} changed while the vault was read; nothing changed, run it again")));
         }
+        // shortcut: a tick saved between this look and the rename is lost; swap the two files in one step if that is ever seen
         v.write(NOTE, &body, true, false)?;
     }
     Ok(shown)
