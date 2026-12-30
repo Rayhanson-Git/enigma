@@ -644,6 +644,18 @@ fn sync_hs_11() {
     assert_eq!(fs::read(s.settings()).unwrap(), bytes);
 }
 
+#[test]
+fn sync_hs_12() {
+    // 15 §5: a settings file that is there and cannot be read is a settings error; a folder in its place is one everywhere
+    let s = Sandbox::new();
+    fs::create_dir(s.settings()).unwrap();
+    for flag in ["--check", "--install"] {
+        let o = s.go(&["hook-sync", flag]);
+        assert!(err(&o).starts_with(&format!("error: {}: ", s.settings().display())), "{flag}: {}", err(&o));
+        assert_eq!((code(&o), o.stdout.is_empty(), s.settings().is_dir()), (2, true, true), "{flag}");
+    }
+}
+
 // ---------------------------------------------------------------- skill-sync
 
 fn skills(s: &Sandbox, args: &[&str]) -> (Value, i32) {

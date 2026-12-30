@@ -152,7 +152,11 @@ pub fn run(vault: &Path, state_dir: Option<&Path>, exe: &Path) -> u8 {
         println!("{msg}");
         return 0;
     }
-    let _ = std::fs::write(lock.join("pid"), format!("{}\n", std::process::id()));
+    if let Err(e) = std::fs::write(lock.join("pid"), format!("{}\n", std::process::id())) {
+        let _ = std::fs::remove_dir_all(&lock);
+        println!("cannot write {}: {e}", lock.join("pid").display());
+        return 1;
+    }
     // a signal does not stop the running round; it ends the run once that round returns
     for sig in STOP_SIGNALS {
         unsafe { libc::signal(sig, on_signal as *const () as libc::sighandler_t) };

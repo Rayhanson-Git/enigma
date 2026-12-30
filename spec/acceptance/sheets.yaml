@@ -167,3 +167,7 @@ cases:
     given: "a row with a column written with an escape, and a column whose name is not plain ASCII"
     when: three upserts that change both
     then: each stands once, with the last value
+  - id: SH-48
+    given: "a column named No, and a row that holds it without quotes, which YAML reads as false"
+    when: two upserts that change it
+    then: the column stands once, quoted, with the last value, and the owner's own property is kept

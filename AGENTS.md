@@ -43,7 +43,7 @@ The command also prints a `next:` line; leave it, question 3 covers it. Done whe
 Say the size first: Full, two files, 1.5 GB; Lite, one small model, 34 MB, without which Lite cannot run. Every
 file is checked against a fingerprint built into Enigma.
 - Yes, Full: `enigma-mcp fetch --vault <vault> embed media`, then run each `enigma-mcp switch` line it prints
-  after `next:`, adding `--vault <vault>`.
+  after `next:`; it names the vault already.
 - Yes, Lite: `enigma-mcp fetch --vault <vault> small`.
 - No: fetch nothing. Under Full, search finds by words only until the files are there. Under Lite, stop here and tell
   the user why. Done when every line of the fetch says `ok` or `fetched`. A line that says `cut off` means run it again.

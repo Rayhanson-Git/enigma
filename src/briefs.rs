@@ -71,7 +71,7 @@ pub fn first_touch(state: &Path, payload: &Value) -> Option<String> {
     }
     let file = payload.get("tool_input").and_then(|t| t.get("file_path").or_else(|| t.get("path"))).and_then(Value::as_str)?;
     let repo = repo_of(&sw, Path::new(file))?; // any other path: out at once, before anything is read
-    let session = payload.get("session_id").and_then(Value::as_str).filter(|s| !s.is_empty() && !s.contains('/'))?;
+    let session = payload.get("session_id").and_then(Value::as_str).filter(|s| !s.is_empty() && !s.contains(['/', '\\', ':']))?;
     let seen = dir(state).join("seen").join(format!("{session}-{}", key(&repo)));
     if seen.exists() {
         return None;

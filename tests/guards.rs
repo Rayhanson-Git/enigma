@@ -254,3 +254,20 @@ fn guards_gd_12() {
     let vectors = search::note_vectors(&open(&d), st.path(), &common::FnEmb(common::keyword_vec), None, true).unwrap();
     assert!(vectors.iter().any(|(p, _)| p == "Claude/Sessions/Open.md") && !vectors.iter().any(|(p, _)| p == "Locked.md"));
 }
+
+#[test]
+fn guards_gd_13() {
+    // 29 §1: a listed note that is there and cannot be read is counted; one that is gone is not
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let d = mini_vault();
+    let st = tempfile::tempdir().unwrap();
+    let _l = lock(d.path(), "Locked.md", "### 3. User - 2026-01-01 10:00:00\n\nquagga\n");
+    write_file(d.path(), "Claude/Archive.md", "- [ ] [[Locked#t3]] 2026-11-19\n- [ ] [[Gone#t1]] 2026-11-19\n- [ ] [[Away#t1]] 2026-11-19\n");
+    write_file(d.path(), ".Away.md.icloud", "x"); // iCloud's stand-in: not on this Mac
+    switch(st.path(), true);
+    let archive = search::Hints { scope: Some("archive".into()), ..Default::default() };
+    let hits = guards::with_notice(search::hybrid_with(&open(&d), st.path(), &common::FnEmb(common::keyword_vec), "quagga", None, None, 20, &archive).unwrap());
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    let item = hits[0].as_object().unwrap();
+    assert!(item.len() == 1 && item["notice"].as_str().unwrap().starts_with("2 note(s) could not be read"), "{hits:?}");
+}

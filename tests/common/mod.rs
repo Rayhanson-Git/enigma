@@ -41,6 +41,21 @@ pub fn write_file(root: &Path, rel: &str, text: &str) {
     fs::write(p, text).unwrap();
 }
 
+/// A path for a folder `last` under `root`, its parents made: the path fits the system's limit, `{path}/pid` does not.
+#[cfg(unix)]
+pub fn longest_lock(root: &Path, last: &str) -> PathBuf {
+    let mut dir = root.canonicalize().unwrap();
+    let mut left = libc::PATH_MAX as usize - 3 - dir.as_os_str().len() - 1 - last.len();
+    while left > 0 {
+        // a name of 1 to 200 letters and its slash; never one byte left over, which no name could fill
+        let name = if left == 202 { 199 } else { (left - 1).min(200) };
+        dir.push("d".repeat(name));
+        left -= name + 1;
+    }
+    fs::create_dir_all(&dir).unwrap();
+    dir.join(last)
+}
+
 /// The mini vault of acceptance/README.md.
 pub fn mini_vault() -> TempDir {
     let d = tempfile::tempdir().unwrap();

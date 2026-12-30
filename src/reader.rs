@@ -68,7 +68,9 @@ pub fn read_in(v: &Vault, state: Option<&std::path::Path>, path: &str, anchor: O
         });
     };
     let units = crate::passages::raw_units(path, &text, crate::night_embed::MAX_CHARS);
-    let Some(((_, a, b), note)) = resolve(&units, asked) else { return Ok(window(&text, offset.unwrap_or(0))) };
+    let Some(((_, a, b), note)) = resolve(&units, asked) else {
+        return Ok(format!("[anchor {asked} is not in this note; showing the whole note]\n{}", window(&text, offset.unwrap_or(0))));
+    };
     let unit = text[*a..*b].trim_end();
     let body = window(unit, offset.unwrap_or(0));
     Ok(match note {

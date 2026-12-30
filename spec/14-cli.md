@@ -2,7 +2,7 @@
 
 Author: Harvey Rayhanson (Rayhanson-Git). Normative. Acceptance:
 `acceptance/sanity.yaml` (SN-01…SN-08) plus the CLI cases in indexer, librarian,
-sheets, recall, evals, locking, sync and switches (MO-01…MO-04). Conventions and error kinds: 05 §0.
+sheets, recall, evals, locking, sync and switches (MO-01…MO-05). Conventions and error kinds: 05 §0.
 
 This file covers `enigma-mcp`. Every maintenance command is a subcommand;
 without a subcommand it is the MCP server. The second program, `enigma-night`,
@@ -194,7 +194,8 @@ list is not the expected one, or for a bad flag combination; 1 for other errors.
 
 ### profile
 
-`enigma-mcp profile (publish FILE|withdraw|show|proposals|tick ID|untick ID)` — 23 §2, 28 §2. Exit 0; 1 when publish was not confirmed; 2 for a
+`enigma-mcp profile (publish FILE|withdraw|show|proposals|tick ID|untick ID)` — 23 §2, 28 §2. Exit 0; 1 when publish was not confirmed or the
+proposals cannot be read; 2 for a
 file that is too long or not UTF-8, or publish without FILE.
 
 ### switch
@@ -206,11 +207,13 @@ a name without a value, a set on a damaged file, or `--restore` with a name (a u
 
 ### mode
 
-`enigma-mcp mode [--vault V] [full|lite]` — 22 §1; acceptance `acceptance/switches.yaml` MO-01…MO-04.
+`enigma-mcp mode [--vault V] [full|lite]` — 22 §1; acceptance `acceptance/switches.yaml` MO-01…MO-05.
 With no value it prints the mode in effect, `full` or `lite`, + LF, writes nothing and exits 0. With a value it
 sets the switch `mode` as `enigma-mcp switch mode VALUE` does (the seven retired keys leave the file, every other
 key stays, the good copy is written) and prints what changed, exit 0. Servers need no restart: the file is read on
-every call. A value other than `full` or `lite` is a usage error (exit 2). A set the switch file refuses (a
+every call. With `--vault` each `enigma-mcp switch` command in the printed lines carries it, `--vault {V}`, as an
+absolute path and one shell word (on Windows in double quotes when it holds a space), so that a pasted line writes to the same vault's settings (MO-05).
+A value other than `full` or `lite` is a usage error (exit 2). A set the switch file refuses (a
 damaged file) prints `enigma-mcp mode: {reason}` on stderr, nothing on stdout, and exits 2 with nothing written.
 
 `enigma-mcp mode lite` prints, where `{was}` is the mode before the command:
@@ -238,7 +241,7 @@ under `full`, are printed only when the switch `extractor_lane` is unset.
 | Code | Meaning |
 |---|---|
 | 0 | success (also: recall and hook on any runtime failure; index-nightly skips) |
-| 1 | failure: an error, a librarian sweep with errors, sheets not clean, a check that found pending work, mcp-sync registration failure or read error, malformed hook data, an index-nightly round that failed, a schedule install whose launchctl bootstrap failed, a `switch --restore` that put nothing back for a damaged file |
+| 1 | failure: an error, a librarian sweep with errors, sheets not clean, a check that found pending work, mcp-sync registration failure or read error, malformed hook data, an index-nightly round that failed, or whose lock's pid could not be written, a schedule install whose launchctl bootstrap failed, a `switch --restore` that put nothing back for a damaged file |
 | 2 | usage error; schedule refusal; EvalConfigError; provision (without `--check`) on a missing vault; hook-sync SyncError; mcp-sync abort; unreadable vault in index-nightly |
 | 3 | mcp-sync could not find or start the claude CLI |
 

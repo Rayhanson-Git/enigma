@@ -65,3 +65,9 @@ cases:
   - id: OR-25 a journal that cannot be written stops the sweep
     given: "the organizer fixture; the journal path in the state dir is a directory"
     then: "an applying sweep fails with an IoError naming the journal, and no note has moved"
+  - id: OR-27 the move cap does not drop a suggestion
+    given: FUSION proposed on 2026-07-05, then edited so that its vote for 02 - Orbit is sure
+    then: 'an applying run with max_moves 0 moves nothing and keeps its line with the date and the reason it had; edited so that the vote goes to 05 - Kitchen, the next such run drops it with "suggestion dropped (no longer applies)"'
+  - id: OR-28 a tick during the sweep counts
+    given: FUSION proposed; a second root note that an applying run moves; the box of FUSION is ticked while the moved notes are embedded
+    then: the pair is acknowledged and no longer open, and the run reports it in skipped with reason "suggestion acknowledged"

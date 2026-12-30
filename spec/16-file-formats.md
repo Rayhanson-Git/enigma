@@ -30,6 +30,7 @@ The state dir is `~/.enigma-mcp/<digest>/` or `ENIGMA_STATE_DIR` (01 §4).
 | `caretaker.lock` | empty file, OS lock | caretakers (03 §10) | — | §10 |
 | `tasks.lock` | empty file, OS lock | add_task and finish_task through the server (03 §8) | — | §10 |
 | `sheets.lock` | empty file, OS lock | sheet_upsert through the server (10 §6) | — | §10 |
+| `agent-checks.lock` | empty file, OS lock | the check of the night's agents, as it records its result (27 §9) | — | §10 |
 | `switches.lock` | empty file, OS lock | `enigma-mcp switch` and `mode` (22 §1) | — | §10 |
 | `switches.json` | JSON, the owner's settings | `enigma-mcp switch` (with `--restore` too, which the night runs), `mode`, and the owner by hand (22 §1) | yes (temp + rename) | 22 §1 |
 | `speech_names.txt` | one name a line | the owner (36 §7) | — | 36 §7 |
@@ -469,7 +470,8 @@ order: `ts` (ISO second stamp), `git` (short commit id or null), `vault`,
 target (03 §10). Created on first use; never written, truncated or deleted.
 
 **tasks.lock** — the same for the tasks file's one writer at a time (03 §8). It is waited for, never refused.
-**sheets.lock** (10 §6) and **switches.lock** (22 §1) are the same for the rows of the sheets and for `switches.json`.
+**sheets.lock** (10 §6), **switches.lock** (22 §1) and **agent-checks.lock** (27 §9) are the same for the rows of the
+sheets, for `switches.json` and for `agent-checks.json`.
 
 **enigma-index.lock** — a directory `$TMPDIR/enigma-index.lock` (`/tmp` when
 `TMPDIR` is unset) used by `enigma-mcp index-nightly` (14). Created with an

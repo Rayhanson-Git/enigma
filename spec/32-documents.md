@@ -213,7 +213,7 @@ keys and documents`.
 
 `read_note` with a path that has a document type and an anchor `d{n}` (also as `{path}#d{n}`, 22 §4) returns
 that unit's stored text, bounded as in 22 §4, when `documents` is on, the unit exists and the file passes the
-live check of §6. In every other case `read_note` is exactly what it was.
+live check of §6. In every other case the file is read as in 22 §4, where a text file has no units.
 
 ## 8. Nothing leaves this machine
 

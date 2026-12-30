@@ -664,3 +664,15 @@ fn cutover_co_21() {
     assert!(b.join("vault/Claude/Graph/Topics/T.md").is_file());
     assert!(!b.join("vault/Claude/Graph/Graph").exists(), "a second copy stands inside the first");
 }
+
+#[test]
+fn cutover_co_23() {
+    // 26 §4: a vault that is no longer at its place may still hold the folder, so the word is general and still said
+    let t = Tree::new();
+    t.run("cutover.sh", &t.p("cutover.conf"), &[]);
+    write_file(&t.p(""), "vault/Claude/Transcripts/Chats/A (transcript).md", "---\ntype: transcript\n---\n\n");
+    std::fs::rename(t.p("vault"), t.p("moved")).unwrap();
+    let (code, out) = t.run("rollback.sh", &t.backup(), &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains(&format!("the vault is no longer at {}", t.p("vault").display())) && out.contains("sends them to the cloud agent"), "{out}");
+}

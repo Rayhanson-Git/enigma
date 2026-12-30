@@ -99,3 +99,14 @@ fn briefs_bf_05() {
     assert!(touch(&st, "s1", &inside).is_none());
     assert!(touch(&st, "s1", &inside).is_none());
 }
+
+#[test]
+fn briefs_bf_07() {
+    // 29 §3: the marker is named after the session, so an id that would name a file elsewhere gets no brief
+    let (st, _repos, repo) = setup();
+    let inside = repo.join("src/main.rs").to_string_lossy().into_owned();
+    for id in ["a/b", "a\\b", "C:b"] {
+        assert!(touch(&st, id, &inside).is_none(), "{id}");
+    }
+    assert!(!st.path().join("briefs/seen").exists());
+}

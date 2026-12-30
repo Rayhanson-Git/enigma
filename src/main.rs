@@ -431,10 +431,13 @@ fn profile(action: &str, file: Option<PathBuf>) -> ExitCode {
         Err(e) => return fail(e, 1),
     };
     match action {
-        "proposals" => {
-            println!("{}", json::indented(&enigma_mcp::focus::proposals(&state)));
-            ExitCode::SUCCESS
-        }
+        "proposals" => match enigma_mcp::focus::proposals(&state) {
+            Ok(all) => {
+                println!("{}", json::indented(&all));
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e, 1),
+        },
         "tick" | "untick" => {
             let Some(id) = file else { return usage_fail("profile", "tick and untick need a proposal id") };
             match enigma_mcp::focus::mark(&state, &id.to_string_lossy(), action == "tick") {
@@ -573,16 +576,16 @@ fn fetch(vault: Option<PathBuf>, to: Option<PathBuf>, check: bool, names: Vec<St
         },
     };
     let base = std::env::var("ENIGMA_MODELS_BASE").ok().filter(|b| !b.is_empty()).unwrap_or_else(|| models::BASE.into());
+    let guarded = given.is_some() || rows.iter().any(|r| r.name == models::SMALL);
     // the small model goes where its loader reads it; under --to it lies in DIR in the same layout
     let hub = given.unwrap_or_else(embed::hub_dir);
-    if rows.iter().any(|r| r.name == models::SMALL)
-        && let Err(e) = config::refuse_live(&hub)
-    {
+    if guarded && let Err(e) = config::refuse_live(&hub) {
         return fail(e, 1);
     }
     let (lines, all) = models::fetch_all(&rows, &dir, &hub, &base, check);
+    let at = at_vault(vault.as_deref());
     for line in lines {
-        println!("{line}");
+        println!("{}", if line.starts_with("next: ") { line.replace("enigma-mcp switch ", &format!("enigma-mcp switch{at} ")) } else { line });
     }
     ExitCode::from(u8::from(!all))
 }
@@ -621,8 +624,18 @@ fn switch(vault: Option<PathBuf>, restore: bool, name: Option<String>, value: Op
             }
         }
     }
-    println!("{}", json::indented(&switches::Switches::load(&state).report()));
+    let sw = switches::Switches::load(&state);
+    for name in &sw.unknown {
+        eprintln!("enigma-mcp switch: {name:?} is no switch of this build; it is kept in the file and ignored");
+    }
+    println!("{}", json::indented(&sw.report()));
     ExitCode::SUCCESS
+}
+
+/// ` --vault V`, absolute and as one shell word, for a command that is printed to be pasted; nothing when none was given.
+fn at_vault(vault: Option<&Path>) -> String {
+    let word = |v: &Path| enigma_mcp::mcp_sync::quote_word(&std::path::absolute(v).unwrap_or_else(|_| v.into()).display().to_string());
+    vault.map(|v| format!(" --vault {}", word(v))).unwrap_or_default()
 }
 
 /// enigma-mcp mode (14 §2): prints the mode, or sets it through `switches::set` and says what changed.
@@ -642,9 +655,10 @@ fn mode(vault: Option<PathBuf>, value: Option<String>) -> ExitCode {
     }
     let sw = switches::Switches::load(&state);
     let no_lane = sw.lane().is_none() && !sw.no_cloud();
+    let at = at_vault(vault.as_deref());
     println!("mode: {value} (was {was})");
     if sw.no_cloud() {
-        println!("cloud: extractor_lane is none: nothing is sent and notes wait (enigma-mcp switch extractor_lane claude records a yes)");
+        println!("cloud: extractor_lane is none: nothing is sent and notes wait (enigma-mcp switch{at} extractor_lane claude records a yes)");
     }
     if value == "lite" {
         println!("search: words and the small model; the passage store is kept and not used");
@@ -652,16 +666,16 @@ fn mode(vault: Option<PathBuf>, value: Option<String>) -> ExitCode {
         println!("organizer and merge: the small model's vote and candidates; the Librarian's applying run moves notes, as before there were modes");
         if no_lane {
             println!("cloud: with no lane or cap, waiting notes go to codex (or ENIGMA_EXTRACTOR) unsealed with no daily limit;");
-            println!("  enigma-mcp switch extractor_lane claude and daily_calls N limit it");
+            println!("  enigma-mcp switch{at} extractor_lane claude and daily_calls N limit it");
         }
         println!("next: the small model (34 MB), fetched and checked into the Hugging Face cache: enigma-mcp fetch small");
     } else {
         println!("search: words, passages and meaning from the store; until the store is built each search says why meaning was not used");
-        println!("next: enigma-mcp switch eg2_model PATH; enigma-mcp switch eg2_model_sha256 HEX; then enigma-night embed VAULT --attended");
+        println!("next: enigma-mcp switch{at} eg2_model PATH; enigma-mcp switch{at} eg2_model_sha256 HEX; then enigma-night embed VAULT --attended");
         if no_lane {
             // the cap in effect: built in at 60 under full (27 §2), or the one the owner set
             let cap = sw.path("daily_calls").unwrap_or_default();
-            println!("cloud: sealed; no lane is recorded: notes wait (enigma-mcp switch extractor_lane claude); at most {} calls a day", cap.display());
+            println!("cloud: sealed; no lane is recorded: notes wait (enigma-mcp switch{at} extractor_lane claude); at most {} calls a day", cap.display());
         }
     }
     ExitCode::SUCCESS

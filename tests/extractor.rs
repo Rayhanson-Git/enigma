@@ -386,3 +386,14 @@ fn extractor_ex_22() {
     cmd.args(["-c", "echo hi"]);
     assert!(matches!(run_command(cmd, "", 5, true), RunOutcome::Exit { code: 0, ref stdout, .. } if stdout == "hi\n"));
 }
+
+#[test]
+fn extractor_ex_23() {
+    // 27 §2: whoever calls, a password in a note never reaches codex
+    let text = "# N\n\npassword: hunter22\n";
+    for (backend, sent) in [("codex", "# N\n\npassword: [redacted]\n"), ("claude", text)] {
+        let (c, log) = cli(backend, "", vec![]);
+        c.extract("N.md", text).unwrap();
+        assert_eq!(log.lock().unwrap()[0].1, prompt("N.md", sent), "{backend}");
+    }
+}

@@ -253,3 +253,15 @@ fn staged_sg_14() {
     let o = night(&["snapshot", "take", &test, "--state-dir", &state, "--root", &snaps]);
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
 }
+
+#[test]
+fn staged_sg_21() {
+    // 01 §10: the folder --to names is checked for every model, not only for the small one
+    let s = stage_refusing(&["live"]);
+    let fetch = |to: &str| s.run(&["fetch", "--check", "--to", s.p(to).to_str().unwrap(), "embed"], Some(&s.p("state")));
+    let o = fetch("live/models");
+    assert_eq!((o.status.code(), err(&o)), (Some(1), format!("{REFUSAL}{}\n", s.p("live/models").display())));
+    assert!(o.stdout.is_empty() && !s.p("live/models").exists());
+    let o = fetch("test/models");
+    assert_eq!((o.status.code(), String::from_utf8_lossy(&o.stdout).as_ref()), (Some(1), "embed: missing\n"), "{}", err(&o));
+}

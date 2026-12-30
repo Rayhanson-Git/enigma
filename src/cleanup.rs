@@ -130,6 +130,19 @@ pub fn live_notes(v: &Vault) -> Result<usize> {
     Ok(n)
 }
 
+/// The entity notes whose properties cannot be read, so that they take no alias and no merge (08 §4). A note whose
+/// bytes cannot be read is passed over, so that it hides no other one.
+pub fn unreadable_notes(v: &Vault) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    for (abs, rel) in graph_notes(v)? {
+        let Ok(text) = read_lenient(&abs) else { continue };
+        if unreadable(&text)? {
+            out.push(rel);
+        }
+    }
+    Ok(out)
+}
+
 /// The text of a note that is written back afterwards; None when it is not valid UTF-8, since a lenient reading drops bytes.
 fn exact(abs: &Path) -> Result<Option<String>> {
     let bytes = std::fs::read(abs).map_err(|e| Error::io(&e, abs))?;

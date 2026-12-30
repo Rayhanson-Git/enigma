@@ -661,11 +661,11 @@ enigma-mcp.exe switch --vault "C:\path\to\vault" eg2_server "C:\path\to\llama-se
 `embeddinggemma-2-BF16.gguf`, so the built-in measured settings apply. I use the build published on Hugging Face as
 [`ggml-org/embeddinggemma-2-GGUF`](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF); the measured settings were
 made with that file. The media file for pictures, audio and video, `mmproj-embeddinggemma-2-BF16.gguf`, is in the same place.
-Enigma downloads a model only when you run `enigma-mcp fetch`, and it refuses a file whose SHA-256 is not the one
-you pinned. `enigma-mcp fetch --vault "/path/to/vault" embed media` gets both files into `models` in the state folder, accepts
-each only when its size and SHA-256 are the ones built into Enigma, and prints the `switch` lines to run; add `--vault "/path/to/vault"` after
-`switch` in each. It changes no setting itself. If you download the files yourself, get the hash with `shasum -a 256` on macOS or `sha256sum` on
-Linux:
+Enigma downloads a model only when you run `enigma-mcp fetch`, and it refuses a file whose SHA-256 is not the one you
+pinned. `enigma-mcp fetch --vault "/path/to/vault" embed media` gets both files into `models` in the state folder,
+accepts each only when its size and SHA-256 are the ones built into Enigma, and prints the `switch` lines to run, with
+the vault in them. It changes no setting itself. If you download the files yourself, get the hash with `shasum -a 256`
+on macOS or `sha256sum` on Linux:
 
 ```bash
 shasum -a 256 "$HOME/models/embeddinggemma-2-BF16.gguf"
@@ -874,7 +874,7 @@ search: words and the small model; the passage store is kept and not used
 night: enigma-night embed and stages do nothing in lite
 organizer and merge: the small model's vote and candidates; the Librarian's applying run moves notes, as before there were modes
 cloud: with no lane or cap, waiting notes go to codex (or ENIGMA_EXTRACTOR) unsealed with no daily limit;
-  enigma-mcp switch extractor_lane claude and daily_calls N limit it
+  enigma-mcp switch --vault /path/to/vault extractor_lane claude and daily_calls N limit it
 next: the small model (34 MB), fetched and checked into the Hugging Face cache: enigma-mcp fetch small
 ```
 

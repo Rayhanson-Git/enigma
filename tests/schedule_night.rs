@@ -314,4 +314,15 @@ mod command {
         let o = s.go(&["uninstall", "--job", "night"]);
         assert!(o.status.code() == Some(0) && err(&o).contains("it was probably not scheduled"), "{}", err(&o));
     }
+
+    #[test]
+    fn schedule_night_np_64() {
+        for system in SYSTEMS {
+            let s = S::new(system);
+            let o = s.go(&["install", "--job", "night", &s.vault(), "--", "--keep", "0"]);
+            assert_eq!(o.status.code(), Some(2), "{}: {}{}", system.0, out(&o), err(&o));
+            assert!(err(&o).contains("--keep must be a whole number above 0"), "{}", err(&o));
+            assert!(s.calls().is_empty() && s.written(&s.plan((3, 30), &[], &[])).iter().all(Option::is_none));
+        }
+    }
 }

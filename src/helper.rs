@@ -427,8 +427,8 @@ fn stop_group(lock: &Lock, check: &dyn Fn(&Lock) -> Option<bool>) -> bool {
 }
 
 /// What stop_leftover found: no lock, a lock dealt with, or a live process that could not be checked and keeps its lock.
-#[derive(Debug, PartialEq)]
-enum Leftover {
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Leftover {
     Absent,
     Cleared,
     Kept,
@@ -455,10 +455,13 @@ pub fn running(state: &Path) -> bool {
 }
 
 /// stop_leftover(state) (19 §3.4): true when there was a lock.
-/// The reranker's server goes with it (40 §4).
 pub fn stop_leftover(state: &Path) -> bool {
-    let own = leftover(state, &checked) != Leftover::Absent;
-    leftover(&state.join(RERANK_DIR), &checked) != Leftover::Absent || own
+    stop_found(state) != Leftover::Absent
+}
+
+/// stop_leftover, and what it found. The reranker's server goes with it (40 §4); of the two, one that was kept is told.
+pub fn stop_found(state: &Path) -> Leftover {
+    leftover(state, &checked).max(leftover(&state.join(RERANK_DIR), &checked))
 }
 
 fn leftover(state: &Path, check: &dyn Fn(&Lock) -> Option<bool>) -> Leftover {

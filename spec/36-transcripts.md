@@ -197,7 +197,8 @@ no speech model is in memory. The night of the program runs it as its last step 
 4. **Order and stopping.** Clips are heard conversation by conversation in path order, and inside one in the
    order of their place in the chat. The step stops taking clips when the deadline has passed or the machine's
    memory pressure is critical (20 §4); it checks before every clip and every window, and a clip cut off
-   mid-way is not kept. What is left is counted and waits for another run.
+   mid-way is not kept. It also stops when the time left is shorter than the longest window heard in this run, so
+   that the notes are written before the guard of 19 §3.5 ends the process. What is left is counted and waits for another run.
 5. **The notes.** (A word that was spelled out is the one change to a heard text, and only with its setting on: §6.) After the last clip, for every chat with a kept clip, the note of §1.3 is worked out from
    what is kept and written when its bytes differ from the file's (03 §5.2); a run with nothing new writes
    nothing. (With `picture_notes` on this is the pass of §8.5, which also writes the pictures.) A clip that said nothing is the paragraph `(silence, {seconds} s)`. Nothing that was heard is left

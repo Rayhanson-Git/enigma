@@ -354,3 +354,15 @@ fn nightly_nt_09() {
     let escaped = render(INDEX_PLIST, bin, Path::new("/v/R&D <x>"), home);
     assert!(escaped.contains("<string>/v/R&amp;D &lt;x&gt;</string>"));
 }
+
+#[test]
+fn nightly_nt_13() {
+    // 15 §9 step 4: a lock whose pid cannot be written is removed again, and the run ends
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let s = Sandbox::new();
+    let lock = longest_lock(&s.p("tmp"), "enigma-index.lock");
+    let o = s.run(&[], &[("TMPDIR", lock.parent().unwrap().to_str().unwrap())]);
+    assert!(out(&o).contains(&format!("cannot write {}/pid: ", lock.display())), "{}", out(&o));
+    assert_eq!((o.status.code(), s.calls().len()), (Some(1), 0));
+    assert!(!lock.exists());
+}

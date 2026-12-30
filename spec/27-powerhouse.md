@@ -1040,7 +1040,9 @@ name in a list with no pick yet as `model {name} is new; pick again`.
      `config.toml` in it (`-` for one that is not there), and the number of the rules of step 2 (`rules 2`; it is
      raised when a rule is added, so a pass under older rules covers nothing). The model is not part of it: the
      program takes the
-     tools away, not the model, so one pass serves the notes, the merge judge and the stages.
+     tools away, not the model, so one pass serves the notes, the merge judge and the stages. A check holds an
+     exclusive OS lock on `agent-checks.lock` in the state folder while it reads the file and writes its entry, and
+     waits for it: two checks that end at once would each write back the other's old result (AG-20).
   4. **Not checked is not failed.** A usage limit, a run failure (24 §1 rule 7), any other failing exit, a
      timeout, a run that never answered, a record that cannot be read, a refused reservation (cap reached) or a
      version that cannot be read records nothing: the agent is not used in this run, the run prints

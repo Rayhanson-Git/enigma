@@ -41,6 +41,9 @@ fn domain() -> String {
 /// launchd exists only on macOS; Windows is told so at once, and given its night script (15 §9.2, 17 §3.4).
 const NOT_ON_WINDOWS: &str = "the index and librarian jobs are macOS launchd jobs; on Windows, schedule the whole night: enigma-mcp schedule install --job night <vault>";
 
+/// The same on Linux, where nothing reads a plist (15 §9.2).
+const NOT_ON_LINUX: &str = "the index and librarian jobs are macOS launchd jobs; on Linux, schedule the whole night: enigma-mcp schedule install --job night <vault>";
+
 fn shown(cmd: &[String]) -> String {
     cmd.iter().map(|w| quote_word(w)).collect::<Vec<_>>().join(" ")
 }
@@ -73,6 +76,9 @@ fn refuse(msg: String) -> u8 {
 pub fn install(job: &Job, vault: &Path) -> u8 {
     if cfg!(windows) {
         return refuse(NOT_ON_WINDOWS.into());
+    }
+    if System::here() == System::Linux {
+        return refuse(NOT_ON_LINUX.into());
     }
     let root = match config::open_root(vault) {
         Ok(r) => r,
@@ -370,7 +376,7 @@ fn morning_words(extra: &[String]) -> Result<(crate::night_run::Args, Vec<String
     if let Some((option, _)) = paths.filter_map(|(o, p)| Some((o, p.as_ref()?))).find(|(_, p)| !p.is_absolute()) {
         return Err(format!("{option} must be a full path: a scheduled job does not start in your folder"));
     }
-    if let Some(line) = crate::snapshot::bad_entry(&args.file) {
+    if let Some(line) = crate::snapshot::refusal(args.keep, &args.file) {
         return Err(line);
     }
     let words = shared.iter().filter_map(|(o, p)| Some([o.to_string(), p.as_ref()?.display().to_string()])).flatten().collect();

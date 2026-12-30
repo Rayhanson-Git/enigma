@@ -260,3 +260,21 @@ fn hints_hn_16() {
     assert_eq!(once(&found("pictures,chats", 20)), [Some(serde_json::json!("image"))]);
     assert_eq!(found("notes,pictures", -1).len(), 3, "the limit is taken once, on the merged list");
 }
+
+#[test]
+fn hints_hn_17() {
+    // 29 §1: with t7 archived, the second exchange numbered 7 is still t7~2, and the archived one's link gives nothing
+    let mut text = String::from("# Repeats\n\n");
+    for (day, asked) in [(1, "alpha ![pic](../files/pic.png)"), (2, "bravo ![pic](../files/pic.png)"), (3, "charlie")] {
+        text.push_str(&format!("### 7. User - 2026-01-0{day} 10:00:00\n\n{asked}\n\n### 8. Assistant - 2026-01-0{day} 10:00:05\n\nanswer\n\n"));
+    }
+    let mut f = Fix::new(&[("Chats/Rep.md", &text), ("files/pic.png", "png")]);
+    f.media_row("files/pic.png", "image", &Q);
+    f.serve();
+    common::write_file(f.vault.path(), "Claude/Archive.md", "- [ ] [[Chats/Rep#t7]] 2026-01-05\n");
+    std::fs::write(f.rig.state.join("switches.json"), r#"{"mode": "lite", "search_lane": "on", "media_files": "off"}"#).unwrap();
+    let hits = f.search_with("anything", &hints(Some("media"), None, None)).unwrap();
+    assert_eq!(paths(&hits), ["Chats/Rep.md"]);
+    assert_eq!(hits[0]["anchors"], serde_json::json!(["t7~2"]), "{hits:?}");
+    assert!(hits[0]["excerpt"].as_str().unwrap().contains("bravo"), "{hits:?}");
+}

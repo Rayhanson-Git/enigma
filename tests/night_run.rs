@@ -1,5 +1,6 @@
 //! acceptance/night_program.yaml: the night run beside the script (NP-20 on). Unix only: the script is bash.
 #![cfg(unix)]
+mod common;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -15,6 +16,7 @@ struct Sandbox {
     stages: bool,
     embed: bool,
     night_bin: Option<String>,
+    lock: PathBuf,
     /// the program's arguments for the hearing step, which the script does not have
     hear: Vec<&'static str>,
 }
@@ -27,7 +29,8 @@ fn program(path: &Path, text: &str) {
 impl Sandbox {
     fn new() -> Sandbox {
         let d = tempfile::tempdir().unwrap();
-        let s = Sandbox { d, stages: false, embed: false, night_bin: None, hear: vec!["--no-hear"] };
+        let lock = d.path().join("lock");
+        let s = Sandbox { d, stages: false, embed: false, night_bin: None, lock, hear: vec!["--no-hear"] };
         let n = s.n();
         for dir in ["vault/Folder", "state/caretaker.lock", "home/.claude", "home/.codex", "home/tokens", "home/dir"] {
             std::fs::create_dir_all(s.p(dir)).unwrap();
@@ -82,8 +85,9 @@ impl Sandbox {
     fn script(&self) -> i32 {
         let n = self.n();
         let mut conf = format!(
-            "ENIGMA_BIN=\"{n}/stub\"\nENIGMA_VAULT_PATH=\"{n}/vault\"\nENIGMA_STATE_DIR=\"{n}/state\"\nNIGHT_HOME=\"{n}/night\"\nSNAPSHOT_ROOT=\"{n}/snaps\"\nSNAPSHOT_HOME=\"{n}/home\"\nSNAPSHOT_FILES=({})\nALERT_CMD=\"{n}/alert\"\nNIGHT_LOCK=\"{n}/lock\"\nindexer_running() {{ false; }}\nEMBED_NIGHT={}\nSTAGES_NIGHT={}\n",
+            "ENIGMA_BIN=\"{n}/stub\"\nENIGMA_VAULT_PATH=\"{n}/vault\"\nENIGMA_STATE_DIR=\"{n}/state\"\nNIGHT_HOME=\"{n}/night\"\nSNAPSHOT_ROOT=\"{n}/snaps\"\nSNAPSHOT_HOME=\"{n}/home\"\nSNAPSHOT_FILES=({})\nALERT_CMD=\"{n}/alert\"\nNIGHT_LOCK=\"{}\"\nindexer_running() {{ false; }}\nEMBED_NIGHT={}\nSTAGES_NIGHT={}\n",
             ENTRIES.join(" "),
+            self.lock.display(),
             if self.embed { "on" } else { "off" },
             if self.stages { "on" } else { "off" }
         );
@@ -99,7 +103,7 @@ impl Sandbox {
         let n = self.n();
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_enigma-night"));
         cmd.args(["run", &format!("{n}/vault"), "--state-dir", &format!("{n}/state"), "--bin", &format!("{n}/stub"), "--home", &format!("{n}/night")]);
-        cmd.args(["--lock", &format!("{n}/lock"), "--root", &format!("{n}/snaps"), "--snapshot-home", &format!("{n}/home"), "--alert", &format!("{n}/alert")]);
+        cmd.arg("--lock").arg(&self.lock).args(["--root", &format!("{n}/snaps"), "--snapshot-home", &format!("{n}/home"), "--alert", &format!("{n}/alert")]);
         cmd.args(ENTRIES.iter().flat_map(|e| ["--file", e]));
         if !self.embed {
             cmd.arg("--no-embed");
@@ -585,4 +589,60 @@ fn night_program_np_60() {
         .output()
         .unwrap();
     assert_eq!(std::fs::metadata(p("new/state")).unwrap().permissions().mode() & 0o777, 0o700);
+}
+
+#[test]
+fn night_run_np_61() {
+    // 17 §3.2 step 4: a lock whose pid cannot be written is given up, not held without one
+    for night in [Sandbox::program as fn(&Sandbox) -> i32, Sandbox::script].into_iter().take(if tools() { 2 } else { 1 }) {
+        let mut s = Sandbox::new();
+        s.lock = common::longest_lock(s.d.path(), "lock");
+        assert_eq!(night(&s), 3, "{}", s.read("night/nightly.log"));
+        assert!(s.read("night/nightly.log").contains("] the lock's pid could not be written; skipped\n"), "{}", s.read("night/nightly.log"));
+        assert_eq!((s.read("alerts").as_str(), s.read("stub.calls").as_str()), ("Enigma night: skipped, the lock's pid could not be written\n", ""));
+        assert!(!s.lock.exists(), "a lock without a pid was left");
+    }
+}
+
+/// A night in a folder of its own, its steps after the sweep left out, with this text as the installed program.
+fn bare_night(d: &Path, installed: &str) -> Command {
+    for dir in ["vault/Claude", "home"] {
+        std::fs::create_dir_all(d.join(dir)).unwrap();
+    }
+    program(&d.join("bin"), installed);
+    let mut night = Command::new(env!("CARGO_BIN_EXE_enigma-night"));
+    night.arg("run").arg(d.join("vault")).args(["--no-stages", "--no-embed", "--no-hear"]);
+    for (option, place) in [("--root", "snaps"), ("--snapshot-home", "home"), ("--lock", "lock"), ("--bin", "bin")] {
+        night.arg(option).arg(d.join(place));
+    }
+    night.env("HOME", d.join("home")).env("ENIGMA_NIGHT_INDEX_RUNNING", "no").env_remove("ENIGMA_STATE_DIR").env_remove("ENIGMA_VAULT_PATH").current_dir(d);
+    night
+}
+
+#[test]
+fn night_run_np_63() {
+    // 37 §3: a derived state folder that cannot be made keeps its name too, and the reason is said
+    let d = tempfile::tempdir().unwrap();
+    let told = d.path().join("told");
+    let mut night = bare_night(d.path(), &format!("#!/bin/sh\necho \"[$ENIGMA_STATE_DIR]\" >> '{}'\nexit 1\n", told.display()));
+    std::fs::write(d.path().join("home/.enigma-mcp"), "a file").unwrap();
+    let o = night.output().unwrap();
+    let state = d.path().join("home/.enigma-mcp").join(enigma_mcp::config::derived_state_dir(&d.path().join("vault")).unwrap().file_name().unwrap());
+    assert_ne!(o.status.code(), Some(0));
+    let told = std::fs::read_to_string(told).unwrap();
+    assert!(!told.is_empty() && told.lines().all(|l| l == format!("[{}]", state.display())), "{told}");
+    assert!(!d.path().join("night").exists(), "the log went to the folder the night was started from");
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.lines().any(|l| l.starts_with("enigma-night: the state folder cannot be made: ") && l.contains(&state.display().to_string())), "{err}");
+}
+
+#[test]
+fn night_run_np_65() {
+    // 37 §3 point 1: an extractor variable that is set to nothing gets the default, as in the script
+    let d = tempfile::tempdir().unwrap();
+    let told = d.path().join("told");
+    let mut night = bare_night(d.path(), &format!("#!/bin/sh\necho \"$1 [$ENIGMA_EXTRACTOR][$ENIGMA_EXTRACTOR_NO_TOOLS]\" >> '{}'\nexit 1\n", told.display()));
+    night.arg("--state-dir").arg(d.path().join("state")).env("ENIGMA_EXTRACTOR", "").env("ENIGMA_EXTRACTOR_NO_TOOLS", "").output().unwrap();
+    let told = std::fs::read_to_string(told).unwrap();
+    assert!(told.lines().any(|l| l == "librarian [claude][1]"), "{told}");
 }

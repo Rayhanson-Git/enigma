@@ -67,6 +67,9 @@ cached between calls. One search reads it once and its lanes go by that reading.
   non-empty; a whole number must be digits only): that key has its default, the others keep theirs, and the problem is one line in `problems`.
   The good copy is never read for it.
 - A key this build does not know is kept in the file and otherwise ignored: a newer build may have added it.
+  `enigma-mcp switch` names each such key in one line on stderr, `enigma-mcp switch: "{key}" is no switch of this build;
+  it is kept in the file and ignored`, so that a misspelled name is seen. It is no line of `problems`, and `--restore`,
+  which the night reads, does not count it (SW-31).
 
 **Retired keys.** `search_lane`, `note_lane`, `router`, `seal`, `guards`, `drawers` and `search_cache` are set by
 the mode. `enigma-mcp switch NAME VALUE` refuses each of them, whatever the value: the message is
@@ -219,7 +222,9 @@ query vector and a night vector are comparable. Its settings for the day path, a
   passage. A window suffix `.{k}` names the same unit. A repeated anchor `t{n}~{m}` names its own exchange.
 - **A missing anchor** resolves to the nearest earlier unit of the same letter (the largest number below the
   one asked for), else to the first unit, and the reply starts with the line
-  `[anchor {asked} is not in this note; showing {shown}]`.
+  `[anchor {asked} is not in this note; showing {shown}]`. In a note that has no units (a generated note, an empty one) and in a text file
+  that is no note the reply starts with `[anchor {asked} is not in this note; showing the whole note]` and the note
+  follows, within the same bounds (BR-10).
 - **Bounds.** With an anchor or an offset the reply is at most 8,000 characters of text, counted in Unicode
   characters from `offset` (default 0) into the unit, or into the whole note when there is no anchor. When more
   follows, the text is cut at its last line end when that keeps at least half of it, else at 8,000, and the
@@ -244,7 +249,8 @@ argument.
 3. **`scope=media`.** Pictures, voice clips and video are found by their own vectors, and only through the
    passage lane (`search_lane` on and the lane used). Only rows of kind `image`, `audio` or `video` score
    (§2 steps 1-3). Each media file found is replaced by its parents: the chats among the candidates that link
-   it (21 §2), each with the anchor of its unit (§4) that holds the first such link. With a date window only a
+   it (21 §2), each with the anchor of its unit (§4) that holds the first such link. The units are numbered on
+   the chat whole, and a link in an archived exchange gives no anchor (29 §1; HN-17). With a date window only a
    link in a unit inside the window counts (a unit's date is that of its first turn heading; the head has none),
    so every anchor lies in the window as in step 2. A chat scores its best
    file; its anchors are those of its best files, at most 3; its hit also has `media`, the kind of its best

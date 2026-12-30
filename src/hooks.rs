@@ -231,7 +231,7 @@ pub fn read_settings(path: &Path) -> Result<Map<String, Value>> {
         // a file that is not UTF-8 is refused: rewritten, its bytes would be others
         Ok(b) => String::from_utf8(b).map_err(|e| sync_error(format!("{}: {e}", path.display())))?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Map::new()),
-        Err(e) => return Err(Error::io(&e, path)),
+        Err(e) => return Err(sync_error(format!("{}: {e}", path.display()))),
     };
     if text.trim().is_empty() {
         return Ok(Map::new());

@@ -615,3 +615,22 @@ fn sheets_sh_47() {
         }
     }
 }
+
+#[test]
+fn sheets_sh_48() {
+    // 10 §6 step 9: `No` without quotes is no text to YAML, and is still the column that was set
+    let d = mini_vault();
+    write_file(d.path(), "Hiring/Roles/_schema.md", "---\nsheet: roles\nfilename: \"{org}\"\nkey: [org]\ncolumns:\n  org: {type: string, required: true}\n  \"No\": {type: string}\n---\nx\n");
+    write_file(d.path(), "Hiring/Roles/Lumen.md", "---\norg: Lumen\nNo: x\nOwn Note: kept\n---\n\nbody\n");
+    let same = upsert_(&d, &f(&[("org", s("Lumen")), ("No", s("x"))]));
+    assert_eq!(same["changed"], json!({}), "the value it has already");
+    for (was, no) in [("x", "y"), ("y", "z")] {
+        let done = upsert_(&d, &f(&[("org", s("Lumen")), ("No", s(no))]));
+        assert_eq!(done["changed"]["No"], json!({"from": was, "to": no}));
+        let t = read(&d, "Hiring/Roles/Lumen.md");
+        let meta = enigma_mcp::vault::parse(&t).unwrap();
+        assert_eq!(enigma_mcp::vault::get(&meta, "No"), Some(&s(no)), "{t}");
+        assert_eq!(meta.len(), 4, "a column stands twice: {t}");
+        assert!(t.contains("\nOwn Note: kept\n") && t.matches("No").count() == 2, "{t}");
+    }
+}

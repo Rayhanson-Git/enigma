@@ -63,6 +63,20 @@ else
     printf '%s\n' "$text" >"$held"
   fi
 fi
+if [ -r "$backup/VAULT_PATH" ]; then vault="$(cat "$backup/VAULT_PATH")"
+else # a backup from an older cutover.sh names the vault only through its graph
+  vault="$(awk -F'\t' '$1 == "vault/Claude/Graph" { print $2 }' "$backup/WHERE")"
+  vault="${vault%/Claude/Graph}"
+fi
+# a program from before 2.1 knows no transcript notes (spec/36-transcripts.md). Said before the first file is put back:
+# the graph folder's return makes the vault's folder again, and a rollback that is cut off has said it
+if [ -z "$vault" ]; then
+  say "this backup does not name the vault: if the vault holds a folder Claude/Transcripts (what was said in voice clips), a program older than 2.1 reads it as ordinary notes and sends them to the cloud agent. Move that folder out of the vault before the next night if you do not want that"
+elif [ ! -d "$vault" ]; then
+  say "the vault is no longer at $vault: if it holds a folder Claude/Transcripts (what was said in voice clips), a program older than 2.1 reads it as ordinary notes and sends them to the cloud agent. Move that folder out of the vault before the next night if you do not want that"
+elif [ -d "$vault/Claude/Transcripts" ]; then
+  say "$vault/Claude/Transcripts holds transcript notes (what was said in voice clips): a program older than 2.1 reads them as ordinary notes and sends them to the cloud agent. Move that folder out of the vault before the next night if you do not want that"
+fi
 replaced="$backup/replaced-$(date +%Y%m%d-%H%M%S)"
 put() { # put COPY ORIGINAL NAME: one file back, by rename; the version it replaces is kept first
   local copy="$1" orig="$2" name="$3"
@@ -97,16 +111,5 @@ while IFS=$'\t' read -r name orig; do
   fi
 done <"$backup/WHERE"
 [ "$bad" = 0 ] || exit 1
-# a program from before 2.1 knows no transcript notes (spec/36-transcripts.md)
-if [ -r "$backup/VAULT_PATH" ]; then vault="$(cat "$backup/VAULT_PATH")"
-else # a backup from an older cutover.sh names the vault only through its graph
-  vault="$(awk -F'\t' '$1 == "vault/Claude/Graph" { print $2 }' "$backup/WHERE")"
-  vault="${vault%/Claude/Graph}"
-fi
-if [ -z "$vault" ]; then
-  say "this backup does not name the vault: if the vault holds a folder Claude/Transcripts (what was said in voice clips), a program older than 2.1 reads it as ordinary notes and sends them to the cloud agent. Move that folder out of the vault before the next night if you do not want that"
-elif [ -d "$vault/Claude/Transcripts" ]; then
-  say "$vault/Claude/Transcripts holds transcript notes (what was said in voice clips): a program older than 2.1 reads them as ordinary notes and sends them to the cloud agent. Move that folder out of the vault before the next night if you do not want that"
-fi
 [ ! -d "$replaced" ] || say "what this replaced is kept in $replaced ($(find "$replaced" -type f | wc -l | tr -d ' ') file(s)). Settings and entity notes are the ones of the cutover, and notes changed since then are read again by the next nights"
 say "rolled back from $backup; servers started since the cutover still run the new build until the agents that started them are restarted (stale-check.sh does not find these: it looks for servers older than the cutover)"

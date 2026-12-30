@@ -8,6 +8,42 @@
   first ten results: the first five got better for 49 and worse for 1. It adds about 0.17 seconds to a search on a Mac mini
   and uses about 390 MB of memory while it is loaded. The README says
   [what it needs](README.md#what-some-parts-need).
+- **Fixed: the night.**
+  - When the night could not write its number into its lock, for example on a full disk, a second night could start beside
+    it. That night is skipped now, and its last line says why.
+  - A state folder that cannot be made is named, with the reason. The night's log no longer lands in the folder you
+    started it from.
+  - The step that writes down voice clips stops in time to save its notes. Before, it could run past its end and be
+    cut off.
+  - An empty `ENIGMA_EXTRACTOR` counts as not set.
+  - `enigma-night stop` says when it left a model server running because it could not check it.
+  - On Linux, `schedule install --job index` and `--job librarian` are refused with a line that names the job to use.
+    They need launchd, which only macOS has.
+- **Fixed: snapshots and going back.**
+  - Two snapshots at the same moment no longer delete each other's unfinished folder.
+  - `--keep 0` is refused when you schedule the night. Before, it was accepted and then every night failed.
+  - A linked settings file that leads into a folder for credentials is not copied.
+  - Before `restore` puts back older answers about pictures, it warns that a no you gave since then no longer holds.
+  - The snapshot script refuses what the program refuses: a snapshot folder inside the vault, and a note behind a linked
+    folder. It puts a linked settings file back where the link leads.
+  - The rollback script gives its warning about transcripts before it changes anything, also when the vault has moved.
+- **Fixed: damaged files are named, not taken for empty.**
+  - This holds for the index's list of notes, the links to code, the proposals for your profile and the text your profile
+    is measured against. Before, a damaged list of notes sent every note to your agent again.
+  - The Librarian's report names entity notes whose properties cannot be read. They get no alias and no merge until you
+    repair them. A note whose properties are just `{}` is fine.
+  - A search with `scope=archive` says how many listed notes it could not read.
+- **Fixed: smaller things.**
+  - `enigma-mcp switch` names a misspelled setting in `switches.json`.
+  - The `switch` lines that `fetch` and `mode` print name your vault, so you can paste them as they are.
+  - `read_note` says so when you ask for a place in a note that has none.
+  - A picture found in a chat no longer points to an archived exchange with the same number.
+  - A suggestion of the organizer stays when only the limit on moves held it back, and a box you tick while the
+    organizer runs counts.
+  - Two agent checks at the same time both keep their result.
+  - A sheet column named `No` or `Yes` can be changed when its name stands without quotes.
+  - `hook-sync` ends with 2, as documented, when it may not read `settings.json`.
+  - On Windows, saving a state file is tried again when another program holds the file for a moment.
 
 ## 2.1.1
 

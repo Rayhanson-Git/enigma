@@ -248,12 +248,14 @@ pub fn check(state: &Path, agent: &Agent, cli: &Cli) -> Result<std::result::Resu
         }
         judged => judged?,
     };
+    // the file holds every agent's result: two checks that end at once would each write back the other's old one
+    let _turn = crate::lock::turn(state, "agent-checks.lock")?;
     let mut all = entries(state);
     let at = crate::text::now().strftime("%Y-%m-%d %H:%M:%S").to_string();
     let (why, seen) = verdict.as_ref().err().map_or(("", ""), |(why, seen)| (*why, seen.as_str()));
     all.insert(agent.name.into(), json!({"passed": verdict.is_ok(), "at": at, "why": why, "seen": seen, "program": program, "version": version, "line": line}));
     let (path, tmp) = (state.join(CHECKS), state.join(format!("{CHECKS}.{}.tmp", std::process::id())));
-    crate::vault::write_synced(&tmp, crate::json::indented(&Value::Object(all))).and_then(|_| std::fs::rename(&tmp, &path)).map_err(|e| Error::io(&e, &path))?;
+    crate::vault::write_synced(&tmp, crate::json::indented(&Value::Object(all))).and_then(|_| crate::vault::retry("state_replace", || std::fs::rename(&tmp, &path))).map_err(|e| Error::io(&e, &path))?;
     Ok(verdict.map_err(|(why, _)| why))
 }
 

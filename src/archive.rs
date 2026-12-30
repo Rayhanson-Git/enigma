@@ -75,7 +75,15 @@ pub fn units(v: &Vault, archived: &HashSet<(String, String)>) -> Vec<(String, St
     let mut out = vec![];
     let paths: HashSet<&String> = archived.iter().map(|(p, _)| p).filter(|p| crate::transcripts::chat_of(p).is_none()).collect();
     for p in paths {
-        let Ok(text) = v.read(p) else { continue };
+        // a line whose note is gone names nothing; a note that is there and cannot be read is counted (24 §2)
+        let Ok(abs) = v.resolve(p) else { continue };
+        if !abs.is_file() {
+            if crate::graph::away(&abs) || std::fs::metadata(&abs).is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound) {
+                crate::guards::skip(&abs);
+            }
+            continue;
+        }
+        let Ok(Some(text)) = crate::guards::read(&abs) else { continue };
         for (anchor, a, b) in crate::passages::raw_units(p, &text, crate::night_embed::MAX_CHARS) {
             if archived.contains(&(p.clone(), anchor.clone())) {
                 out.push((format!("{p}#{anchor}"), text[a..b].to_string()));

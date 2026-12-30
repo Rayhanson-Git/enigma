@@ -189,7 +189,7 @@ it. So a scheduler that switches off a job after repeated failures can never be 
 alert is sent per cause.
 
 `enigma-night stop VAULT [--state-dir DIR]` stops a leftover model server (19 §3.4) and prints whether there
-was one.
+was one, or that one could not be checked and was left running (EH-26).
 
 `enigma-night transcribe` is the step of 36 §5: it hears voice clips and writes transcript notes under
 `Claude/Transcripts/`. It never runs beside the model server, and the embedding step of a later run embeds its notes.

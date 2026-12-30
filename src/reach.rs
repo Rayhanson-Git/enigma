@@ -125,7 +125,7 @@ fn openclaw_gate(state: &Path, oc: &Value, personal: bool, apply: bool, lines: &
         return;
     }
     let tmp = gate.with_extension("enigma-tmp");
-    if let Err(e) = crate::vault::write_synced(&tmp, crate::json::indented(&record)).and_then(|_| std::fs::rename(&tmp, &gate)) {
+    if let Err(e) = crate::vault::write_synced(&tmp, crate::json::indented(&record)).and_then(|_| crate::vault::retry("state_replace", || std::fs::rename(&tmp, &gate))) {
         let _ = std::fs::remove_file(&tmp);
         // fail closed: an old gate may still say allowed, and with no gate the handler adds nothing
         alerts.push(match std::fs::remove_file(&gate) {

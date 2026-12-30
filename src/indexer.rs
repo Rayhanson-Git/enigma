@@ -43,6 +43,10 @@ impl Manifest {
         };
         let v: Value = serde_json::from_slice(&bytes)
             .map_err(|e| Error::new(Kind::InvalidData, format!("unreadable manifest {}: {e}", p.display())))?;
+        // valid JSON of another shape is no manifest: taken for empty, every note would be read again
+        if !v.is_object() || ["hashes", "failures"].iter().any(|k| !v[*k].is_null() && !v[*k].is_object()) {
+            return Err(Error::new(Kind::InvalidData, format!("unreadable manifest {}: it does not have a manifest's shape", p.display())));
+        }
         let mut m = Manifest::default();
         if let Some(h) = v.get("hashes").and_then(Value::as_object) {
             for (k, val) in h {

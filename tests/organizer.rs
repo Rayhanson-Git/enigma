@@ -443,3 +443,53 @@ fn organizer_or_24() {
     assert!(!d.path().join(LOG_NOTE).exists());
     assert!(!st.path().join(SUGGESTIONS_FILE).exists());
 }
+
+#[test]
+fn organizer_or_27() {
+    // 09 §3.1: a note held back only by the move cap keeps its suggestion
+    let d = fusion();
+    let st = tempfile::tempdir().unwrap();
+    lite(st.path());
+    sweep_on(&d, st.path(), true, 5);
+    let capped = |day| run(&open(&d), st.path(), &FnEmb(cluster), true, Some(0), &day_at(day)).unwrap();
+    write_file(d.path(), FUSION, "orbit fusion");
+    let r = capped(6);
+    assert!(r["skipped"].as_array().unwrap().contains(&json!({"path": FUSION, "reason": "move cap reached"})), "{r}");
+    let log = read(&d, LOG_NOTE);
+    assert!(d.path().join(FUSION).is_file() && log.contains(&line(FUSION, "2026-07-05")) && !log.contains("no longer applies"), "{log}");
+    // sure of another folder, the old suggestion is no longer true
+    write_file(d.path(), FUSION, "recipe fusion");
+    capped(7);
+    let log = read(&d, LOG_NOTE);
+    assert!(!log.contains(&line(FUSION, "2026-07-05")) && log.contains("suggestion dropped (no longer applies)"), "{log}");
+}
+
+/// Ticks the box of FUSION once the loose note has moved.
+struct Ticker(std::path::PathBuf);
+
+impl enigma_mcp::embed::Embedder for Ticker {
+    fn embed(&self, texts: &[&str]) -> enigma_mcp::error::Result<Vec<Vec<f64>>> {
+        if self.0.join("02 - Orbit/Loose Orbit Note.md").is_file() {
+            let note = self.0.join(LOG_NOTE);
+            let ticked = std::fs::read_to_string(&note).unwrap().replace("- [ ] \u{60}Fusion", "- [x] \u{60}Fusion");
+            std::fs::write(&note, ticked).unwrap();
+        }
+        Ok(texts.iter().map(|t| cluster(t)).collect())
+    }
+}
+
+#[test]
+fn organizer_or_28() {
+    // 09 §3: a box ticked while the sweep moves notes is not lost
+    let d = fusion();
+    let st = tempfile::tempdir().unwrap();
+    lite(st.path());
+    run(&open(&d), st.path(), &FnEmb(cluster), true, Some(0), &day_at(5)).unwrap();
+    assert!(read(&d, LOG_NOTE).contains(&line(FUSION, "2026-07-05")));
+    let r = run(&open(&d), st.path(), &Ticker(d.path().into()), true, None, &day_at(6)).unwrap();
+    assert_eq!(froms(&r), ["Loose Orbit Note.md"]);
+    let s = load_suggestions(st.path()).unwrap();
+    assert!(s.open.is_empty(), "the tick was lost: {:?}", s.open);
+    assert_eq!(s.acknowledged, vec![Acknowledged { path: FUSION.into(), suggested: "02 - Orbit".into(), at: "2026-07-06 12:00:00".into() }]);
+    assert!(r["skipped"].as_array().unwrap().contains(&json!({"path": FUSION, "reason": "suggestion acknowledged"})), "{r}");
+}

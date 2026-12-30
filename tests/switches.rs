@@ -639,3 +639,36 @@ fn switches_sw_30() {
     let now: Value = serde_json::from_slice(&fs::read(d.path().join("switches.json")).unwrap()).unwrap();
     assert_eq!((&now["extractor_lane"], &now["pulse"]), (&json!("none"), &json!("on")), "{now}");
 }
+
+#[test]
+fn switches_sw_31() {
+    // 22 §1: a name this build does not know is told on stderr, and is no problem: a newer build may have added it
+    let d = tempfile::tempdir().unwrap();
+    put(d.path(), r#"{"pulse": "on", "trancripts": "on"}"#);
+    let (code, out, err) = switch(d.path(), &[]);
+    assert_eq!((code, &out["pulse"], &out["problems"]), (0, &json!("on"), &json!([])), "{err}");
+    assert_eq!(err, "enigma-mcp switch: \"trancripts\" is no switch of this build; it is kept in the file and ignored\n");
+    assert_eq!(run(d.path(), &["--restore"]).1, NOT_DAMAGED);
+}
+
+#[test]
+fn switches_mo_05() {
+    // 14 §2 mode: a printed command names the vault that was given, so that a pasted line writes to its settings
+    let (d, state) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let vault = d.path().join("my vault");
+    fs::create_dir(&vault).unwrap();
+    let at = format!("enigma-mcp switch --vault {} ", enigma_mcp::mcp_sync::quote_word(&vault.display().to_string()));
+    for lane in [json!({}), json!({"extractor_lane": "none"})] {
+        put(state.path(), &lane.to_string());
+        for value in ["lite", "full"] {
+            let (code, out, err) = mode(state.path(), &["--vault", vault.to_str().unwrap(), value]);
+            let commands = out.matches("enigma-mcp switch").count();
+            assert!(code == 0 && commands > 0, "{out}{err}");
+            assert_eq!(out.matches(&at).count(), commands, "{value}: {out}");
+        }
+    }
+    // one given as a relative path is printed whole
+    let o = Command::new(bin()).args(["mode", "--vault", "my vault", "full"]).current_dir(d.path()).env_remove("ENIGMA_VAULT_PATH").env("ENIGMA_STATE_DIR", state.path()).output().unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).into_owned();
+    assert!(out.contains(" --vault ") && !out.contains(&format!("--vault {}", enigma_mcp::mcp_sync::quote_word("my vault"))), "{out}");
+}

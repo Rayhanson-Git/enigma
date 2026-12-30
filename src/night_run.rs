@@ -186,7 +186,11 @@ fn take_lock(lock: &Path) -> Result<(), (String, &'static str)> {
             return Err(("lock race; skipped".into(), "Enigma night: skipped, lost the lock"));
         }
     }
-    let _ = std::fs::write(lock.join("pid"), format!("{}\n", std::process::id()));
+    // a lock left without a pid would let a second night work beside this one
+    if std::fs::write(lock.join("pid"), format!("{}\n", std::process::id())).is_err() {
+        unlock(lock);
+        return Err(("the lock's pid could not be written; skipped".into(), "Enigma night: skipped, the lock's pid could not be written"));
+    }
     Ok(())
 }
 
@@ -230,7 +234,7 @@ fn sweep(r: &Run) -> (i32, String) {
         cmd.arg("librarian").arg(&r.vault).args(["--max-moves", &r.max_moves.to_string()]);
         cmd.env("ENIGMA_VAULT_PATH", &r.vault).env("ENIGMA_STATE_DIR", &r.state);
         for (name, value) in [("ENIGMA_EXTRACTOR", "claude"), ("ENIGMA_EXTRACTOR_NO_TOOLS", "1")] {
-            if std::env::var_os(name).is_none() {
+            if std::env::var_os(name).is_none_or(|v| v.is_empty()) {
                 cmd.env(name, value);
             }
         }

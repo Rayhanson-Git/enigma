@@ -56,7 +56,7 @@ use crate::vault::Vault;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 /// What the step keeps in the state folder (36 §5.3).
 pub const STATE: &str = "transcripts.json";
@@ -204,8 +204,9 @@ impl Report {
 /// Loads the model at the first window that needs it.
 pub type Loader<'a> = &'a mut dyn FnMut() -> std::result::Result<Box<dyn Hear>, String>;
 
-fn stop(o: &Options) -> Option<&'static str> {
-    if SystemTime::now() >= o.deadline {
+/// `longest`: the longest window heard in this run; one more like it must still end before the deadline (36 §5 step 4).
+fn stop(o: &Options, longest: Duration) -> Option<&'static str> {
+    if SystemTime::now() + longest >= o.deadline {
         Some("the deadline has passed")
     } else if (o.critical)() {
         Some("memory pressure is critical")
@@ -223,7 +224,7 @@ enum Outcome {
 }
 
 /// One clip heard window by window (36 §4.1 to §4.3).
-fn hear(bytes: &[u8], file: &Path, model: &mut Option<Box<dyn Hear>>, load: &mut dyn FnMut() -> std::result::Result<Box<dyn Hear>, String>, o: &Options) -> Outcome {
+fn hear(bytes: &[u8], file: &Path, model: &mut Option<Box<dyn Hear>>, load: &mut dyn FnMut() -> std::result::Result<Box<dyn Hear>, String>, o: &Options, longest: &mut Duration) -> Outcome {
     let pcm = match crate::media::pcm_wav(bytes) {
         // a rate below the telephone's is no recording of speech, and would be stretched without bound
         Some((rate, channels, samples)) if rate >= 8_000 => speech::mono16k(&samples, rate, channels),
@@ -238,7 +239,7 @@ fn hear(bytes: &[u8], file: &Path, model: &mut Option<Box<dyn Hear>>, load: &mut
     let mut words: Vec<String> = vec![];
     // shortcut: the whole clip is in memory, one window at a time is heard; read it in pieces when hour-long recordings arrive
     for window in pcm.chunks(speech::WINDOW) {
-        if let Some(why) = stop(o) {
+        if let Some(why) = stop(o, *longest) {
             return Outcome::Cut(why);
         }
         if speech::quiet(window) {
@@ -250,7 +251,10 @@ fn hear(bytes: &[u8], file: &Path, model: &mut Option<Box<dyn Hear>>, load: &mut
                 Err(why) => return Outcome::NoModel(why),
             }
         }
-        match model.as_mut().expect("loaded above").hear(window) {
+        let began = Instant::now();
+        let heard = model.as_mut().expect("loaded above").hear(window);
+        *longest = began.elapsed().max(*longest);
+        match heard {
             // one line whatever the model wrote: a heard text is never a heading of the note
             Ok(text) => words.extend(Some(text.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|t| !t.is_empty())),
             Err(_) => return Outcome::Failed("hearing failed"),
@@ -592,6 +596,7 @@ pub fn run(v: &Vault, state: &Path, load: Loader, o: &Options) -> Result<Report>
     let placed = placed(&places);
     rep.unplaced = places.len() - placed.len();
     let (mut model, mut dirty): (Option<Box<dyn Hear>>, bool) = (None, false);
+    let mut longest = Duration::ZERO;
     for (_, _, file) in &placed {
         let abs = v.root.join(file);
         if crate::guards::dataless(&abs) {
@@ -619,13 +624,13 @@ pub fn run(v: &Vault, state: &Path, load: Loader, o: &Options) -> Result<Report>
             continue;
         }
         if rep.stopped.is_none() {
-            rep.stopped = stop(o).map(String::from);
+            rep.stopped = stop(o, longest).map(String::from);
         }
         if rep.stopped.is_some() {
             rep.left += 1;
             continue;
         }
-        match hear(&bytes, &abs, &mut model, load, o) {
+        match hear(&bytes, &abs, &mut model, load, o, &mut longest) {
             Outcome::Said(seconds, said) => {
                 rep.heard += 1;
                 rep.silent += usize::from(said.is_empty());

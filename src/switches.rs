@@ -149,6 +149,8 @@ fn valid(s: &Shape, v: &Value) -> bool {
 pub struct Switches {
     values: Map<String, Value>,
     pub problems: Vec<String>,
+    /// Names in the file that this build does not know: kept and ignored, told only by `enigma-mcp switch` (22 §1).
+    pub unknown: Vec<String>,
     /// `extractor_lane` stands in the file with a value that is no lane at all (a number, a list): it is read as
     /// the owner's no, because under `lite` "no lane" would send notes to the default agent (27 §2).
     lane_unreadable: bool,
@@ -180,7 +182,7 @@ fn good_copy(state: &Path) -> Option<(Vec<u8>, Map<String, Value>)> {
 /// Writes one file of the state folder whole: a temporary file beside it, mode 600, then a rename.
 fn put(state: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = state.join(format!("{name}.{}.tmp", std::process::id()));
-    let res = crate::vault::write_synced(&tmp, bytes).and_then(|_| crate::config::owner_only(&tmp, 0o600)).and_then(|_| std::fs::rename(&tmp, state.join(name)));
+    let res = crate::vault::write_synced(&tmp, bytes).and_then(|_| crate::config::owner_only(&tmp, 0o600)).and_then(|_| crate::vault::retry("state_replace", || std::fs::rename(&tmp, state.join(name))));
     if res.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
@@ -210,7 +212,7 @@ impl Switches {
 
     /// The switches of a file's keys, each checked.
     fn of(raw: &Map<String, Value>) -> Switches {
-        let mut out = Switches::default();
+        let mut out = Switches { unknown: raw.keys().filter(|k| shape(k).is_none()).cloned().collect(), ..Default::default() };
         for (name, s) in &KEYS {
             match raw.get(*name) {
                 None => {}

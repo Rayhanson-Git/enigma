@@ -901,3 +901,25 @@ fn transcribe_tr_51() {
     let passed = transcripts::picture_pass(&Vault::open(v.path()).unwrap(), state, "stand-in", SystemTime::now() + Duration::from_secs(60)).unwrap().unwrap();
     assert_eq!((passed, std::fs::read_to_string(&file).unwrap()), (Passed::default(), changed));
 }
+
+#[test]
+fn transcribe_tr_60() {
+    // 36 §5 step 4: no window is begun that would run past the deadline, so the notes are written before the guard acts
+    struct Slow;
+    impl Hear for Slow {
+        fn hear(&mut self, _: &[f32]) -> Result<String, String> {
+            std::thread::sleep(Duration::from_secs(2));
+            Ok("words".into())
+        }
+    }
+    let (v, st) = (vault(), tempfile::tempdir().unwrap());
+    let tools = Tools { ffmpeg: "/nonexistent/ffmpeg".into(), ffprobe: "/nonexistent/ffprobe".into(), scratch: st.path().to_path_buf() };
+    let deadline = SystemTime::now() + Duration::from_secs(5);
+    let o = Options { deadline, critical: &|| false, tools, model: "stand-in", spelled: false };
+    let mut load = || -> Result<Box<dyn Hear>, String> { Ok(Box::new(Slow)) };
+    let report = transcripts::run(&Vault::open(v.path()).unwrap(), st.path(), &mut load, &o).unwrap();
+    // a third window could begin only at 4 seconds or later, however slow the machine is
+    assert!((1..=2).contains(&report.heard) && report.left > 0, "{report:?}");
+    assert_eq!(report.stopped.as_deref(), Some("the deadline has passed"));
+    assert!(v.path().join(path_of(CHAT)).is_file());
+}

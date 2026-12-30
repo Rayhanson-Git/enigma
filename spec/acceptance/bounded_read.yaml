@@ -10,3 +10,4 @@ cases:
   - {id: BR-07, given: "a 30 KB plain note", when: "read_note(path, offset=0)", then: "the first 8,000 characters or less with a next offset line; an offset past the end gives an empty text"}
   - {id: BR-08, given: "a note with non-ASCII text (é, 日本, emoji) longer than 8,000 characters", when: "read_note(path, offset=0)", then: "at most 8,000 characters counted as characters, not bytes; the next read starts exactly after"}
   - {id: BR-09, given: "CHAT in a vault served over stdio", when: "tools/call read_note {path, anchor: t3}", then: "the reply text starts at the turn 3 heading and ends with a next offset line; {path} alone returns the whole note"}
+  - {id: BR-10, given: "a generated note (dreaming/D.md), which has no units", when: "read_note(path, anchor=s1), then without an anchor", then: "the note after the line '[anchor s1 is not in this note; showing the whole note]'; then the note alone"}

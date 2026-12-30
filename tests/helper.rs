@@ -330,3 +330,30 @@ fn helper_eh_19() {
     assert!(status.success() && started && running, "the search started no server that ran on");
     assert_eq!(ends, [true, true], "the output stayed open while the model server ran");
 }
+
+#[cfg(unix)]
+#[test]
+fn helper_eh_26() {
+    // 20 §4: a server that could not be checked was left running, and the line says so
+    let d = tempfile::tempdir().unwrap();
+    for dir in ["vault", "state", "empty"] {
+        std::fs::create_dir(d.path().join(dir)).unwrap();
+    }
+    let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+    let file = d.path().join("state/helper.lock");
+    std::fs::write(&file, json!({"pid": child.id(), "port": 9, "load": "text", "model": "m", "server": "/nowhere/llama-server"}).to_string()).unwrap();
+    // with no ps to be found, no command line can be read
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_enigma-night"))
+        .arg("stop")
+        .arg(d.path().join("vault"))
+        .arg("--state-dir")
+        .arg(d.path().join("state"))
+        .env("PATH", d.path().join("empty"))
+        .output()
+        .unwrap();
+    let running = child.try_wait().unwrap().is_none();
+    let _ = child.kill();
+    let _ = child.wait();
+    assert_eq!((o.status.code(), String::from_utf8_lossy(&o.stdout).as_ref()), (Some(0), "a model server could not be checked and was left running\n"));
+    assert!(running && file.exists());
+}

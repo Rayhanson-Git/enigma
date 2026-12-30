@@ -119,6 +119,16 @@ pub fn pin_reference(state: &Path, text: &str) -> Result<()> {
     std::fs::write(&f, text).and_then(|_| crate::config::owner_only(&f, 0o600)).map_err(|e| Error::io(&e, &f))
 }
 
+/// The pinned reference (31 §5); None when there is none. One that cannot be read is an error, never taken for none.
+fn reference(state: &Path) -> Result<Option<String>> {
+    let f = dir(state).join(REFERENCE);
+    match std::fs::read_to_string(&f) {
+        Ok(r) => Ok(Some(r)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(Error::io(&e, &f)),
+    }
+}
+
 /// The checked edits of one night applied to the focus (31 §5) → (the new profile, one notice per applied edit).
 /// Untouched lines keep their bytes; an added or replacing line is written `- {new}`.
 fn checked_edits(v: &Vault, profile: &str, edits: &[Value], today: Date) -> (String, Vec<String>) {
@@ -266,6 +276,9 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &DateTime)
     // a ledger that cannot be read stops the night here, before a call is counted or made
     load(state)?;
     let edits_on = sw.on("focus_edits");
+    if edits_on {
+        reference(state)?; // the pinned reference likewise
+    }
     let prompt = if edits_on { EDITS_PROMPT } else { PROMPT };
     let text = format!("{prompt}\n--- the profile ---\n{profile}\n{}", sources(v, now.date()));
     // 27 §9 step 7: an agent that gets no sensitive note gets no sensitive profile either
@@ -284,9 +297,9 @@ pub fn refresh(v: &Vault, state: &Path, complete: &dyn Complete, now: &DateTime)
     }
     let (built, edited, against, count) = if edits_on {
         // 31 §5: small checked edits, measured against the pinned reference so nightly shrinks cannot compound
-        let reference = match std::fs::read_to_string(dir(state).join(REFERENCE)) {
-            Ok(r) => r,
-            Err(_) => {
+        let reference = match reference(state)? {
+            Some(r) => r,
+            None => {
                 pin_reference(state, &profile)?;
                 profile.clone()
             }
@@ -379,7 +392,7 @@ pub fn apply(v: &Vault, state: &Path, now: &DateTime) -> Result<Vec<String>> {
     // 31 §5: with checked edits on, proposals that would leave the profile under 80% of the reference wait
     if sw.on("focus_edits")
         && profile != before
-        && let Ok(reference) = std::fs::read_to_string(dir(state).join(REFERENCE))
+        && let Some(reference) = reference(state)?
         && (profile.chars().count() as f64) < reference.chars().count() as f64 * (1.0 - SHRINK)
     {
         return Ok(vec![format!("proposals held: they would leave the profile more than {}% under the reference", (SHRINK * 100.0) as u32)]);
@@ -406,8 +419,8 @@ pub fn mark(state: &Path, id: &str, ticked: bool) -> Result<()> {
     save(state, &all)
 }
 
-pub fn proposals(state: &Path) -> Vec<Value> {
-    load(state).unwrap_or_default()
+pub fn proposals(state: &Path) -> Result<Vec<Value>> {
+    load(state)
 }
 
 /// Second ratings (28 §3): the bottom 15% of the first family's values; without the Codex lane they wait.
