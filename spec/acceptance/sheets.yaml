@@ -170,4 +170,4 @@ cases:
   - id: SH-48
     given: "a column named No, and a row that holds it without quotes, which YAML reads as false"
     when: two upserts that change it
-    then: the column stands once, quoted, with the last value, and the owner's own property is kept
+    then: the column stands once, quoted, with the last value, and the owner's own property is kept; an update that would drop an own property of the bare key false beside the quoted column is refused and changes nothing

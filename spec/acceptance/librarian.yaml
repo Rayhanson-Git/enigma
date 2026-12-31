@@ -103,4 +103,4 @@ cases:
     then: "cache_consistency is {db_entities: 2, md_entities: 2, consistent: true}"
   - id: LB-43
     given: "an entity note and one whose frontmatter does not parse"
-    then: "unreadable_frontmatter lists the path of the second alone, and the sweep report names it in a line of its own; without that note the list is empty and the report has no such line"
+    then: "unreadable_frontmatter lists the path of the second alone, and the sweep report names it in a line of its own; without that note the list is empty and the report has no such line; a note with a day that does not exist is listed too and hides no other"

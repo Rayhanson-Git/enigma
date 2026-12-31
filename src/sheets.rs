@@ -673,7 +673,8 @@ pub fn upsert(v: &Vault, sheet: &str, fields: &[(Y, Y)], body: Option<&str>, age
     let out = format!("---\n{}\n---\n\n{body}", lines.join("\n"));
     // written in braces, or indented, frontmatter cannot be changed line by line
     let back = parse(&out)?;
-    let is_set = |k: &Y| sets.iter().any(|(set, _)| *set == display(k) || bare(set, k));
+    // beside the quoted column, a key that reads like its bare name is another property
+    let is_set = |k: &Y| sets.iter().any(|(set, _)| *set == display(k) || (get(&stored, set).is_none() && bare(set, k)));
     // the line breaks that end a text depend on what follows it, and a NaN is not equal to itself
     let kept = |a: &Y, b: &Y| match (a, b) {
         (Y::Str(a), Y::Str(b)) => a.trim_end_matches('\n') == b.trim_end_matches('\n'),

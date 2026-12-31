@@ -637,4 +637,9 @@ fn sheets_sh_48() {
     upsert_(&d, &f(&[("org", s("Lumen")), ("No", s("2026-07-11"))]));
     let t = read(&d, "Hiring/Roles/Lumen.md");
     assert!(t.contains(": 2026-07-11\n") && enigma_mcp::vault::get(&enigma_mcp::vault::parse(&t).unwrap(), "No").is_some(), "{t}");
+    // another property that YAML reads like the bare name is not the column: the edit that would drop it is refused
+    let beside = "---\norg: Lumen\n\"No\": old\n? false\nOther: kept\n---\n\nbody\n";
+    write_file(d.path(), "Hiring/Roles/Lumen.md", beside);
+    let done = upsert(&open(&d), "roles", &f(&[("org", s("Lumen")), ("No", s("new"))]), None, "cowork", &now());
+    assert!(done.is_err() && read(&d, "Hiring/Roles/Lumen.md") == beside, "{done:?}");
 }

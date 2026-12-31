@@ -113,6 +113,8 @@ fn snapshot_np_10() {
     assert_eq!(tree(&snap.join("harness")).keys().collect::<Vec<_>>(), [".claude/settings.json", ".codex/config.toml"]);
     assert_eq!(r.err, [".claude/.credentials.json", ".codex/auth.json", "dir", "tokens/x.json"].map(|e| format!("snapshot: skipped {e} (credential file or folder)")));
     assert_eq!(entries(&d.path().join("snaps")), [snap.file_name().unwrap().to_string_lossy().into_owned()], "no .partial is left");
+    // written with the separator of Windows, it is the same file there
+    assert_eq!(enigma_mcp::snapshot::is_credential(r".codex\auth.json"), cfg!(windows));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

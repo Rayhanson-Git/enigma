@@ -32,7 +32,7 @@ fn failed(code: u8, line: String) -> Done {
 
 /// Is any part of this path a credential file's name (17 §3.1 step 3)? Restoring an old login logs the owner out.
 pub fn is_credential(entry: &str) -> bool {
-    entry.split('/').any(|part| {
+    entry.split(std::path::is_separator).any(|part| {
         let name = part.to_lowercase();
         ["auth.json", ".credentials.json", "credentials.json", ".env", ".netrc", "id_rsa", "id_ed25519"].contains(&name.as_str())
             || [".pem", ".key", ".p12", ".keychain", ".keychain-db"].iter().any(|end| name.ends_with(end))

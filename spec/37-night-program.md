@@ -110,7 +110,7 @@ error and their exit codes are the script's: `restore: bad path` (REL empty, abs
 `restore: harness files are restored one at a time`; exit 2 each. One more, the program's own: KIND `state`
 with a vault that cannot be read and no `--state-dir` → `restore: the state folder is not known; name it with
 --state-dir`, exit 2. On Windows REL may be written with either
-slash; the credential rule reads it with `/`.
+slash, and so may a settings file that `take` is given; the credential rule reads both.
 
 1. **The preview** (no `--apply`), exit 0. For a folder the program compares the two trees itself and prints
    what `diff -rq` prints: `Files {a} and {b} differ` for a file that is in both with other bytes,

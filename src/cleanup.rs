@@ -136,7 +136,7 @@ pub fn unreadable_notes(v: &Vault) -> Result<Vec<String>> {
     let mut out = Vec::new();
     for (abs, rel) in graph_notes(v)? {
         let Ok(text) = read_lenient(&abs) else { continue };
-        if unreadable(&text)? {
+        if unreadable(&text).unwrap_or(true) {
             out.push(rel);
         }
     }

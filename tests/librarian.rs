@@ -765,6 +765,10 @@ fn librarian_lb_43() {
         assert_eq!(health_of(&r, &state, json!({})).get("unreadable_frontmatter"), Some(&json!(["Claude/Graph/Topics/Broken.md"])));
         std::fs::remove_file(&locked).unwrap();
     }
+    // nor does a day that does not exist, which makes its own note unreadable
+    write_file(r.d.path(), "Claude/Graph/Topics/Dated.md", "---\nentity: topic\nd: 2026-02-30\n---\n\n# Dated\n");
+    assert_eq!(health_of(&r, &state, json!({})).get("unreadable_frontmatter"), Some(&json!(["Claude/Graph/Topics/Broken.md", "Claude/Graph/Topics/Dated.md"])));
+    std::fs::remove_file(r.d.path().join("Claude/Graph/Topics/Dated.md")).unwrap();
     let report = report_section(&r.sweep(true), &now9());
     let line = "\n- unreadable properties in 1 entity notes, which take no alias and no merge until repaired by hand: Claude/Graph/Topics/Broken.md\n";
     assert!(report.contains(line), "{report}");
