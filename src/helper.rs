@@ -23,7 +23,8 @@ const TERM_GRACE: Duration = Duration::from_secs(5);
 /// How often a stop makes a check that cannot be made (19 §3.4).
 const STOP_READS: usize = 5;
 const GUARD_GRACE: Duration = Duration::from_secs(15);
-const DEFAULT_IDLE_SECONDS: u64 = 30;
+// long enough that a pause between two searches seldom loads the model again
+const DEFAULT_IDLE_SECONDS: u64 = 300;
 const REPLY_LIMIT: u64 = 64 << 20;
 const START_TRIES: usize = 2;
 
@@ -853,10 +854,10 @@ fn ask_or_start<T>(
 ) -> std::result::Result<T, String> {
     let clock = std::time::Instant::now();
     let first = ask(budget);
-    let Some(s) = s else { return first };
+    let (Some(s), true) = (s, first.is_err()) else { return first };
     // a live server is never replaced by a query, only waited for (22 §3 step 5): it may still be loading
     let starting = !recorded_alive(state, s, load, budget.saturating_sub(clock.elapsed()));
-    if first.is_ok() || (!starting && clock.elapsed() >= budget) {
+    if !starting && clock.elapsed() >= budget {
         return first;
     }
     if starting {

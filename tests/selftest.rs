@@ -35,7 +35,9 @@ fn slow_brain_sb_30() {
     std::fs::write(&queue, old).unwrap();
     let link = f.rig.state.join("q.link");
     std::fs::hard_link(&queue, &link).unwrap();
+    let modes = common::modes_before_rename(&f.rig.state.join("selftest"));
     run(&f).unwrap();
+    assert_eq!(*modes.borrow(), [0o600], "owner-only before it takes the queue's place");
     assert_eq!(std::fs::read_to_string(&link).unwrap(), old, "the old file was not written over");
     assert_ne!(std::fs::metadata(&queue).unwrap().ino(), std::fs::metadata(&link).unwrap().ino());
     let q = enigma_mcp::selftest::queue(&f.rig.state);

@@ -111,15 +111,7 @@ fn save(state: &Path, facts: &[Fact]) -> Result<()> {
     let dir = file.parent().unwrap_or(state);
     std::fs::create_dir_all(dir).map_err(|e| Error::io(&e, dir))?;
     let tmp = dir.join(format!("ledger.json.{}.tmp", std::process::id()));
-    let res = std::fs::write(&tmp, serde_json::to_vec(facts).unwrap_or_default())
-        // opened for writing: Windows refuses to sync a file that was opened for reading
-        .and_then(|_| std::fs::OpenOptions::new().write(true).open(&tmp)?.sync_all())
-        .and_then(|_| crate::config::owner_only(&tmp, 0o600))
-        .and_then(|_| crate::vault::retry("state_replace", || std::fs::rename(&tmp, &file)));
-    res.map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        Error::io(&e, &file)
-    })
+    crate::vault::private_through(&tmp, &file, &serde_json::to_vec(facts).unwrap_or_default()).map_err(|e| Error::io(&e, &file))
 }
 
 /// build(vault, state, today) (31 §2): the night's replay of the claims into the ledger → its line.

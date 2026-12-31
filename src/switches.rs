@@ -181,12 +181,7 @@ fn good_copy(state: &Path) -> Option<(Vec<u8>, Map<String, Value>)> {
 
 /// Writes one file of the state folder whole: a temporary file beside it, mode 600, then a rename.
 fn put(state: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
-    let tmp = state.join(format!("{name}.{}.tmp", std::process::id()));
-    let res = crate::vault::write_synced(&tmp, bytes).and_then(|_| crate::config::owner_only(&tmp, 0o600)).and_then(|_| crate::vault::retry("state_replace", || std::fs::rename(&tmp, state.join(name))));
-    if res.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    res
+    crate::vault::private_through(&state.join(format!("{name}.{}.tmp", std::process::id())), &state.join(name), bytes)
 }
 
 /// The value of `extractor_lane` that is the owner's no to every cloud call (27 §2).

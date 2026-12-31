@@ -43,7 +43,7 @@ not start with `#`), so a proposal never adds, renames or moves a section. A pro
 (the nearest `## ` heading above `old`), the date and `status` `pending`, only when `source` exists and is not
 in `Claude/Inbox/` and not derived (18 §1). The file is judged by the place it is
 at, however the reply spelled its path. The switch `timebound_sections` (default `What he is building`,
-`Current focus`) names the time-bound sections. The ledger is written whole (temporary file, mode 600, rename).
+`Current focus`) names the time-bound sections. The ledger is written whole (temporary file, mode 600 before its first byte, rename).
 One that exists but cannot be read or parsed is not an empty one: it is left as it is, the focus stops before
 its call, and the apply, `tick` and `untick` stop, each with a line naming the file. The ledger has one
 writer at a time: the focus (from its second read of the ledger, after the model's call, to its end), the apply,

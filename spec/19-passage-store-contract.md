@@ -144,7 +144,7 @@ wall-clock time, handed down by whoever started the work (the night script, 20 ย
 | `ENIGMA_EG2_MODEL_SHA256` | its pin: the SHA-256 the file must have. Required. |
 | `ENIGMA_EG2_MMPROJ` | the media file (vision and audio parts). Needed for a full load. |
 | `ENIGMA_EG2_MMPROJ_SHA256` | its pin. |
-| `ENIGMA_EG2_IDLE_SECONDS` | seconds of idleness after which the server unloads the model. Default 30. |
+| `ENIGMA_EG2_IDLE_SECONDS` | seconds of idleness after which the server unloads the model. Default 300. |
 
 Each setting is read from its switch first (22 ยง1: `eg2_server`, `eg2_model`, `eg2_model_sha256`, `eg2_mmproj`,
 `eg2_mmproj_sha256`), when the switch file holds it, and from the variable otherwise; `ENIGMA_EG2_IDLE_SECONDS`

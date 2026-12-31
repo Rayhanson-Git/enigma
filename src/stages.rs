@@ -24,7 +24,7 @@ pub fn packs(v: &Vault) -> Result<Vec<(String, String, String)>> {
     let mut out = vec![];
     for (abs, rel) in crate::search::walk(v, None)? {
         // what the indexer gives to no model stays home here too: an ignored folder, a note not on this Mac (24 §2)
-        // the second is asked here and not left to the guards: the night's own process does not switch them on
+        // the second is asked here and not left to the guards, which the owner can switch off
         if crate::indexer::ignored(&rel) || crate::guards::dataless(&abs) {
             continue;
         }

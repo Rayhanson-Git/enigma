@@ -20,3 +20,4 @@ cases:
   - {id: SG-18, given: "a re-read that is held after its first pack, a graph cache built before", when: "the re-read", then: "the cache knows the entities of that pack"}
   - {id: SG-19, given: "a re-read that was killed after its last pack and before the cache was rebuilt", when: "the re-read again", then: "no call; the cache knows what the packs brought"}
   - {id: SG-20, given: "SG-19 with a state folder in which nothing can be made or removed", when: "the re-read, then again with the folder writable", then: "cache_behind stays after the first and is gone after the second, whose cache knows what the packs brought"}
+  - {id: SG-21, given: "SG-19, and an entity note that cannot be read", when: "enigma-night stages", then: "the cache is rebuilt without that note; cache_behind is gone"}

@@ -61,7 +61,7 @@ CLIs' own help and documents; it is **unproven against a real login** until the 
 The vault lives in iCloud. A note may be unreadable (permissions, a disk error) or not downloaded (a dataless
 file, or an iCloud placeholder `.{name}.icloud` in place of `{name}`). Today one such note stops a search or a
 task list, uses up a note's three tries in the indexer, and a folder that cannot be listed makes every note in
-it look deleted. With `guards` on:
+it look deleted. With `guards` on, by day and in the night's own program:
 
 1. **Skip, do not fail.** A note whose file is dataless (macOS: the `SF_DATALESS` flag), or whose read fails, is
    skipped by search candidates (04 §3), by the vectors of the whole vault (04 §5, GD-12), task lists (02 §5.16), the session part of recall (11 §3) and the graph

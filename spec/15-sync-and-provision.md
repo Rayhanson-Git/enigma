@@ -341,7 +341,7 @@ between two files is repaired by the next one.
 
 **enable_plugins(ids)**: existing = `.obsidian/community-plugins.json` list (absent
 → []; JSON that is no list → an error, and the file stays, PV-15); added = ids not in existing (order kept); if any, write existing +
-added as indented File JSON with no final newline. Return added.
+added as indented File JSON with no final newline, replaced whole as 03 §5.4 does (PV-16). Return added.
 
 ### 7.3 provision(vault, fetch)
 

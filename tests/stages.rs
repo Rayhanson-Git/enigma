@@ -501,3 +501,40 @@ fn stages_sg_20() {
     assert!(read().get("cache_behind").is_none());
     assert_eq!(enigma_mcp::graph::Graph::load(&db).unwrap().find("Thing 0 0", None).len(), 1);
 }
+
+#[cfg(unix)]
+#[test]
+fn stages_sg_21() {
+    // 24 §2 rule 1: the night's own program reads with the guards on, so one note it cannot read costs no graph cache
+    use std::os::unix::fs::PermissionsExt;
+    let (d, st, _snap) = setup(true);
+    let v = Vault::open(d.path()).unwrap();
+    let ex = Inventor { calls: AtomicUsize::new(0), per_pack: 1 };
+    let db = st.path().join("graph.db");
+    enigma_mcp::graph::rebuild(&v, &db).unwrap();
+    enigma_mcp::stages::reread(&v, st.path(), &ex, later(), &common::now()).unwrap();
+    let state = st.path().join("reread/state.json");
+    let mut kept: serde_json::Value = serde_json::from_slice(&std::fs::read(&state).unwrap()).unwrap();
+    kept["cache_behind"] = json!(true);
+    std::fs::write(&state, kept.to_string()).unwrap();
+    let switches = st.path().join("switches.json");
+    let mut sw: serde_json::Value = serde_json::from_slice(&std::fs::read(&switches).unwrap()).unwrap();
+    let claude = common::stub_program(st.path(), "claude", "exit 1", "exit 1");
+    sw["claude_bin"] = json!(claude);
+    std::fs::write(&switches, sw.to_string()).unwrap();
+    write_file(d.path(), "Claude/Graph/Topics/Locked.md", "---\nentity: topic\n---\n# Locked\n");
+    let locked = d.path().join("Claude/Graph/Topics/Locked.md");
+    let mode = |m| std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o000);
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_enigma-night"));
+    for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("ENIGMA_")) {
+        cmd.env_remove(name);
+    }
+    let o = cmd.args(["stages", d.path().to_str().unwrap(), "--state-dir", st.path().to_str().unwrap(), "--attended"]).stdin(std::process::Stdio::null()).output().unwrap();
+    mode(0o600);
+    let out = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    assert!(db.exists(), "the cache was removed: {out}");
+    assert_eq!(enigma_mcp::graph::Graph::load(&db).unwrap().find("Thing 0 0", None).len(), 1, "{out}");
+    let after: serde_json::Value = serde_json::from_slice(&std::fs::read(&state).unwrap()).unwrap();
+    assert!(after.get("cache_behind").is_none(), "{out}");
+}

@@ -441,9 +441,9 @@ fn whole_vault(v: &Vault, kept: bool) -> Result<Vec<(String, String)>> {
     Ok(out)
 }
 
-/// partition(): the known vectors in order plus the stale (rel, text) list.
 type Vectors = Vec<(String, Vec<f64>)>;
 
+/// partition(): the known vectors in order plus the stale (rel, text) list.
 fn partition(v: &Vault, state_dir: &Path, texts: &[(String, String)], kept: bool) -> (Vectors, Vec<(String, String)>, Cache) {
     let sc = smart_vectors(&v.root);
     let cache = load_cache(&fallback_path(state_dir));
@@ -541,7 +541,7 @@ pub fn rrf_weighted(lanes: &[Vec<String>], weight: impl Fn(&str) -> f64) -> Vec<
     rrf_lanes(&lanes.iter().map(|l| (1.0, l)).collect::<Vec<_>>(), weight)
 }
 
-/// RRF over lanes that each have a weight of their own (27 §5: the keys lane counts half).
+/// RRF over lanes that each have a weight of their own (27 §5: the keys lane counts KEYS_WEIGHT).
 pub fn rrf_lanes(lanes: &[(f64, &Vec<String>)], weight: impl Fn(&str) -> f64) -> Vec<String> {
     rrf_scored(lanes, weight).into_iter().map(|(item, _)| item).collect()
 }
@@ -1093,7 +1093,7 @@ fn fused(
     let note_lane = sw.on("note_lane");
     let from_store = |q: std::result::Result<(&str, &[f32]), String>| -> std::result::Result<Vec<String>, String> {
         let (model, q) = q?;
-        Ok(crate::lane::note_lane(&v.root, &crate::lane::snapshot(state_dir)?, archived, model, q, &in_corpus, crate::lane::Shape::Mean).0)
+        Ok(crate::lane::note_lane(&v.root, &crate::lane::snapshot(state_dir)?, archived, model, q, &in_corpus, crate::lane::Shape::Mean))
     };
     // 30 §2: worked out once, and only when a lane uses a place of it; never asked, it reports nothing
     let asked: std::cell::OnceCell<std::result::Result<Vec<String>, String>> = Default::default();

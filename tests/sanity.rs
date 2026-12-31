@@ -128,4 +128,9 @@ fn sanity_sn_08() {
     assert!(o.stdout.is_empty());
     let err = String::from_utf8(o.stderr).unwrap();
     assert!(err.contains("Usage") && err.trim_end().lines().last().unwrap().starts_with("enigma-mcp: error: "), "{err}");
+    // 14 §1: a usage error of a subcommand names it, whichever it is
+    for sub in ["search", "evals"] {
+        let err = String::from_utf8(run(&[sub, "--nope"]).stderr).unwrap();
+        assert!(err.trim_end().lines().last().unwrap().starts_with(&format!("enigma-mcp {sub}: error: ")), "{err}");
+    }
 }

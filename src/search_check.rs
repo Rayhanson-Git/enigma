@@ -36,7 +36,8 @@ pub fn store_lane(
     corpus: &HashSet<&str>,
     shape: Shape,
 ) -> (Vec<String>, Vec<String>) {
-    crate::lane::note_lane(root, &crate::lane::snapshot(state).unwrap_or_default(), archived, model, q, corpus, shape)
+    let rows = crate::lane::snapshot(state).unwrap_or_default();
+    (crate::lane::note_lane(root, &rows, archived, model, q, corpus, shape), crate::lane::without_row(root, &rows, archived, model, q.len(), corpus))
 }
 
 /// What a store arm's lane met: the candidate notes it gave no place for want of a usable row, and the times it had no

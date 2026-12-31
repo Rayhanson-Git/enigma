@@ -160,13 +160,7 @@ pub fn build(v: &Vault, state: &Path) -> crate::error::Result<(usize, Vec<String
     let dir = file.parent().unwrap_or(state);
     std::fs::create_dir_all(dir).map_err(|e| crate::error::Error::io(&e, dir))?;
     let tmp = dir.join(format!("links.json.{}.tmp", std::process::id()));
-    let res = crate::vault::write_synced(&tmp, serde_json::to_vec(&all).unwrap_or_default())
-        .and_then(|_| crate::config::owner_only(&tmp, 0o600))
-        .and_then(|_| crate::vault::retry("state_replace", || std::fs::rename(&tmp, &file)));
-    if let Err(e) = res {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(crate::error::Error::io(&e, &file));
-    }
+    crate::vault::private_through(&tmp, &file, &serde_json::to_vec(&all).unwrap_or_default()).map_err(|e| crate::error::Error::io(&e, &file))?;
     Ok((all.len(), problems))
 }
 

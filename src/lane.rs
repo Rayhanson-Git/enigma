@@ -281,8 +281,7 @@ pub fn time_lane(root: &Path, rows: &[Vec32], archived: &HashSet<(String, String
 }
 
 /// note_lane(...) (35 §1): the candidate notes ranked by the night's stored vectors against the query vector, at most
-/// the lane's 50, scores above zero only; and the candidate notes with no usable row, which get no place. A usable row
-/// is one the passage lane may score in a plain search: the query's model and length, a passage of a note (no key,
+/// the lane's 50, scores above zero only. A usable row is one the passage lane may score in a plain search: the query's model and length, a passage of a note (no key,
 /// media, document or picture-text row), not of an archived exchange, its note as the night read it.
 pub fn note_lane(
     root: &Path,
@@ -292,7 +291,7 @@ pub fn note_lane(
     q: &[f32],
     corpus: &HashSet<&str>,
     shape: Shape,
-) -> (Vec<String>, Vec<String>) {
+) -> Vec<String> {
     let q = unit(q);
     // per note its rows' scores in the store's order (path, then place in the note), and its note hash
     let mut by_note: std::collections::BTreeMap<&str, (Vec<f32>, &str)> = Default::default();
@@ -300,24 +299,29 @@ pub fn note_lane(
         let score: f32 = r.vector.iter().zip(&q).map(|(a, b)| a * b).sum();
         by_note.entry(&r.path).or_insert_with(|| (vec![], &r.note_hash)).0.push(score);
     }
-    let mut scored: Vec<(f32, &str)> = by_note
+    let mut scored: Vec<(f32, &str, &str)> = by_note
         .into_iter()
-        .filter(|(path, (_, hash))| file_hash(&root.join(path)).as_deref() == Some(*hash))
-        .map(|(path, (scores, _))| {
+        .map(|(path, (scores, hash))| {
             let score = match shape {
                 Shape::Best => scores.iter().copied().fold(f32::MIN, f32::max),
                 Shape::First => scores[0],
                 Shape::Mean => scores.iter().sum::<f32>() / scores.len() as f32,
             };
-            (score, path)
+            (score, path, hash)
         })
         .collect();
-    let usable: HashSet<&str> = scored.iter().map(|(_, p)| *p).collect();
-    let mut without: Vec<String> = corpus.iter().filter(|p| !usable.contains(**p)).map(|p| p.to_string()).collect();
-    without.sort();
     scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1)));
-    let lane = scored.into_iter().filter(|(s, _)| *s > 0.0).take(DEPTH).map(|(_, p)| p.to_string()).collect();
-    (lane, without)
+    // ranked first: a note is read only when it can take a place
+    let fresh = |path: &str, hash: &str| file_hash(&root.join(path)).as_deref() == Some(hash);
+    scored.into_iter().filter(|(s, path, hash)| *s > 0.0 && fresh(path, hash)).take(DEPTH).map(|(_, p, _)| p.to_string()).collect()
+}
+
+/// The candidate notes with no usable row, which note_lane gives no place: counted by the bars of 30 §1 only.
+pub fn without_row(root: &Path, rows: &[Vec32], archived: &HashSet<(String, String)>, model: &str, dims: usize, corpus: &HashSet<&str>) -> Vec<String> {
+    let kept: HashMap<&str, &str> = rows.iter().filter(|r| usable(r, model, dims, archived, corpus)).map(|r| (r.path.as_str(), r.note_hash.as_str())).collect();
+    let mut without: Vec<String> = corpus.iter().filter(|p| kept.get(**p).is_none_or(|h| file_hash(&root.join(p)).as_deref() != Some(*h))).map(|p| p.to_string()).collect();
+    without.sort();
+    without
 }
 
 type Stamp = (u128, u64);

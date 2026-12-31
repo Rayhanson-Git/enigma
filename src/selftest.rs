@@ -36,7 +36,7 @@ fn write(state: &Path, rel: &str, v: &impl serde::Serialize) -> Result<()> {
     let dir = f.parent().unwrap_or(state);
     std::fs::create_dir_all(dir).map_err(|e| Error::io(&e, dir))?;
     // whole or not at all: a full disk or a kill never leaves half a queue (temporary file, rename)
-    crate::vault::replace_file(&f, &serde_json::to_vec(v).unwrap_or_default()).and_then(|_| crate::config::owner_only(&f, 0o600)).map_err(|e| Error::io(&e, &f))
+    crate::vault::replace_private(&f, &serde_json::to_vec(v).unwrap_or_default()).map_err(|e| Error::io(&e, &f))
 }
 
 /// The queued exchanges, `path#anchor`, oldest first.
