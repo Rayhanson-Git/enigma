@@ -327,3 +327,14 @@ fn vault_va_26() {
         assert_eq!(enigma_mcp::vault::read_lenient(&file).unwrap(), text);
     }
 }
+
+#[test]
+fn vault_va_29() {
+    // 03 §5.1: a program that holds a state file for a moment does not make a setting fail
+    faults::reset();
+    let d = tempfile::tempdir().unwrap();
+    faults::arm("state_replace", Fault::Os(EACCES), 2);
+    enigma_mcp::switches::set(d.path(), "pulse", "on").unwrap();
+    assert_eq!(faults::calls("state_replace"), 4, "three for the file, one for its good copy");
+    assert!(enigma_mcp::switches::Switches::load(d.path()).on("pulse"));
+}

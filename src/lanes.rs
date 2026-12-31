@@ -53,7 +53,7 @@ fn with_allowance<T>(state: &Path, f: impl FnOnce(&mut Map<String, Value>) -> Re
     }
     let out = f(&mut a)?;
     let tmp = state.join(format!("{FILE}.{}.tmp", std::process::id()));
-    crate::vault::write_synced(&tmp, crate::json::indented(&Value::Object(a))).and_then(|_| std::fs::rename(&tmp, &file)).map_err(|e| Error::io(&e, &file))?;
+    crate::vault::write_synced(&tmp, crate::json::indented(&Value::Object(a))).and_then(|_| crate::vault::retry("state_replace", || std::fs::rename(&tmp, &file))).map_err(|e| Error::io(&e, &file))?;
     Ok(out)
 }
 

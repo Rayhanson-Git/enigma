@@ -35,7 +35,7 @@ fn set_aside_as(state: &Path, folder: &str, moved: bool) -> std::io::Result<Opti
         to = dir.join(format!("personal-{}-{n}.md", stamp()));
     }
     if moved {
-        std::fs::rename(&current, &to)?;
+        crate::vault::retry("state_replace", || std::fs::rename(&current, &to))?;
     } else {
         std::fs::copy(&current, &to)?;
         crate::config::owner_only(&to, 0o600)?;
@@ -62,7 +62,7 @@ pub fn publish(state: &Path, text: &str) -> std::io::Result<PathBuf> {
     // written first, and the present one copied aside, not moved: a publication that fails leaves it published
     let tmp = target.with_extension("md.tmp");
     crate::vault::write_synced(&tmp, text).and_then(|_| crate::config::owner_only(&tmp, 0o600))?;
-    let done = set_aside_as(state, "replaced", false).and_then(|_| std::fs::rename(&tmp, &target));
+    let done = set_aside_as(state, "replaced", false).and_then(|_| crate::vault::retry("state_replace", || std::fs::rename(&tmp, &target)));
     if done.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }

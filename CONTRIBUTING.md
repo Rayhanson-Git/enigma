@@ -18,7 +18,7 @@ The tests load the real embedding model. Put it in your Hugging Face cache once:
 pip install -U huggingface_hub && hf download TaylorAI/bge-micro-v2 config.json tokenizer.json model.safetensors
 ```
 
-A clean test run is 1,478 passing tests on macOS, 1,458 on Linux and 998 on Windows, with no clippy warnings. CI
+A clean test run is 1,531 passing tests on macOS, 1,510 on Linux and 1,030 on Windows, with no clippy warnings. CI
 runs the same on macOS, Ubuntu and Windows.
 
 Code that differs by system goes behind `cfg(unix)` or `cfg(windows)`, with the other systems left as they were.

@@ -140,9 +140,9 @@ fn night_settings(vault: PathBuf, args: enigma_mcp::night_run::Args) -> Result<e
     let night_run::Args { night, lock, root, keep, snapshot_home: home, file: files, max_moves, no_stages, no_embed, minutes, hear_minutes, no_hear } = args;
     let me = std::env::current_exe().unwrap_or_default();
     // no state folder is derived for a vault that cannot be read: the night says so and exits 2 before using one
-    // one that is named and cannot be made keeps its name, so that each step fails on it and none takes another folder
-    let named = || config::var("ENIGMA_STATE_DIR").map(PathBuf::from);
-    let state = night.state_dir.or_else(|| Vault::open(&vault).ok().and_then(|v| state_dir(&v, None).ok().or_else(named))).unwrap_or_default();
+    // one that cannot be made keeps its name, so that each step fails on it and none takes another folder
+    let place = |v: Vault| config::var("ENIGMA_STATE_DIR").map(PathBuf::from).or_else(|| config::derived_state_dir(&v.root).ok());
+    let state = night.state_dir.or_else(|| Vault::open(&vault).ok().and_then(place)).unwrap_or_default();
     let snapshot = Settings {
         vault: vault.clone(),
         state: state.clone(),
@@ -152,9 +152,11 @@ fn night_settings(vault: PathBuf, args: enigma_mcp::night_run::Args) -> Result<e
         files: if files.is_empty() { enigma_mcp::snapshot::FILES.map(String::from).to_vec() } else { files },
     };
     refuse_live(&snapshot)?;
-    // a named folder that is not there yet is made owner-only like a derived one (01 §4); one that cannot be made fails in each step
-    if !state.as_os_str().is_empty() {
-        let _ = config::make_state_dir(&state);
+    // a folder that is not there yet is made owner-only (01 §4); one that cannot be made fails in each step
+    if !state.as_os_str().is_empty()
+        && let Err(e) = config::make_state_dir(&state)
+    {
+        eprintln!("enigma-night: the state folder cannot be made: {e}");
     }
     let home = night.home.unwrap_or_else(|| state.join("night"));
     config::refuse_live(&home)?;
@@ -647,7 +649,12 @@ fn main() -> ExitCode {
         Cmd::Look { vault, code, state_dir } => look(&vault, code, state_dir),
         Cmd::Snapshot { action } => snapshot(action),
         Cmd::Stop { vault, state_dir: given } => Vault::open(&vault).and_then(|v| state_dir(&v, given)).map(|state| {
-            println!("{}", if helper::stop_leftover(&state) { "stopped a leftover model server" } else { "no model server was left" });
+            let line = match helper::stop_found(&state) {
+                helper::Leftover::Absent => "no model server was left",
+                helper::Leftover::Cleared => "stopped a leftover model server",
+                helper::Leftover::Kept => "a model server could not be checked and was left running",
+            };
+            println!("{line}");
             0
         }),
     };

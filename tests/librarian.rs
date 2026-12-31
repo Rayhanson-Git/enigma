@@ -275,7 +275,7 @@ fn librarian_lb_10() {
     let keys: Vec<&String> = h.keys().collect();
     assert_eq!(
         keys,
-        ["stale_embeddings", "manifest_drift", "orphaned_entities", "cache_consistency", "pending_proposals", "invalid_sheet_rows", "pending_retirements", "sweep_errors"]
+        ["stale_embeddings", "manifest_drift", "orphaned_entities", "cache_consistency", "unreadable_frontmatter", "pending_proposals", "invalid_sheet_rows", "pending_retirements", "sweep_errors"]
     );
     assert!(h["stale_embeddings"].as_i64().unwrap() >= 0);
 }
@@ -743,4 +743,33 @@ fn librarian_lb_42() {
     graph::rebuild(&open(&r.d), &r.st().join("graph.db")).unwrap();
     let state = load_state(r.st()).unwrap();
     assert_eq!(health_of(&r, &state, json!({}))["cache_consistency"], json!({"db_entities": 2, "md_entities": 2, "consistent": true}));
+}
+
+#[test]
+fn librarian_lb_43() {
+    // 08 §4: an entity note that takes no alias and no merge, because its properties cannot be read, is named
+    let r = Rig::mv();
+    r.org("Acme", "S.");
+    let state = load_state(r.st()).unwrap();
+    assert_eq!(health_of(&r, &state, json!({})).get("unreadable_frontmatter"), Some(&json!([])));
+    assert!(!report_section(&r.sweep(true), &now9()).contains("unreadable properties"));
+    write_file(r.d.path(), "Claude/Graph/Topics/Broken.md", "---\nentity: topic\nnote: a: b\n---\n\n# Broken\n");
+    assert_eq!(health_of(&r, &state, json!({})).get("unreadable_frontmatter"), Some(&json!(["Claude/Graph/Topics/Broken.md"])));
+    #[cfg(unix)]
+    {
+        // a note whose bytes cannot be read hides no other one
+        use std::os::unix::fs::PermissionsExt;
+        write_file(r.d.path(), "Claude/Graph/Topics/Locked.md", "---\nentity: topic\n---\n\n# Locked\n");
+        let locked = r.d.path().join("Claude/Graph/Topics/Locked.md");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        assert_eq!(health_of(&r, &state, json!({})).get("unreadable_frontmatter"), Some(&json!(["Claude/Graph/Topics/Broken.md"])));
+        std::fs::remove_file(&locked).unwrap();
+    }
+    // nor does a day that does not exist, which makes its own note unreadable
+    write_file(r.d.path(), "Claude/Graph/Topics/Dated.md", "---\nentity: topic\nd: 2026-02-30\n---\n\n# Dated\n");
+    assert_eq!(health_of(&r, &state, json!({})).get("unreadable_frontmatter"), Some(&json!(["Claude/Graph/Topics/Broken.md", "Claude/Graph/Topics/Dated.md"])));
+    std::fs::remove_file(r.d.path().join("Claude/Graph/Topics/Dated.md")).unwrap();
+    let report = report_section(&r.sweep(true), &now9());
+    let line = "\n- unreadable properties in 1 entity notes, which take no alias and no merge until repaired by hand: Claude/Graph/Topics/Broken.md\n";
+    assert!(report.contains(line), "{report}");
 }

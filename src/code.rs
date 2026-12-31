@@ -103,7 +103,11 @@ pub fn build(v: &Vault, state: &Path) -> crate::error::Result<(usize, Vec<String
     if !sw.on("code_memory") {
         return Ok((0, vec![]));
     }
-    let previous = load(state);
+    // taken for none, links that cannot be read would make every stale lesson fresh again
+    let previous: Vec<Mention> = match std::fs::read(state.join(FILE)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
+        links => links.ok().and_then(|b| serde_json::from_slice(&b).ok()).ok_or_else(|| crate::error::Error::invalid(format!("refused: {FILE} cannot be read; nothing changed. Move it away and the next night builds it anew")))?,
+    };
     let first: HashMap<Cited, Option<String>> = previous.iter().map(|m| (cited(m), m.hash.clone())).collect();
     let (mut repos, mut problems, mut kept): (Vec<Repo>, Vec<String>, Vec<Mention>) = Default::default();
     for root in sw.list("repos").into_iter().map(PathBuf::from) {
@@ -156,9 +160,9 @@ pub fn build(v: &Vault, state: &Path) -> crate::error::Result<(usize, Vec<String
     let dir = file.parent().unwrap_or(state);
     std::fs::create_dir_all(dir).map_err(|e| crate::error::Error::io(&e, dir))?;
     let tmp = dir.join(format!("links.json.{}.tmp", std::process::id()));
-    let res = std::fs::write(&tmp, serde_json::to_vec(&all).unwrap_or_default())
+    let res = crate::vault::write_synced(&tmp, serde_json::to_vec(&all).unwrap_or_default())
         .and_then(|_| crate::config::owner_only(&tmp, 0o600))
-        .and_then(|_| std::fs::rename(&tmp, &file));
+        .and_then(|_| crate::vault::retry("state_replace", || std::fs::rename(&tmp, &file)));
     if let Err(e) = res {
         let _ = std::fs::remove_file(&tmp);
         return Err(crate::error::Error::io(&e, &file));

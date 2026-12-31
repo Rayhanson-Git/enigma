@@ -615,3 +615,31 @@ fn sheets_sh_47() {
         }
     }
 }
+
+#[test]
+fn sheets_sh_48() {
+    // 10 §6 step 9: `No` without quotes is no text to YAML, and is still the column that was set
+    let d = mini_vault();
+    write_file(d.path(), "Hiring/Roles/_schema.md", "---\nsheet: roles\nfilename: \"{org}\"\nkey: [org]\ncolumns:\n  org: {type: string, required: true}\n  \"No\": {type: string}\n---\nx\n");
+    write_file(d.path(), "Hiring/Roles/Lumen.md", "---\norg: Lumen\nNo: x\nOwn Note: kept\n---\n\nbody\n");
+    let same = upsert_(&d, &f(&[("org", s("Lumen")), ("No", s("x"))]));
+    assert_eq!(same["changed"], json!({}), "the value it has already");
+    for (was, no) in [("x", "y"), ("y", "z")] {
+        let done = upsert_(&d, &f(&[("org", s("Lumen")), ("No", s(no))]));
+        assert_eq!(done["changed"]["No"], json!({"from": was, "to": no}));
+        let t = read(&d, "Hiring/Roles/Lumen.md");
+        let meta = enigma_mcp::vault::parse(&t).unwrap();
+        assert_eq!(enigma_mcp::vault::get(&meta, "No"), Some(&s(no)), "{t}");
+        assert_eq!(meta.len(), 4, "a column stands twice: {t}");
+        assert!(t.contains("\nOwn Note: kept\n") && t.matches("No").count() == 2, "{t}");
+    }
+    // a day is written without quotes, its column's name still with them
+    upsert_(&d, &f(&[("org", s("Lumen")), ("No", s("2026-07-11"))]));
+    let t = read(&d, "Hiring/Roles/Lumen.md");
+    assert!(t.contains(": 2026-07-11\n") && enigma_mcp::vault::get(&enigma_mcp::vault::parse(&t).unwrap(), "No").is_some(), "{t}");
+    // another property that YAML reads like the bare name is not the column: the edit that would drop it is refused
+    let beside = "---\norg: Lumen\n\"No\": old\n? false\nOther: kept\n---\n\nbody\n";
+    write_file(d.path(), "Hiring/Roles/Lumen.md", beside);
+    let done = upsert(&open(&d), "roles", &f(&[("org", s("Lumen")), ("No", s("new"))]), None, "cowork", &now());
+    assert!(done.is_err() && read(&d, "Hiring/Roles/Lumen.md") == beside, "{done:?}");
+}

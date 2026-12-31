@@ -140,3 +140,12 @@ fn bounded_read_br_09() {
     assert_eq!(whole, chat());
     m.close();
 }
+
+#[test]
+fn bounded_read_br_10() {
+    let note = "# D\n\nzebra\n";
+    let d = vault_with(&[("dreaming/D.md", note)]);
+    let v = open(&d);
+    assert_eq!(read(&v, "dreaming/D.md", Some("s1"), None).unwrap(), format!("[anchor s1 is not in this note; showing the whole note]\n{note}"));
+    assert_eq!(read(&v, "dreaming/D.md", None, None).unwrap(), note);
+}

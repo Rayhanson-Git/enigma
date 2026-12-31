@@ -82,7 +82,7 @@ fn focus_fc_03() {
     ]);
     let stub = Stub { reply: json!({"focus": ["Enigma"], "proposals": props}), seen: Mutex::new(String::new()) };
     focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
-    let all = focus::proposals(st.path());
+    let all = focus::proposals(st.path()).unwrap();
     assert_eq!(all.len(), 3);
     let id = |old: &str| all.iter().find(|p| p["old"] == old).unwrap()["id"].as_str().unwrap().to_string();
     focus::mark(st.path(), &id("- He builds Enigma."), false).unwrap();
@@ -103,7 +103,7 @@ fn focus_fc_04() {
     write_file(d.path(), "Claude/Inbox/2026-07-04.md", "- 10:00 he moved");
     let stub = Stub { reply: json!({"focus": ["x"], "proposals": [{"old": "- He lives in New York.", "new": "- He moved.", "source": "Claude/Inbox/2026-07-04.md"}]}), seen: Mutex::new(String::new()) };
     focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &day(0)).unwrap();
-    assert!(focus::proposals(st.path()).is_empty());
+    assert!(focus::proposals(st.path()).unwrap().is_empty());
 }
 
 #[test]
@@ -130,7 +130,7 @@ fn focus_fc_06() {
     ]);
     let stub = Stub { reply: json!({"focus": ["Enigma"], "proposals": props}), seen: Mutex::new(String::new()) };
     focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &day(0)).unwrap();
-    assert!(focus::proposals(st.path()).is_empty(), "{:?}", focus::proposals(st.path()));
+    assert!(focus::proposals(st.path()).unwrap().is_empty(), "{:?}", focus::proposals(st.path()).unwrap());
 }
 
 #[test]
@@ -147,7 +147,7 @@ fn focus_fc_07() {
     ]);
     let stub = Stub { reply: json!({"focus": ["Enigma"], "proposals": props}), seen: Mutex::new(String::new()) };
     focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
-    let mut all = focus::proposals(st.path());
+    let mut all = focus::proposals(st.path()).unwrap();
     assert_eq!(all.len(), 2);
     let moved = all[1]["id"].as_str().unwrap().to_string();
     // a proposal kept before the line rule: it spans a heading
@@ -163,7 +163,7 @@ fn focus_fc_07() {
     focus::mark(st.path(), &moved, true).unwrap();
     assert_eq!(focus::apply(&v, st.path(), &day(8)).unwrap().len(), 1);
     assert_eq!(published(&st), "# Profile\n\n## Who he is\n- He builds Lanternfish. Since 2024.\n\n## What he is building\n- He retired Lanternfish.\n\n## Rules\n- Write the live vault freely.\n- Ask before sending.\n");
-    assert_eq!(focus::proposals(st.path())[0]["status"], "pending", "the two-line one never applies");
+    assert_eq!(focus::proposals(st.path()).unwrap()[0]["status"], "pending", "the two-line one never applies");
 }
 
 #[test]
@@ -192,7 +192,7 @@ fn focus_fc_09() {
         assert_eq!(line, "focus: the reply held no focus; 1 new proposal(s)", "{focus:?}");
         assert_eq!(published(&st), before, "{focus:?}");
         assert!(!st.path().join("profile/history").exists(), "{focus:?}");
-        assert_eq!(focus::proposals(st.path()).len(), 1, "{focus:?}");
+        assert_eq!(focus::proposals(st.path()).unwrap().len(), 1, "{focus:?}");
     }
 }
 
@@ -215,13 +215,13 @@ fn focus_fc_10() {
     ]);
     let stub = Stub { reply: json!({"proposals": props}), seen: Mutex::new(String::new()) };
     focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
-    let long = focus::proposals(st.path())[0]["id"].as_str().unwrap().to_string();
+    let long = focus::proposals(st.path()).unwrap()[0]["id"].as_str().unwrap().to_string();
     let notices = focus::apply(&v, st.path(), &day(7)).unwrap();
     assert_eq!(notices.len(), 2, "{notices:?}");
     assert!(notices[0].contains("updated \"- He builds Enigma 2.\""), "{notices:?}");
     assert_eq!(notices[1], format!("proposal {long} held: it would take the profile over {cap} characters"));
     assert_eq!(published(&st), full.replace("- He builds Enigma.", "- He builds Enigma 2."));
-    assert_eq!(focus::proposals(st.path())[0]["status"], "pending");
+    assert_eq!(focus::proposals(st.path()).unwrap()[0]["status"], "pending");
 }
 
 #[test]
@@ -379,7 +379,7 @@ fn focus_fc_16() {
     let props = json!([{"old": "- He builds Lanternfish.", "new": "- He retired Lanternfish in July.", "source": "Projects/Lanternfish.md"}]);
     let stub = Stub { reply: json!({"focus": ["Enigma"], "proposals": props}), seen: Mutex::new(String::new()) };
     focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
-    let id = focus::proposals(st.path())[0]["id"].as_str().unwrap().to_string();
+    let id = focus::proposals(st.path()).unwrap()[0]["id"].as_str().unwrap().to_string();
     let ledger = st.path().join("profile/proposals.json");
     let (whole, before) = (std::fs::read_to_string(&ledger).unwrap(), published(&st));
     std::fs::write(&ledger, "{").unwrap();
@@ -402,7 +402,7 @@ fn focus_fc_16() {
     let now = std::fs::metadata(&ledger).unwrap();
     assert_ne!(now.ino(), std::fs::metadata(&link).unwrap().ino());
     assert_eq!(now.mode() & 0o777, 0o600);
-    assert_eq!(focus::proposals(st.path())[0]["status"], "unticked");
+    assert_eq!(focus::proposals(st.path()).unwrap()[0]["status"], "unticked");
 }
 
 #[test]
@@ -475,8 +475,8 @@ fn focus_fc_20() {
     ]);
     let stub = Stub { reply: json!({"focus": ["Enigma"], "proposals": props}), seen: Mutex::new(String::new()) };
     focus::refresh(&v, st.path(), &stub, &day(0)).unwrap();
-    let status = |old: &str| focus::proposals(st.path()).iter().find(|p| p["old"] == old).unwrap()["status"].clone();
-    let id = |old: &str| focus::proposals(st.path()).iter().find(|p| p["old"] == old).unwrap()["id"].as_str().unwrap().to_string();
+    let status = |old: &str| focus::proposals(st.path()).unwrap().iter().find(|p| p["old"] == old).unwrap()["status"].clone();
+    let id = |old: &str| focus::proposals(st.path()).unwrap().iter().find(|p| p["old"] == old).unwrap()["id"].as_str().unwrap().to_string();
     // the owner's command starts while the night holds its reading of the ledger. The night goes on only once the
     // command stands at the ledger's lock (it says so itself), and then gives it the time to finish if nothing held it
     let during = |id: String, ticked: bool| {
@@ -538,7 +538,7 @@ fn focus_fc_22() {
     let sources = ["Claude/Sessions/2026-07-04 Work.md", "Claude/./Inbox/x.md", "Claude//Inbox/x.md", "Claude/Sessions/../Inbox/x.md", "claude/inbox/x.md"];
     let stub = Stub { reply: json!({"focus": ["Work"], "proposals": sources.map(from)}), seen: Mutex::new(String::new()) };
     focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &common::local_now()).unwrap();
-    let kept: Vec<Value> = focus::proposals(st.path()).iter().map(|p| p["source"].clone()).collect();
+    let kept: Vec<Value> = focus::proposals(st.path()).unwrap().iter().map(|p| p["source"].clone()).collect();
     assert_eq!(kept, ["Claude/Sessions/2026-07-04 Work.md"]);
     // an inbox that the disk holds in other letters
     let (d, st) = setup();
@@ -547,7 +547,7 @@ fn focus_fc_22() {
     let stub = Stub { reply: json!({"focus": ["Work"], "proposals": [from("Claude/Inbox/x.md"), from("Claude/inbox/x.md")]}), seen: Mutex::new(String::new()) };
     focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &common::local_now()).unwrap();
     let same = d.path().join("Claude/Inbox/x.md").is_file(); // or this disk tells upper from lower case, and it is no inbox
-    assert_eq!(focus::proposals(st.path()).is_empty(), same);
+    assert_eq!(focus::proposals(st.path()).unwrap().is_empty(), same);
     // an inbox that is a link: neither by its own name nor by the folder's
     #[cfg(unix)]
     {
@@ -562,7 +562,7 @@ fn focus_fc_22() {
         std::os::unix::fs::symlink(out.path().join("x.md"), d.path().join("Claude/Sessions/2026-07-04 Out.md")).unwrap();
         let stub = Stub { reply: json!({"focus": ["Work"], "proposals": (["Claude/Inbox/x.md", "Claude/./Inbox/x.md", "Thoughts/x.md", "Claude/Sessions/2026-07-04 Copy.md", "Claude/Sessions/2026-07-04 Out.md"].map(from))}), seen: Mutex::new(String::new()) };
         focus::refresh(&Vault::open(d.path()).unwrap(), st.path(), &stub, &common::local_now()).unwrap();
-        assert!(focus::proposals(st.path()).is_empty(), "{:?}", focus::proposals(st.path()));
+        assert!(focus::proposals(st.path()).unwrap().is_empty(), "{:?}", focus::proposals(st.path()).unwrap());
     }
 }
 
@@ -635,4 +635,18 @@ fn focus_fc_24() {
     let seen = focus::sources(&Vault::open(d.path()).unwrap(), common::local_now().date());
     assert!(seen.contains("a real task") && seen.contains("a real decision"), "{seen}");
     drop(st);
+}
+
+#[test]
+fn focus_fc_25() {
+    // 28 §2: a ledger that cannot be read is an error, not an empty list
+    let st = tempfile::tempdir().unwrap();
+    write_file(st.path(), "profile/proposals.json", "{");
+    let list = || std::process::Command::new(common::bin()).args(["profile", "proposals"]).env("ENIGMA_STATE_DIR", st.path()).env_remove("ENIGMA_VAULT_PATH").output().unwrap();
+    let out = list();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.code() == Some(1) && out.stdout.is_empty() && said.contains("proposals.json"), "{out:?}");
+    std::fs::remove_file(st.path().join("profile/proposals.json")).unwrap();
+    let out = list();
+    assert_eq!((out.status.code(), String::from_utf8_lossy(&out.stdout).trim()), (Some(0), "[]"));
 }

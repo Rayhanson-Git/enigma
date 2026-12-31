@@ -196,7 +196,7 @@ Then:
      by their picture's score, best first, then by path.
    - **No other hit is moved.** The list with the found conversations taken out is the same sequence, hit for
      hit and field for field, with picture text and without. A found conversation never has more other notes
-     before it than without picture text.
+     before it than without picture text. (The reranker, off by default, orders the list after this step: 40 §2.)
    - **Why not the documents' rule.** A document stands where a note at its place of the passage lane and in
      no other lane would stand: it scores 1 / (60 + p + 1), at best 1/61. A note that two lanes found
      scores more than that wherever it stands in them (at the 50th place of both, 2/110). The words inside a

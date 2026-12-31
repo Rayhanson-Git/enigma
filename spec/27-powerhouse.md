@@ -14,8 +14,10 @@ stamped with it (§7.2).
 
 `redact(text)` → (text, count). Each match below becomes `[redacted]`; a labelled value keeps its label:
 PEM private key blocks; `AKIA` + 16 capitals or digits; `gh[pousr]_` + 30 or more word characters; `sk-` (and
-`sk-ant-`) + 20 or more word characters or dashes; `xox[abprs]-` tokens; `AIza` + 35 characters; three
-dot-joined base64url parts starting `eyJ` (a JWT); `Bearer` + 20 or more token characters (these are the whole
+`sk-ant-`) + 20 or more word characters or dashes; `xox[abprs]-` + 10 or more word characters or dashes; `AIza` + 35
+characters; three
+dot-joined base64url parts of 10 or more characters each, the first counted after the `eyJ` it starts with (a JWT);
+`Bearer` + 20 or more token characters (these are the whole
 matches); a link's password, an `Authorization` value and a cookie (each below); a label
 `password`, `passwd`, `pwd`, `secret`, `token` or `api key` (any case, `_`/`-`/space between words), alone, at
 the end of a longer word (`clientSecret`, `dbpassword`) or as one part of a name joined by `_` or `-`
@@ -111,6 +113,9 @@ follows a quote inside a quoted one, and every word after the first of a plain v
 
 A note is **sensitive** when its count is above 0.
 Text sent to Codex is always redacted first; a sensitive note goes to the Claude lane only (§2).
+One exception: under `lite` with no lane recorded, neither `daily_calls` nor `codex_week_calls` set and `agent_check`
+off, there are no lanes, and every note, a sensitive one too, goes to the backend of 06 §5.4, redacted when that is
+Codex.
 
 ## 2. Lanes, allowance and budgets
 
@@ -147,8 +152,10 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
   claude records a yes)`; and `enigma-mcp mode` prints `cloud: extractor_lane is none: nothing is sent and
   notes wait (enigma-mcp switch extractor_lane claude records a yes)` in place of its other cloud line
   (LN-40, LN-41). Under `lite` an unset lane keeps the behaviour above, as before.
-  It holds in a run that has begun, too (LN-45): the settings are read again before each call, counted or not, so
-  after a no the run makes no further call and stops as above. A call already with the agent is not called back.
+  It holds in a run that has begun, too (LN-45): the settings are read again before each call, counted or not, so after
+  a no the run makes no further call and stops as above. A no recorded in the instant between a call's reservation
+  and its start stops that call too, and the day's count keeps the one it reserved. A call already with the agent is not
+  called back.
   The no fails closed (LN-42). `enigma-mcp switch extractor_lane VALUE` takes `claude`, `codex`, `both` or
   `none`, whatever the case and with spaces around it left off, and records the plain word; any other value is
   refused, `switch extractor_lane: {value} is not allowed; it is claude, codex, both or none`, and nothing is
@@ -188,7 +195,8 @@ Text sent to Codex is always redacted first; a sensitive note goes to the Claude
     changes. The backend is that of 06 §5.4: the flag, else `ENIGMA_EXTRACTOR`, else `codex`.
   - A recorded lane that is not `claude`, `codex` or `both` is the error index gives:
     `extractor_lane must be claude, codex or both, got {value}`. A `--backend` name that is not `claude` or
-    `codex` is refused first as `Unknown backend: {name}` (06 §5.4), lane or no lane.
+    `codex` is refused first as `Unknown backend: {name}` (06 §5.4), lane or no lane; only a recorded `none` is answered
+    first, with its own line.
 
   A judge that cannot be built makes no call and starts no program. The command and the tool build the judge
   before the job reads the store, so this refusal comes before a not-ready result (34 §6): the command prints
@@ -969,7 +977,7 @@ name in a list with no pick yet as `model {name} is new; pick again`.
   | environment of its own | none | `CODEX_HOME={codex_home}`, which must be set |
   | its reply | JSON: `result`, `is_error`, `modelUsage` | its standard output, whole |
   | extraction model | `ENIGMA_EXTRACT_MODEL`, else `haiku` | its own default |
-  | text sent to it | as it is | redacted (§1); a sensitive note is not sent |
+  | text sent to it | as it is | redacted (§1); a sensitive note is not sent, but for the one case named there |
   | weekly budget | none | `codex_week_calls` |
   | rests after a usage limit | until the next day | until the next Monday |
 
@@ -1032,7 +1040,9 @@ name in a list with no pick yet as `model {name} is new; pick again`.
      `config.toml` in it (`-` for one that is not there), and the number of the rules of step 2 (`rules 2`; it is
      raised when a rule is added, so a pass under older rules covers nothing). The model is not part of it: the
      program takes the
-     tools away, not the model, so one pass serves the notes, the merge judge and the stages.
+     tools away, not the model, so one pass serves the notes, the merge judge and the stages. A check holds an
+     exclusive OS lock on `agent-checks.lock` in the state folder while it reads the file and writes its entry, and
+     waits for it: two checks that end at once would each write back the other's old result (AG-20).
   4. **Not checked is not failed.** A usage limit, a run failure (24 §1 rule 7), any other failing exit, a
      timeout, a run that never answered, a record that cannot be read, a refused reservation (cap reached) or a
      version that cannot be read records nothing: the agent is not used in this run, the run prints
@@ -1041,7 +1051,11 @@ name in a list with no pick yet as `model {name} is new; pick again`.
      lane as any call does (§2). A resting agent gets no call, so it is not checked while it rests.
   5. **When an agent may be used.** Its entry says `passed` and covers what the agent is now (the same
      `program`, `version` and `line`). With no entry that covers it, the first job of a run that needs
-     the agent runs the check first (step 1) and goes by its result. An agent whose entry covers it and says
+     the agent runs the check first (step 1) and goes by its result. Each job (an index run, the re-read, a merge pass,
+     the
+     focus, the keys stage) looks once, before its first call to that agent, and what it found holds until that job ends: an
+     entry or a program that changes meanwhile counts from the next job. A recorded no is looked up before every call
+     instead (§2). An agent whose entry covers it and says
      failed is never called. A run stops at its first note as at a reached cap only when **no** agent of its lane
      may be used: no attempt is counted, it exits 0, and `stopped` is `agents: {name} failed its safety check
      ({why}); it is not used; {n} notes wait` (or the line of step 4). Under `both` with one agent left, that one

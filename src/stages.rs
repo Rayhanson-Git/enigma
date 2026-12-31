@@ -82,7 +82,7 @@ fn load(file: &Path) -> Result<Value> {
 /// The re-read's progress, written whole (temporary file, rename): a kill never leaves half a file (27 §6).
 fn save(file: &Path, st: &Value) -> Result<()> {
     let tmp = file.with_extension(format!("json.{}.tmp", std::process::id()));
-    crate::vault::write_synced(&tmp, crate::json::indented(st)).and_then(|_| std::fs::rename(&tmp, file)).map_err(|e| Error::io(&e, file))
+    crate::vault::write_synced(&tmp, crate::json::indented(st)).and_then(|_| crate::vault::retry("state_replace", || std::fs::rename(&tmp, file))).map_err(|e| Error::io(&e, file))
 }
 
 /// reread(v, state, extractor, deadline, now) (27 §6) → its progress line.

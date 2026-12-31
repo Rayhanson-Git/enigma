@@ -427,7 +427,7 @@ pub fn rebuild(v: &Vault, db: &Path) -> Result<()> {
     }
     txn.commit().map_err(&err)?;
     drop(conn);
-    std::fs::rename(&tmp, db).map_err(|e| Error::io(&e, db))
+    crate::vault::retry("state_replace", || std::fs::rename(&tmp, db)).map_err(|e| Error::io(&e, db))
 }
 
 pub struct EntityRow {

@@ -83,7 +83,7 @@ pub fn retract(v: &Vault, state: &Path, expect: &Path, apply: bool) -> Result<Va
     if graph.is_dir() {
         copy_tree(&graph, &partial.join(GRAPH))?;
     }
-    std::fs::rename(&partial, &undo).map_err(|e| Error::io(&e, &undo))?;
+    crate::vault::retry("state_replace", || std::fs::rename(&partial, &undo)).map_err(|e| Error::io(&e, &undo))?;
     let notes: Vec<String> = list.iter().cloned().collect();
     let removed = crate::cleanup::retract_notes(v, state, &notes)?;
     crate::graph::rebuild(v, &state.join("graph.db"))?;

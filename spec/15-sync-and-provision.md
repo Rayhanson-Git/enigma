@@ -132,7 +132,8 @@ counts as `""`). A hook object is ours when its command, after deleting every
 for that event's subcommand. The first match decides.
 
 **Read S**: absent, empty or whitespace only → `{}`. Invalid JSON, or bytes that
-are not UTF-8 → SyncError (implementation-defined parser message). Not an object → SyncError
+are not UTF-8 → SyncError (implementation-defined parser message). A file that is there and cannot be read →
+SyncError `{S}: {reason}` (HS-12). Not an object → SyncError
 `{S}: settings.json must be a JSON object`. `"hooks": null` counts as no hooks,
 and a null `hooks.SessionStart` or `hooks.Stop` counts as no entries.
 
@@ -448,8 +449,9 @@ file `pid` with the runner's pid and LF. STAMP = second stamp.
    `another index run (pid {pid}) holds {LOCK}; skipping`, exit 0, LOCK untouched.
    Otherwise print `removing stale lock {LOCK} (pid {pid or unknown} is not running)`,
    remove it and create it again; if that fails print
-   `another run took {LOCK}; skipping`, exit 0. Write the pid file. From here on
-   LOCK is removed on every exit (success, failed round, interrupt).
+   `another run took {LOCK}; skipping`, exit 0. Write the pid file. When that
+   fails, remove LOCK and print `cannot write {LOCK}/pid: {error}`; exit 1. From
+   here on LOCK is removed on every exit (success, failed round, interrupt).
 5. Another process whose command line contains `enigma-mcp index ` (trailing
    space) is running → print `indexer already running; skipping`, exit 0.
    The process list is `ps -Ao pid=,command=` on POSIX and the `Win32_Process`
@@ -632,10 +634,13 @@ for `index` and `librarian` fails at once, before anything is read, written or r
 who wants only the sweeps can schedule `EXE librarian VAULT` with Task
 Scheduler and the same two environment variables (informative).
 
+On Linux `install` and `print` of these two jobs fail the same way, with `on Linux` in place of `on Windows`;
+`uninstall` still removes a file an earlier version left (SC-17).
+
 ## 10. Acceptance map
 
 CV-01…CV-09 → §2; HK-01…HK-06 → §3; HK-10…HK-14 → §4; HS-01…HS-09 → §5;
-SK-01…SK-07 → §8; MS-01…MS-16 → §6; PV-01…PV-13 → §7; NT-01…NT-11 → §9; SC-01…SC-10 → §9.2; WN-01 → §9.2 and 17 §3.4;
+SK-01…SK-07 → §8; MS-01…MS-16 → §6; PV-01…PV-13 → §7; NT-01…NT-13 → §9; SC-01…SC-11, SC-17 → §9.2; WN-01 → §9.2 and 17 §3.4;
 PL-01 → 03 §5.2; PL-02 → this file's preamble. MF-01…MF-14 → §11.
 
 ## 11. Model files (2.1)
@@ -714,6 +719,7 @@ After the lines of all rows, for each row of step 1 or 7 one more line tells the
 use, because the command sets nothing itself (the first run's rule: a setting is the owner's own answer):
 `next: enigma-mcp switch {switch} {path}; enigma-mcp switch {switch}_sha256 {SHA-256}`. For the files of a folder
 there is one such line, `next: enigma-mcp switch {switch} {folder}`, when every file of the folder is there.
+The path is written as one shell word (MF-21), and with `--vault` each command names the vault as in 14 §2 mode.
 
 Exit 0 when every row ended in step 1 or 7, else 1. One row's failure does not stop the next row.
 

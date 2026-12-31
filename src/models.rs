@@ -160,10 +160,10 @@ fn one(row: &Row, dir: &Path, base: &str, check: bool) -> (String, bool) {
         return (format!("{name}: cut off at {length} of {} bytes; run fetch again to go on", row.bytes), false);
     }
     match crate::store::file_sha256(&part) {
-        // the name may have been taken while the file came: it is still never replaced
-        Ok(actual) if actual == row.sha256 && fs::symlink_metadata(&path).is_ok() => other(),
-        Ok(actual) if actual == row.sha256 => match fs::rename(&part, &path) {
+        // the name may have been taken while the file came, or while a rename waits: it is still never replaced
+        Ok(actual) if actual == row.sha256 => match crate::vault::retry("state_replace", || if fs::symlink_metadata(&path).is_ok() { Err(std::io::ErrorKind::AlreadyExists.into()) } else { fs::rename(&part, &path) }) {
             Ok(()) => (format!("{name}: fetched {}", path.display()), true),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => other(),
             Err(e) => (format!("{name}: cannot write {}: {e}", path.display()), false),
         },
         Ok(actual) => {
@@ -226,14 +226,15 @@ pub fn fetch<'a>(rows: impl IntoIterator<Item = &'a Row<'a>>, dir: &Path, base: 
     // a base written with a closing slash names the same address
     let base = base.trim_end_matches('/');
     let mut missing: Vec<&str> = Vec::new();
+    let word = |path: std::path::PathBuf| crate::mcp_sync::quote_word(&path.display().to_string());
     for row in rows {
         let (line, there) = one(row, dir, base, check);
         if !there {
             missing.push(row.folder);
         } else if !row.folder.is_empty() && !row.switch.is_empty() {
-            nexts.push((row.folder, format!("next: enigma-mcp switch {} {}", row.switch, in_folder(dir, row.folder).display())));
+            nexts.push((row.folder, format!("next: enigma-mcp switch {} {}", row.switch, word(in_folder(dir, row.folder)))));
         } else if !row.switch.is_empty() {
-            nexts.push(("", format!("next: enigma-mcp switch {s} {}; enigma-mcp switch {s}_sha256 {}", dir.join(row.file).display(), row.sha256, s = row.switch)));
+            nexts.push(("", format!("next: enigma-mcp switch {s} {}; enigma-mcp switch {s}_sha256 {}", word(dir.join(row.file)), row.sha256, s = row.switch)));
         }
         all &= there;
         lines.push(line);

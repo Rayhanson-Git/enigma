@@ -72,7 +72,7 @@ pub fn save_state(state_dir: &Path, state: &Map<String, Value>) -> Result<()> {
     let tmp = state_dir.join(format!("{STATE_FILE}.tmp"));
     crate::vault::write_synced(&tmp, crate::json::indented(state))
         .and_then(|_| crate::faults::os("state_rename"))
-        .and_then(|_| std::fs::rename(&tmp, &p))
+        .and_then(|_| crate::vault::retry("state_replace", || std::fs::rename(&tmp, &p)))
         .map_err(|e| {
             let _ = std::fs::remove_file(&tmp);
             Error::io(&e, &p)
@@ -419,6 +419,7 @@ pub fn health(v: &Vault, st: &Path, state: &Map<String, Value>, steps: &Map<Stri
             Ok(json!({"db_entities": dbn, "md_entities": md, "consistent": dbn == md}))
         }),
     );
+    h.insert("unreadable_frontmatter".into(), check(|| Ok(json!(crate::cleanup::unreadable_notes(v)?))));
     let organize = steps.get("organize").and_then(|o| o["proposals"].as_array()).map_or(0, Vec::len);
     let consolidated = match steps.get("consolidate") {
         Some(c) if c["ran"] == json!(true) => c["proposed"].as_array().map_or(0, Vec::len),
@@ -637,6 +638,10 @@ pub fn report_section(result: &Value, now: &DateTime) -> String {
         ]
         .join(" | ")
     ));
+    let broken: Vec<&str> = h["unreadable_frontmatter"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    if !broken.is_empty() {
+        out.push(format!("- unreadable properties in {} entity notes, which take no alias and no merge until repaired by hand: {}", broken.len(), broken.join(", ")));
+    }
     let errs = result["errors"].as_object().cloned().unwrap_or_default();
     out.push(if errs.is_empty() {
         "- errors: none".into()

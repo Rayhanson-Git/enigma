@@ -88,8 +88,12 @@ impl Files {
     }
 }
 
+fn quoted(path: &Path) -> String {
+    enigma_mcp::mcp_sync::quote_word(&path.display().to_string())
+}
+
 fn next(switch: &str, path: &Path, sha: &str) -> String {
-    format!("next: enigma-mcp switch {switch} {}; enigma-mcp switch {switch}_sha256 {sha}", path.display())
+    format!("next: enigma-mcp switch {switch} {}; enigma-mcp switch {switch}_sha256 {sha}", quoted(path))
 }
 
 fn command(args: &[&str], state: &Path, base: &str) -> (i32, String, String) {
@@ -347,7 +351,7 @@ fn models_mf_15() {
     let (lines, ok) = fetch(&rows, &dir, &server.base, false);
     let folder = dir.join("voice");
     assert!(ok, "{lines:?}");
-    assert_eq!(lines, [format!("speech E: fetched {}", folder.join("E").display()), format!("speech M: fetched {}", folder.join("M").display()), format!("next: enigma-mcp switch speech_model {}", folder.display())]);
+    assert_eq!(lines, [format!("speech E: fetched {}", folder.join("E").display()), format!("speech M: fetched {}", folder.join("M").display()), format!("next: enigma-mcp switch speech_model {}", quoted(&folder))]);
     assert_eq!((names(&dir), names(&folder)), (vec!["voice".to_string()], vec!["E".to_string(), "M".to_string()]));
     let heads = server.heads.lock().unwrap().clone();
     assert!(heads[0].starts_with("get /maker/models/resolve/c0ffee/e http/1.1") && heads[1].starts_with("get /maker/models/resolve/c0ffee/m http/1.1"), "{heads:?}");
@@ -462,4 +466,33 @@ fn models_mf_20() {
     assert!(out.starts_with("small config.json: missing\n") && !home.path().join(".enigma-mcp").exists(), "{out}{err}");
     let (code, out, err) = run(&["fetch", "--check", "small", "embed"]);
     assert!(code == 1 && out.is_empty() && err.contains("Cannot determine state directory"), "{out}{err}");
+}
+
+#[test]
+fn models_mf_21() {
+    // 15 §11: a printed path is one shell word, so that a line pasted from a folder with a space in its name works
+    let (f, state) = (Files::new(), tempfile::tempdir().unwrap());
+    let (dir, server) = (state.path().join("my models"), f.server());
+    let [embed, media] = f.rows();
+    let (lines, ok) = fetch(&[embed, Row { name: "speech", folder: "voice", switch: "speech_model", ..media }], &dir, &server.base, false);
+    assert!(ok, "{lines:?}");
+    assert_ne!(quoted(&dir), dir.display().to_string());
+    assert_eq!(lines[2..], [next("eg2_model", &dir.join("E"), &f.sha[0]), format!("next: enigma-mcp switch speech_model {}", quoted(&dir.join("voice")))]);
+}
+
+#[test]
+fn models_mf_22() {
+    // 15 §11: the length alone proves nothing; one byte that differs makes it another file
+    let (f, state) = (Files::new(), tempfile::tempdir().unwrap());
+    let (dir, server) = (state.path().join("models"), f.server());
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut bytes = f.e.clone();
+    bytes[0] ^= 1;
+    std::fs::write(dir.join("E"), &bytes).unwrap();
+    for check in [false, true] {
+        let (lines, ok) = fetch(&f.rows()[..1], &dir, &server.base, check);
+        assert!(!ok);
+        assert_eq!(lines, [format!("embed: {} is another file; move it away first", dir.join("E").display())]);
+    }
+    assert_eq!((std::fs::read(dir.join("E")).unwrap() == bytes, server.requests()), (true, 0));
 }

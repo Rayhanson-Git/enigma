@@ -679,8 +679,11 @@ pub fn media(
         let score: HashMap<&str, f32> = files.iter().map(|f| (f.path.as_str(), f.score)).collect();
         let wanted: HashSet<String> = files.iter().map(|f| f.path.clone()).collect();
         let mut found: Vec<(f32, String, String, &str)> = vec![]; // (score, chat, anchor, kind)
+        // 29 §1: units are numbered on the chat whole; a link in an archived exchange gives no anchor
+        let whole: HashMap<&str, &str> = raw.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
         // 36 §2.5: a transcript links its clips and is no hit; the file is found through its chat
-        for (rel, text) in chats.iter().filter(|(rel, _)| crate::transcripts::chat_of(rel).is_none()) {
+        for (rel, seen_text) in chats.iter().filter(|(rel, _)| crate::transcripts::chat_of(rel).is_none()) {
+            let text = whole.get(rel.as_str()).copied().unwrap_or(seen_text);
             let links = crate::attachments::links_in(rel, text, &wanted);
             if links.is_empty() {
                 continue;
@@ -689,7 +692,7 @@ pub fn media(
             let mut seen = HashSet::new();
             for (at, file) in links {
                 // a link outside the window never gives an anchor; a later one inside it may (22 §5 step 3)
-                let Some(unit) = units.iter().rev().find(|u| u.1 <= at).filter(|u| unit_in_window(text, u, window)) else { continue };
+                let Some(unit) = units.iter().rev().find(|u| u.1 <= at).filter(|u| unit_in_window(text, u, window) && !archived.contains(&(rel.clone(), u.0.clone()))) else { continue };
                 if seen.insert(file.clone()) {
                     let kind = kinds.get(file.as_str()).copied().unwrap_or("image");
                     found.push((score.get(file.as_str()).copied().unwrap_or(0.0), rel.clone(), unit.0.clone(), kind));
@@ -713,7 +716,8 @@ pub fn media(
             .into_iter()
             .map(|chat| {
                 let (anchors, kind) = &per[&chat];
-                let excerpt = without_targets(&crate::search::passage_excerpt(texts[chat.as_str()], &chat, &anchors[0], query));
+                let seen = texts[chat.as_str()];
+                let excerpt = without_targets(&crate::search::anchored_excerpt(whole.get(chat.as_str()).copied().unwrap_or(seen), seen, &chat, &anchors[0], query));
                 json!({"path": chat, "excerpt": excerpt, "anchors": anchors, "media": kind})
             })
             .collect())

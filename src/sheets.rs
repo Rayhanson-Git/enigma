@@ -535,7 +535,11 @@ fn value_end(lines: &[String], at: usize) -> usize {
 fn fm_line(k: &str, v: &Y) -> String {
     match v {
         // a day that does not exist stays a text: bare, it would make the row, and so the sheet, unreadable
-        Y::Str(t) if DATE.is_match(t) && parse(&format!("---\nd: {t}\n---\n")).is_ok() => format!("{k}: {t}"),
+        Y::Str(t) if DATE.is_match(t) && parse(&format!("---\nd: {t}\n---\n")).is_ok() => {
+            // a name such as No keeps its quotes, or YAML would read another key
+            let key = if crate::yaml::parse_doc(k).is_ok_and(|read| read == Some(s(k))) { k.to_string() } else { json!(k).to_string() };
+            format!("{key}: {t}")
+        }
         _ => dump_block(&[(s(k), v.clone())]).trim().to_string(),
     }
 }
@@ -629,11 +633,15 @@ pub fn upsert(v: &Vault, sheet: &str, fields: &[(Y, Y)], body: Option<&str>, age
     if unreadable(&text)? {
         return Err(err(format!("The frontmatter of {path} cannot be read; nothing was changed. Repair it by hand first.")));
     }
+    let mut lines: Vec<String> = fm.map(|f| f.lines().map(String::from).collect()).unwrap_or_default();
+    // a name such as No is no text to YAML when it stands without quotes, and is still the column's
+    let bare = |name: &str, k: &Y| crate::yaml::parse_doc(name).is_ok_and(|read| read.as_ref() == Some(k));
     let mut changed = Map::new();
     let mut changes: Vec<(String, Y)> = Vec::new();
     for (k, val) in &merged {
         let k = display(k);
-        let old = get(&stored, &k).map(normalize);
+        let unquoted = || stored.iter().find(|(own, _)| lines.iter().any(|l| is_key(l, &k)) && bare(&k, own)).map(|(_, val)| val);
+        let old = get(&stored, &k).or_else(unquoted).map(normalize);
         if old.as_ref().is_some_and(|o| same(o, val)) {
             continue;
         }
@@ -643,7 +651,6 @@ pub fn upsert(v: &Vault, sheet: &str, fields: &[(Y, Y)], body: Option<&str>, age
     if changed.is_empty() {
         return Ok(json!({"result": "updated", "path": path, "changed": {}}));
     }
-    let mut lines: Vec<String> = fm.map(|f| f.lines().map(String::from).collect()).unwrap_or_default();
     let mut sets = changes.clone();
     sets.push(("agent".into(), s(agent)));
     for (k, val) in &sets {
@@ -666,7 +673,8 @@ pub fn upsert(v: &Vault, sheet: &str, fields: &[(Y, Y)], body: Option<&str>, age
     let out = format!("---\n{}\n---\n\n{body}", lines.join("\n"));
     // written in braces, or indented, frontmatter cannot be changed line by line
     let back = parse(&out)?;
-    let is_set = |k: &Y| sets.iter().any(|(set, _)| *set == display(k));
+    // beside the quoted column, a key that reads like its bare name is another property
+    let is_set = |k: &Y| sets.iter().any(|(set, _)| *set == display(k) || (get(&stored, set).is_none() && bare(set, k)));
     // the line breaks that end a text depend on what follows it, and a NaN is not equal to itself
     let kept = |a: &Y, b: &Y| match (a, b) {
         (Y::Str(a), Y::Str(b)) => a.trim_end_matches('\n') == b.trim_end_matches('\n'),

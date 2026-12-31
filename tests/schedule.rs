@@ -41,13 +41,16 @@ impl S {
         fs::read_to_string(self.p("launchctl.log")).map(|t| t.lines().map(String::from).collect()).unwrap_or_default()
     }
     fn go(&self, args: &[&str]) -> Output {
+        self.go_as("macos", args)
+    }
+    fn go_as(&self, system: &str, args: &[&str]) -> Output {
         let mut c = Command::new(bin());
         for (k, _) in std::env::vars() {
             if k.starts_with("ENIGMA_") {
                 c.env_remove(k);
             }
         }
-        c.arg("schedule").args(args).env("HOME", self.p("home")).env("ENIGMA_LAUNCHCTL", self.p("launchctl")).output().unwrap()
+        c.arg("schedule").args(args).env("HOME", self.p("home")).env("ENIGMA_LAUNCHCTL", self.p("launchctl")).env("ENIGMA_SCHEDULE_AS", system).output().unwrap()
     }
     fn rendered(&self, job: &str, vault: &Path) -> String {
         let exe = Path::new(bin()).canonicalize().unwrap();
@@ -305,4 +308,23 @@ fn schedule_sc_11() {
     let o = s.go(&["print", "--job", "librarian", v.to_str().unwrap()]);
     let word = enigma_mcp::mcp_sync::quote_word(&std::fs::canonicalize(&v).map(enigma_mcp::config::plain).unwrap().display().to_string());
     assert!(err(&o).contains(&format!("enigma-mcp librarian {word} --dry-run")) && err(&o).contains(&format!("enigma-mcp librarian {word} --confirm-first-run")), "{}", err(&o));
+}
+
+#[test]
+fn schedule_sc_17() {
+    // 15 §9.2: Linux has no launchd, so the two launchd jobs are refused there; a file an earlier version left can go
+    let s = S::new();
+    let v = s.vault().display().to_string();
+    for action in ["install", "print"] {
+        for job in ["index", "librarian"] {
+            let o = s.go_as("linux", &[action, "--job", job, &v]);
+            let want = "error: the index and librarian jobs are macOS launchd jobs; on Linux, schedule the whole night: enigma-mcp schedule install --job night <vault>\n";
+            assert_eq!((o.status.code(), err(&o).as_str(), out(&o).as_str()), (Some(2), want, ""), "{action} {job}");
+        }
+    }
+    assert!(s.calls().is_empty() && !s.p("home/Library").exists());
+    s.go(&["install", "--job", "index", &v]);
+    assert!(s.agents("index").is_file());
+    assert_eq!(s.go_as("linux", &["uninstall", "--job", "index"]).status.code(), Some(0));
+    assert!(!s.agents("index").exists());
 }

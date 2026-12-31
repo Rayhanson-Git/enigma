@@ -350,7 +350,9 @@ pub fn unreadable(text: &str) -> Result<bool> {
         return Ok(false);
     }
     let inner = &note[3..fence_end(note).unwrap_or(note.len())];
-    Ok(inner.lines().map(str::trim).any(|l| !l.is_empty() && !l.starts_with('#')) && parse(text)?.is_empty())
+    // an empty mapping, `{}`, holds nothing that could be lost
+    let mapping = matches!(fence_end(text).map(|end| parse_doc(&text[3..end])).transpose()?.flatten(), Some(Y::Map(_)));
+    Ok(!mapping && inner.lines().map(str::trim).any(|l| !l.is_empty() && !l.starts_with('#')))
 }
 
 pub fn get<'a>(meta: &'a [(Y, Y)], key: &str) -> Option<&'a Y> {

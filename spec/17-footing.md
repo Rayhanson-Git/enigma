@@ -91,6 +91,8 @@ exit and the text on stdout are the alert. `ALERT_CMD` is an extra for setups wi
 `dev/night/snapshot.sh take` → prints the new snapshot's path.
 
 0. A `SNAPSHOT_FILES` entry that is empty, a full path, or has a `..` part → exit 2 with a line that names it; nothing is made.
+   A `SNAPSHOT_ROOT` that lies inside the vault or the state folder, or holds either, links followed →
+   `snapshot: the snapshot folder must lie outside the vault and the state folder`, exit 2; nothing is made.
 1. SNAP = `SNAPSHOT_ROOT/{YYYY-MM-DD}_{HHMMSS}` (local time). `SNAPSHOT_ROOT` is created with mode 700 when
    missing; SNAP is built as `SNAP.partial` and renamed when complete, so a folder without that suffix is whole.
 2. Copied into SNAP (the vault, the state folder and each entry followed when they are links themselves): the vault as `vault/`, the state folder when it exists as `state/` (without `caretaker.lock`), and each
@@ -99,12 +101,15 @@ exit and the text on stdout are the alert. `ALERT_CMD` is an extra for setups wi
 3. **Credential rule.** A file is a credential file when its name, lowercased, is `auth.json`,
    `.credentials.json`, `credentials.json`, `.env`, `.netrc`, `id_rsa`, `id_ed25519`, or ends in `.pem`,
    `.key`, `.p12`, `.keychain` or `.keychain-db`, or contains `token`, `secret`, `oauth` or `password`. A
-   `SNAPSHOT_FILES` entry is a credential file when any component of its path is one. Such an entry, or one that
+   `SNAPSHOT_FILES` entry is a credential file when any component of its path is one, and so is an entry that is a
+   link when any component of the path it leads to is one, counted from the home folder, or the whole path when it
+   leads outside. Such an entry, or one that
    is a folder, is not copied; `take` writes `snapshot: skipped {entry} (credential file or folder)` to stderr
    and continues. The rule covers the harness part only: the vault and the state folder are copied whole. Restoring an old login file logs the
    owner out, so none is ever copied.
 4. After a successful copy, snapshots older than the newest `SNAPSHOT_KEEP` distinct dates are removed, and so
-   is any leftover `*.partial`. Nothing outside `SNAPSHOT_ROOT` is ever removed.
+   is any leftover `*.partial`, except one whose name starts with the date of today or yesterday: another snapshot
+   may still be filling it. Nothing outside `SNAPSHOT_ROOT` is ever removed.
 5. Any failed copy → the partial folder is removed, stderr names the failure, exit 1.
 
 `dev/night/snapshot.sh list` prints the whole snapshots, oldest first.
@@ -121,8 +126,10 @@ SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that 
    naming a credential file → `restore: refusing credential file {REL}`, exit 2. KIND `harness` and REL a
    folder → `restore: harness files are restored one at a time`, exit 2: a snapshot holds only the listed
    files, so putting a folder back would replace an agent's whole settings folder with those few. Unknown
-   snapshot or REL not in it → exit 2.
-2. Target = REL under the vault, the state folder or `SNAPSHOT_HOME`. Without `--apply` it prints the difference
+   snapshot or REL not in it → exit 2. REL behind a link in the snapshot is not in it; behind a link in the vault or
+   the state folder → `restore: {REL} lies behind a link in the {KIND} folder; nothing was changed`, exit 2.
+2. Target = REL under the vault, the state folder or `SNAPSHOT_HOME`. A target of KIND `harness` that is a link is the file it leads to, so the link stays (a link that leads nowhere gives way to the copy and is kept); one that leads to a credential file, and a snapshot that holds only the link,
+   are refused as 37 §2.1 point 3 says. Without `--apply` it prints the difference
    between the snapshot copy and the target (`diff -rq` for a folder, `diff -u` for a file; `same` when none)
    and changes nothing; exit 0.
 3. With `--apply`: the snapshot copy is first copied beside the target under a hidden temporary name. A copy
@@ -141,6 +148,8 @@ SNAPSHOT is a name printed by `list` or `latest`, and REL is a path inside that 
 3. **Snapshot first** (§3.1 `take`), before any lock or skip check, so a skipped night still backs up. A failed
    snapshot is a run-level failure: no sweep runs, exit 5.
 4. Lock `NIGHT_LOCK` (a folder holding `pid`). Held by a live process, or lost in a race → **skipped**, exit 3.
+   A run that cannot write its own `pid` (a full disk) removes the lock again and is skipped too, exit 3: a lock
+   without a pid would let a second night work beside it.
    A lock left by a process that no longer runs is taken over. A lock folder with no `pid` yet is one another
    run is making, and counts as held until it is a minute old; after that it is abandoned and taken over. At the
    end a run removes the lock only while its `pid` is the run's own. The lock is removed as its `pid` file and then
@@ -260,7 +269,7 @@ vault up some other way. The first `librarian` refuses (exit 2) until the Librar
 | Cases | Section |
 |---|---|
 | CG-01…CG-11 | §2 |
-| SN-01…SN-10 | §3.1 |
+| SN-01…SN-14 | §3.1 |
 | NW-01…NW-10 | §3.2 |
 | NW-16…NW-21 | §3.2 step 6 |
 | NW-22…NW-26 | §3.2 step 7, 20 §5 |

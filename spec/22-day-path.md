@@ -50,6 +50,8 @@ cached between calls. One search reads it once and its lanes go by that reading.
 | `spelled_words` | `on`, `off` | `on` (`off` under `lite`) | a word that was spelled out letter by letter is written as one word in transcript notes (36 §6) |
 | `transcripts` | `off`, `on` | `off` | the night step that hears the vault's voice clips on this machine and writes a transcript note per conversation (36 §5); how such notes are searched does not hang on it (36 §2) |
 | `time_search` | `on`, `off`, `boosts` | `on` (`off` under `lite`) | `on`: a question that names a time (`last week`, `in March`) also ranks what is dated in it (39); `boosts` moves close results by their day as well, which missed its mark and is not used (39 §4); an explicit `after` or `before` wins |
+| `rerank` | `off`, `on` | `off` | a small model on this machine reads the first results of `search_brain` with the question and puts them in order (40) |
+| `rerank_model`, `rerank_model_sha256` | a non-empty string | unset | the reranker's file and its pin (40 §4) |
 | `speech_model` | a path | unset | the folder that holds the speech model's three files (36 §4.5, 15 §11) |
 | `picture_text_min`, `picture_text_model` | a non-empty string | unset | the calibrated lowest score of a picture's text in a plain search, and the model id it was measured on; with either unset a plain search does not use picture text (33 §6) |
 | `organizer_model`, `merge_model` | `propose`, `off`, `on` | `propose` (`off` under `lite`) | the organizer's vote and the choice of merge candidates on the Google model's stored vectors (34 §7): `propose` reports what the job would do and acts on nothing, `on` acts; either is not ready, and acts on nothing, without its settings or a usable store (34 §6) |
@@ -65,6 +67,9 @@ cached between calls. One search reads it once and its lanes go by that reading.
   non-empty; a whole number must be digits only): that key has its default, the others keep theirs, and the problem is one line in `problems`.
   The good copy is never read for it.
 - A key this build does not know is kept in the file and otherwise ignored: a newer build may have added it.
+  `enigma-mcp switch` names each such key in one line on stderr, `enigma-mcp switch: "{key}" is no switch of this build;
+  it is kept in the file and ignored`, so that a misspelled name is seen. It is no line of `problems`, and `--restore`,
+  which the night reads, does not count it (SW-31).
 
 **Retired keys.** `search_lane`, `note_lane`, `router`, `seal`, `guards`, `drawers` and `search_cache` are set by
 the mode. `enigma-mcp switch NAME VALUE` refuses each of them, whatever the value: the message is
@@ -190,7 +195,8 @@ query vector and a night vector are comparable. Its settings for the day path, a
    lock until its deadline and holds it while it starts, so a query's start under way is never stopped by it
    and never runs beside it: the night then attaches to that server or replaces it.
 4. **The night first.** While the night's `embed.lock` is held (20 §2 step 1), no query starts a server (`the
-   night is using the model`).
+   night is using the model`). A search only looks at that lock (a shared one, given up at once), so two searches never
+   take each other for the night.
 5. **A query never stops a server.** A recorded server that is alive but loading, busy or slow is waited for
    until the budget ends, then the lane is not used. Only the night's own start (19 §3.2), which may need the
    full load, replaces a running text server; so two copies of the model are never loaded together.
@@ -216,7 +222,9 @@ query vector and a night vector are comparable. Its settings for the day path, a
   passage. A window suffix `.{k}` names the same unit. A repeated anchor `t{n}~{m}` names its own exchange.
 - **A missing anchor** resolves to the nearest earlier unit of the same letter (the largest number below the
   one asked for), else to the first unit, and the reply starts with the line
-  `[anchor {asked} is not in this note; showing {shown}]`.
+  `[anchor {asked} is not in this note; showing {shown}]`. In a note that has no units (a generated note, an empty one) and in a text file
+  that is no note the reply starts with `[anchor {asked} is not in this note; showing the whole note]` and the note
+  follows, within the same bounds (BR-10).
 - **Bounds.** With an anchor or an offset the reply is at most 8,000 characters of text, counted in Unicode
   characters from `offset` (default 0) into the unit, or into the whole note when there is no anchor. When more
   follows, the text is cut at its last line end when that keeps at least half of it, else at 8,000, and the
@@ -241,7 +249,8 @@ argument.
 3. **`scope=media`.** Pictures, voice clips and video are found by their own vectors, and only through the
    passage lane (`search_lane` on and the lane used). Only rows of kind `image`, `audio` or `video` score
    (§2 steps 1-3). Each media file found is replaced by its parents: the chats among the candidates that link
-   it (21 §2), each with the anchor of its unit (§4) that holds the first such link. With a date window only a
+   it (21 §2), each with the anchor of its unit (§4) that holds the first such link. The units are numbered on
+   the chat whole, and a link in an archived exchange gives no anchor (29 §1; HN-17). With a date window only a
    link in a unit inside the window counts (a unit's date is that of its first turn heading; the head has none),
    so every anchor lies in the window as in step 2. A chat scores its best
    file; its anchors are those of its best files, at most 3; its hit also has `media`, the kind of its best

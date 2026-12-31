@@ -174,7 +174,8 @@ Then:
    downloaded, is not returned: its stored text may no longer be what the file says.
 3. **It moves no note.** With `documents` on, the notes of a result are the same notes in the same order,
    with the same `why`, anchors, excerpts, facts and notices, as with it off. A document is only ever put
-   between them or after them, by a place of its own, and the list is cut to the limit after that.
+   between them or after them, by a place of its own, and the list is cut to the limit after that. (The reranker, off
+   by default, orders the list after this step: 40 §2.)
    - **The notes first.** Whether the passage lane is used is decided by the notes' rows alone: a search in
      which no note's row may score does not use the lane and returns no document, with the reason of 22 §2
      step 2. The lane's notes are chosen, placed and merged with the small-model lane exactly as with
@@ -212,7 +213,7 @@ keys and documents`.
 
 `read_note` with a path that has a document type and an anchor `d{n}` (also as `{path}#d{n}`, 22 §4) returns
 that unit's stored text, bounded as in 22 §4, when `documents` is on, the unit exists and the file passes the
-live check of §6. In every other case `read_note` is exactly what it was.
+live check of §6. In every other case the file is read as in 22 §4, where a text file has no units.
 
 ## 8. Nothing leaves this machine
 

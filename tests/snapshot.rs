@@ -113,6 +113,8 @@ fn snapshot_np_10() {
     assert_eq!(tree(&snap.join("harness")).keys().collect::<Vec<_>>(), [".claude/settings.json", ".codex/config.toml"]);
     assert_eq!(r.err, [".claude/.credentials.json", ".codex/auth.json", "dir", "tokens/x.json"].map(|e| format!("snapshot: skipped {e} (credential file or folder)")));
     assert_eq!(entries(&d.path().join("snaps")), [snap.file_name().unwrap().to_string_lossy().into_owned()], "no .partial is left");
+    // written with the separator of Windows, it is the same file there
+    assert_eq!(enigma_mcp::snapshot::is_credential(r".codex\auth.json"), cfg!(windows));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -708,4 +710,202 @@ fn snapshot_np_57() {
     let o = restore(&d, &["latest", "harness", ".claude/settings.json", "--apply"]);
     assert_eq!((o.code, o.err), (2, vec!["restore: refusing credential file .claude/settings.json".to_string()]));
     assert_eq!(std::fs::read_to_string(p("home/.codex/auth.json")).unwrap(), ".codex/auth.json");
+}
+
+#[test]
+fn snapshot_np_62() {
+    let today = enigma_mcp::text::now().date();
+    let fresh = [today.yesterday().unwrap(), today].map(|day| format!("{}_000000.partial", day.strftime("%Y-%m-%d")));
+    let takes: &[fn(&TempDir) -> Ran] = &[
+        |d| take(d, "14"),
+        #[cfg(unix)]
+        |d| script(d, &["take"]),
+    ];
+    for (i, run) in takes.iter().enumerate() {
+        let d = sandbox(false);
+        for name in [fresh[0].as_str(), fresh[1].as_str(), "2026-01-16_000001.partial"] {
+            put(d.path(), &format!("snaps/{name}/vault/x"), "half");
+        }
+        let r = run(&d);
+        assert_eq!(r.code, 0, "{:?}", r.err);
+        let left: Vec<String> = entries(&d.path().join("snaps")).into_iter().filter(|n| n.ends_with(".partial")).collect();
+        assert_eq!(left, fresh, "script: {}", i == 1);
+        assert!(fresh.iter().all(|name| d.path().join("snaps").join(name).join("vault/x").is_file()));
+    }
+    // a snapshot that began before midnight and ends after it: the day counts at the end
+    let d = sandbox(false);
+    let p = |rel: &str| d.path().join(rel);
+    put(d.path(), &format!("snaps/{}/vault/x", fresh[1]), "half");
+    let s = enigma_mcp::snapshot::Settings { vault: p("vault"), state: p("state"), root: p("snaps"), keep: 14, home: p("home"), files: vec![] };
+    assert_eq!(enigma_mcp::snapshot::take(&s, &enigma_mcp::text::now().yesterday().unwrap()).code, 0);
+    assert!(p("snaps").join(&fresh[1]).join("vault/x").is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn snapshot_np_68() {
+    use std::os::unix::fs::symlink;
+    let refused = vec!["restore: refusing credential file .claude/settings.json".to_string()];
+    for by_script in [false, true] {
+        let d = sandbox(false);
+        let p = |rel: &str| d.path().join(rel);
+        // the home folder's own name counts for nothing, also when HOME names it through a link
+        std::fs::rename(p("home"), p("secret-home")).unwrap();
+        symlink(p("secret-home"), p("home")).unwrap();
+        put(d.path(), "home/secrets/claude.json", "from secrets");
+        put(d.path(), "home/dotfiles/config.toml", "from the dotfiles");
+        let link = |to: &str, entry: &str| {
+            std::fs::remove_file(p(entry)).unwrap();
+            symlink(p(to), p(entry)).unwrap();
+        };
+        link("home/dotfiles/config.toml", "home/.codex/config.toml");
+        let run = || if by_script { script(&d, &["take"]) } else { take(&d, "14") };
+        let taken = run();
+        assert_eq!(tree(&PathBuf::from(&taken.out).join("harness")), BTreeMap::from([(".claude/settings.json".into(), ".claude/settings.json".into()), (".codex/config.toml".into(), "from the dotfiles".into())]), "{:?}", taken.err);
+        link("home/secrets/claude.json", "home/.claude/settings.json");
+        let args = ["latest", "harness", ".claude/settings.json", "--apply"];
+        let o = if by_script { script(&d, &[&["restore"][..], &args].concat()) } else { restore(&d, &args) };
+        assert_eq!((o.code, &o.err), (2, &refused), "script: {by_script}");
+        assert_eq!(std::fs::read_to_string(p("home/secrets/claude.json")).unwrap(), "from secrets");
+        // a folder stands there by now: it is never set aside for one file
+        link("home/dotfiles", "home/.claude/settings.json");
+        let o = if by_script { script(&d, &[&["restore"][..], &args].concat()) } else { restore(&d, &args) };
+        assert_eq!((o.code, o.err), (2, vec!["restore: .claude/settings.json is a folder now; nothing was changed".to_string()]), "script: {by_script}");
+        assert!(p("home/dotfiles/config.toml").is_file());
+        link("home/secrets/claude.json", "home/.claude/settings.json");
+        std::fs::remove_dir_all(p("snaps")).unwrap();
+        let taken = run();
+        assert!(taken.code == 0 && taken.err.contains(&"snapshot: skipped .claude/settings.json (credential file or folder)".to_string()), "script: {by_script} {:?}", taken.err);
+        assert_eq!(tree(&PathBuf::from(&taken.out).join("harness")).keys().collect::<Vec<_>>(), [".codex/config.toml"]);
+        // a plain file in a linked folder is no link: it is backed up as before
+        let d = sandbox(false);
+        std::fs::rename(d.path().join("home/.claude"), d.path().join("home/secret-dotfiles")).unwrap();
+        symlink(d.path().join("home/secret-dotfiles"), d.path().join("home/.claude")).unwrap();
+        let taken = if by_script { script(&d, &["take"]) } else { take(&d, "14") };
+        assert!(PathBuf::from(&taken.out).join("harness/.claude/settings.json").is_file(), "script: {by_script} {:?}", taken.err);
+    }
+}
+
+#[test]
+fn snapshot_np_69() {
+    let d = sandbox(false);
+    let (old, new) = ("looks 1\n".to_string(), format!("looks 1\n{}\tno\n", "a".repeat(64)));
+    put(d.path(), "state/gate/looks.tsv", &old);
+    let taken = take(&d, "14");
+    let name = Path::new(&taken.out).file_name().unwrap().to_string_lossy().into_owned();
+    let said = |rel: &str| vec![format!("restore: {rel} holds your answers about pictures: with the ones of {name}, a no given since no longer holds; what is replaced is kept in {}", d.path().join("snaps").join("replaced").display())];
+    // the same answers on both sides: nothing is lost, whatever else of the folder differs
+    put(d.path(), "state/gate/released.tsv", "x\n");
+    for rel in ["gate", "gate/looks.tsv"] {
+        assert_eq!(restore(&d, &["latest", "state", rel]).err, Vec::<String>::new(), "{rel}");
+    }
+    for rel in ["gate", "gate/looks.tsv"] {
+        put(d.path(), "state/gate/looks.tsv", &new);
+        let o = restore(&d, &["latest", "state", rel]);
+        assert_eq!((o.code, o.err), (0, said(rel)));
+        assert!(!o.out.is_empty() && o.out != "same", "{}", o.out);
+        let o = restore(&d, &["latest", "state", rel, "--apply"]);
+        assert_eq!((o.code, o.err), (0, said(rel)));
+        assert_eq!(o.out, format!("restored {}", under(&d.path().join("state"), rel).display()));
+        assert_eq!(std::fs::read_to_string(d.path().join("state/gate/looks.tsv")).unwrap(), old);
+        assert_eq!(replaced(&d).get("state/gate/looks.tsv"), Some(&new));
+        std::fs::remove_dir_all(d.path().join("snaps/replaced")).unwrap();
+        let o = restore(&d, &["latest", "state", rel]);
+        assert_eq!((o.out.as_str(), o.err), ("same", vec![]));
+    }
+    // the folder typed in other letters, where the disk takes them for the same
+    if d.path().join("state/GATE").exists() {
+        put(d.path(), "state/gate/looks.tsv", &new);
+        assert_eq!(restore(&d, &["latest", "state", "GATE"]).err, said("GATE"));
+    }
+    put(d.path(), "state/manifest.json", "{}\n");
+    assert_eq!(restore(&d, &["latest", "state", "manifest.json", "--apply"]).err, Vec::<String>::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn snapshot_sn_13() {
+    use std::os::unix::fs::symlink;
+    let d = sandbox(false);
+    let p = |rel: &str| d.path().join(rel);
+    let text = |rel: &str| std::fs::read_to_string(p(rel)).unwrap();
+    put(d.path(), "work/A.md", "old");
+    symlink(p("work"), p("vault/Linked")).unwrap();
+    let taken = script(&d, &["take"]);
+    let name = Path::new(&taken.out).file_name().unwrap().to_string_lossy().into_owned();
+    put(d.path(), "work/A.md", "new");
+    let o = script(&d, &["restore", "latest", "vault", "Linked/A.md", "--apply"]);
+    assert_eq!((o.code, o.err), (2, vec![format!("restore: Linked/A.md is not in {name}/vault")]), "{}", o.out);
+    assert_eq!(text("work/A.md"), "new");
+    // the link itself is still put back
+    std::fs::remove_file(p("vault/Linked")).unwrap();
+    assert_eq!(script(&d, &["restore", "latest", "vault", "Linked", "--apply"]).code, 0);
+    assert!(p("vault/Linked").is_symlink());
+    std::fs::rename(p("vault/Folder"), p("outside")).unwrap();
+    symlink(p("outside"), p("vault/Folder")).unwrap();
+    put(d.path(), "outside/In.md", "changed outside\n");
+    let o = script(&d, &["restore", "latest", "vault", "Folder/In.md", "--apply"]);
+    assert_eq!((o.code, o.err), (2, vec!["restore: Folder/In.md lies behind a link in the vault folder; nothing was changed".to_string()]));
+    assert_eq!(text("outside/In.md"), "changed outside\n");
+
+    let d = sandbox(false);
+    let p = |rel: &str| d.path().join(rel);
+    symlink(p("vault"), p("linked")).unwrap();
+    let take_to = |state: &str, root: &Path| {
+        script_of(&d, "vault", state, &[], &["list"]); // writes the night.conf
+        let conf = std::fs::read_to_string(p("night.conf")).unwrap() + &format!("SNAPSHOT_ROOT=\"{}\"\n", root.display());
+        std::fs::write(p("night.conf"), conf).unwrap();
+        ran(Command::new("bash").arg(concat!(env!("CARGO_MANIFEST_DIR"), "/dev/night/snapshot.sh")).arg("take").current_dir(d.path()).env("ENIGMA_NIGHT_CONF", p("night.conf")).output().unwrap())
+    };
+    let mut bad = vec![("state", p("vault/snaps")), ("state", p("state/snaps")), ("state", d.path().to_path_buf()), ("state", p("linked/snaps")), ("state", PathBuf::from("vault/snaps")), ("later", p("later/snaps"))];
+    if p("VAULT").exists() {
+        bad.push(("state", p("VAULT/snaps")));
+    }
+    bad.push(("state", p("nowhere/../vault/snaps"))); // mkdir makes `nowhere`, and then the way leads into the vault
+    for (state, root) in bad {
+        let o = take_to(state, &root);
+        assert_eq!((o.code, o.err, o.out.as_str()), (2, vec!["snapshot: the snapshot folder must lie outside the vault and the state folder".to_string()], ""), "{}", root.display());
+        assert!(!p("vault/snaps").exists() && !p("state/snaps").exists() && !p("later").exists() && !entries(d.path()).iter().any(|n| n.starts_with("20")));
+    }
+    assert_eq!(take_to("state", &p("vault-snaps")).code, 0, "a name that only begins like the vault's");
+}
+
+#[cfg(unix)]
+#[test]
+fn snapshot_sn_14() {
+    use std::os::unix::fs::symlink;
+    let d = sandbox(false);
+    let p = |rel: &str| d.path().join(rel);
+    let text = |rel: &str| std::fs::read_to_string(p(rel)).unwrap();
+    let settings = p("home/.claude/settings.json");
+    let link = |to: &str| {
+        std::fs::remove_file(&settings).unwrap();
+        symlink(p(to), &settings).unwrap();
+    };
+    put(d.path(), "home/dotfiles/claude.json", "from the dotfiles");
+    link("home/dotfiles/claude.json");
+    let snap = PathBuf::from(script(&d, &["take"]).out);
+    put(d.path(), "home/dotfiles/claude.json", "changed since");
+    let back = || script(&d, &["restore", "latest", "harness", ".claude/settings.json", "--apply"]);
+    let o = back();
+    assert_eq!(o.code, 0, "{:?}", o.err);
+    assert!(settings.is_symlink(), "the link was replaced by a file");
+    assert_eq!(text("home/dotfiles/claude.json"), "from the dotfiles");
+    assert_eq!(replaced(&d).get("harness/.claude/settings.json").map(String::as_str), Some("changed since"));
+    link("home/.codex/auth.json");
+    let o = back();
+    assert_eq!((o.code, o.err), (2, vec!["restore: refusing credential file .claude/settings.json".to_string()]));
+    assert_eq!(text("home/.codex/auth.json"), ".codex/auth.json");
+    // a link that leads nowhere gives way to the copy, and is kept like anything that is replaced
+    link("home/dotfiles/gone.json");
+    assert_eq!(back().code, 0);
+    assert!(!settings.is_symlink() && std::fs::read_dir(p("snaps/replaced")).unwrap().flatten().any(|e| e.path().join("harness/.claude/settings.json").is_symlink()));
+    // a snapshot from before 2.1 holds the link alone
+    link("home/dotfiles/claude.json");
+    let held = snap.join("harness/.claude/settings.json");
+    std::fs::remove_file(&held).unwrap();
+    symlink(p("home/dotfiles/claude.json"), &held).unwrap();
+    let o = back();
+    assert_eq!((o.code, o.err), (2, vec![format!("restore: .claude/settings.json is only a link in {}; there is no copy to put back", snap.file_name().unwrap().to_string_lossy())]));
+    assert!(settings.is_symlink());
 }

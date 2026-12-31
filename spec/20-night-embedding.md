@@ -108,8 +108,12 @@ else a `YYYY-MM-DD` at the start of its file name, else null. Steps:
    embedded in step 8 after the documents and before the media, on the text load; with the switch off what an
    earlier night stored of it was removed when the run began.
 7. **Forget what is gone.** Only now, after the complete walk: `remove_missing` for every path that is no
-   longer an embedded note or a media file. A walk that found no file at all removes nothing: that is a vault
-   that went away, not a vault that was emptied. Nor does a walk with an entry it could not read (a folder that
+   longer an embedded note or a media file. A walk that found nothing the store embeds (no embedded note, no media file
+   and, with `documents` on, no document)
+   removes nothing, also when generated notes or other files are there: that is taken for a vault that went away, not one
+   that was emptied, since the night itself writes generated notes into an empty folder. A vault whose last such file was
+   deleted on purpose keeps its rows until something it embeds is there again. Nor does a walk with an entry it could
+   not read (a folder that
    could not be listed): that is known from the same walks that found the files, never from a later one. A
    vault folder that is not a folder when one of the walks begins is such an entry: that walk listed nothing,
    so it is not complete, whatever the other walk found. The report says when nothing was forgotten for this
@@ -185,7 +189,7 @@ it. So a scheduler that switches off a job after repeated failures can never be 
 alert is sent per cause.
 
 `enigma-night stop VAULT [--state-dir DIR]` stops a leftover model server (19 §3.4) and prints whether there
-was one.
+was one, or that one could not be checked and was left running (EH-26).
 
 `enigma-night transcribe` is the step of 36 §5: it hears voice clips and writes transcript notes under
 `Claude/Transcripts/`. It never runs beside the model server, and the embedding step of a later run embeds its notes.

@@ -612,3 +612,19 @@ fn indexer_ix_32() {
     assert_eq!((c.processed, c.waiting, c.remaining), (3, 4, 1));
     assert_eq!(ex.0.calls(), ["B/0.md", "B/1.md", "B/2.md"]);
 }
+
+#[test]
+fn indexer_ix_33() {
+    // 06 §2: valid JSON of another shape is never taken for an empty manifest
+    let st = tempfile::tempdir().unwrap();
+    let file = st.path().join("manifest.json");
+    for text in ["[]", "\"x\"", "null", r#"{"hashes": []}"#, r#"{"hashes": {}, "failures": 3}"#] {
+        std::fs::write(&file, text).unwrap();
+        assert_eq!(Manifest::load(st.path()).map_err(|e| e.kind), Err(Kind::InvalidData), "{text}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    }
+    for text in ["{}", r#"{"hashes": null, "failures": null}"#] {
+        std::fs::write(&file, text).unwrap();
+        assert_eq!(Manifest::load(st.path()).unwrap(), Manifest::default(), "{text}");
+    }
+}

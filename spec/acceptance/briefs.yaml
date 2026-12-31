@@ -6,3 +6,4 @@ cases:
   - {id: BF-04, given: "repo_briefs on, two listed repositories with the same folder name in different folders, both briefs built", when: "first-touch for a file in each, in one session", then: "each prints its own repository's brief (its own path)"}
   - {id: BF-05, given: "repo_briefs on, a built brief, and briefs/seen a file, so no marker can be made", when: "first-touch for a file in the repository, twice", then: "no output either time"}
   - {id: BF-06, given: "repo_briefs on, two listed repositories, both briefs built, then a folder where the first one's brief file belongs", when: "briefs are built again", then: "1 written, and one failure that starts with that file and gives a reason"}
+  - {id: BF-07, given: "repo_briefs on and a built brief", when: "first-touch for a file in the repository with the session ids a/b, a\\b and C:b", then: "no output, and briefs/seen is not made"}

@@ -115,9 +115,10 @@ the switch `propose` or `on` the sweep is that of 34 §6–§7.1:
 With `note_lane` on, whatever `organizer_model` is, step 4 rebuilds the graph
 cache and refreshes no note vectors (35 §2).
 
-**Acknowledged suggestions.** Before step 3 the run reads the acknowledged
-pairs: those stored in the suggestions state plus every ticked line of the
-current block (§3.1). A candidate whose outcome would be a proposal of an
+**Acknowledged suggestions.** After the moves and step 4, right before the
+block is written (a dry run: after step 3), the run reads the acknowledged
+pairs, so a box ticked while the sweep works counts (OR-28): those stored in
+the suggestions state plus every ticked line of the current block (§3.1). A candidate whose outcome would be a proposal of an
 acknowledged (path, suggested folder) pair is left out of `proposals` and
 reported in `skipped` (after the other skipped records, in proposal order)
 with reason `suggestion acknowledged`, in both modes, and is never proposed
@@ -147,7 +148,9 @@ In an applying run, after the moves, with P = this run's proposals:
      `suggestion dropped (note moved or deleted)`;
    - not in P otherwise → dropped, history `suggestion dropped (no longer applies)`
      (with `organizer_model` on, a note with no vector in this run was not
-     judged and its item counts as in P: 34 §7.1 step 4);
+     judged and its item counts as in P: 34 §7.1 step 4; a note skipped with `move cap reached`
+     whose suggested folder is still the item's counts as in P too and keeps its reason, OR-27; it still
+     expires, and is not proposed again while the cap holds);
    - in P and whole days from `proposed` to now ≥ `SUGGESTION_TTL_DAYS` (or
      `proposed` does not parse) → dropped, history
      `suggestion expired after 15 days`; the pair is not added again in this
@@ -238,7 +241,7 @@ stem of `path`.
 
 For each listed path that is still a file: rewrite links to `new` into links to
 `old` (same pattern rules) and write atomically when there was at least one
-match.
+match. Every link to `new` in such a note is turned, one the owner wrote included: after the undo nothing stands at `new`.
 
 ## 5. Journal, log and undo
 

@@ -61,7 +61,8 @@ so a tick or an untick made while the night works is never saved over by the nig
   applies.
 - `enigma-mcp profile untick ID` stops one; it never applies.
 - A proposal in any other section (identity, rules) applies only after `enigma-mcp profile tick ID`.
-- `enigma-mcp profile proposals` lists them.
+- `enigma-mcp profile proposals` lists them; with a ledger that cannot be read or parsed it prints the error
+  naming the file and exits 1, never an empty list (FC-25).
 
 ## 3. Second ratings
 

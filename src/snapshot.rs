@@ -32,12 +32,20 @@ fn failed(code: u8, line: String) -> Done {
 
 /// Is any part of this path a credential file's name (17 §3.1 step 3)? Restoring an old login logs the owner out.
 pub fn is_credential(entry: &str) -> bool {
-    entry.split('/').any(|part| {
+    entry.split(std::path::is_separator).any(|part| {
         let name = part.to_lowercase();
         ["auth.json", ".credentials.json", "credentials.json", ".env", ".netrc", "id_rsa", "id_ed25519"].contains(&name.as_str())
             || [".pem", ".key", ".p12", ".keychain", ".keychain-db"].iter().any(|end| name.ends_with(end))
             || ["token", "secret", "oauth", "password"].iter().any(|word| name.contains(word))
     })
+}
+
+/// Does this settings file, its link followed, lie where a credential file does (17 §3.1 step 3)? The home folder's own
+/// path counts for nothing.
+fn leads_to_credential(file: &Path, home: &Path) -> bool {
+    let real = fs::canonicalize(home).map_or_else(|_| home.to_path_buf(), crate::config::plain);
+    let below = file.strip_prefix(home).or_else(|_| file.strip_prefix(&real)).unwrap_or(file);
+    below.components().any(|part| is_credential(&part.as_os_str().to_string_lossy()))
 }
 
 /// The plain parts of a path under a folder; nothing for one that is empty, full, or climbs out with a `..` part, on
@@ -52,9 +60,12 @@ fn parts_of(rel: &str) -> Option<Vec<String>> {
     parts.filter(|parts| !parts.is_empty())
 }
 
-/// The refusal of the first `--file` entry that is no path under HOME (37 §2 point 2). Joined to a folder, a full path
-/// is itself: the copy would be written over the file it is made of.
-pub fn bad_entry(files: &[String]) -> Option<String> {
+/// The refusal of a `--keep` of 0, or of the first `--file` entry that is no path under HOME (37 §2 point 2). Joined to
+/// a folder, a full path is itself: the copy would be written over the file it is made of.
+pub fn refusal(keep: usize, files: &[String]) -> Option<String> {
+    if keep == 0 {
+        return Some("--keep must be a whole number above 0".into());
+    }
     files.iter().find(|entry| parts_of(entry).is_none()).map(|entry| format!("--file must be a path under the home folder, such as .claude/settings.json: {entry}"))
 }
 
@@ -155,10 +166,15 @@ fn remove(entry: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Leftover partial folders go, and the snapshots older than the newest `keep` dates, unless pinned (17 §3.1 step 4).
+/// Leftover partial folders of before yesterday go, and the snapshots older than the newest `keep` dates, unless pinned
+/// (17 §3.1 step 4).
 fn prune(root: &Path, keep: usize) {
+    // one of today or yesterday may be another snapshot's that is still being filled; asked now, the take may have begun before midnight
+    let today = crate::text::now().date();
+    let fresh = [today, today.yesterday().unwrap_or(today)].map(|day| day.strftime("%Y-%m-%d").to_string());
     for entry in fs::read_dir(root).into_iter().flatten().flatten() {
-        if entry.file_name().to_string_lossy().ends_with(".partial") {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.ends_with(".partial") && !fresh.iter().any(|day| name.starts_with(day.as_str())) {
             let _ = remove(&entry.path());
         }
     }
@@ -175,10 +191,7 @@ fn prune(root: &Path, keep: usize) {
 
 /// take(settings, now) (37 §2): prints the new snapshot's path.
 pub fn take(s: &Settings, now: &DateTime) -> Done {
-    if s.keep == 0 {
-        return failed(2, "snapshot: --keep must be a whole number above 0".into());
-    }
-    if let Some(line) = bad_entry(&s.files) {
+    if let Some(line) = refusal(s.keep, &s.files) {
         return failed(2, format!("snapshot: {line}"));
     }
     // the folders themselves: a link in their place would be copied as the link it is, with nothing in it
@@ -236,8 +249,9 @@ pub fn take(s: &Settings, now: &DateTime) -> Done {
             }
         }
         // an agent's settings file may be a link into a dotfiles folder: what is backed up is the file it names
+        let linked = from.is_symlink();
         let from = real(&from);
-        if from.is_dir() || is_credential(entry) || from.file_name().is_some_and(|name| is_credential(&name.to_string_lossy())) {
+        if from.is_dir() || is_credential(entry) || (linked && leads_to_credential(&from, &s.home)) {
             err.push(format!("snapshot: skipped {entry} (credential file or folder)"));
             continue;
         }
@@ -392,10 +406,21 @@ pub fn restore(s: &Settings, r: &Restore, now: &DateTime) -> Done {
     }
     // a linked settings file is put back where the link leads, so the link stays (37 §2.1)
     let dst = if r.kind == "harness" && dst.is_symlink() { fs::canonicalize(&dst).map_or(dst, crate::config::plain) } else { dst };
-    if r.kind == "harness" && dst.file_name().is_some_and(|file| is_credential(&file.to_string_lossy())) {
+    if r.kind == "harness" && leads_to_credential(&dst, base) {
         return failed(2, format!("restore: refusing credential file {rel}"));
     }
+    if r.kind == "harness" && dst.is_dir() {
+        return failed(2, format!("restore: {rel} is a folder now; nothing was changed"));
+    }
     let present = fs::symlink_metadata(&dst).is_ok();
+    // 27 §7.4: the answers cannot be made again, and with an older copy a later no is gone
+    let looks = Path::new(crate::gate::DIR).join(crate::look::LOOKS);
+    // in small letters: a disk may take GATE for gate
+    let answers = r.kind == "state" && looks.starts_with(inside.to_string_lossy().to_lowercase()) && base.join(&looks).exists() && !same_entry(&held.join(&looks), &base.join(&looks));
+    let err: Vec<String> = answers
+        .then(|| format!("restore: {rel} holds your answers about pictures: with the ones of {name}, a no given since no longer holds; what is replaced is kept in {}", s.root.join("replaced").display()))
+        .into_iter()
+        .collect();
     if !r.apply {
         let mut lines = Vec::new();
         if !present {
@@ -406,7 +431,7 @@ pub fn restore(s: &Settings, r: &Restore, now: &DateTime) -> Done {
             // shortcut: the lines that differ are not shown (no text comparison is built in); show them when one is
             lines.extend([format!("differs: {}", dst.display()), format!("snapshot copy: {}", src.display())]);
         }
-        return Done { out: Some(if lines.is_empty() { "same".into() } else { lines.join("\n") }), err: vec![], code: 0 };
+        return Done { out: Some(if lines.is_empty() { "same".into() } else { lines.join("\n") }), err, code: 0 };
     }
     if let Err(e) = crate::config::refuse_live(&dst) {
         return failed(1, format!("restore: {e}"));
@@ -435,6 +460,6 @@ pub fn restore(s: &Settings, r: &Restore, now: &DateTime) -> Done {
         let rest = back.map_or("nothing was changed".to_string(), |kept| missing(kept));
         return failed(1, format!("restore: cannot put {rel} in place; {rest}"));
     }
-    Done { out: Some(format!("restored {}", dst.display())), err: vec![], code: 0 }
+    Done { out: Some(format!("restored {}", dst.display())), err, code: 0 }
 }
 

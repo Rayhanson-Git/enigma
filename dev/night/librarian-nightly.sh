@@ -51,7 +51,13 @@ if ! mkdir "$NIGHT_LOCK" 2>/dev/null; then
     finish 3 "Enigma night: skipped, lost the lock"
   fi
 fi
-echo $$ >"$NIGHT_LOCK/pid"
+# a lock left without a pid would let a second night work beside this one
+# (in a subshell: after a failed write bash 3.2 would print the pid into the next command)
+if ! (echo $$ >"$NIGHT_LOCK/pid") 2>/dev/null; then
+  unlock
+  say "the lock's pid could not be written; skipped"
+  finish 3 "Enigma night: skipped, the lock's pid could not be written"
+fi
 # only a lock this run holds is removed at the end
 trap '[ "$(cat "$NIGHT_LOCK/pid" 2>/dev/null)" = $$ ] && unlock' EXIT
 if indexer_running; then

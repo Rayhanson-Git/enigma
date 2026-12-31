@@ -60,6 +60,14 @@ fn time_tl_03_to_06() {
     assert_eq!((&off[0]["path"], off.iter().any(|h| h.get("window").is_some())), (&json!("Chats/Old.md"), false), "{off:?}");
     assert_eq!(ask(&f, "on", "unfindable words", &none, "on"), ask(&f, "off", "unfindable words", &none, "on"));
 
+    // rerank.yaml RR-15: the exchange inside the window is the one that is read
+    f.rig.serve_reranker();
+    std::fs::write(f.rig.state.join("switches.json"), f.rig.rerank_on(json!({"mode": "lite", "search_lane": "on", "router": "on", "time_search": "on"})).to_string()).unwrap();
+    f.search_with(ASKED, &none).unwrap();
+    let asked = f.rig.reranked().unwrap();
+    let read = asked["documents"].as_array().unwrap().iter().map(|d| d.as_str().unwrap()).find(|d| d.starts_with("New\n")).unwrap();
+    assert!(read.starts_with("New\n[2026-12-15] ") && read.contains("second thing"), "{read}");
+
     // TL-04
     let scope = |s: &str| Hints { scope: Some(s.into()), ..Default::default() };
     let dated = |after: Option<&str>, before: Option<&str>| Hints { after: after.map(Into::into), before: before.map(Into::into), ..Default::default() };

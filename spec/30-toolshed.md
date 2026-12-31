@@ -137,7 +137,10 @@ Memory about code lives in Enigma's state, never in the vault or a repository.
   its first hash. The recorded hash is kept while the citation stays in the note.
 - **Nothing is lost to a bad night.** A repository whose `git ls-files` fails (or that is missing) keeps its
   earlier mentions unchanged, and the stage line names it. A note that cannot be read tonight (unreadable or not
-  downloaded) keeps its earlier mentions and never stops the stage.
+  downloaded) keeps its earlier mentions and never stops the stage. A `code/links.json` that exists but cannot
+  be read or parsed is left as it is: the stage writes nothing and its line is
+  `code memory: refused: code/links.json cannot be read; nothing changed. Move it away and the next night builds it anew`
+  (TS-19).
 - **`scope=code`.** With `code_memory` on, the candidates are the notes with mentions, searched like
   `scope=chats`; each hit has `code`: its mentions without repeats, stale lessons first, then lessons, then plain mentions,
   at most 5, as `{repo, file, lines?, stale?}`. With the

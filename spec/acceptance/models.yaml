@@ -23,4 +23,6 @@ cases:
   - {id: MF-18, given: "HF_HUB_CACHE naming an empty folder; a stand-in that answers 404", when: "fetch --check small; fetch small", then: "the three 'small {file}: missing' lines, exit 1; then three requests, the first for /TaylorAI/bge-micro-v2/resolve/{commit}/config.json, each line 'download failed: HTTP 404', exit 1"}
   - {id: MF-19, given: "E.part as a link to another file", when: "fetch embed", then: "exit 1, 'embed: {path of E.part} is another file; move it away first'; the other file is untouched and no request was made (unix)"}
   - {id: MF-20, given: "no vault and no state folder named", when: "fetch --check small; fetch --check small embed", then: "the three 'small {file}: missing' lines, exit 1, and no state folder is made; the second says the state folder cannot be told, exit 1"}
+  - {id: MF-21, given: "a fetch folder whose path holds a space, and a row in a folder of it", when: "fetch", then: "each next line holds the path as one shell word"}
+  - {id: MF-22, given: "a file E of E's length with one byte changed in the models folder", when: "fetch embed; then fetch --check", then: "exit 1 both times, 'embed: {path} is another file; move it away first'; the file is untouched and no request was made"}
 

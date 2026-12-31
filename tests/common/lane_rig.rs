@@ -98,6 +98,7 @@ impl Drop for Fix {
         if let Some(h) = self.helper.take() {
             h.stop();
         }
+        enigma_mcp::helper::stop_leftover(&self.rig.state);
     }
 }
 

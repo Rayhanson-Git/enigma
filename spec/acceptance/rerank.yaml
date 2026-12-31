@@ -1,0 +1,23 @@
+# Acceptance: the reranker (spec/40-rerank.md). FAKE is the fake model server of helper.yaml; asked to rerank, it gives
+# 1 to every text that holds the word it is told to prefer and 0 to the others. RR-01 and RR-02 are unit tests in
+# src/rerank.rs. Every case runs on every system.
+cases:
+  - {id: RR-01, given: "scores for eight results: rising, falling, equal, and one high score in the last place", then: "falling and equal change nothing; rising and the high one give the order of 40 §3, worked out by hand"}
+  - {id: RR-02, given: "a list in which the second result keeps its place", then: "the others move around it and it stays second"}
+  - {id: RR-03, given: "three notes that share a word, and FAKE prefers a word of the third", when: "search_brain with rerank off, then on", then: "off: today's order and no request; on: the third is second (1/7+1/5 against 1/5+1/6 and 1/6+1/7), the same notes in all, and no notice"}
+  - {id: RR-04, given: "RR-03 with rerank on", then: "each text asked about begins with the note's title, holds its date in brackets and no more than 600 characters of its passage; the question is with it"}
+  - {id: RR-05, given: "a note found by its words only, whose third section holds the question's words", then: "that section is read, not the first"}
+  - {id: RR-06, given: "ten notes that share a word, and FAKE prefers a word of the tenth, then of the eighth", then: "the tenth is not read and stays; the eighth moves up; with limit 1 the one result is the first of the new order"}
+  - {id: RR-07, given: "FAKE fails, then sends a score that is no number, then two scores for one text, then answers later than 2 seconds", then: "each time today's order, and a notice that the reranker was not used, with the reason"}
+  - {id: RR-08, given: "rerank on", when: "a search that is not search_brain's", then: "nothing is asked and no server starts"}
+  - {id: RR-09, given: "no reranker running", when: "a search with query_server on; then stop_leftover on the state folder", then: "it is started once, in its own folder, with --rerank and the pinned file; the stop ends both servers"}
+  - {id: RR-10, given: "no reranker running and embed.lock held", then: "no start; the notice says that the night is using the model"}
+  - {id: RR-11, given: "rerank on and no rerank_model, then one whose pin is wrong", then: "today's order; the notice names the switch, then the pin; nothing starts"}
+  - {id: RR-12, given: "a chat whose archived exchange holds the question's words", then: "no text of that exchange is sent to the reranker"}
+  - {id: RR-13, given: "a document among the first results", then: "it is read by its file name and the text the night stored for its first anchor (tests/documents.rs)"}
+  - {id: RR-14, given: "conversations found by a picture among the first results, and FAKE prefers the last of the others", then: "the others move; those conversations stay at their places and are not read (tests/picture_text.rs)"}
+  - {id: RR-15, given: "a question that names a time, and a chat with an exchange inside that time and a nearer one outside it", then: "the exchange inside is read, as it is the one shown (tests/time_in_search.rs)"}
+  - {id: RR-16, given: "a reranker running, then rerank_model and its pin name another file", when: "searches with query_server off, then on", then: "off: today's order and the notice that the running reranker has another model; on: that server is replaced by one of the named file, and the notice goes"}
+  - {id: RR-17, given: "a chat found by what was said in its voice clip", then: "the words of its transcript are read, under the chat's title (tests/transcripts.rs)"}
+  - {id: RR-18, given: "only the reranker's server running", when: "enigma-night transcribe", then: "not started: the model server is running (tests/transcripts.rs)"}
+  - {id: RR-19, given: "a passage dated 2026-03", then: "it is read with [2026-03] (src/rerank.rs)"}

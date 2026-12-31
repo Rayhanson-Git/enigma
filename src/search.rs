@@ -1007,7 +1007,7 @@ fn searched(
             Ok(hits) => return Ok((slice(hits, limit), HashSet::new())),
             Err(reason) => reason,
         };
-        let (mut hits, placed) = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, false, &archived, None, None, meaning, None)?;
+        let (mut hits, placed) = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, false, &archived, None, None, meaning, None, false)?;
         // no document and no picture stands in this result: the item is its first hit, or one of its own
         let first = notice_item(&mut hits, &placed);
         // 35 §1 step 5: the note lane's notice stays beside this one
@@ -1044,7 +1044,7 @@ fn searched(
     }
     // 33 §5: picture text in search_brain's plain search only, and only with its threshold recorded
     let pictures = if documents && hints.scope.is_none() && window.is_none() { crate::picture_text::threshold(&sw) } else { None };
-    let (mut hits, placed) = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, true, &archived, may.then_some(&in_folder), pictures.as_ref(), meaning, time.as_ref())?;
+    let (mut hits, placed) = fused(v, state_dir, &sw, emb, query, corpus, &raw, unfiltered, limit, window, true, &archived, may.then_some(&in_folder), pictures.as_ref(), meaning, time.as_ref(), documents)?;
     if let Some(c) = code {
         for hit in &mut hits {
             if let Some(mentions) = hit["path"].as_str().and_then(|p| c.get(p)) {
@@ -1074,6 +1074,7 @@ fn fused(
     pictures: Option<&(f32, String)>,
     meaning: Option<Meaning>,
     time: Option<&crate::time_phrase::Window>,
+    brain: bool,
 ) -> Result<(Vec<Value>, HashSet<String>)> {
     let kept = sw.on("search_cache"); // 04 §9
     let ranked = if kept { rank_kept(&v.root, corpus, query, LANE_DEPTH) } else { rank(corpus, query, LANE_DEPTH) };
@@ -1107,6 +1108,9 @@ fn fused(
             .unwrap_or_default()
     };
     let in_lane = |model: &str, q: &[f32]| sem(Ok((model, q)));
+    if brain {
+        crate::rerank::warm(state_dir, sw);
+    }
     let passage = if with_lane { crate::lane::run(&v.root, state_dir, sw, query, &in_corpus, &in_lane, window, archived, documents, pictures) } else { None };
     // the query vector this search has, or why it has none (35 §1 step 5)
     let vector = match &passage {
@@ -1169,6 +1173,30 @@ fn fused(
     let found = used.map_or(vec![], |o| pictured(o, &texts, raw, archived));
     let new: HashSet<&str> = found.iter().map(|f| f.chat.as_str()).filter(|chat| !listed.iter().any(|hit| hit == chat)).collect();
     let (listed, put) = with_pictures(listed, used.map_or(&HashSet::new(), |o| &o.documents), &found);
+    // 39 §2: the exchange inside the window comes first
+    let anchors_of = |rel: &str| -> Option<Vec<String>> {
+        let own = used.and_then(|o| o.anchors.get(rel));
+        match timed.iter().find(|(path, _)| *path == rel).map(|(_, anchor)| anchor) {
+            Some(first) => Some(std::iter::once(first).chain(own.into_iter().flatten().filter(|a| a.split('.').next() != first.split('.').next())).take(crate::lane::ANCHORS).cloned().collect()),
+            None => own.cloned(),
+        }
+    };
+    // 40: the first results in the reranker's order, before the limit cuts the list
+    let (listed, unranked) = match used.filter(|_| brain && sw.on("rerank")) {
+        Some(o) => crate::rerank::reorder(state_dir, sw, query, listed, &|rel| {
+            let anchors = anchors_of(rel).unwrap_or_default();
+            let anchor = anchors.first().map(String::as_str);
+            if found.iter().any(|f| f.chat == rel) {
+                None
+            } else if o.documents.contains(rel) {
+                crate::rerank::document_text(state_dir, rel, anchor)
+            } else {
+                let heard = whole.get(crate::transcripts::path_of(rel).as_str()).copied();
+                crate::rerank::note_text(rel, whole.get(rel)?, heard, anchor, query, archived)
+            }
+        }),
+        None => (listed, None),
+    };
     let mut hits: Vec<Value> = slice(listed, limit)
         .into_iter()
         .map(|rel| {
@@ -1185,14 +1213,7 @@ fn fused(
                 return hit;
             }
             let document = used.is_some_and(|o| o.documents.contains(&rel));
-            // 39 §2: the exchange inside the window comes first
-            let own = used.and_then(|o| o.anchors.get(&rel));
-            let first = timed.iter().find(|(path, _)| *path == rel).map(|(_, anchor)| anchor);
-            let anchors: Option<Vec<String>> = match first {
-                Some(first) => Some(std::iter::once(first).chain(own.into_iter().flatten().filter(|a| a.split('.').next() != first.split('.').next())).take(crate::lane::ANCHORS).cloned().collect()),
-                None => own.cloned(),
-            };
-            let mut hit = match anchors.filter(|a| !a.is_empty()) {
+            let mut hit = match anchors_of(&rel).filter(|a| !a.is_empty()) {
                 // 32 §6 step 4: a document's excerpt comes from what the night stored, never from a converter
                 Some(anchors) if document => {
                     let unit = crate::lane::document_unit(state_dir, &rel, &anchors[0]).map(|(text, _)| text).unwrap_or_default();
@@ -1228,7 +1249,7 @@ fn fused(
     let small_notice = asked.get().and_then(|lane| lane.as_ref().err().cloned());
     // 35 §1 step 5: with the note lane, one notice says meaning search was not used; the passage lane's has its reason
     let lane_notice = passage.filter(|o| o.mode == "on" && !(note_lane && small_notice.is_some())).and_then(|o| o.reason).map(|r| format!("meaning search over passages was not used: {r}"));
-    let notices: Vec<String> = [small_notice, lane_notice].into_iter().flatten().collect();
+    let notices: Vec<String> = [small_notice, lane_notice, unranked].into_iter().flatten().collect();
     if !notices.is_empty() {
         notice_item(&mut hits, &put)["notice"] = json!(notices.join("; "));
     }

@@ -22,7 +22,8 @@ indented File JSON, written in place) is in 16 §6. This section is the only
 normative statement of its load, save and rename rules.
 
 - **Load**: file absent → both maps empty. Present → parse JSON; an unparseable
-  file fails the operation with InvalidData (never silently reset). A missing or null `hashes` /
+  file, or one whose top level is not an object, or whose `hashes` or `failures` is neither missing, null nor
+  an object, fails the operation with InvalidData (never silently reset; IX-33). A missing or null `hashes` /
   `failures` key becomes an empty map. A failure value that is a plain string
   `s` becomes `{"error": s, "attempts": 1}`. Entries for the *caretaker notes*
   `Claude/Organizer.md`, `Claude/Librarian.md` and `Claude/Archive.md` (29 §1) are dropped from both maps.
@@ -111,7 +112,7 @@ Librarian step error):
 |---|---|
 | the vault root is missing or not a directory (01 §3) | there is nothing to index |
 | the caretaker lock is held (LockBusy, taken by the caller) | another writer owns the vault |
-| `manifest.json` exists but cannot be read or does not parse (§2) | continuing would overwrite the failure and hash history |
+| `manifest.json` exists but cannot be read, does not parse or has another shape (§2) | continuing would overwrite the failure and hash history |
 | listing the vault fails (the walk of 04 §2 cannot read a folder) | the scan would be incomplete |
 | graph.db cannot be loaded and rebuilding it fails (step 5), or the rebuild of step 8 fails | the cache that keeps mentions consistent is unusable |
 | saving the manifest fails (step 7) | progress cannot be recorded |
@@ -295,8 +296,8 @@ Let FENCE be three backtick characters.
    wins.
 3. Otherwise ExtractorError `no JSON object in extractor output`.
 
-JSON decoding accepts `NaN`, `Infinity` and `-Infinity` and keeps the last of
-duplicate keys.
+JSON decoding is strict: `NaN`, `Infinity` and `-Infinity` are no JSON, so a text that holds one does not decode (a
+decode error in step 1; in step 2 the next `{` is tried). Of duplicate keys the last is kept.
 
 ### 5.7 complete_json(prompt)
 

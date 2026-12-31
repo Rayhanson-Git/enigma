@@ -632,7 +632,7 @@ fn slow_brain_sb_21() {
     let reply = json!({"edits": [], "proposals": [{"old": "- Never send without a yes.", "new": "- Ask.", "source": src}]});
     night(&d, &st, reply, 0);
     let v = enigma_mcp::vault::Vault::open(d.path()).unwrap();
-    let ticked = enigma_mcp::focus::proposals(st.path())[0]["id"].as_str().unwrap().to_string();
+    let ticked = enigma_mcp::focus::proposals(st.path()).unwrap()[0]["id"].as_str().unwrap().to_string();
     enigma_mcp::focus::mark(st.path(), &ticked, true).unwrap();
     let notes = enigma_mcp::focus::apply(&v, st.path(), &common::plus_days(&common::now(), 1)).unwrap();
     assert!(notes[0].starts_with("proposals held"), "{notes:?}");
@@ -812,4 +812,27 @@ fn slow_brain_sb_34() {
     night(&d, &st, reply, 0);
     let after = enigma_mcp::profile::published(st.path()).unwrap();
     assert!(after.contains("\n- Reading.\n- Starting the harbour project.\n") && !after.contains("- - "), "{after}");
+}
+
+#[test]
+fn slow_brain_sb_35() {
+    // 31 §5: a reference that cannot be read is no missing one: nothing takes its place and no call is made
+    let (d, st) = edit_setup(&["Reading about tides."]);
+    let src = "Claude/Sessions/2026-11-18 Harbour.md";
+    night(&d, &st, json!({"edits": [], "proposals": [{"old": "- Never send without a yes.", "new": "- Ask.", "source": src}]}), 0);
+    let ledger = st.path().join("profile/proposals.json");
+    let id = serde_json::from_slice::<Value>(&std::fs::read(&ledger).unwrap()).unwrap()[0]["id"].as_str().unwrap().to_string();
+    enigma_mcp::focus::mark(st.path(), &id, true).unwrap();
+    let reference = st.path().join("profile/reference.md");
+    std::fs::write(&reference, [0xff]).unwrap();
+    let before = (enigma_mcp::profile::published(st.path()).unwrap(), std::fs::read(&ledger).unwrap());
+    let v = enigma_mcp::vault::Vault::open(d.path()).unwrap();
+    let model = Night(std::sync::Mutex::new(vec![json!({"edits": []})]));
+    let refreshed = enigma_mcp::focus::refresh(&v, st.path(), &model, &common::now()).map_err(|e| e.msg);
+    let applied = enigma_mcp::focus::apply(&v, st.path(), &common::now()).map_err(|e| e.msg);
+    assert!(refreshed.as_ref().is_err_and(|e| e.contains("reference.md")), "{refreshed:?}");
+    assert!(applied.as_ref().is_err_and(|e| e.contains("reference.md")), "{applied:?}");
+    assert_eq!(model.0.lock().unwrap().len(), 1, "no call was made");
+    assert_eq!(std::fs::read(&reference).unwrap(), [0xff]);
+    assert_eq!((enigma_mcp::profile::published(st.path()).unwrap(), std::fs::read(&ledger).unwrap()), before);
 }

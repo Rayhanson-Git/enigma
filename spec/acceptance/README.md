@@ -53,4 +53,5 @@ The fake embedder used in caretaker tests maps a text to [len(text), 0.0] (deter
 | gate.yaml (the upload gate's rules on made-up texts; its reading and its record; what is released; the owner's look) | 27-powerhouse §7.1, §7.2, §7.3, §7.4 |
 | housekeeping.yaml (the switches, the store reader, the bars, the harness) | 34-housekeeping-model |
 | note_lane.yaml (the note lane, the small model never asked) | 35-note-lane |
+| rerank.yaml (when it runs, what is read, the order, its server, failures) | 40-rerank |
 | attachments.yaml (links, inventory, sort, undo) | 21-attachment-sort |

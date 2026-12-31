@@ -82,7 +82,8 @@ covered by this rule runs up to 5 times: after failed attempt k (k = 1..4) it
 sleeps 0.2 × k seconds (0.2, 0.4, 0.6, 0.8 s) and tries again; the fifth
 failure surfaces as IoError. Errors that are not lock errors are never
 retried. Steps covered: the read in §4, each publish step and each temp-file
-deletion in §5.2, the open in §5.3, and file moves in 09.
+deletion in §5.2, the open in §5.3, file moves in 09, and the rename that puts
+a file of the state folder in place, the search cache's and those of a snapshot's restore (37 §2.1) excepted (VA-29).
 
 ### 5.2 Write
 

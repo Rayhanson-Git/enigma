@@ -10,11 +10,11 @@
 
 <p align="center">
   <a href="https://github.com/Rayhanson-Git/enigma/actions/workflows/ci.yml"><img src="https://github.com/Rayhanson-Git/enigma/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/version-2.1.1-6FA0FF" alt="Version 2.1.1">
+  <img src="https://img.shields.io/badge/version-2.1.2-6FA0FF" alt="Version 2.1.2">
   <img src="https://img.shields.io/badge/license-MIT-6FA0FF" alt="MIT licence">
   <img src="https://img.shields.io/badge/rust-2024%20edition-101A3E" alt="Rust 2024 edition">
   <img src="https://img.shields.io/badge/MCP%20tools-27-3D6BE0" alt="27 MCP tools">
-  <img src="https://img.shields.io/badge/tests-1478-3D6BE0" alt="1478 tests">
+  <img src="https://img.shields.io/badge/tests-1531-3D6BE0" alt="1531 tests">
   <img src="https://img.shields.io/badge/right%20note%20in%20top%2010-94%25-3D6BE0" alt="The right note in the top 10 for 94% of 1,130 questions on a real vault">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-101A3E" alt="macOS, Linux and Windows">
   <a href="https://glama.ai/mcp/servers/Rayhanson-Git/enigma"><img src="https://glama.ai/mcp/servers/Rayhanson-Git/enigma/badges/score.svg" alt="Enigma MCP on Glama"></a>
@@ -83,7 +83,7 @@ What Enigma does:
 
 ### Status
 
-Version 2.1.1. I use it daily on one private vault, with five agent harnesses connected at once, on macOS only.
+Version 2.1.2. I use it daily on one private vault, with five agent harnesses connected at once, on macOS only.
 Every push to `main` and every pull request is linted, tested and built on macOS (Apple silicon), Linux and Windows by
 [GitHub Actions](https://github.com/Rayhanson-Git/enigma/actions). What was tried on which system, and what was not, is
 in [docs/platforms.md](docs/platforms.md). The gaps that matter most:
@@ -183,7 +183,7 @@ only search by kind, for notes.
 
 </details>
 
-The 2.1.0 and 2.1.1 sections of the [changelog](CHANGELOG.md) list every fix, and what behaves differently after the update.
+The sections for 2.1.0 to 2.1.2 of the [changelog](CHANGELOG.md) list every fix, and what behaves differently after the update.
 
 ## How it works
 
@@ -577,8 +577,10 @@ Install the skills and the session hooks:
 
 ### Linux
 
-Rust needs a C compiler and linker, and SQLite is compiled into the program. On Debian and Ubuntu both come with
-the `build-essential` package.
+Rust needs a C compiler and linker, and SQLite is compiled into the program. On Debian and Ubuntu both come with the
+`build-essential` package.
+Enigma also runs the program `ps` (package `procps`), which every ordinary Linux has. A slim container may lack it, and
+then the model server cannot be checked, used or stopped.
 
 ```bash
 git clone https://github.com/Rayhanson-Git/enigma
@@ -659,11 +661,11 @@ enigma-mcp.exe switch --vault "C:\path\to\vault" eg2_server "C:\path\to\llama-se
 `embeddinggemma-2-BF16.gguf`, so the built-in measured settings apply. I use the build published on Hugging Face as
 [`ggml-org/embeddinggemma-2-GGUF`](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF); the measured settings were
 made with that file. The media file for pictures, audio and video, `mmproj-embeddinggemma-2-BF16.gguf`, is in the same place.
-Enigma downloads a model only when you run `enigma-mcp fetch`, and it refuses a file whose SHA-256 is not the one
-you pinned. `enigma-mcp fetch --vault "/path/to/vault" embed media` gets both files into `models` in the state folder, accepts
-each only when its size and SHA-256 are the ones built into Enigma, and prints the `switch` lines to run; add `--vault "/path/to/vault"` after
-`switch` in each. It changes no setting itself. If you download the files yourself, get the hash with `shasum -a 256` on macOS or `sha256sum` on
-Linux:
+Enigma downloads a model only when you run `enigma-mcp fetch`, and it refuses a file whose SHA-256 is not the one you
+pinned. `enigma-mcp fetch --vault "/path/to/vault" embed media` gets both files into `models` in the state folder,
+accepts each only when its size and SHA-256 are the ones built into Enigma, and prints the `switch` lines to run, with
+the vault in them. It changes no setting itself. If you download the files yourself, get the hash with `shasum -a 256`
+on macOS or `sha256sum` on Linux:
 
 ```bash
 shasum -a 256 "$HOME/models/embeddinggemma-2-BF16.gguf"
@@ -850,6 +852,7 @@ vault's path is a link and you used the scripts before 2.1, those snapshots hold
 | How a voice clip sounds | what the Media row needs, `media_files` on, and an agent whose model takes sound as input and can open a file on this machine. Enigma finds the clip; that agent listens. No agent I tried could do it from the path alone, so attach the clip by hand |
 | Picture text | the `picture_text` setting, `tesseract` in a usual program folder or named in `ENIGMA_TESSERACT`, and a score you calibrate once ([spec/33-picture-text.md](spec/33-picture-text.md)) |
 | Media | the model's media file, and `ffmpeg` and `ffprobe` for audio and video |
+| The reranker | `gte-reranker-modernbert-base` as a GGUF file (0.3 GB), named in `rerank_model` with its SHA-256 in `rerank_model_sha256`, `rerank` on, and a `llama-server` that runs on a graphics chip ([spec/40-rerank.md](spec/40-rerank.md)) |
 | The profile | a profile you publish with `ENIGMA_VAULT_PATH="/path/to/vault" enigma-mcp profile publish FILE`, the `personal` setting and `personal_entrypoints` |
 | Merge suggestions | a cloud lane recorded in step 3; the merge judge makes no call without one |
 
@@ -871,13 +874,14 @@ search: words and the small model; the passage store is kept and not used
 night: enigma-night embed and stages do nothing in lite
 organizer and merge: the small model's vote and candidates; the Librarian's applying run moves notes, as before there were modes
 cloud: with no lane or cap, waiting notes go to codex (or ENIGMA_EXTRACTOR) unsealed with no daily limit;
-  enigma-mcp switch extractor_lane claude and daily_calls N limit it
+  enigma-mcp switch --vault /path/to/vault extractor_lane claude and daily_calls N limit it
 next: the small model (34 MB), fetched and checked into the Hugging Face cache: enigma-mcp fetch small
 ```
 
 If you are coming from Full, notes that were waiting for a lane go out at the next `index` without the seal and
 with no daily limit. To limit them, set `extractor_lane claude` and `daily_calls N` first, as in step 3; with
-`daily_calls` alone, `index` reads nothing in Lite.
+   `daily_calls` alone, `index` reads nothing in Lite. With neither, a note that holds a password goes out too: to Codex
+   with the secrets Enigma recognises blanked out, to Claude as it is.
 
 **2. Fetch the small model once** (three files, 34 MB). Each file is checked against a fingerprint built into
 Enigma and refused when it does not match:
@@ -951,6 +955,8 @@ the mode. These are the settings worth a decision:
   whether search uses them.
 - The test of the night's agent, `agent_check`. With it off, Claude is used sealed but untested, and Full does not use Codex.
 - Time in a question, `time_search`: on in Full. `off` makes a question that names a time an ordinary one.
+- The reranker, `rerank`: off. With it on, a small model on this machine reads the first eight results of a search with
+  the question and puts them in order. It adds none and drops none.
 - Suggest or act, `organizer_model` and `merge_model`. In Full both start at `propose`: once 90% of the notes are
   embedded, organize and merge report what they would move or merge, and change nothing. Set one to `on` to let it
   act.
@@ -1269,7 +1275,7 @@ spec/         the behaviour specification the code is written from
   acceptance/   one file of acceptance cases per area
   constitution/ the vault guides installed by install-conventions
   fixtures/     the fixture vault and golden queries used by tests and evals
-tests/        1478 tests, one file per area of the specification
+tests/        1531 tests, one file per area of the specification
 examples/     harnesses that measure a part on a copy of a vault
 dev/          scripts outside the binaries: the guarded test runner, the commit guard, the night scripts,
               the install-and-rollback kit, the Windows proof, the hook examples for Codex and OpenClaw,

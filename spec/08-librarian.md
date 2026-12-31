@@ -183,6 +183,7 @@ Run after the steps, each isolated: a failing check's value becomes
 | `manifest_drift` | `{deleted_but_tracked: sorted(manifest hashes keys − scanned paths), present_but_untracked: sorted(scanned − hashes keys)}` (failures are not "tracked" here). With `drawers` on, a tracked note that exists is not listed under `deleted_but_tracked`, whatever its kind: present is the same as for deleted notes (24 §4 rule 2). |
 | `orphaned_entities` | graph.db missing → `[]`; else distinct (entity_path, note_path) mention rows (first-occurrence row order) whose `{vault}/{note_path}.md` is not a file → `[{entity, missing_note}]` |
 | `cache_consistency` | md = number of entity notes that are neither stub nor tombstone, one with unreadable properties included, as in the cache (05 §3.2); db missing → `{db_entities: null, md_entities: md, consistent: md == 0}`; else `{db_entities: rows in entities, md_entities: md, consistent: equal}` |
+| `unreadable_frontmatter` | paths of the entity notes whose properties are unreadable (05 §2.6), in walk order; they take no alias and no merge (LB-43) |
 | `pending_proposals` | number of organize proposals (0 if the step failed) + (consolidate ran → its proposed count; else the stored `consolidation.pending_proposals` count, or `consolidation.google.pending_proposals` while `merge_model` is not `off`, 34 §7.3) |
 | `invalid_sheet_rows` | rows failing required validation over all discovered sheets (10 §9) |
 | `pending_retirements` | length of `cleanup.pending_retirements` in the state |
@@ -273,6 +274,9 @@ Each line ends with LF; `{x}` are integers unless noted.
    −1; mark {m} = `✓` when the number is 0, else `⚠`; for cache_consistency `✓`
    when the value is a mapping with `consistent` true; e and f are printed as
    stored (0 when absent; an error mapping prints in quoted()).
+   When `unreadable_frontmatter` is a list that is not empty, one more line:
+   `- unreadable properties in {n} entity notes, which take no alias and no merge
+   until repaired by hand: {paths joined by ", "}`.
 9. errors: `- errors: none`, or `- errors: ` + `{step}: {text}` pairs joined by `, `.
 
 ### 7.2 Appending to Claude/Librarian.md

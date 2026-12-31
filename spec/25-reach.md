@@ -26,7 +26,7 @@ writes a trust value.
 start, end, personal, quiet_hermes}], "entries": [{name, file, marker}], "openclaw": {gate, agent, allow_files},
 "hermes": {config, cron_dir}}`. An entry is a hook line Enigma added to a harness's settings (the Codex
 session-start entry, the OpenClaw hook folder's `HOOK.md`); its `marker` is a text the entry holds. `file` is the harness file,
-`master` the text the block must hold, `start`/`end` its marker lines, `personal` true for a block that carries
+`master` the file that holds the block's text, `start`/`end` its marker lines, `personal` true for a block that carries
 the personal profile. Paths are absolute. A missing or unreadable `reach.json` → the delivery check reports
 `no channels file` and changes nothing.
 

@@ -115,7 +115,7 @@ fn save(state: &Path, facts: &[Fact]) -> Result<()> {
         // opened for writing: Windows refuses to sync a file that was opened for reading
         .and_then(|_| std::fs::OpenOptions::new().write(true).open(&tmp)?.sync_all())
         .and_then(|_| crate::config::owner_only(&tmp, 0o600))
-        .and_then(|_| std::fs::rename(&tmp, &file));
+        .and_then(|_| crate::vault::retry("state_replace", || std::fs::rename(&tmp, &file)));
     res.map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         Error::io(&e, &file)

@@ -342,6 +342,8 @@ setting in its first section, and the changelog's 2.0.0 and 2.1.0 sections say w
   hears voice clips, and the Windows one takes no snapshot. The `librarian` job, on macOS, runs only the Librarian.
 - **Time in a question** (`time_search`, on). A small set of rules reads an English time phrase as a range of days, and
   what is dated in it ranks in a lane of its own. No result is removed for its date.
+- **The reranker** (`rerank`, off). A small model in a second `llama-server` reads the first eight results with the
+  question. Its order and the order before it count the same.
 - **Voice clips as text** (`transcripts`, off). Whisper, compiled in and run on this machine, writes what was said into
   one note per conversation under `Claude/Transcripts/`. A hit on such a note is shown as its conversation.
 - **The picture check** (`captions` and `ocr`, off). The night reads the text in each picture on this machine and keeps
@@ -390,6 +392,7 @@ since, for Full.
 | `passages.rs` | File kinds, and notes cut into passages | 18 |
 | `store.rs` | The passage store `passages.db`: the rows of each file and one vector per window | 19 §1 |
 | `helper.rs` | Starts, reaches and stops the `llama-server` that runs EmbeddingGemma 2 | 19 §3 |
+| `rerank.rs` | Has a small model read the first results of `search_brain` with the question and puts them in order, with `rerank` on | 40 |
 | `night_embed.rs`, `media.rs` | The night's embedding pass, and what of a picture, a sound file or a video is given to the model | 20 |
 | `documents.rs`, `picture_text.rs` | The text of PDFs and other documents, and the words read inside pictures | 32, 33 |
 | `time_phrase.rs`, `time_search.rs` | The time a question names, and what search does with it | 39 |

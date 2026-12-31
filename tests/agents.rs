@@ -515,3 +515,24 @@ fn agents_ag_19() {
     assert_eq!(r.runs("claude") - before, 4, "a pass under older rules covers nothing: the check again, then the three notes");
     assert_ne!(r.entry("claude")["line"], RULES_1_LINE);
 }
+
+#[test]
+fn agents_ag_20() {
+    // 27 §9 step 3: a check waits for the one that is recording, so neither result is lost
+    let r = Rig::new();
+    std::thread::scope(|s| {
+        // held in here, so that a panic lets go of it before the scope waits for the check
+        let held = common::hold(r.state.path(), "agent-checks.lock");
+        let check = s.spawn(|| r.check("claude"));
+        while r.runs("claude") == 0 && !check.is_finished() {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let waited = !check.is_finished();
+        std::fs::write(r.state.path().join("agent-checks.json"), json!({"codex": {"passed": true}}).to_string()).unwrap();
+        drop(held);
+        assert_eq!(check.join().unwrap().0, 0);
+        assert!(waited, "the check did not wait");
+    });
+    assert_eq!((&r.entry("claude")["passed"], &r.entry("codex")["passed"]), (&json!(true), &json!(true)));
+}

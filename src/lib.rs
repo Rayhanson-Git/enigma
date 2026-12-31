@@ -57,6 +57,7 @@ pub mod reach;
 pub mod reader;
 pub mod redact;
 pub mod recall;
+pub mod rerank;
 pub mod schedule;
 pub mod search;
 pub mod search_check;

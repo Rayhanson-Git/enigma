@@ -420,3 +420,18 @@ fn graph_gs_19() {
     assert_eq!(found, ("Claude/Graph/Organizations/Orbital Freight.md".to_string(), false));
     assert_eq!(read(&d, "Claude/Graph/Organizations/Orbital Freight.md"), text);
 }
+
+#[test]
+fn graph_gs_20() {
+    // 05 §2.6: an empty mapping holds nothing that a new alias could overwrite
+    let d = mini_vault();
+    let v = open(&d);
+    let body = "\n\n# Orbital Freight\n\n## Mentions\n\n## Relations\n";
+    write_file(d.path(), ORB, &format!("---\n{{}}\n---{body}"));
+    let found = upsert_entity(&v, &ent("Orbital Freight", "organization", &["ORBF"], ""), &now()).unwrap();
+    assert_eq!(found, (ORB.to_string(), false));
+    assert_eq!(read(&d, ORB), format!("---\naliases: [ORBF]\n---{body}"));
+    for text in ["\u{FEFF}---\n{}\n---\n", "---\n{}\n"] {
+        assert!(enigma_mcp::vault::unreadable(text).unwrap(), "{text:?}");
+    }
+}

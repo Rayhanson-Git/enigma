@@ -82,14 +82,14 @@ The program differs from the script in these points, each on purpose:
    or that holds either → `snapshot: the snapshot folder must lie outside the vault and the state folder` (all three as
    full paths, their links followed); an ENTRY that is empty, a full path, or has a `..` part →
    `snapshot: --file must be a path under the home folder, such as .claude/settings.json: {entry}`. Joined to a folder a
-   full path is itself, so the copy would empty the very file it is to save. `schedule install --job night` (§4)
-   refuses such an ENTRY with the same words.
+   full path is itself, so the copy would empty the very file it is to save. The script refuses such a ROOT with the
+   same words. `schedule install --job night` (§4) refuses `--keep 0` and such an ENTRY with the same words.
 3. **Links.** VAULT and DIR themselves are followed: a snapshot of a vault named through a link holds the vault. So
    is an ENTRY, the script's too: an agent's settings file is often a link into a dotfiles folder, and the snapshot holds what it
-   leads to (nothing, with the `skipped` line, when that is a credential file; the same line with the reason when the
+   leads to (nothing, with the `skipped` line, when that is a credential file by the same rule, its folders included; the same line with the reason when the
    ENTRY cannot be reached, and the snapshot goes on). A symbolic link in the vault or the state folder is copied as a link and never followed (on Windows it is left out). The
    pruning looks only at the entries of ROOT whose name is a snapshot's (`{YYYY-MM-DD}_{HHMMSS}`) or ends in
-   `.partial`; one of them that is a link is removed as a link, and what it points to is never touched.
+   `.partial` (those of today and yesterday are left, 17 §3.1 step 4); one of them that is a link is removed as a link, and what it points to is never touched.
 4. **Copying.** Files are copied with the system's own file copy, which clones a file where the file system
    can (APFS, Btrfs, XFS, ReFS), so there a snapshot takes no space until files change. Elsewhere (NTFS, ext4)
    every kept snapshot is a full copy: `--keep` days cost that many times the vault's size. A file and a folder keep
@@ -110,7 +110,7 @@ error and their exit codes are the script's: `restore: bad path` (REL empty, abs
 `restore: harness files are restored one at a time`; exit 2 each. One more, the program's own: KIND `state`
 with a vault that cannot be read and no `--state-dir` → `restore: the state folder is not known; name it with
 --state-dir`, exit 2. On Windows REL may be written with either
-slash; the credential rule reads it with `/`.
+slash, and so may a settings file that `take` is given; the credential rule reads both.
 
 1. **The preview** (no `--apply`), exit 0. For a folder the program compares the two trees itself and prints
    what `diff -rq` prints: `Files {a} and {b} differ` for a file that is in both with other bytes,
@@ -132,11 +132,17 @@ slash; the credential rule reads it with `/`.
    `part or all of the present {REL} is missing there; the whole of it is {place under replaced}`.
 3. **A linked settings file** (KIND `harness`) is put back where the link leads, so the link stays. A snapshot that holds
    only the link (one taken before 2.1) → `restore: {REL} is only a link in {SNAPSHOT}; there is no copy to put back`, exit 2.
-   One that leads to a credential file now → the credential refusal, exit 2.
+   One that leads to a credential file now → the credential refusal, exit 2. Where a folder stands by now, a link to
+   one included → `restore: {REL} is a folder now; nothing was changed`, exit 2. The script says the same.
 4. **A link on the way.** A linked folder is kept as a link, so what lies behind it was never copied: a REL behind a
    link in the snapshot → `restore: {REL} is not in {SNAPSHOT}/{KIND}`, exit 2. For KIND `vault` and `state`, a REL behind
    a link in the target's folder → `restore: {REL} lies behind a link in the {KIND} folder; nothing was changed`, exit 2.
-   REL itself may be a link. (The script of 17 §3.1 has neither refusal.)
+   REL itself may be a link. The script of 17 §3.1 refuses both with the same words.
+5. **The answers about pictures.** For KIND `state` and REL `gate` or `gate/looks.tsv`, where the present
+   `gate/looks.tsv` is not the snapshot's, the preview and a finished restore also write one line to standard error:
+   `restore: {REL} holds your answers about pictures: with the ones of {SNAPSHOT}, a no given since no longer holds;
+   what is replaced is kept in {ROOT/replaced}` (27 §7.4). Standard output and the exit code stay. The script does not
+   say it.
 
 ## 3. The night run and the morning check
 
@@ -151,7 +157,7 @@ texts. What `night.conf` named is given as arguments:
 
 | `night.conf` | Argument | Without it |
 |---|---|---|
-| `ENIGMA_VAULT_PATH`, `ENIGMA_STATE_DIR` | VAULT, `--state-dir` | the state folder of 01 §4; one that `ENIGMA_STATE_DIR` names and that cannot be made keeps its name, so every step fails on it and none takes another folder |
+| `ENIGMA_VAULT_PATH`, `ENIGMA_STATE_DIR` | VAULT, `--state-dir` | the state folder of 01 §4; one that cannot be made, named or derived, keeps its name, so every step fails on it and none takes another folder, and one line on standard error says why |
 | `ENIGMA_BIN` | `--bin` | `enigma-mcp` in the folder of the running `enigma-night` |
 | `NIGHT_HOME` | `--home` | the folder `night` in the state folder |
 | `NIGHT_LOCK` | `--lock` | `/tmp/enigma-librarian.lock`, the scripts' own, so that a night of the scripts and a night of the program shut each other out; on Windows `enigma-librarian.lock` in the system's temporary folder, which outlives a restart: there a lock whose pid belongs to a program made after the pid was written is a dead night's |
@@ -164,7 +170,7 @@ texts. What `night.conf` named is given as arguments:
 
 1. **Each step is a child process**, as in the scripts: `ENIGMA_MCP switch --restore`, `ENIGMA_MCP librarian
    VAULT --max-moves N` (with `ENIGMA_VAULT_PATH` and `ENIGMA_STATE_DIR` set, and `ENIGMA_EXTRACTOR` and
-   `ENIGMA_EXTRACTOR_NO_TOOLS` defaulting to `claude` and `1`), then `stages`, `embed` and `stop` of the night
+   `ENIGMA_EXTRACTOR_NO_TOOLS` defaulting to `claude` and `1` when they are not set or empty), then `stages`, `embed` and `stop` of the night
    program. So a step's memory is given back before the next one starts.
 2. **The snapshot** is §2's, taken inside the program before the lock; its lines for standard error go to the
    log.
@@ -275,6 +281,8 @@ outside the `PATH` above is found only through its own setting, which the entry 
    itself at its deadline and exits 0 (36 §5 step 4), so a backlog larger than one night's cap is no fault.
    Ended by its guard (75) or killed (128 or more, as when the system takes its memory back), it leaves the
    night's result alone too, as the embedding step does: every clip heard so far is kept and the rest waits.
+   Windows gives a step that was ended from outside an exit code like any other, so there it counts as needing
+   attention; the clips heard are kept all the same.
    Any other exit code is `the hearing step needs attention`, as for the other steps (§3): exit 6 where the
    night was clean so far, and no change to an exit code the night already had. The step itself exits 2 for
    a names file that is no list of names and for a kept file it cannot read (36 §5.6, §7.1): its owner made

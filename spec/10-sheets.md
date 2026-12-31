@@ -208,7 +208,8 @@ log.
    lines joined by LF + LF `---` LF LF + body (confirmed outside Claude/). First the new
    text is parsed: when a key that was set is not in it, or another stored field is gone or
    has another value (frontmatter in braces, or indented; the line breaks at the end of a text
-   do not count, SH-43) → SheetError `The frontmatter of
+   do not count, SH-43; a column's name written without quotes that YAML reads as something
+   else, such as `No`, is the field that was set, SH-48) → SheetError `The frontmatter of
    {path} cannot be changed line by line; nothing was changed. Write it as `key: value`
    lines first.` (SH-42).
 10. Return `{result: "updated", path, changed}`.

@@ -516,3 +516,19 @@ fn toolshed_ts_18_seam() {
     assert_eq!(search(Some(&given)), plain);
     assert_eq!(search(None), plain, "given no lane, search is hybrid");
 }
+
+#[test]
+fn toolshed_ts_19() {
+    // 30 §5: links that cannot be read are never taken for none, or a stale lesson would be fresh again
+    let (f, _parent) = code_fix();
+    let n = build(&f);
+    assert!(n > 0);
+    let links = f.rig.state.join("code/links.json");
+    std::fs::write(&links, "{").unwrap();
+    let v = enigma_mcp::vault::Vault::open(f.vault.path()).unwrap();
+    let e = enigma_mcp::code::build(&v, &f.rig.state).unwrap_err();
+    assert_eq!(e.msg, "refused: code/links.json cannot be read; nothing changed. Move it away and the next night builds it anew");
+    assert_eq!(std::fs::read_to_string(&links).unwrap(), "{");
+    std::fs::remove_file(&links).unwrap();
+    assert_eq!(build(&f), n);
+}

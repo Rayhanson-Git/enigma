@@ -101,7 +101,9 @@ of a whole section: `{"edits": [{"op": "add" | "remove" | "replace", "old"?, "ne
   there is none; a publish while `focus_edits` is off removes the reference, so it never goes stale). A night
   that changes the profile and would leave it more than 20% shorter than the reference is refused as a whole,
   so small nightly shrinks cannot compound; a night that changes nothing is never refused. The proposals applied
-  the same night (28 §2) are held, pending, when they would cross the same line.
+  the same night (28 §2) are held, pending, when they would cross the same line. A reference that exists but
+  cannot be read is not a missing one: it is left as it is, the focus stops before its call and due proposals
+  wait, each with a line naming the file (SB-35).
 - Each applied night keeps the previous build in `profile/history/` (28 §1) and appends one line per edit to
   `profile/notices.log`.
 

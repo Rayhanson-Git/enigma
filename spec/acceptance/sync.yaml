@@ -254,6 +254,9 @@ cases:
       - "a settings.json of mode 600 has mode 600 after --install"
       - "a settings.json that is a link is a link after --install, and the file it leads to has the hooks, also when that file was not there"
       - "a settings.json holding a byte that is not UTF-8 -> exit 2, 'error: ' and its path on stderr, the file byte-identical"
+  - id: HS-12 a settings file that cannot be read
+    given: "a folder named settings.json"
+    then: "--check and --install each exit 2 with stderr 'error: {S}: {reason}' and nothing on stdout; the folder is still there"
 
   # ---------------------------------------------------------------- skill-sync
   # Source = the nine bundled SKILLS. Destination D = --dest when given, else ~/.claude/skills.
@@ -570,6 +573,11 @@ cases:
 
   - id: NT-12 Windows command line
     then: "windows_command lowercases a command line and removes every quote and .exe, so a quoted enigma-mcp.exe index run is recognised and index-nightly is not mistaken for it"
+
+  - id: NT-13 a pid that cannot be written
+    given: "a TMPDIR in which LOCK can be made and LOCK/pid cannot (its path is longer than the system takes)"
+    then: "stdout has 'cannot write {LOCK}/pid: ' with the reason; exit 1; no round ran; LOCK is gone"
+
   - id: NT-09 launchd templates
     then:
       - "two templates with placeholders {BIN} (EXE), {VAULT} and {HOME}; labels com.enigma.index and com.enigma.librarian"
@@ -608,6 +616,8 @@ cases:
     then: "schedule print and install --job librarian print, after any first-run line, the stderr line 'warning: the librarian job runs the Librarian only, not the night's snapshot, stages and embedding; the night job runs them all: enigma-mcp schedule install --job night VAULT', also when the vault was swept, and still install; the index job never prints it"
   - id: SC-09 errors
     then: "a missing VAULT for install or print -> usage error, exit 2; a vault that does not exist -> 'error: VaultError: Vault root does not exist: <path>', exit 1; a bootstrap that exits 5 -> stderr starts 'error: launchctl bootstrap failed (exit 5)', exit 1, P stays"
+  - id: SC-17 Linux is given the night job
+    then: "on Linux install and print of the jobs index and librarian exit 2 with stderr 'error: the index and librarian jobs are macOS launchd jobs; on Linux, schedule the whole night: enigma-mcp schedule install --job night <vault>', print nothing, write nothing and start no LAUNCHCTL; uninstall removes a plist that is there"
   - id: WN-01 Windows is given the night job
     then: "on Windows every schedule action for the jobs index and librarian exits 2 with stderr 'error: the index and librarian jobs are macOS launchd jobs; on Windows, schedule the whole night: enigma-mcp schedule install --job night <vault>' and writes nothing (tests/windows.rs); the message names the night job (unit test of src/schedule.rs, every system)"
   - id: WN-03 a sealed call under a path outside ASCII (Windows, tests/windows.rs)

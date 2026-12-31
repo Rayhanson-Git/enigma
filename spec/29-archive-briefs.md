@@ -16,7 +16,9 @@ normal search, at read time.
   the list's text stays word for word, each line with its own date, and the new lines are appended to it in one
   atomic write (03 §5.2). A line or tick that stands only in a conflict copy keeps counting from there. A list
   file that exists but cannot be read refuses the run and nothing changes; so does one that is not, right before the
-  write, what it was when the run read it (AR-13). A search goes on without it, and since its
+  write, what it was when the run read it (AR-13). A tick saved in the instant between that look and the write is lost
+  and has
+  to be set again. A search goes on without it, and since its
   exchanges then show again, the list counts in the search's notice as a note that could not be read (24 §2).
 - **Who is listed** (`enigma-mcp archive VAULT [--apply]`): a chat exchange whose first-family value (27 §5) and
   second-family value (28 §3) are both 2 or lower, or that the owner approved in `archive-approved.txt` in the
@@ -32,7 +34,9 @@ normal search, at read time.
   chat's transcript note under the same anchor (36 §2.4).
 - **`scope=archive`** finds archived exchanges on purpose, by their words, within the folder, the tags and the days asked
   for as any search (AR-14): each hit is the note, the anchor and an
-  excerpt, with `archived: true`.
+  excerpt, with `archived: true`. A listed note that is there but cannot be read, or is not downloaded, is left
+  out and counts in the search's notice (24 §2, GD-13); a line whose note is gone is passed over. The
+  count covers every listed note, also outside the folder asked for.
 - Entity lookup, related notes and context bundles count mentions per note, not per exchange: an archived
   exchange's mentions still count there until a re-read (27 §6) records which exchange a mention came from.
 
@@ -55,7 +59,9 @@ names that differ only by case) keep separate briefs; the first-touch stamp uses
 - **First touch.** The hook `enigma-mcp hook first-touch` (a tool hook, after a read or edit) reads the payload's
   `tool_input.file_path` (or `path`). A path in no listed repository → no output, before anything else is read.
   Otherwise, once per session id and repository, it prints (the session's marker `briefs/seen/{session}-{key}` is
-  created first, exclusively; when it cannot be created, or another touch created it first, nothing is printed)
+  created first, exclusively; when it cannot be created, or another touch created it first, nothing is printed; a
+  session id that is empty or holds `/`, `\` or `:` gets no brief, because it could name a file outside
+  `briefs/seen/` (BF-07))
   `{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "Enigma brief: …"}}`. The JSON shape
   is round 7's reading of the harness docs and is **unverified** until the cutover canary; installing the hook
   entry is a harness change and waits for the release.
