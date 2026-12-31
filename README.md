@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/Rayhanson-Git/enigma/actions/workflows/ci.yml"><img src="https://github.com/Rayhanson-Git/enigma/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/version-2.1.2-6FA0FF" alt="Version 2.1.2">
+  <img src="https://img.shields.io/badge/version-2.1.3-6FA0FF" alt="Version 2.1.3">
   <img src="https://img.shields.io/badge/license-MIT-6FA0FF" alt="MIT licence">
   <img src="https://img.shields.io/badge/rust-2024%20edition-101A3E" alt="Rust 2024 edition">
   <img src="https://img.shields.io/badge/MCP%20tools-27-3D6BE0" alt="27 MCP tools">
@@ -83,7 +83,7 @@ What Enigma does:
 
 ### Status
 
-Version 2.1.2. I use it daily on one private vault, with five agent harnesses connected at once, on macOS only.
+Version 2.1.3. I use it daily on one private vault, with five agent harnesses connected at once, on macOS only.
 Every push to `main` and every pull request is linted, tested and built on macOS (Apple silicon), Linux and Windows by
 [GitHub Actions](https://github.com/Rayhanson-Git/enigma/actions). What was tried on which system, and what was not, is
 in [docs/platforms.md](docs/platforms.md). The gaps that matter most:
@@ -183,7 +183,7 @@ only search by kind, for notes.
 
 </details>
 
-The sections for 2.1.0 to 2.1.2 of the [changelog](CHANGELOG.md) list every fix, and what behaves differently after the update.
+The sections for 2.1.0 to 2.1.3 of the [changelog](CHANGELOG.md) list every fix, and what behaves differently after the update.
 
 ## How it works
 
@@ -1219,7 +1219,7 @@ here. The Lite column was measured with the three rails off and has not been mea
 | Shared model server, while loaded | none | none | about 680 MB |
 
 In Full, the server no longer holds a model. The one shared model server does, for every agent at once, and it
-unloads the model after 30 idle seconds. The first search after that waits while it loads again. A search waits
+unloads the model after 5 idle minutes. The first search after that waits while it loads again. A search waits
 at most 4 seconds for it; past that, the search answers from its words and says so.
 
 </details>

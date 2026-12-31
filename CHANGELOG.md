@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.1.3
+
+A clean-up: small fixes, shorter waits and less code. Search finds the same results in the same order. Nothing you have
+written changes, and no setting changes. Restart running servers after the update.
+
+- **Faster: a search after a pause.** The shared model server keeps its model loaded for 5 minutes after the last search.
+  It was 30 seconds, and the next search then waited while the model loaded again. The model uses about 680 MB while it is
+  loaded, and the reranker about 340 MB more if you turned it on. To go back, set `ENIGMA_EG2_IDLE_SECONDS=30`.
+- **Faster: the first search of a session** reads only the notes that can take a place in the results. Before, it read
+  nearly the whole vault a second time.
+- **Faster: `related_notes` and `context_bundle`** on a large graph.
+- **Fixed: the night's own steps skip a note they cannot read**, such as one iCloud has not downloaded, as the day's tools
+  do. Before, one such note could cost the graph cache.
+- **Fixed: Obsidian's plugin list is replaced whole**, so a stop in the middle leaves the old one.
+- **Fixed: three private files in the state folder** can be read by you alone from their first byte. Before, that came a
+  moment later.
+- **Fixed: a wrong option of `enigma-mcp search`** gives an error line that names the command.
+- **Removed:** seven measuring programs for finished releases. They were never part of the installed programs.
+
 ## 2.1.2
 
 One new part, off until you turn it on, and fixes. Nothing you have written changes, and no setting changes. Restart
