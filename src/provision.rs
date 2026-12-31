@@ -154,7 +154,7 @@ pub fn enable_plugins(vault: &Path, ids: &[String]) -> Result<Vec<String>> {
     if !added.is_empty() {
         let all: Vec<Value> = existing.into_iter().chain(added.iter().map(|a| json!(a))).collect();
         fs::create_dir_all(vault.join(".obsidian")).map_err(|e| Error::io(&e, vault))?;
-        fs::write(&path, crate::json::indented(&all)).map_err(|e| Error::io(&e, &path))?;
+        crate::vault::replace_owned(&path, ".enigma-tmp", "owned_replace", None, crate::json::indented(&all).as_bytes()).map_err(|e| Error::io(&e, &path))?;
     }
     Ok(added)
 }

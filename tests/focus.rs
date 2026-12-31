@@ -397,7 +397,9 @@ fn focus_fc_16() {
     std::fs::write(&ledger, &whole).unwrap();
     let link = st.path().join("profile/proposals.link");
     std::fs::hard_link(&ledger, &link).unwrap();
+    let modes = common::modes_before_rename(&st.path().join("profile"));
     focus::mark(st.path(), &id, false).unwrap();
+    assert_eq!(*modes.borrow(), [0o600], "owner-only before it takes the ledger's place");
     assert_eq!(std::fs::read_to_string(&link).unwrap(), whole, "the old file was not written over");
     let now = std::fs::metadata(&ledger).unwrap();
     assert_ne!(now.ino(), std::fs::metadata(&link).unwrap().ino());

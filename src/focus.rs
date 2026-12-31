@@ -262,7 +262,7 @@ pub fn turn(state: &Path) -> Result<std::fs::File> {
 fn save(state: &Path, all: &[Value]) -> Result<()> {
     let f = dir(state).join(PROPOSALS);
     // whole or not at all: a full disk or a kill never leaves half a ledger (temporary file, rename)
-    crate::vault::replace_file(&f, crate::json::indented(&all).as_bytes()).and_then(|_| crate::config::owner_only(&f, 0o600)).map_err(|e| Error::io(&e, &f))
+    crate::vault::replace_private(&f, crate::json::indented(&all).as_bytes()).map_err(|e| Error::io(&e, &f))
 }
 
 /// refresh(v, state, complete, now) (28 §1-2): one sealed call; the focus replaced; proposals kept → its line.

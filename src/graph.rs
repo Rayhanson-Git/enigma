@@ -558,21 +558,25 @@ impl Graph {
             frontier = next;
         }
         let mut results: Vec<(String, f64, usize, String)> = Vec::new(); // (path, score, best hop, via)
+        let mut place: std::collections::HashMap<&str, usize> = Default::default();
         for (ent, hop, chain) in &reached {
             for m in self.mentions.iter().filter(|m| m.0 == *ent) {
                 if m.1 == lookup || m.1.starts_with("Claude/Graph/") {
                     continue;
                 }
-                let p = format!("{}.md", m.1);
-                match results.iter_mut().find(|r| r.0 == p) {
-                    Some(r) => {
+                match place.get(m.1.as_str()) {
+                    Some(&i) => {
+                        let r = &mut results[i];
                         r.1 += 1.0 / *hop as f64;
                         if *hop < r.2 {
                             r.2 = *hop;
                             r.3 = chain.clone();
                         }
                     }
-                    None => results.push((p, 1.0 / *hop as f64, *hop, chain.clone())),
+                    None => {
+                        place.insert(&m.1, results.len());
+                        results.push((format!("{}.md", m.1), 1.0 / *hop as f64, *hop, chain.clone()));
+                    }
                 }
             }
         }

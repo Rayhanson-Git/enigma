@@ -233,9 +233,7 @@ pub fn keep_verdicts(state: &Path, stamp: &str, verdicts: &HashMap<String, Verdi
 
 /// Writes a file of the gate whole (27 §7.2, §7.5): through a file beside it that is owner-only before it holds a byte.
 pub fn write_whole(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let tmp = file.with_extension("tmp");
-    // emptied first: one left by a crash keeps the mode it had
-    std::fs::write(&tmp, b"").and_then(|_| crate::config::owner_only(&tmp, 0o600)).and_then(|_| crate::vault::write_synced(&tmp, bytes)).and_then(|_| crate::vault::retry("state_replace", || std::fs::rename(&tmp, file)))
+    crate::vault::private_through(&file.with_extension("tmp"), file, bytes)
 }
 
 const PASSWORD_TERMS: &[&str] = &[

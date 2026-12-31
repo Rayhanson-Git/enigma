@@ -264,7 +264,9 @@ fn write_once(f: &mut fs::File, mut buf: &[u8], op: &'static str) -> io::Result<
 pub(crate) fn write_synced(path: &Path, bytes: impl AsRef<[u8]>) -> io::Result<()> {
     let mut f = fs::File::create(path)?;
     f.write_all(bytes.as_ref())?;
-    f.sync_all()
+    f.sync_all()?;
+    faults::at("synced");
+    Ok(())
 }
 
 /// Replaces a state file through "{name}.tmp" and a rename, so a crash leaves the old file or the new one.
@@ -275,6 +277,24 @@ pub(crate) fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     retry("state_replace", || fs::rename(&tmp, path)).inspect_err(|_| {
         let _ = fs::remove_file(&tmp);
     })
+}
+
+/// replace_file for a file that is the owner's alone: owner-only before it holds a byte.
+pub(crate) fn replace_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    private_through(&path.with_file_name(format!("{name}.tmp")), path, bytes)
+}
+
+/// replace_private through a temporary file the caller names.
+pub(crate) fn private_through(tmp: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
+    // emptied first: one left by a crash keeps the mode it had
+    fs::write(tmp, b"")
+        .and_then(|_| crate::config::owner_only(tmp, 0o600))
+        .and_then(|_| write_synced(tmp, bytes))
+        .and_then(|_| retry("state_replace", || fs::rename(tmp, path)))
+        .inspect_err(|_| {
+            let _ = fs::remove_file(tmp);
+        })
 }
 
 /// Replaces a file that is the owner's (03 §5.4) through a file beside it, `{name}{suffix}`, and a rename: a link is

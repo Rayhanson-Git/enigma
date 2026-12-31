@@ -298,8 +298,15 @@ fn links(vault: &Path, list: bool) -> Result<i32> {
 }
 
 fn state_dir(vault: &Vault, given: Option<PathBuf>) -> Result<PathBuf> {
-    let Some(dir) = given else { return enigma_mcp::config::state_dir(Some(&vault.root)) };
-    enigma_mcp::config::make_state_dir(&dir)?;
+    let dir = match given {
+        Some(dir) => {
+            enigma_mcp::config::make_state_dir(&dir)?;
+            dir
+        }
+        None => enigma_mcp::config::state_dir(Some(&vault.root))?,
+    };
+    // the night reads as the day does (24 §2): a note it cannot read is skipped, not an error
+    enigma_mcp::guards::refresh(&dir);
     Ok(dir)
 }
 

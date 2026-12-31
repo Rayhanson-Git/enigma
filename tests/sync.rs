@@ -1495,6 +1495,24 @@ fn sync_pv_15() {
     assert_eq!(fs::read_to_string(&path).unwrap(), "{\"mine\": 1}");
 }
 
+#[cfg(unix)]
+#[test]
+fn sync_pv_16() {
+    // 15 §7.2: Obsidian's list is replaced whole, so a stop in the middle leaves the old one; a link stays a link
+    let v = tempfile::tempdir().unwrap();
+    let real = v.path().join("list.json");
+    let path = v.path().join(".obsidian/community-plugins.json");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&real, "[\"mine\"]").unwrap();
+    std::os::unix::fs::symlink(&real, &path).unwrap();
+    let old = v.path().join("old.link");
+    fs::hard_link(&real, &old).unwrap();
+    provision::enable_plugins(v.path(), &["dataview".to_string()]).unwrap();
+    assert_eq!(fs::read_to_string(&old).unwrap(), "[\"mine\"]", "the old file was not written over");
+    assert!(path.symlink_metadata().unwrap().file_type().is_symlink());
+    assert_eq!(fs::read_to_string(&real).unwrap(), "[\n  \"mine\",\n  \"dataview\"\n]");
+}
+
 #[test]
 fn sync_ms_17() {
     // 15 §6.1: a relative vault is registered by its full path, since each session starts the server in its own folder

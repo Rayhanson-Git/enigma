@@ -493,6 +493,9 @@ cases:
 
   - id: PV-15 a plugin list that is no list
     then: enable_plugins is an error and community-plugins.json keeps its bytes
+  - id: PV-16 a plugin list is replaced whole
+    given: community-plugins.json is a link to a list with one id
+    then: enable_plugins writes a new file under the link's target, and the link stays a link
   - id: PV-12 provision preconditions and check
     then:
       - "a vault path that is not a directory fails with ProvisionError 'Vault root does not exist: <path>' before anything is written"

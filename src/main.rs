@@ -250,19 +250,13 @@ enum Cmd {
     },
 }
 
-const SUBCOMMANDS: [&str; 24] = [
-    "index", "consolidate", "organize", "librarian", "cleanup", "sheets", "recall", "evals", "index-nightly",
-    "install-conventions", "mcp-sync", "skill-sync", "hook-sync", "hook", "schedule", "provision", "switch", "profile", "shed", "reach", "archive",
-    "mode", "agent-check", "fetch",
-];
-
 fn usage_error(e: clap::Error) -> ExitCode {
     use clap::error::ErrorKind::*;
     if matches!(e.kind(), DisplayHelp | DisplayVersion | DisplayHelpOnMissingArgumentOrSubcommand) {
         let _ = e.print();
         return ExitCode::SUCCESS;
     }
-    let sub = std::env::args().nth(1).filter(|a| SUBCOMMANDS.contains(&a.as_str()));
+    let sub = std::env::args().nth(1).filter(|a| Cli::command().find_subcommand(a).is_some());
     let prog = sub.map_or("enigma-mcp".to_string(), |s| format!("enigma-mcp {s}"));
     let rendered = e.render().to_string();
     let msg = rendered.lines().next().unwrap_or_default().trim_start_matches("error: ");

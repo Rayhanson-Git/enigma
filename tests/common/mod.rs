@@ -152,6 +152,19 @@ pub fn temp_writes(root: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The modes of the temporary files in `dir` at the moment this thread's next file is whole and not yet renamed.
+#[cfg(unix)]
+pub fn modes_before_rename(dir: &Path) -> std::rc::Rc<std::cell::RefCell<Vec<u32>>> {
+    use std::os::unix::fs::PermissionsExt;
+    let (seen, dir) = (std::rc::Rc::new(std::cell::RefCell::new(vec![])), dir.to_path_buf());
+    let out = seen.clone();
+    enigma_mcp::faults::act("synced", move || {
+        let files = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"));
+        out.borrow_mut().extend(files.map(|e| e.metadata().unwrap().permissions().mode() & 0o777));
+    });
+    seen
+}
+
 pub fn copy_dir(from: &Path, to: &Path) {
     for e in walkdir::WalkDir::new(from).into_iter().flatten() {
         let dest = to.join(e.path().strip_prefix(from).unwrap());
