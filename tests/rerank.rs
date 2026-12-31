@@ -176,6 +176,9 @@ fn rerank_rr_10_and_11() {
         notice(&hits)
     };
     assert_eq!(said(&f), "the reranker was not used: the night is using the model");
+    // that search's background start looks for the night too, and on a slow machine only now: it has its turn first
+    let turn = || std::fs::File::open(f.rig.state.join("rerank/helper.start.lock")).is_ok_and(|l| l.try_lock().is_ok());
+    assert!(common::fake_server::eventually(turn));
     night.unlock().unwrap();
     set(&f.rig, json!({"rerank_model": null}));
     assert_eq!(said(&f), "the reranker was not used: the switch rerank_model is not set");
